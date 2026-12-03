@@ -7,13 +7,13 @@
  :ui/state  {:said nil :sheet nil}
 
  :ui/sources
- {:concepts {:query [:find ?c :where [?c :entity/type "concept"] [?c :node/category "Concepts"] [?c :node/ref "usury"]]}}
+ {:concepts {:query [:find ?c :where [?c :entity/type "concept"] [?c :node/ref "example-concept"]]}}
 
  :ui/layout [:stack
              [:text "A command whose argument is a value, not something to point at, asks for it in a sheet."]
              [:row
               ;; refine-page lacks its model and note: the view that accepts it gathers them
-              [:button {:command [:refine-page "usury"] :label "Refine usury…"}]
+              [:button {:command [:refine-page "example-concept"] :label "Refine the example…"}]
               ;; set-slot lacks its value, and no view accepts it: a field is made for the argument
               [:button {:command [:set-slot :said] :label "Say something…"}]
               ;; a sheet of the document's own, showing a view

@@ -5,7 +5,7 @@
 {:ui/title "Federated page"
  :ui/doc   "A federated wiki's page as the viewer shows it: its head, its wikitext (drawn in the browser), the notes anchored to it and what cites it."
  :ui/exemplifies [:wikitext]
- :ui/state  {:page "wp:Thomas_Aquinas"}
+ :ui/state  {:page "wp:Memex"}
 
  :ui/sources
  {:cited-by {:query  [:find ?a

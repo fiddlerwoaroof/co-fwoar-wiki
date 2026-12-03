@@ -69,7 +69,7 @@
   },
   {
    "name": "graph_query",
-   "description": "Datalog (datascript) over the wiki's metadata graph. Every addressable thing is a node with :node/ref (wiki basename, 'wp:Slug', 'source:x.txt', 'facts#id', 'ann:id'), :node/ns, :node/title. Pipeline edges: :node/links-to, :node/cites, :ann/on, :log/mentions. LLM-layer facts: :entity/type (person|work|concept|doctrine|topic|...), :entity/role, :person/born, :person/died, :work/year, :work/author, :rel/about, :rel/broader, :rel/part-of, :rel/influenced-by, :rel/responds-to, :rel/critiques, :rel/defends, :rel/opposes, :rel/member-of, :rel/student-of. Entity columns print as their :node/ref. Example: [:find ?w ?y :where [?a :node/ref \"thomas-aquinas\"] [?w :work/author ?a] [(get-else $ ?w :work/year \"?\") ?y]] Optional `inputs` bind extra :in variables after $, in order.",
+   "description": "Datalog (datascript) over the wiki's metadata graph. Every addressable thing is a node with :node/ref (wiki basename, 'wp:Slug', 'source:x.txt', 'facts#id', 'ann:id'), :node/ns, :node/title. Pipeline edges: :node/links-to, :node/cites, :ann/on, :log/mentions. LLM-layer facts: :entity/type (person|work|concept|doctrine|topic|...), :entity/role, :person/born, :person/died, :work/year, :work/author, :rel/about, :rel/broader, :rel/part-of, :rel/influenced-by, :rel/responds-to, :rel/critiques, :rel/defends, :rel/opposes, :rel/member-of, :rel/student-of. Entity columns print as their :node/ref. Example: [:find ?w ?y :where [?a :node/ref \"example-author\"] [?w :work/author ?a] [(get-else $ ?w :work/year \"?\") ?y]] Optional `inputs` bind extra :in variables after $, in order.",
    "inputSchema": {
     "type": "object",
     "properties": {

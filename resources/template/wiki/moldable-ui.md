@@ -1196,7 +1196,10 @@ The client and the designer were first written as plain JavaScript and then port
   `wiki init` does not have. They now name a small set of invented pages kept for the purpose
   and shipped with the template: [[example-author]] for a person's views, [[example-work]] for
   a work's, [[example-concept]] for a concept's, [[example-recipe]] for a recipe's, and an
-  example question about the work for the review views ([[command-reference]]).
+  example question about the work for the review views ([[command-reference]]). The documents' own
+  default pages followed: `ui/page.edn` opens on [[example-concept]], `ui/accepting.edn` refines
+  it, and `ui/federated.edn` opens on `wp:Memex`; the browser checks name the page they test
+  in the address instead of relying on a default (the author's instruction).
 - **Views that edit a kind of value** (the author's instruction: "we should be able to register views
   for this object property inspector … a view specifically for editing routes"). The designer's
   Component pane drew every property that is not a source, a slot or a number as one box of
@@ -1789,4 +1792,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#911fcb4e]] (this documentation came with the tool)
+- [[facts#4b801bb0]] (this documentation came with the tool)
