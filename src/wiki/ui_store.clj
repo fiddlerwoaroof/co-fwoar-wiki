@@ -81,6 +81,7 @@
        ~@body)))
 
 (defn page    "co.fwoar.moldable.store/page, with what this request may read."   [snapshot & args] (drawing snapshot (apply store/page snapshot args)))
+(defn panes   "co.fwoar.moldable.store/panes, with what this request may read."  [snapshot & args] (drawing snapshot (apply store/panes snapshot args)))
 (defn accept  "co.fwoar.moldable.store/accept, with what this request may read." [snapshot & args] (drawing snapshot (apply store/accept snapshot args)))
 (defn editor  "co.fwoar.moldable.store/editor, with what this request may read." [snapshot & args] (drawing snapshot (apply store/editor snapshot args)))
 (defn draft   "co.fwoar.moldable.store/draft, with what this request may read."  [snapshot & args] (drawing snapshot (apply store/draft snapshot args)))
@@ -153,7 +154,8 @@
 
 (defn run
   "The ui command: no arguments lists the documents; NAME prints one's HTML
-  (--state JSON draws it in that state); NAME --prompt TEXT [--model ID]
+  (--state JSON draws it in that state; --panes prints its pane tree as JSON
+  instead, co.fwoar.moldable.ui/panes); NAME --prompt TEXT [--model ID]
   [--write] asks a model for designer commands that carry the request out and
   prints the resulting document (commands and a summary on stderr); --check reports every document's and
   component's problems, drawing each well-formed document over the graph as a
@@ -197,8 +199,9 @@
         (if (get out "error") 1 0))
 
       (and (seq args) (not (str/starts-with? (first args) "--")))
-      (if-let [out (page @snapshot (first args) (some-> (value "--state") json/read-str) nil)]
-        (do (println (get out "html")) 0)
+      (if-let [out ((if (some #{"--panes"} args) panes page)
+                    @snapshot (first args) (some-> (value "--state") json/read-str) nil)]
+        (do (println (if (some #{"--panes"} args) (json/write-str out) (get out "html"))) 0)
         (throw (ex-info (str "no UI named " (first args) " (ui/" (first args) ".edn)") {:wiki/error true})))
 
       :else

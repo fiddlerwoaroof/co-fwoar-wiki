@@ -147,7 +147,7 @@
                        :args "REF"
                        :doc  "a wiki page's server-rendered article HTML"}
    "ui"               {:run  ui-store/run
-                       :args "[NAME [--state JSON | --prompt TEXT [--model ID] [--write]]] | --check | --vocabulary"
+                       :args "[NAME [--state JSON] [--panes] | NAME --prompt TEXT [--model ID] [--write]] | --check | --vocabulary"
                        :doc  "moldable UIs (ui/*.edn): list them, draw one as HTML, check them, list the components"}
    "bulk-highlight"   {:run  bulk-highlight/run
                        :args "PARAGRAPHS.txt [--top N] [--threshold T]"

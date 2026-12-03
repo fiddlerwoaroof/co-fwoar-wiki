@@ -962,7 +962,9 @@
                                                            (web/search-view q {:mode mode :may-read? may-read?
                                                                                :semantic? (:may-embed? (read-authority request))
                                                                                :snapshot snapshot})))]
-                             (ui-store/page snapshot name given (search/grant may-read?)))]
+                             ;; ?format=panes: the pane tree, for a port that draws natively
+                             ((if (= "panes" (query-param request "format")) ui-store/panes ui-store/page)
+                              snapshot name given (search/grant may-read?)))]
                 (respond-json 200 out)
                 (respond-json 404 {"error" (str "no UI named " name)}))))))
     ;; MCP Streamable HTTP: no server->client stream is offered, so clients POST
