@@ -77,6 +77,11 @@ final class WikiTests: XCTestCase {
         // another UI is the session's own (show-ui); a heading's address is pointed at
         await reader.session.follow("/example-concept#sources")
         XCTAssertEqual(reader.session.fragment, "sources")
+        // /ui: the gallery of the wiki's UIs, drawn natively
+        await reader.session.follow("/ui")
+        XCTAssertEqual(reader.session.tree?.title, "UIs")
+        XCTAssertEqual(reader.session.tree?.root?.tag, "ui-gallery")
+        XCTAssertTrue(reader.manager.draws("ui-gallery"))
     }
 
     func testTheWikisNodesAreDrawn() async throws {

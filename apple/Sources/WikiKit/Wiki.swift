@@ -1,5 +1,10 @@
 import SwiftUI
 import Security
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 import MoldableCore
 import MoldableSwiftUI
 
@@ -29,6 +34,27 @@ public final class WikiReader {
             await self?.open("index", from: s)
             return true
         }
+        // /ui: the gallery of the wiki's UIs (a UI named: shown as the session shows one)
+        session.handle("show-ui") { s, arg in
+            let name = arg?.text ?? ""
+            if name.isEmpty || name == "null" {
+                if s.uis.isEmpty { await s.refreshListing() }
+                s.present(PaneTree(["title": "UIs", "root": ["tag": "ui-gallery", "kind": "control"]]))
+            } else {
+                await s.show(name.hasPrefix("=") ? String(name.dropFirst()) : name)
+            }
+            return true
+        }
+        // /graph: the browser's explorer (a script draws it), opened there
+        session.handle("show-graph") { s, _ in
+            guard let http = s.transport as? HTTPTransport, http.base.host != "iroh",
+                  let url = URL(string: "graph", relativeTo: http.base.appendingPathComponent("/")) else {
+                s.say("the graph explorer is the browser's: open /graph on the wiki's own address")
+                return true
+            }
+            WikiReader.openInBrowser(url.absoluteURL)
+            return true
+        }
     }
 
     /// A reader of the wiki served at `base`, with a token if the server grants an
@@ -38,6 +64,15 @@ public final class WikiReader {
         guard let core = try? Core() else { return nil }
         let transport = HTTPTransport(base: base, token: token ?? TokenStore.token(for: base))
         return WikiReader(session: Session(transport: transport, core: core, cache: OfflineCache.forServer(base)))
+    }
+
+    /// Open an address in the system's browser.
+    static func openInBrowser(_ url: URL) {
+        #if os(macOS)
+        NSWorkspace.shared.open(url)
+        #else
+        UIApplication.shared.open(url)
+        #endif
     }
 
     /// The frame manager, with the wiki's own Markdown nodes drawn.

@@ -457,7 +457,9 @@ under `ui/` or a graph attribute they query.
   written again if their test says so, and the Swift package's tests
   (`libs/moldable-native/swift/swift.sh test`, Xcode's toolchain, host-only), the Iroh
   package's (`libs/moldable-native/swift-iroh/swift.sh test`; its live test only with
-  `MOLDABLE_IROH_TICKET`), and the wiki's app's (`libs/wiki/apple/swift.sh test`; its fixtures are the example pages' pane
+  `MOLDABLE_IROH_TICKET`), the iOS app packages' builds (`swift.sh xcodebuild -scheme Wiki|Moldable
+  -destination 'generic/platform=iOS Simulator' build` in `Apps/*.swiftpm`: the Mac's tests
+  do not compile the iOS code), and the wiki's app's (`libs/wiki/apple/swift.sh test`; its fixtures are the example pages' pane
   trees, `bin/wiki ui page --panes`, written again when the page's pane changes). A port draws
   and asks; **what a gesture runs, what a command does and what an address shows are the
   core's (`co.fwoar.moldable-native.loop`), never logic written again in Swift.** A node of

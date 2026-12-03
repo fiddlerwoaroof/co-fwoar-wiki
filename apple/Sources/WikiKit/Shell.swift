@@ -13,6 +13,30 @@ func registerShell(_ m: FrameManager) {
     m.register("catalog-drawers") { p, c in AnyView(CatalogDrawers(pane: p, ctx: c)) }
     m.register("catalog-toggle") { _, _ in AnyView(EmptyView()) }
     m.register("doc-actions") { _, _ in AnyView(EmptyView()) }
+    m.register("ui-gallery") { p, c in AnyView(UIGallery(pane: p, ctx: c)) }
+}
+
+/// The wiki's UIs, each opened by its address (what /ui shows in the browser).
+struct UIGallery: View {
+    let pane: JSON
+    let ctx: PaneContext
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("UIs").font(.largeTitle.bold())
+            ForEach(ctx.session.uis.filter { $0.name != "shell" }) { ui in
+                Button { Task { _ = await ctx.session.follow("/ui/" + ui.name) } } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ui.title).font(.headline)
+                        if !ui.doc.isEmpty { Text(ui.doc).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .fingerSized()
+            }
+        }
+    }
 }
 
 /// The wordmark: a link home, over the line saying what this is.
@@ -23,6 +47,8 @@ struct Wordmark: View {
         VStack(alignment: .leading, spacing: 2) {
             Button { Task { _ = await ctx.session.follow(pane["href"]?.string ?? "/") } } label: {
                 Text(pane["title"]?.string ?? "wiki").font(.title2.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if let sub = pane["sub"]?.string {
@@ -60,6 +86,7 @@ struct SearchBox: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .fingerSized()
@@ -94,7 +121,9 @@ struct CatalogDrawers: View {
                 let label = drawer["label"]?.string ?? ""
                 DisclosureGroup(isExpanded: Binding(get: { !closed.contains(label) },
                                                     set: { open in if open { closed.remove(label) } else { closed.insert(label) } })) {
-                    LazyVStack(alignment: .leading, spacing: 3) {
+                    // (not lazy: a lazy stack in a scroll view that is not lays its rows
+                    // out apart from where they are hit)
+                    VStack(alignment: .leading, spacing: 1) {
                         ForEach(Array((drawer["pages"]?.array ?? []).enumerated()), id: \.offset) { _, page in
                             CatalogLink(page: page, shown: shown, ctx: ctx)
                         }
@@ -116,13 +145,18 @@ struct CatalogLink: View {
     var body: some View {
         let ref = page["ref"]?.string
         let current = ref != nil && ref == shown
-        Button(page["title"]?.string ?? ref ?? "") {
+        Button {
             if let href = page["href"]?.string { Task { _ = await ctx.session.follow(href) } }
+        } label: {
+            // the whole row is the target, not only the strokes of its title
+            Text(page["title"]?.string ?? ref ?? "")
+                .foregroundStyle(current ? Color.accentColor : Color.primary)
+                .fontWeight(current ? .semibold : .regular)
+                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(current ? Color.accentColor : Color.primary)
-        .fontWeight(current ? .semibold : .regular)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .fingerSized()
     }
 }

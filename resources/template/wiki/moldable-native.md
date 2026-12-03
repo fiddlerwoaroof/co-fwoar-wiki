@@ -375,6 +375,14 @@ the app.
   - The wiki's app keeps the shell's pane tree (`Session.frameTree`) and draws every page
     in it: the wordmark, the search (the server's `/api/search`, on Enter), the top links
     followed through the routes, the catalog's drawers with the page shown marked.
+  - Then (the author's instruction: links in the sidebar answered only a little above them, and
+    some not at all): every row of the sidebar is a target across its whole width (a
+    button's frame was outside its label, so only the strokes of its text were hit; the
+    catalog's rows are no longer a lazy stack, whose rows a scroll view that is not lazy
+    can hit apart from where they are drawn), and `fingerSized` gives a whole box to a
+    pointer too. `/ui` shows the gallery of the wiki's UIs natively (`Session.present`, a
+    tree the application makes); `/graph`, which a script draws, is opened in the
+    browser at the server's address (over Iroh there is none, and the app says so).
   - Not yet: the rail beside the article (the heading index follows the article, below
     it), and the page's buttons (refine, share, edit).
 - **Iroh, the apps' side** (phase 5):
@@ -558,4 +566,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#167faad4]] (this documentation came with the tool)
+- [[facts#ff98da5e]] (this documentation came with the tool)
