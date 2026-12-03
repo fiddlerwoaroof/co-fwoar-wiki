@@ -220,6 +220,6 @@ serves no plugins. Embedding models are configured by environment variables, not
 
 ## Sources
 
-- `libs/wiki/src/wiki/plugin.clj`, `libs/wiki/src/wiki/main.clj`, `libs/wiki/src/wiki/anthropic.clj`, `plugins/fetch_summa.clj`
+- `libs/wiki/src/wiki/plugin.clj`, `libs/wiki/src/wiki/main.clj`, `libs/wiki/src/wiki/anthropic.clj`, `plugins/*.clj`
   (the code described)
-- [[facts#1e772544]] (this documentation came with the tool)
+- [[facts#911fcb4e]] (this documentation came with the tool)

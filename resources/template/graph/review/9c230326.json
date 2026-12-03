@@ -1,0 +1,15 @@
+{
+ ":node/ref": "review:9c230326",
+ ":node/title": "How much offline should the first iOS version promise: online-only, cached read-only (db.…",
+ ":review/question": "How much offline should the first iOS version promise: online-only, cached read-only (db.json plus visited pages), or read plus queued writes?",
+ ":review/detail": "Phase 3 (the core in JavaScriptCore) makes cached reading nearly free; queued writes (an outbox for replies and annotations) are phase 6.",
+ ":review/kind": "question",
+ ":review/about": [
+  [
+   ":node/ref",
+   "moldable-native"
+  ]
+ ],
+ ":review/status": "open",
+ ":review/raised": "2026-12-02"
+}

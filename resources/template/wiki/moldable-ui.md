@@ -328,7 +328,7 @@ together; `ui/authors.edn` uses all of it.
   `wiki.ui/effects`). After one that changes the state the
   viewer asks for the UI again in the new state (`GET /api/ui/<name>?state={…}`) and
   swaps in only the views whose markup differs. The state is also in the address
-  (`/ui/authors?author=thomas-aquinas`), so a view of a UI can be linked to and the back
+  (`/ui/authors?author=example-author`), so a view of a UI can be linked to and the back
   button undoes a choice.
 - A translator's `:when` and `:value` queries stay on the server: after each draw the
   viewer posts the objects on the page to `POST /api/ui-applicable` and learns which
@@ -614,8 +614,8 @@ A composite component is designed as what it most resembles, a document
 
 | the component (`ui/components/<tag>.edn`) | as a document (`/ui/view:<tag>`) |
 |---|---|
-| `:props {:object {…}}` | `:ui/state {:object "thomas-aquinas"}` — a prop is a slot |
-| `:example {:object "thomas-aquinas"}` | the slot's value: the object in hand |
+| `:props {:object {…}}` | `:ui/state {:object "example-author"}` — a prop is a slot |
+| `:example {:object "example-author"}` | the slot's value: the object in hand |
 | `[:prop :object]` in a source's inputs or a node's props | `[:state :object]` |
 | `:sources`, `:layout`, `:title`, `:doc` | `:ui/sources`, `:ui/layout`, `:ui/title`, `:ui/doc` |
 | `:presents`, `:when`, `:order`, the props' declarations | `:ui/view {:presents … :when … :order … :props …}` |
@@ -1192,7 +1192,7 @@ The client and the designer were first written as plain JavaScript and then port
 
 - **A view's example is an invented page** (the author's instruction). The views that present a kind of
   object carry an `:example` — what the designer and `ui --check` draw them with. Those named
-  pages of this knowledge base (Aquinas, a commentary, prudence), which a knowledge base made by
+  pages of the knowledge base the tool was written in (an author, a commentary, a concept), which a knowledge base made by
   `wiki init` does not have. They now name a small set of invented pages kept for the purpose
   and shipped with the template: [[example-author]] for a person's views, [[example-work]] for
   a work's, [[example-concept]] for a concept's, [[example-recipe]] for a recipe's, and an
@@ -1495,8 +1495,8 @@ The client and the designer were first written as plain JavaScript and then port
   and of 314 Markdown sources and raw files 284; what differs was either made the same or is
   listed here.
   - Made the same: a heading's id comes from the heading *as written* — markup and a link's
-    address included (`## [#](#STIIIIq23)Quaestio XXIII` is `stiiiiq23-quaestio-xxiii`), so
-    the fragments that point into the Summa files still land; a bare address ends before the
+    address included (`## [#](#ch23)Chapter XXIII` is `ch23-chapter-xxiii`), so
+    fragments that point into files written that way still land; a bare address ends before the
     quotation mark and semicolon that close a clause.
   - Different, and left so, because the viewer's `marked` departs from CommonMark and the
     page's author plainly meant what CommonMark reads: a line that happens to start
@@ -1789,4 +1789,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#1e772544]] (this documentation came with the tool)
+- [[facts#911fcb4e]] (this documentation came with the tool)

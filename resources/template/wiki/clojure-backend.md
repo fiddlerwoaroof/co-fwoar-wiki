@@ -251,8 +251,8 @@ There are two modes:
   and refuses everything else: other pages, sources, raw documents, annotations, facts,
   the log, embeddings (so search there is lexical only), and every API that writes or
   spends. Links to pages outside the share are still shown, and lead to a "not found"
-  page. Depth matters: here the median page reaches 9 pages at depth 1, a hub like
-  `thomas-aquinas` 35, and at depth 3 most pages reach two thirds of the wiki — so depth
+  page. Depth matters: here the median page reaches 9 pages at depth 1, a hub (a much-cited
+  author) 35, and at depth 3 most pages reach two thirds of the wiki — so depth
   is capped at 4 and there is no unbounded closure.
 
 The viewer is written against the site root, so the server serves a share's shell with its
@@ -440,7 +440,7 @@ Phase 5a:
 |---|---|
 | `libs/wiki/src/wiki/server.clj` | the `serve` command: the http-kit server (routes in its docstring) |
 | `libs/wiki/src/wiki/fetch.clj` | the `fetch-wiki` command and the on-demand fetch of an uncached federated page |
-| `plugins/*.clj` | a knowledge base's own commands and providers — plugins, not part of the program ([[plugins]]). The first was a command that had been `libs/wiki/src/wiki/summa.clj` until plugins existed (the author's instruction) |
+| `plugins/*.clj` | a knowledge base's own commands and providers — plugins, not part of the program ([[plugins]]). The first was a fetcher for one site, which had been a command of the program until plugins existed (the author's instruction) |
 | `libs/wiki/resources/wiki/server.json` | the MCP tool definitions and protocol constants, extracted verbatim from `serve.py` |
 
 Phase 5b:
@@ -606,7 +606,7 @@ than flat text, so an extracted page is nicely formatted in the viewer
 (the author's instruction). HTML goes through a small jsoup converter: headings, emphasis,
 absolute links, lists, block quotes, preformatted text, tables and hard line breaks, with
 characters Markdown would misread escaped (a numbered paragraph `2. The …` becomes `2\. The
-…`, as in the hand-made `raw/papal/*.md`). It keeps only the page's main content: `<main>` (or
+…`, as in Markdown made by hand from such pages). It keeps only the page's main content: `<main>` (or
 a lone `<article>`) or the body, narrowed one child at a time while a single child holds 80%
 of the prose and no sibling before it carries a top-level heading, which drops the Holy See's
 menus, font-size buttons and footer but keeps a title above the article (`--all` keeps the whole
@@ -620,16 +620,15 @@ it refers to one of them as `[N]`, `(N)` or a superscript, since a document's ow
 paragraphs are such a run too. (That guard and the anchors were added after the extractor made
 footnotes of the 49 numbered paragraphs of sollicitudo-rei-socialis, whose real notes are
 linked and begin with a bold number the run did not recognise.) Word, RTF, OpenDocument and EPUB go through Tika's XHTML into the same converter.
-PDFs stay plain text with page markers. First used for the three encyclicals of
-`raw/papal/` (`sources/papal/*.md`, quas-primas and its Latin with 35 and 36 footnotes).
+PDFs stay plain text with page markers. First used for three long HTML documents with footnotes (one and its Latin original, with 35 and 36 of them).
 
 Not ported, and still Python or shell: `doc_to_md.py` (a Word treatise to Markdown
 chapters with footnotes and Bekker ranges, built on pandoc), `export_print.py` (a
 printable slice of a source with the operator's notes as sidenotes) and `org_to_md.sh`
 (Org export, through Emacs, which is the right tool for Org). `bulk_highlight.py`
 (interactive filing of highlights) was ported after all, as `bin/wiki bulk-highlight`;
-the one-off script `extract_clim_spec.py` was removed; `fetch_summa.py` was removed too and
-later ported, as `bin/wiki fetch-summa` (the author's instruction); and
+the one-off script `extract_clim_spec.py` was removed; a fetcher for one site was removed too and
+later ported (the author's instruction; now a plugin); and
 `find_uningested_raw.py` was superseded by the graph health check.
 
 **nREPL.** While `serve` runs it also starts an nREPL server for live development
@@ -888,4 +887,4 @@ a forth library").
 ## Sources
 
 - the author's instruction (operator: shadow-cljs in the REPL's JVM; `(cljs!)` and `(cljs-stop!)` in dev/user.clj, described in [[plugins]])
-- [[facts#1e772544]] (this documentation came with the tool)
+- [[facts#911fcb4e]] (this documentation came with the tool)

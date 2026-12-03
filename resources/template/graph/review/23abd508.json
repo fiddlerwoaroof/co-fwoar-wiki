@@ -1,0 +1,15 @@
+{
+ ":node/ref": "review:23abd508",
+ ":node/title": "Should the host's Iroh endpoint be a Rust sidecar gateway (dumbpipe first) or run inside …",
+ ":review/question": "Should the host's Iroh endpoint be a Rust sidecar gateway (dumbpipe first) or run inside the JVM server through uniffi's Kotlin/JNA bindings?",
+ ":review/detail": "The plan recommends a sidecar that forwards to 127.0.0.1 and passes the dialling key as a header for a node caveat. The JVM route avoids a second process but depends on unofficial JVM use of the Kotlin bindings.",
+ ":review/kind": "question",
+ ":review/about": [
+  [
+   ":node/ref",
+   "moldable-native"
+  ]
+ ],
+ ":review/status": "open",
+ ":review/raised": "2026-12-02"
+}

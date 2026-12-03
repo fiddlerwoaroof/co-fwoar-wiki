@@ -6,8 +6,8 @@ is written in Clojure/ClojureScript (`libs/wiki/src/wiki/graph/`): it runs on th
 compiled to one committed JavaScript file for node (see *Implementation*
 below). It sits beside the BM25 index and
 the [[semantic-embeddings]] layer. Search answers *what text is about X*; the graph answers
-structured questions such as *which works did Aquinas write*, *which concepts fall under
-virtue*, *which pages cite this source*, and *what was ingested on a given day*
+structured questions such as *which works did this author write*, *which concepts fall under
+this one*, *which pages cite this source*, and *what was ingested on a given day*
 (the author's instruction).
 
 ## Two layers, one schema
@@ -149,7 +149,7 @@ their namespace — the wine-cellar's wines, bottles and purchases.
 
 A query's inputs (`:in`) arrive as text — typed into the explorer, passed with `--in`, in
 a URL. Where the query uses that variable as an entity, the text is taken as the entity it
-names (`wiki.graph.core/bind-inputs`): `2153` is the entity id, `thomas-aquinas` or
+names (`wiki.graph.core/bind-inputs`): `2153` is the entity id, `example-author` or
 `wine:4177139` the node of that ref. Text for any other variable stays text. (Before, an id
 typed into the explorer reached datascript as the string `"2153"`, which it refuses for an
 entity — the author's instruction.)
@@ -166,7 +166,7 @@ string attributes, and every query had to be rewritten before it ran
 ```
 [:find ?w ?year
  :where
- [?a :node/ref "thomas-aquinas"]
+ [?a :node/ref "example-author"]
  [?w :work/author ?a]
  [(get-else $ ?w :work/year "?") ?year]]
 ```
@@ -353,8 +353,8 @@ the stale queue even when nothing changed. Then run `bin/wiki build-index`.
 
 - **Ask** fuses a third, lighter ranking (RRF weight 0.5) into its BM25 + embedding
   retrieval. The top 8 text-retrieved wiki pages seed the neighbour ranking (`wiki.graph.core`), so a question
-  about Aquinas and charity also surfaces the charity questions of the *Summa* and *Deus
-  Caritas Est*. Set `ASK_GRAPH=0` to turn it off.
+  about an author and a concept also surfaces the works of that author that are about the
+  concept, and other authors' works on it, though their text shares few of the question's words. Set `ASK_GRAPH=0` to turn it off.
 - **`bin/wiki connections --graph`** annotates each embedding-similar pair with its typed
   relation, if any, or with its hop distance in the graph. `--min-hops H` keeps only
   unlinked pairs at least H hops apart: similar in meaning but far apart in the graph, which
@@ -491,4 +491,4 @@ is made of what (`:moldable/uses`) and what needs what (`:moldable/needs`). See 
 
 ## Sources
 
-- [[facts#1e772544]] (this documentation came with the tool)
+- [[facts#911fcb4e]] (this documentation came with the tool)

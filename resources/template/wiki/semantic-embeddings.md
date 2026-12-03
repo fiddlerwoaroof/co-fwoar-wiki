@@ -6,7 +6,7 @@ and `annotations/` is embedded into 768-dimensional
 vectors that power semantic (meaning-based) search, retrieval-augmented generation
 (RAG), and connection-finding between pages. Native markdown/text in `raw/` is embedded
 directly — `sources/` holds only the *extracted* text of PDFs, HTML, and org files, so
-without this the raw notes (e.g. the Albert commentary) would be embedded nowhere
+without this notes kept there as Markdown (a long commentary, say) would be embedded nowhere
 (the author's instruction). It complements — does not replace — the lexical BM25
 [[viewer|full-text search]] over `search-index.json` (the same corpus, annotations
 included).
@@ -139,10 +139,10 @@ fresh embedding of the same text.
   most similar other documents from `doc.npy`, and flags neighbours that are *not
   yet linked* via `[[...]]` — candidate links to add. It is **report-only** and
   never edits pages. By default it ranks on **target-anchored centered** vectors,
-  not raw cosine: this corpus's uniformly Thomistic/scholastic vocabulary (charity,
-  common good, dignity, person...) gives every document pair an inflated raw-cosine
-  floor, so unrelated documents sharing only that vocabulary (e.g. Gospel commentary
-  chapters) used to outrank genuinely connected ones. For each target page, the mean
+  not raw cosine: a corpus written in one field's vocabulary (a handful of terms that
+  recur on nearly every page) gives every document pair an inflated raw-cosine
+  floor, so unrelated documents sharing only that vocabulary (the chapters of one long
+  commentary, say) outrank genuinely connected ones. For each target page, the mean
   of its own `--center-n` (default 200) nearest raw-cosine neighbours is taken as
   that page's local "generic direction" and projected out of the target and every
   candidate before ranking — the "all-but-the-top" anisotropy correction (k=1;
@@ -177,4 +177,4 @@ fresh embedding of the same text.
 
 - source:nomic-embed-text-v2-moe-model-card.md (prefixes, 512-token limit, 768
   dims, mean pooling + L2 normalization)
-- [[facts#1e772544]] (this documentation came with the tool)
+- [[facts#911fcb4e]] (this documentation came with the tool)

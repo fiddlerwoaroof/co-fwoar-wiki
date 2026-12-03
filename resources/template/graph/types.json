@@ -20,7 +20,7 @@
       "isa": [
         "document"
       ],
-      "doc": "A written work: a book, a treatise, an article, an encyclical, a question of a Summa."
+      "doc": "A written work: a book, a treatise, an article, a paper, a chapter or other part of a larger work."
     },
     "text-collection": {
       "isa": [

@@ -21,7 +21,7 @@ wikilink namespaces — resolution depends only on the namespace, consistently i
   (`/graph?q=…&in=…&view=graph`)
 - `/<ref>` — a wiki page, e.g. `/fundamental-attribution-error`
 - `/wp:Slug` — a Wikipedia page, e.g. `/wp:Abelian_group`; and the other federated wikis
-  `/rldev:ADOM` (RogueBasin), `/osdev:Getting_Started` (OSDev), `/lm:Authors/Thomas_Aquinas`
+  `/rldev:ADOM` (RogueBasin), `/osdev:Getting_Started` (OSDev), `/lm:Authors/Boethius`
   (Logic Museum; subpage slugs nest)
 - `/source:<name>` — an extracted source, e.g. `/source:Repenning-Sterman_CMR_su01_.txt`,
   rendered with its `--- page N ---` markers as page headings (`.md` sources render as markdown,
@@ -260,7 +260,7 @@ namespace:
   frontmatter, and the viewer re-locates the quote in the rendered page at view time (a
   word-sequence match tolerant of markup drift), flagging "quote not found" rather than
   silently dropping it if the quote no longer matches. This is what makes raw/ annotatable
-  without writing to it — e.g. translating passages of the raw Albert commentary as margin
+  without writing to it — e.g. translating passages of a raw Latin commentary as margin
   notes (the author's instruction). PDF and HTML raw files are *not* annotatable: they render in an
   iframe with no reachable text layer.
 
@@ -481,7 +481,7 @@ hand. It calls the hand-written viewer's functions by name. See [[moldable-ui]].
 The sidebar search has a **hybrid / semantic / catalog** toggle, defaulting to *hybrid*. All
 three cover the same corpus — `wiki/`, `sources/`, the federated wiki caches (`wikipedia/`,
 `rldev/`, `osdev/`, `lm/`), `annotations/`, and markdown &
-text under `raw/` (the Albert commentary, project notes, etc.), which `sources/` would
+text under `raw/` (a commentary kept as Markdown, project notes, etc.), which `sources/` would
 otherwise exclude since it holds only PDF/HTML/org extractions (the author's instruction).
 
 All three run **on the server** (`GET /api/search?q=&mode=hybrid|semantic|lexical&n=`,
@@ -668,4 +668,4 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
-- [[facts#1e772544]] (this documentation came with the tool)
+- [[facts#911fcb4e]] (this documentation came with the tool)

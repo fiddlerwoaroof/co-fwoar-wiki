@@ -140,7 +140,8 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
     types and the UIs the image gives one (the author's instruction). It is exported from this
     knowledge base (`init --export`) and holds nothing particular to it: links to pages that
     are not in it are written as plain text, and it is checked against
-    `scripts/local-only.txt` like the rest of the library.
+    `scripts/local-only.txt` like the rest of the library. The pages it ships use invented
+    and generic examples, not this knowledge base's content (the author's instruction).
   - **A new knowledge base can run the program**: `init` also writes a `deps.edn` naming the
     program as it was run (the commit of its repository, or the directory it ran from) with a
     `:run` alias, and a `bin/wiki` that is `clojure -M:run` there. Neither is written over,
@@ -240,8 +241,8 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
   and notes made into real footnotes (`[^N]`): by the page's own links where its references
   and notes are anchored to each other, else a trailing run of numbered notes (`1.`, `(1)`,
   `[1]`) that the text refers to — saved as `sources/<same basename>.md`. A PDF has no structure to keep: plain
-  text with `--- page N ---` markers, saved as `.txt`. Mirror raw/'s folders (e.g.
-  `sources/papal/`) and cite as `[[source:<name>.txt]] (page N)`, or by paragraph or line
+  text with `--- page N ---` markers, saved as `.txt`. Mirror raw/'s folders (a file under
+  `raw/letters/` goes to `sources/letters/`) and cite as `[[source:<name>.txt]] (page N)`, or by paragraph or line
   where there are no pages. **New documents only**: existing `sources/` files came from older extractors
   and are cited by page and line — never regenerate one. A `|` in a file name breaks
   `[[ref|label]]` syntax: name the extraction without it and cite the raw file as a plain
@@ -300,7 +301,7 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 - `uv run python scripts/export_print.py <source.md> <out.html> [--from RE] [--until RE]
   [--page REF] [--title T] [--appendix FILE.md]` — export a slice of a Markdown source (e.g.
-  `raw/papal/mh.md`, intro + chapters 1–3 via `--until '^## Chapter Four'`) as a
+  `raw/letters/long-letter.md`, intro + chapters 1–3 via `--until '^## Chapter Four'`) as a
   self-contained, printable HTML page: the operator's stand-off annotations/highlights for
   that page are applied (same word-sequence matching as `libs/wiki/resources/viewer/standoff.js`), annotations
   with a note become numbered margin sidenotes, referenced footnotes are carried along, and
@@ -468,4 +469,4 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 ## Sources
 
-- [[facts#1e772544]] (this documentation came with the tool)
+- [[facts#911fcb4e]] (this documentation came with the tool)

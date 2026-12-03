@@ -1,0 +1,317 @@
+# Moldable native
+
+**Status: plan, 2026-12-02; revised the same day to CLIM's vocabulary and to the captured
+Iroh documentation. Nothing built yet.** The plan covers a native iOS app for the wiki, and a
+native macOS renderer, that draw [[moldable-ui]] documents with the platform's own controls
+instead of a web view. The app reaches the wiki's server over iroh, a peer-to-peer QUIC
+transport that dials a machine by its key. The renderers become a fifth library under `libs/`,
+`libs/moldable-native` (`co.fwoar.moldable-native`), to be split out later like the other
+four (the author's instruction).
+
+The design is told in CLIM's terms (the author's instruction, the author's instruction). A
+document becomes a **pane tree** that no platform owns. A **frame manager** decides, for each
+abstract pane, which concrete one a platform draws. A **port** draws on one platform: HTML,
+SwiftUI or AppKit. The moldable UI framework already takes its interaction model from CLIM
+(presentations, translators, the command loop); this plan carries that through to its
+output.
+
+## Where we start from
+
+- A UI is an EDN document: sources (Datalog queries), a layout of components, state, commands
+  and translators. `co.fwoar.moldable.ui/render` draws it as a pure function of
+  (document, library, state, snapshot). The `:render` function of each registered component
+  **returns an HTML string** ([[moldable-ui]]). In CLIM's terms there is one port, fused into
+  the components themselves, and nothing between the document and the HTML that another port
+  could take. That gap is the main thing this plan has to fill.
+- The portable core (`ui.cljc`, `views.cljc`, `interact.cljc`, `graph.cljc`, `api.cljc`)
+  already runs in two places: the JVM, and the browser through `wiki.ui.local`. In the browser
+  it loads `graph/db.json` into datascript and answers each capability (`:text`, `:listing`,
+  `:search`) from an address a reader may fetch. A share link draws its views this way
+  ([[share-edge-mirror]]).
+- Interaction is CLIM's and is data: presentations with types, a command table, gestures
+  resolved by `co.fwoar.moldable.interact`. That namespace is portable and already tested on
+  the JVM.
+- The wiki has met these terms before. The JavaScript CLIM port narrows a port "from a
+  display-server connection" to a factory for DOM elements (clim-js-spec-mapping,
+  DEV-001). In CLIM an abstract gadget (`push-button`) resolves to a concrete one
+  (`push-button-pane`) through the frame manager (clim-gadgets).
+- Access is by macaroon capability tokens. A new caveat belongs in `co.fwoar.moldable.cap`,
+  never in an app ([[clojure-backend]]).
+
+## The CLIM mapping
+
+| CLIM | Here |
+|---|---|
+| application frame and its panes, abstract | the **pane tree**: the document expanded, its sources bound, as data |
+| output records with presentations | the rows and presentations inside a view's pane |
+| abstract gadgets (`push-button`, `text-field`) | control panes: `:button`, `:input`, `:choose`, `:value` … |
+| frame manager: abstract → concrete pane | each port's **frame manager**, a registry from tag to concrete drawing, with the HTML island as its fallback |
+| port, graft, medium | a **port**: HTML (`render` today), SwiftUI (iOS and macOS), AppKit (macOS) |
+| command loop, command tables, translators | `co.fwoar.moldable.interact` and `ui/table`, the same on every port |
+| input context, pointer documentation | the applicability test, run by the core whichever port asks |
+
+## 1. The pane tree: the frame's panes as data
+
+Alongside `render` → HTML, add `co.fwoar.moldable.ui/panes` → a JSON-ready tree. It uses the
+same expansion, checks, bound sources and state. Only the last step changes: it emits an
+abstract pane where `render` emits markup.
+
+```clojure
+{"tag" "table" "path" [1 0] "props" {"title" "Authors"}
+ "result" {"info" {"shape" "rel" "columns" [...]}        ; api/info->json, as /api/graph gives it
+           "rows" [[{"pt" "person" "obj" "tolkien" "title" "J. R. R. Tolkien"} 12] ...]}
+ "children" []}
+```
+
+- A component may register `:pane` beside `:render`: what its abstract pane carries, with no
+  markup. **One that has none is still drawn:** its pane carries `"html"`, the markup
+  `render` would have drawn, and a native frame manager with no concrete pane for it shows
+  that markup in a small web view with the viewer's stylesheet (the *HTML island*). So every
+  document works on every port from the first day, and native drawing grows one tag at a
+  time. Components the wiki draws on its own (`:markdown`, `:backlinks`, `:margin-notes` …)
+  start out this way.
+- A presentation in the pane tree carries what the HTML puts in `data-pt` / `data-pobj`: its
+  type, its object, `value?`. Its output record holds everything the command loop needs on any
+  port.
+- The top level carries the frame: `"state"`, the command table (`co.fwoar.moldable.ui/table`,
+  already JSON-shaped with string keys), `"regions"` and `"problems"`.
+- **Nothing in it may depend on a set's or a hash map's order.** The rule that keeps the
+  server and browser HTML byte-identical applies to the pane tree as well. The test is to
+  compute the pane tree of every UI document on the JVM and in JavaScriptCore (or node), and
+  require the two to be equal, as `test/ui/run.sh` does for HTML.
+- **The HTML port.** In CLIM's terms, `render` is the HTML port with its frame manager built
+  in. It would be possible to rewrite `render` as "the HTML port over the pane tree" (each
+  component's `:render` becomes the HTML frame manager's concrete pane for its tag). Then
+  every port would truly share one tree. **That rewrite is not part of this plan.** The viewer
+  must keep drawing what it draws, byte for byte, and switching it is the operator's decision.
+  This plan only requires that the pane tree and `render` agree: the HTML island of a pane is
+  exactly what `render` draws for that node.
+
+## 2. The frame's core runs on the device, in JavaScriptCore
+
+iOS and macOS both ship JavaScriptCore, and the core is already ClojureScript. A headless
+bundle, `moldable-core.js`, gives a port a small API:
+
+| JS export | What it does |
+|---|---|
+| `load(snapshotJSON, library, namespaces)` | the graph into datascript, as `wiki.ui.local` does |
+| `panes(docEDN, stateJSON)` | the pane tree of a document |
+| `applicable(table, presentation, gesture)` | `interact/applicable`: what a gesture on a presentation means in the input context |
+| `run(table, command, args, state)` | a command's effects → a new state, plus the effects meant for the host |
+
+So the frame (state, command loop, translators, pane tree) is the same code on every port, and
+only drawing is native. A pane tree on the phone cannot differ from one the server would have
+computed. Reading works offline from a cached `db.json` without extra effort. A query that
+needs a granted function (`wiki/search`) draws its failure, as it does in `wiki.ui.local`, or
+the app asks the server's `/api/search` through the `:search` capability.
+
+The core reaches its surroundings only through a host object, the JavaScriptCore counterpart
+of `co.fwoar.moldable.dom/host!`. The port answers it: fetch over the transport, the
+Keychain, the cache. No address or endpoint of the wiki goes into the library.
+
+*Rejected:* pane trees computed only on the server (a thin client) would be simpler, but they
+need a connection for every tap and give no offline reading. That path is still useful as a
+fallback: `GET /api/ui/<name>?format=panes` costs little once `panes` exists, and it lets a
+first prototype skip JavaScriptCore.
+
+## 3. Iroh carries ordinary HTTP
+
+(iroh, iroh-ffi)
+
+- **On the device:** the app uses `IrohLib`, the Swift package of iroh-ffi. It is a
+  prebuilt xcframework for iOS device, simulator and macOS **arm64 only**, so no Rust
+  toolchain is needed. The iOS target links `-framework Network`. The sandboxed macOS app
+  needs both network entitlements, client and server (iroh-swift-tutorial). A
+  `URLProtocol` subclass carries HTTP/1.1 over one Iroh bidirectional stream per request, so
+  the rest of the app sees plain `URLSession`. The `Transport` protocol also has a plain
+  HTTPS implementation, for a LAN, Tailscale or the edge mirror, so the ports never depend on
+  Iroh.
+- **On the host, in the JVM** (the author's instruction). `computer.iroh:iroh` on Maven Central is
+  the Kotlin/JVM binding. It runs on JNA and bundles the native library for macOS arm64,
+  Linux x86-64, Linux arm64 and Windows (iroh-maven-artifact), so the server binds an
+  Iroh endpoint in-process on both the laptop and the deployed Linux container. It accepts
+  connections on ALPN `moldable/http/1` and hands each stream to the same http-kit handler as
+  `127.0.0.1`. Nothing else is reachable that way, and never the nREPL. Two costs:
+  - **The async calls are Kotlin `suspend` functions.** `connect`, `acceptNext` and
+    `shutdown` take a trailing `kotlin.coroutines.Continuation` on the JVM
+    (iroh-maven-artifact). The library needs one small bridge, a `reify` of
+    `Continuation` that completes a promise, plus a loop that accepts connections on a
+    virtual thread.
+  - **The jar is large:** about 25 MB, about 67 MB with all four native libraries. It belongs
+    in `libs/moldable-native`'s `deps.edn`, so only a program that wants the native apps pulls
+    it in.
+- **Fallback, no code:** `dumbpipe listen-tcp --host localhost:<port>` forwards every Iroh
+  connection to the server's local port and prints a ticket (dumbpipe,
+  dumbpipe-readme). This is enough for a first prototype. It gives no endpoint id to check
+  against a token, so it suits the prototype only.
+- **Only the operator starts it**, as with any tunnel: `wiki serve --iroh`.
+- **Relays:** about 10–20% of connections cannot be made directly and go through a relay. n0's
+  default relays have capped bandwidth (dumbpipe-homepage). That is enough for scenes and
+  pages. A large `db.json` over a relay is a reason to cache well, or to name a relay of our
+  own in `models.json`-style configuration.
+
+### Authentication: the endpoint selects a capability
+
+The aim is for a paired device to connect and be authorized without any further step, while
+the device never holds a bearer token (the author's instruction, the author's instruction).
+
+- **The transport proves who is connecting.** An endpoint's id is the public half of a secret
+  key, 64 hex characters (iroh-swift-tutorial). On the JVM, an accepted
+  `computer.iroh.Connection` reports the peer's id with a plain `remoteId()`
+  (iroh-maven-artifact). The phone pins the server's id from the ticket it was paired
+  with, so authentication runs both ways.
+- **The id selects a capability; it grants nothing itself.** The server keeps a device
+  registry, `.wiki-devices`. It is a secret like `.wiki-secret`: gitignored, never printed,
+  never committed. The registry maps each paired endpoint id to a macaroon that carries a new
+  library caveat, `endpoint = <id>`. The in-process acceptor reads `remoteId()`, looks up the
+  device's token and presents it for every request on that connection. An id that is not in
+  the registry has its connection closed. Access is therefore still granted by a capability
+  and nothing else: attenuation, expiry and `cap revoke` work unchanged, and a lost phone is
+  one revocation. The registry plays the part the session cookie plays in the browser.
+- **The id travels inside the process, never as a header.** The acceptor passes it to the
+  handler under a request key that no HTTP client can set, so `X-Iroh-Id: …` from a client
+  means nothing.
+- **Only the first contact needs a person.** Trust on first use is not safe for a server that
+  grants access. `wiki pair` shows the operator, on their own screen, a QR code holding the
+  server's ticket and a **pairing token**. The token allows only `pair`, expires in about 10
+  minutes (`before`) and can be used once (a new library caveat). The phone connects and
+  presents it once. The server records the phone's `remoteId()`, mints the device's own
+  narrower token (for example `read annotate reply`, never `design` or `edit` unless the
+  operator says so) into the registry, and marks the pairing token used. A route without a QR
+  code: the phone shows its id, and the operator approves it with
+  `wiki device add <id> --allow …`.
+- **The keys are the credentials now.** The phone keeps its secret key in the Keychain with a
+  `…ThisDeviceOnly` accessibility, so the key is not carried into backups or onto another
+  device; a Face ID gate can be added on top. The server keeps its own key in `.wiki-iroh`
+  (a secret: with it, anyone could pose as the server to paired phones), so its ticket stays
+  valid across restarts.
+- **Never authorize through a forwarded pipe.** `dumbpipe listen-tcp` hands the server an
+  ordinary loopback connection, so the device's identity is lost on the way. The server trusts
+  a loopback peer only for the client address it logs, not for authority, but the anonymous
+  capability is `read` by default, so anyone holding a dumbpipe ticket could read the whole
+  wiki. A dumbpipe prototype runs with `--anonymous none` and a token
+  (dumbpipe-readme, [[clojure-backend]]).
+
+## The ports
+
+One Swift package, `MoldableKit`, in `libs/moldable-native/swift/`:
+
+| Target | What it holds |
+|---|---|
+| `MoldableCore` | the pane tree model (Codable), the JavaScriptCore bridge and host, the command loop's driver, `Transport`, the cache |
+| `MoldableSwiftUI` | the SwiftUI port, shared by iOS and macOS: its frame manager (`FrameManager.register("table") { pane, ctx in … }`, the counterpart of `register!`) and its concrete panes |
+| `MoldableAppKit` | the AppKit port, for the Mac where SwiftUI falls short: big tables in `NSTableView`, the right-click menu. Its frame manager falls back to the SwiftUI one, then to the HTML island |
+| `MoldableApp` | the generic app: open a server, list its UIs, draw them. It is the counterpart of `co.fwoar.moldable.run`, and knows nothing of the wiki |
+
+What the SwiftUI frame manager resolves each abstract pane to:
+
+| Abstract pane | Concrete pane |
+|---|---|
+| `:stack` `:row` `:section` | `VStack`, a wrapping layout honouring `:ratio` and `:align`, `GroupBox` |
+| `:heading` `:text` `:stat` `:value` | `Text` with dynamic type; a ✕ button for `:value` |
+| `:table` | SwiftUI `Table` (sortable) on macOS and wide iPad, a list of rows on a phone; long results paged with the `offset` that `render` already takes |
+| `:list` `:choose` | `List`, `Picker` / `Menu` |
+| `:timeline` | Swift Charts |
+| `:tree` | `OutlineGroup` |
+| `:graph` | `Canvas` with a small force layout (or a library such as Grape) |
+| `:inspector` | a tab per view (`TabView` / segmented control) |
+| `:columns` | `NavigationSplitView` on Mac and iPad; a `NavigationStack` push on a phone |
+| `:input` `:field` `:button` `:reply` `:menu` | `TextField`, `Button`, `TextEditor`, `Menu` |
+| `:dialog`, and any argument a command lacks | a sheet, as on the web: never a hand-wired alert |
+| anything else | the HTML island |
+
+The web's rules carry over to every port:
+
+- **Panes adapt to their box, not the window.** Use `ViewThatFits` and layout proxies that
+  measure the parent the pane sits in, never the screen size. This is the analogue of
+  `@container`.
+- **Every view is one panel anatomy.** A `ViewFigure` has a heading of fixed height, a body
+  that scrolls and the query line, so views side by side line up as `view-figure` does.
+- **Gestures are the presentation's, resolved by types.** A tap is `select`. A long press
+  raises the same menu as a right click on the Mac, as the touch rule asks. `describe`
+  (alt-click on the web) is an item in that menu. The menu's contents come from the core's
+  `applicable`. No concrete pane wires its own handler: a tap names a command, and the one
+  command loop runs it.
+- **Effects:** `[:set slot v]` and the other state effects run in the core. An effect that
+  writes (reply, annotate, save, upload) is POSTed to the server, with the operation its route
+  needs. With no connection it is queued in an outbox and shown as pending.
+
+## What is the wiki's, not the library's
+
+`libs/moldable-native` knows nothing of the wiki: no `:node/*`, no Markdown, no page. The
+**wiki's app** is a thin target that depends on `MoldableKit` and does three things.
+
+- It registers the wiki's capabilities: `:text` and `:page` over `/api/markdown`, `:listing`,
+  `:search`.
+- It registers concrete panes for the wiki's components with each frame manager. The first is
+  `:markdown`: `co.fwoar.markdown` is compiled into the core bundle, which hands the port the
+  parsed tree, and SwiftUI draws blocks, wiki links (which open the linked page in the app) and
+  footnotes. LaTeX is drawn with a native math view or a KaTeX island.
+- It sets the shell: `ui/shell.edn`'s route table decides which address shows what, so a deep
+  link (`wiki://<ref>`) goes through the same `co.fwoar.moldable.routes` as the browser does.
+
+It lives in `libs/wiki/apple/` (the program is the wiki library, and its app is part of the
+program). A knowledge base's own look stays a theme; nothing of this knowledge base goes in
+the app.
+
+## Keeping it splittable
+
+- `libs/moldable-native/` holds the Swift package, the JVM side of the transport
+  (`co.fwoar.moldable-native.iroh`: the endpoint, the `Continuation` bridge, the
+  `endpoint` caveat's check, hooked into `co.fwoar.moldable.cap`), its own `deps.edn` (naming
+  `computer.iroh:iroh`) and `shadow-cljs.edn` for the headless bundle, and a `build.sh`. It
+  names `co.fwoar/moldable` by `:local/root` here and by a published commit once split, as
+  `libs/wiki` does.
+- `moldable-core.js` is a compiled bundle: committed, never edited by hand, rebuilt by
+  `scripts/build-moldable-native.sh` after any edit under `libs/moldable`. `check-links`
+  should report it when stale, as it does the others.
+- Its tests stay inside it: the pane-tree conformance test (JVM against JavaScriptCore), Swift
+  unit tests of each frame manager and the command loop over recorded pane trees, and snapshot
+  tests of each concrete pane against the invented example pages (`example-author`,
+  `example-work` …).
+- Xcode builds are host-only. The deployed container never builds the app; it only runs the
+  JVM endpoint.
+- Add it to `scripts/publish-libs.sh`, and add anything local to `scripts/local-only.txt`
+  (signing team IDs, bundle identifiers that name the operator).
+
+## Phases
+
+1. **The pane tree.** Add `ui/panes` with `:pane` for the core components and the HTML island
+   for the rest. Serve it at `GET /api/ui/<name>?format=panes`. Add the conformance test and
+   the `:pane` docs to [[moldable-ui]]. *All Clojure, testable now.*
+2. **The SwiftUI port on macOS, over HTTP.** Build `MoldableKit` with the pane tree model, the
+   frame manager with stack, row, heading, stat, table, list and value, the HTML island, and
+   taps running `[:set …]` through server-computed pane trees. The Mac comes first because it
+   is the quickest loop: no device, no signing, and AppKit is there for the hard tables.
+3. **The core in JavaScriptCore.** Compile `moldable-core.js` and load `db.json` on the
+   device. Pane trees and the applicability test then run locally, and the Mac app reads
+   offline.
+4. **iOS.** The same port with phone layouts (columns → stack, tables → rows, long-press
+   menus) and the wiki's app target with native `:markdown`.
+5. **Iroh.** Use `dumbpipe listen-tcp` for a first prototype. Then the in-JVM endpoint with
+   `computer.iroh:iroh`, the device registry with the `endpoint` caveat, and pairing by a single-use token in a QR code. The plain HTTPS transport
+   stays.
+6. **Writing back.** Add reply, annotate (selection in native Markdown → a stand-off anchor)
+   and upload to the ingest queue from the share sheet, with the outbox for offline.
+7. **Later, if wanted:** the AppKit port and a native designer on macOS (it changes documents
+   only through commands, so a native designer issues the same `wiki.ui/edit` commands);
+   `:graph` and `:timeline` done natively. Syncing documents and pages by iroh-blobs instead
+   of HTTP caching would need Rust of our own, because iroh-ffi leaves `iroh-blobs` and
+   `iroh-docs` out (iroh-ffi-readme).
+
+## Open questions
+
+These are filed in the [[review-queue]]: where the wiki's app target lives
+(review:189dd8c5); whether the host's Iroh endpoint is a sidecar or runs in the JVM
+(review:23abd508; the captured docs now show the JVM binding is official, and the plan
+recommends it); and how much offline the first iOS version promises (review:9c230326).
+
+## Sources
+
+- the author's instruction — the Iroh documentation captured: iroh-swift-tutorial,
+  iroh-ffi-readme, iroh-ffi-kotlin-readme, irohlib-on-swift-package-index,
+  iroh-maven-artifact, dumbpipe-homepage, dumbpipe-readme.
+- [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
+  clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
+  browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
+- [[facts#911fcb4e]] (this documentation came with the tool)
