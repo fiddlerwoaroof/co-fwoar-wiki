@@ -2,14 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- a moldable server on the local network speaks plain HTTP (the Iroh transport, to
-	     come, will not need this) -->
+	<!-- a moldable server on the local network speaks plain HTTP (over Iroh, nothing
+	     here is needed: its connections are its own, encrypted) -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>To open a wiki served on your network.</string>
+	<string>To open a wiki served on your network, and to reach one over Iroh directly.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>To scan the code that pairs this device with a wiki.</string>
 </dict>
 </plist>

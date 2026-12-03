@@ -3,6 +3,7 @@ import SwiftUI
 @testable import MoldableCore
 @testable import MoldableSwiftUI
 @testable import WikiKit
+import IrohLib
 
 /// A wiki server as recorded: the `page` UI's pane trees for the example pages the
 /// program ships (drawn on the JVM, `bin/wiki ui page --panes --state …`), and the
@@ -114,5 +115,20 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(TokenStore.token(for: server), "wk1_test-not-a-real-token")
         TokenStore.save(nil, for: server)
         XCTAssertNil(TokenStore.token(for: server))
+    }
+}
+
+final class AddressTests: XCTestCase {
+    func testAWikiIsAnAddressOrAnIrohServer() throws {
+        XCTAssertEqual(WikiAddress("http://127.0.0.1:8788"), .http(URL(string: "http://127.0.0.1:8788")!))
+        XCTAssertEqual(WikiAddress(" https://wiki.example/ \n")?.text, "https://wiki.example/")
+        // (an id is an ed25519 public key: not any 64 hexadecimal characters)
+        let id = SecretKey.generate().public().description
+        guard case .iroh(let server)? = WikiAddress(id) else { return XCTFail("an endpoint id is an Iroh server") }
+        XCTAssertEqual(server.id, id)
+        XCTAssertEqual(WikiAddress(id)?.text, id)
+        XCTAssertNil(WikiAddress("http://"))
+        XCTAssertNil(WikiAddress("ftp://wiki.example"))
+        XCTAssertNil(WikiAddress("not a wiki"))
     }
 }

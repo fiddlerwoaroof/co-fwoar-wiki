@@ -1,6 +1,7 @@
 // swift-tools-version: 5.10
 // The wiki's iOS app: a wiki's address and, if it needs one, a capability token (kept in
-// the Keychain); then its pages, drawn natively. An app package: Xcode opens it, and
+// the Keychain), or a server over Iroh, paired by scanning `wiki pair`'s code; then its
+// pages, drawn natively. An app package: Xcode opens it, and
 //   ../../swift.sh xcodebuild -scheme Wiki -destination 'generic/platform=iOS Simulator' build
 // builds it (from this directory).
 //
@@ -10,7 +11,7 @@ import AppleProductTypes
 
 let package = Package(
     name: "Wiki",
-    platforms: [.iOS("17.0")],
+    platforms: [.iOS("17.5")],
     products: [
         .iOSApplication(
             name: "Wiki",

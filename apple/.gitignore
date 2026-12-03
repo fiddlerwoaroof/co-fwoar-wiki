@@ -1,2 +1,5 @@
 .build/
 .swiftpm/
+# what xcodebuild leaves in an app package, and resolution (the manifests pin what they need)
+DerivedData/
+Package.resolved

@@ -14,7 +14,9 @@ Then (the author's instruction) phase 4 was begun: the port on iOS, with phone l
 iOS app; and finished (the author's instruction) with Markdown drawn natively and the wiki's own app,
 for the Mac and iOS. Then (the author's instruction) phase 5 was begun: the server's side of Iroh —
 HTTP over an in-JVM endpoint, the `endpoint` and `once` caveats, the device registry and
-pairing; the app's Iroh transport is next.** The plan covers a native iOS app for the wiki, and a
+pairing; and continued (the author's instruction) with the apps' side: MoldableIroh, the device's key
+in the Keychain, and pairing by scanning the code. Next: a run against the operator's own
+server.** The plan covers a native iOS app for the wiki, and a
 native macOS renderer, that draw [[moldable-ui]] documents with the platform's own controls
 instead of a web view. The app reaches the wiki's server over iroh, a peer-to-peer QUIC
 transport that dials a machine by its key. The renderers become a fifth library under `libs/`,
@@ -135,8 +137,9 @@ first prototype skip JavaScriptCore.
   prebuilt xcframework for iOS device, simulator and macOS **arm64 only**, so no Rust
   toolchain is needed. The iOS target links `-framework Network`. The sandboxed macOS app
   needs both network entitlements, client and server (iroh-swift-tutorial). A
-  `URLProtocol` subclass carries HTTP/1.1 over one Iroh bidirectional stream per request, so
-  the rest of the app sees plain `URLSession`. The `Transport` protocol also has a plain
+  carrier carries HTTP/1.1 over one Iroh bidirectional stream per request (built as an
+  `HTTPExchange` the HTTP transport is given, not a `URLProtocol`), so the rest of the app
+  sees the same transport. The `Transport` protocol also has a plain
   HTTPS implementation, for a LAN, Tailscale or the edge mirror, so the ports never depend on
   Iroh.
 - **On the host, in the JVM** (the author's instruction). `computer.iroh:iroh` on Maven Central is
@@ -350,11 +353,35 @@ the app.
     the pairing token and mints the device's token (`allow <ops>`, `endpoint <id>`) into the
     registry — the device is never sent it. A device is given `read,annotate` unless the
     operator says otherwise, and never `pair`.
-  - Not yet: the app's transport (IrohLib on the device, its key in the Keychain, scanning
-    the code), and a run against the operator's own server.
+  - Not yet: a run against the operator's own server.
   - The dumbpipe prototype needs no code: `wiki serve --anonymous none`, a token, and
     `dumbpipe listen-tcp --host localhost:8788`, which the operator starts.
 
+- **Iroh, the apps' side** (phase 5):
+  - MoldableKit's `HTTPTransport` sends through an `HTTPExchange`: `URLSessionExchange` by
+    default, or any carrier with a stream, using `HTTP1` (a request written as HTTP/1.1, its
+    path and query only, a header unable to end itself early; a response read back). It
+    gained `post`, with a token presented for that one request.
+  - **MoldableIroh**, a package of its own (`libs/moldable-native/swift-iroh`), so that
+    MoldableKit depends on nothing and only an app that wants Iroh brings in IrohLib (1.2.0,
+    the release of the server's Kotlin binding; a prebuilt framework of about 40 MB, which
+    needs macOS 14.5 and iOS 17.5 — MoldableKit's minimums were raised to match):
+    `IrohServer` (a ticket or a bare endpoint id), `PairingCode` (`wiki pair`'s QR code),
+    `DeviceKey` (32 bytes in the Keychain, this device only), `IrohExchange` (an actor: the
+    endpoint bound and the connection made when first needed, made again once if a request
+    fails; n0's relays and discovery, or `direct` for a ticket's own addresses), and
+    `IrohTransport.make`/`pair`. No token is kept on the device: the server chooses one by the
+    endpoint the connection proves.
+  - Tested against the JVM server: the live test (only when `MOLDABLE_IROH_TICKET` names a
+    server) was run once against `serve!` on loopback with an echo handler. An unpaired
+    device is refused with 403 and told why; on the open path, the server sees the device's
+    own endpoint id and the token it brought.
+  - The wiki's app: `WikiAddress` (an HTTP(S) address or an Iroh server),
+    `WikiReader.connect(_:)`, `deviceID()`, `pair(_:name:)`; a server's copy for offline
+    reading is kept under its id. On iOS: scan the code (VisionKit's barcode scanner, with
+    camera permission) or paste it; the device's id shown, for `wiki device add`; a server
+    opened by its id or ticket. On the Mac: `WIKI_SERVER` may name an Iroh server;
+    `wiki-app --id`, `wiki-app --pair 'CODE'`.
 - **The pane tree** (phase 1): `co.fwoar.moldable.ui/panes` and `GET /api/ui/<name>?format=panes`,
   described in [[moldable-ui]].
 - **`libs/moldable-native`**, the fifth library. So far it holds:
@@ -511,4 +538,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#52968595]] (this documentation came with the tool)
+- [[facts#885c740d]] (this documentation came with the tool)
