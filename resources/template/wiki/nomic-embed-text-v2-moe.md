@@ -53,4 +53,4 @@ search in the [[viewer]] over `search-index.json`.
 - source:nomic-embed-text-v2-moe-model-card.md (Hugging Face model card:
   architecture lines, the verbatim prefix instruction, Matryoshka/dimension notes,
   BEIR/MIRACL table, license)
-- [[facts#5f69ace3]] (this documentation came with the tool)
+- [[facts#736b05ca]] (this documentation came with the tool)

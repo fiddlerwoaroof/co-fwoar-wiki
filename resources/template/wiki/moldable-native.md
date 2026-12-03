@@ -403,6 +403,23 @@ the app.
     27: SwiftPM records the deployment target as the SDK linked against, and AppKit draws
     an app linked against an older one in the old design (an opaque sidebar, the old
     toolbar).
+  - **The Mac app as an app** (the author's instruction, the author's instruction): each package with a Mac app
+    makes it a bundle with \`swift.sh bundle\` (\`.build/app/Wiki.app\`, \`Moldable.app\`: the
+    release binary, its resource bundles in \`Contents/Resources\`, an \`Info.plist\`, an ad
+    hoc signature unless \`$SIGN_IDENTITY\` names one). Opened from the Finder it has no
+    environment, so the wiki's app has Settings (⌘,): the wiki it reads (an address, or a
+    server's Iroh ticket or id, kept in the user defaults as \`server\`, as the iOS app keeps
+    it), a server's token (the Keychain), and, over Iroh, this Mac's endpoint id and pairing
+    by the pasted code; the window reconnects when the wiki changes. \`WIKI_SERVER\` or an
+    argument still comes first.
+  - **Lint, format, language server** (the author's instruction): layout is swift-format's and the rest
+    swiftlint's, each library configured in its own \`.swift-format\` and \`.swiftlint.yml\`
+    (140 columns; short names allowed; a lossy \`String(decoding:as:)\` meant), run over both
+    with \`scripts/swift-lint.sh\` (\`--fix\` formats first). The development shell
+    (\`flake.nix\`) offers \`swiftlint\` (nixpkgs'), and Xcode's \`swift-format\` and
+    \`sourcekit-lsp\` through wrappers that clear the shell's SDK variables — under them
+    Xcode's tools are not found, which is why Claude Code's swift-lsp plugin had no server.
+    The language server answers from the repository's root, across the packages.
   - Not yet: the rail beside the article (the heading index follows the article, below
     it), and the page's buttons (refine, share, edit).
 - **Iroh, the apps' side** (phase 5):
@@ -586,4 +603,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#5f69ace3]] (this documentation came with the tool)
+- [[facts#736b05ca]] (this documentation came with the tool)

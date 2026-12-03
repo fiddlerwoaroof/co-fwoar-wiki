@@ -62,7 +62,10 @@ struct ServerForm: View {
                 } header: {
                     Text("Over Iroh")
                 } footer: {
-                    Text("Reaches the wiki's server wherever it is. The code pairs this device once; after that the server knows it by its key, kept in this device's Keychain, and no token is kept here.")
+                    Text(
+                        "Reaches the wiki's server wherever it is. The code pairs this device once; after that the server "
+                            + "knows it by its key, kept in this device's Keychain, and no token is kept here."
+                    )
                 }
                 Section {
                     if let id = WikiReader.deviceID() {
@@ -129,8 +132,9 @@ struct CodeScanner: UIViewControllerRepresentable {
     var found: (String) -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
-        let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
-                                                qualityLevel: .balanced, isHighlightingEnabled: true)
+        let scanner = DataScannerViewController(
+            recognizedDataTypes: [.barcode(symbologies: [.qr])],
+            qualityLevel: .balanced, isHighlightingEnabled: true)
         scanner.delegate = context.coordinator
         try? scanner.startScanning()
         return scanner
@@ -145,8 +149,10 @@ struct CodeScanner: UIViewControllerRepresentable {
         private var done = false
         init(found: @escaping (String) -> Void) { self.found = found }
 
-        func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem],
-                         allItems: [RecognizedItem]) {
+        func dataScanner(
+            _ scanner: DataScannerViewController, didAdd items: [RecognizedItem],
+            allItems: [RecognizedItem]
+        ) {
             for case .barcode(let code) in items {
                 if let text = code.payloadStringValue, !done {
                     done = true

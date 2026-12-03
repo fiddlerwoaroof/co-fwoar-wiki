@@ -342,7 +342,10 @@ under `ui/` or a graph attribute they query.
   All other code reads `wiki.env/get`, when asked — never in a top-level `def`.
 - Python (via `uv`) remains only for `scripts/doc_to_md.py` and `scripts/export_print.py`;
   don't add Python. JavaScript dependencies are managed with `pnpm`. Other dependencies come
-  from `flake.nix`, which is host-only: the deployed agent container has no nix.
+  from `flake.nix`, which is host-only: the deployed agent container has no nix. Swift is
+  built with Xcode's toolchain (each package's `swift.sh`); a Swift tool the shell offers
+  (`sourcekit-lsp`, `swift-format`, `swiftlint`) is a wrapper in `flake.nix` that runs it
+  with the shell's SDK variables cleared, never one called with the nix SDK in effect.
 - **Compiled bundles are committed and never edited by hand.** After any edit under
   `libs/wiki/src/wiki/graph/` run `scripts/build-cljs.sh` (`scripts/graph.cjs`); after any edit under
   `libs/wiki/src/wiki/ui/`, or to the portable code the browser shares (`libs/wiki/src/wiki/*.cljc`,
@@ -460,7 +463,9 @@ under `ui/` or a graph attribute they query.
   `MOLDABLE_IROH_TICKET`), the iOS app packages' builds (`swift.sh xcodebuild -scheme Wiki|Moldable
   -destination 'generic/platform=iOS Simulator' build` in `Apps/*.swiftpm`: the Mac's tests
   do not compile the iOS code), and the wiki's app's (`libs/wiki/apple/swift.sh test`; its fixtures are the example pages' pane
-  trees, `bin/wiki ui page --panes`, written again when the page's pane changes). A port draws
+  trees, `bin/wiki ui page --panes`, written again when the page's pane changes); and for any
+  Swift, `scripts/swift-lint.sh` at no findings (`--fix` formats first; each library's
+  `.swift-format` and `.swiftlint.yml` configure it). A port draws
   and asks; **what a gesture runs, what a command does and what an address shows are the
   core's (`co.fwoar.moldable-native.loop`), never logic written again in Swift.** A node of
   the wiki's Markdown is drawn natively by what `WikiKit` registers, never by the library. After changing the Worker or what

@@ -1,9 +1,10 @@
-import XCTest
+import IrohLib
 import SwiftUI
+import XCTest
+
 @testable import MoldableCore
 @testable import MoldableSwiftUI
 @testable import WikiKit
-import IrohLib
 
 /// A wiki server as recorded: the `page` UI's pane trees for the example pages the
 /// program ships (drawn on the JVM, `bin/wiki ui page --panes --state …`), and the
@@ -107,7 +108,8 @@ final class WikiTests: XCTestCase {
             let image = try XCTUnwrap(renderer.nsImage)
             XCTAssertGreaterThan(image.size.height, 200)
             if let dir = ProcessInfo.processInfo.environment["MOLDABLE_SNAPSHOTS"],
-               let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
+            {
                 try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
             }
         }

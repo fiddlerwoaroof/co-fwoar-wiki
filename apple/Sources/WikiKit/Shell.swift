@@ -1,6 +1,6 @@
-import SwiftUI
 import MoldableCore
 import MoldableSwiftUI
+import SwiftUI
 
 // The wiki's shell drawn natively (ui/shell.edn): the wordmark, the search, the
 // catalog's drawers. Its other parts are the browser's — the catalog's toggle (the
@@ -14,11 +14,14 @@ func registerShell(_ m: FrameManager) {
     // in the sidebar: a section for each drawer, a row for each page
     m.registerSidebar("catalog-drawers") { p in
         (p["drawers"]?.array ?? []).map { drawer in
-            SidebarSection(title: drawer["label"]?.string ?? "", items: (drawer["pages"]?.array ?? []).compactMap { page in
-                guard let href = page["href"]?.string else { return nil }
-                return SidebarItem(title: inlineMarkdown(page["title"]?.string ?? page["ref"]?.string ?? ""),
-                                   address: href, key: page["ref"]?.string)
-            })
+            SidebarSection(
+                title: drawer["label"]?.string ?? "",
+                items: (drawer["pages"]?.array ?? []).compactMap { page in
+                    guard let href = page["href"]?.string else { return nil }
+                    return SidebarItem(
+                        title: inlineMarkdown(page["title"]?.string ?? page["ref"]?.string ?? ""),
+                        address: href, key: page["ref"]?.string)
+                })
         }
     }
     m.register("catalog-toggle") { _, _ in AnyView(EmptyView()) }
@@ -34,7 +37,9 @@ struct UIGallery: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("UIs").font(.largeTitle.bold())
             ForEach(ctx.session.uis.filter { $0.name != "shell" }) { ui in
-                Button { Task { _ = await ctx.session.follow("/ui/" + ui.name) } } label: {
+                Button {
+                    Task { _ = await ctx.session.follow("/ui/" + ui.name) }
+                } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(ui.title).font(.headline)
                         if !ui.doc.isEmpty { Text(ui.doc).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
@@ -55,7 +60,9 @@ struct Wordmark: View {
     let ctx: PaneContext
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Button { Task { _ = await ctx.session.follow(pane["href"]?.string ?? "/") } } label: {
+            Button {
+                Task { _ = await ctx.session.follow(pane["href"]?.string ?? "/") }
+            } label: {
                 Text(pane["title"]?.string ?? "wiki").font(.title2.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -129,8 +136,11 @@ struct CatalogDrawers: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array((pane["drawers"]?.array ?? []).enumerated()), id: \.offset) { _, drawer in
                 let label = drawer["label"]?.string ?? ""
-                DisclosureGroup(isExpanded: Binding(get: { !closed.contains(label) },
-                                                    set: { open in if open { closed.remove(label) } else { closed.insert(label) } })) {
+                DisclosureGroup(
+                    isExpanded: Binding(
+                        get: { !closed.contains(label) },
+                        set: { open in if open { closed.remove(label) } else { closed.insert(label) } })
+                ) {
                     // (not lazy: a lazy stack in a scroll view that is not lays its rows
                     // out apart from where they are hit)
                     VStack(alignment: .leading, spacing: 1) {

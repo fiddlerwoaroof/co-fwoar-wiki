@@ -1,12 +1,13 @@
-import SwiftUI
+import MoldableCore
+import MoldableSwiftUI
 import Security
+import SwiftUI
+
 #if os(macOS)
 import AppKit
 #else
 import UIKit
 #endif
-import MoldableCore
-import MoldableSwiftUI
 
 /// A reader of one wiki: a MoldableKit session over the wiki's server with what the
 /// wiki adds. A page is the `page` UI in the state {page: ref}; a link is followed
@@ -48,7 +49,8 @@ public final class WikiReader {
         // /graph: the browser's explorer (a script draws it), opened there
         session.handle("show-graph") { s, _ in
             guard let http = s.transport as? HTTPTransport, http.base.host != "iroh",
-                  let url = URL(string: "graph", relativeTo: http.base.appendingPathComponent("/")) else {
+                let url = URL(string: "graph", relativeTo: http.base.appendingPathComponent("/"))
+            else {
                 s.say("the graph explorer is the browser's: open /graph on the wiki's own address")
                 return true
             }
@@ -146,21 +148,27 @@ public struct WikiBrowser: View {
                 NavigationStack { MoldableView(session: reader.session, manager: reader.manager) }
             }
         }
-                .navigationTitle(reader.page ?? reader.session.tree?.title ?? "Wiki")
-                .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        Button { Task { await reader.back() } } label: { Label("Back", systemImage: "chevron.backward") }
-                            .disabled(reader.history.isEmpty)
-                    }
-                    ToolbarItem {
-                        Menu {
-                            Button("Index") { Task { await reader.open("index", from: reader.session) } }
-                            ForEach(reader.session.uis.filter { $0.name != "page" && $0.name != "shell" }) { ui in
-                                Button(ui.title) { Task { await reader.session.show(ui.name) } }
-                            }
-                        } label: { Label("Go to", systemImage: "list.bullet") }
-                    }
+        .navigationTitle(reader.page ?? reader.session.tree?.title ?? "Wiki")
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    Task { await reader.back() }
+                } label: {
+                    Label("Back", systemImage: "chevron.backward")
                 }
+                .disabled(reader.history.isEmpty)
+            }
+            ToolbarItem {
+                Menu {
+                    Button("Index") { Task { await reader.open("index", from: reader.session) } }
+                    ForEach(reader.session.uis.filter { $0.name != "page" && $0.name != "shell" }) { ui in
+                        Button(ui.title) { Task { await reader.session.show(ui.name) } }
+                    }
+                } label: {
+                    Label("Go to", systemImage: "list.bullet")
+                }
+            }
+        }
         .task {
             guard !started else { return }
             started = true
@@ -172,9 +180,11 @@ public struct WikiBrowser: View {
 /// A server's capability token, kept in the Keychain (never in defaults or a file).
 public enum TokenStore {
     static func query(_ server: URL) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "wiki-token",
-         kSecAttrAccount as String: server.absoluteString]
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "wiki-token",
+            kSecAttrAccount as String: server.absoluteString,
+        ]
     }
 
     public static func token(for server: URL) -> String? {
