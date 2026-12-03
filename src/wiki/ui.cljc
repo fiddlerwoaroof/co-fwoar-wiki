@@ -11,9 +11,10 @@
   (:require #?(:clj [clojure.data.json :as json])
             [clojure.string :as str]
             [co.fwoar.moldable.ui :as m :refer [attr-json behaviour-mark command-attr esc live-name register! rows-of value-mark value? view-props]]
-            [clojure.walk :as walk]
             [co.fwoar.markdown :as engine]
+            [co.fwoar.moldable.graph :as g]
             [co.fwoar.moldable.markdown-data :as markdown-data]
+            [co.fwoar.moldable.markdown-presentations :as markdown-presentations]
             [datascript.core :as d]
             [wiki.markdown.wiki :as markdown]
             [wiki.standoff :as standoff]
@@ -103,13 +104,34 @@
                  (str "<div class=\"source-page mono\">page " n "</div>\n                 "
                       "<pre class=\"source-text\">" (esc (trim (str/join "\n" (cons "" body)))) "</pre>")))))))
 
+(defn- page-presentation
+  "What a link to a page presents, in a drawing over `db`: the page itself, as any
+  presentation of an entity (its type, its computed types, its id), so what can be
+  done with the page — open, inspect, describe — can be done from the link; nil
+  where the graph has no such page."
+  [db lattice target]
+  (let [base (first (str/split (str target) #"#" 2))
+        eid  (d/entid db [:node/ref base])]
+    (when (and eid (:node/exists (d/entity db eid)))
+      (let [also (g/extra-types db @lattice eid)]
+        ;; "href": where the link goes (a section of the page), for a port to follow
+        (cond-> {"type" (g/primary-type db eid) "object" base "eid" eid
+                 "title" (views/label target) "href" (views/href target)}
+          (seq also) (assoc "also" (vec also)))))))
+
 (defn- markdown-opts
   "How Markdown is drawn in a UI over a graph: a query block as its result (the
   page `ref` its input), a wikilink as the viewer's link, marked missing where
-  the graph has no such page."
+  the graph has no such page; each part of the document a presentation
+  (co.fwoar.moldable.markdown-presentations), a wikilink of the page it names."
   [snapshot ref]
-  (let [db (:db snapshot)]
+  (let [db      (:db snapshot)
+        lattice (delay (g/type-lattice db))
+        present (fn [_ [tag attrs]]
+                  (when (= :wikilink tag) (page-presentation db lattice (:ref attrs))))]
     {:query-block (fn [info query] (views/block snapshot query info ref))
+     :present present
+     :attributes (markdown-presentations/attributes present)
      :wikilink (fn [target label]
                  (let [base   (first (str/split target #"#" 2))
                        eid    (d/entid db [:node/ref base])
@@ -123,26 +145,26 @@
   what only the wiki can say resolved as the HTML drawing resolves it: a wikilink
   with its address, its label and whether the graph has the page; a query block as
   its result, drawn (an island in the document); a heading with the id the HTML
-  gives it, so the heading index can scroll to it."
+  gives it, so the heading index can scroll to it; each part with what it presents,
+  as the HTML's are."
   [tree opts]
   (let [{:keys [languages]} (second tree)
         draw-opts (assoc opts :languages (set languages))
-        ids       (volatile! (map :id (markdown/headings tree)))
-        tree      (walk/prewalk (fn [x]
-                                  (if (and (vector? x) (= :h (first x)) (map? (second x)))
-                                    (let [id (first @ids)] (vswap! ids rest) (assoc-in x [1 :id] id))
-                                    x))
-                                tree)]
+        tree      (markdown/with-heading-ids tree)
+        present   (markdown-presentations/presentation-of (:present opts))]
     (markdown-data/data
      tree
-     {:node (fn [[tag attrs :as node]]
+     {:presentation (fn [node] (present draw-opts node))
+      :node (fn [[tag attrs :as node]]
               (case tag
                 :wikilink (let [{:keys [ref label]} attrs
-                                html ((:wikilink opts) ref label)]
-                            ["wikilink" {"ref" ref
-                                         "label" (if (seq label) label (views/label ref))
-                                         "href" (views/href ref)
-                                         "missing" (str/includes? html "class=\"wl missing\"")}])
+                                html ((:wikilink opts) ref label)
+                                p    (present draw-opts node)]
+                            ["wikilink" (cond-> {"ref" ref
+                                                 "label" (if (seq label) label (views/label ref))
+                                                 "href" (views/href ref)
+                                                 "missing" (str/includes? html "class=\"wl missing\"")}
+                                          p (assoc "presentation" (into (sorted-map) p)))])
                 :pre      (let [html (engine/draw draw-opts node)]
                             (when-not (str/starts-with? html "<pre")
                               ["island" {"html" html}]))

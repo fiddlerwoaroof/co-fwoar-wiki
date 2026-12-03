@@ -316,6 +316,9 @@
     (.scrollTo js/window #js {:top 0})
     (swap! rt merge {:name ui-name :table (get ui "table") :state (get ui "state" {"page" ref})
                      :context "command" :accepting nil :tested {} :draw nil :source nil})
+    ;; the page's parts are presentations (its links, its headings): the one command
+    ;; loop hears the article (once: it stays), as it hears a UI's root
+    (client/hear! art)
     (js/updateEditButton)
     (js/updateRefineButton)
     (js/updateShareButton)

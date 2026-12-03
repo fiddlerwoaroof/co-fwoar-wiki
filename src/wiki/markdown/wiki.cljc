@@ -20,6 +20,7 @@
   then typesets in place (wiki.ui.math): the page reads right before any script
   runs, and better after."
   (:require [clojure.string :as str]
+            [clojure.walk :as walk]
             [co.fwoar.markdown :as md]
             [co.fwoar.markdown.gfm :as gfm]
             [co.fwoar.peg :as peg]))
@@ -351,20 +352,28 @@
 
 (defn parse "Markdown text -> its tree, in the wiki's dialect." [text] (md/parse text dialect))
 
+(defn with-heading-ids
+  "A tree with each heading's id, as `headings` lists it, in its attributes (:id):
+  what the HTML gives the heading, what an address points at, and the object the
+  heading presents."
+  [tree]
+  (let [ids  (volatile! (map :id (headings tree)))
+        give (fn [x]
+               (if (and (vector? x) (= :h (first x)) (map? (second x)))
+                 (let [id (first @ids)] (vswap! ids rest) (assoc-in x [1 :id] id))
+                 x))]
+    (into [(first tree) (second tree)] (map #(walk/prewalk give %)) (drop 2 tree))))
+
 (defn html
   "A tree as HTML. opts: :wikilink (fn [ref label] -> HTML), :math (fn [tex
-  display?] -> HTML), over `html-opts`."
+  display?] -> HTML), :attributes (co.fwoar.markdown/html's), over `html-opts`."
   ([tree] (html tree nil))
   ([tree opts]
-   ;; headings are drawn in the order `headings` lists them: each takes the next id
-   (let [ids (volatile! (map :id (headings tree)))]
-     (md/html tree (merge {;; a Markdown link leaves the wiki: it is marked so and opens beside it
-                           ;; (as the viewer has always drawn one; a title is not kept)
-                           :link (fn [{:keys [href]} inner]
-                                   (str "<a class=\"ext\" href=\"" (md/esc href) "\" target=\"_blank\" rel=\"noopener\">"
-                                        inner "</a>"))
-                           :heading-id (fn [node]
-                                         (let [id (first @ids)]
-                                           (vswap! ids rest)
-                                           (or id (slug (md/text-of node)))))}
-                          opts)))))
+   (md/html (with-heading-ids tree)
+            (merge {;; a Markdown link leaves the wiki: it is marked so and opens beside it
+                    ;; (as the viewer has always drawn one; a title is not kept)
+                    :link (fn [{:keys [href]} inner]
+                            (str "<a class=\"ext\" href=\"" (md/esc href) "\" target=\"_blank\" rel=\"noopener\">"
+                                 inner "</a>"))
+                    :heading-id (fn [[_ attrs :as node]] (or (:id attrs) (slug (md/text-of node))))}
+                   opts))))

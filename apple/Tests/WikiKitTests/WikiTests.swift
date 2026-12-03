@@ -113,6 +113,26 @@ final class WikiTests: XCTestCase {
         XCTAssertTrue(reader.manager.draws("ui-gallery"))
     }
 
+    /// A wiki link presents the page it names: a tap on it is the select gesture on the
+    /// page, whose translator opens it — where the link goes.
+    func testAWikiLinkIsThePageItNames() async throws {
+        let (reader, wiki) = try reader()
+        await reader.start(at: "/example-concept")
+        var links: [JSON] = []
+        func walk(_ x: JSON) {
+            if x.markdownTag == "wikilink", let p = x.markdownAttrs["presentation"] { links.append(p) }
+            x.array?.forEach(walk)
+        }
+        walk(try XCTUnwrap(markdown(reader.session.tree?.root)?["doc"]))
+        let work = try XCTUnwrap(links.first { $0["object"] == "example-work" })
+        XCTAssertNotNil(work["eid"], "the page itself, as the graph has it")
+        XCTAssertEqual(reader.session.hit("select", on: work)?["command"], ["open", "object"])
+        XCTAssertFalse(reader.session.menu(for: work).isEmpty, "and what else can be done with a page")
+        // (the recording has no such page to show: it is asked for, by its address)
+        await reader.session.gesture("select", on: work)
+        XCTAssertEqual(wiki.asked.last, "page:example-work")
+    }
+
     func testALaterPageIsNotOverwrittenByAnEarliersSlowAnswer() async throws {
         let (reader, wiki) = try reader()
         await reader.start(at: "/example-concept")

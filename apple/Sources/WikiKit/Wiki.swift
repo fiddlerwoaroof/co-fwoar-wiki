@@ -81,10 +81,12 @@ public final class WikiReader {
     public static func manager() -> FrameManager {
         let m = FrameManager.standard()
         // a wiki link: its label, the viewer's address; a page the graph does not have, marked
-        m.markdown.inline("wikilink") { node, _ in
+        // a page the graph has is presented: a tap is the select gesture on the page (open
+        // it, or answer an argument that wants one)
+        m.markdown.inline("wikilink") { node, ctx in
             let a = node.markdownAttrs
             var s = AttributedString(a["label"]?.string ?? a["ref"]?.string ?? "")
-            if let href = a["href"]?.string, let url = URL(string: href) { s.link = url }
+            if let url = ctx.link(a["presentation"], otherwise: a["href"]?.string) { s.link = url }
             if a["missing"]?.bool == true {
                 s.foregroundColor = .orange
                 s.underlineStyle = Text.LineStyle(pattern: .dot)

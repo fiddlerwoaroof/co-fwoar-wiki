@@ -201,6 +201,10 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
   files are not backlink sources; links inside code spans don't count, and targets are the
   canonical refs (`wp:Integer`, not `wp:integer`), so a federated page finds every page
   citing it however the link was spelled the author's instruction. This is what let boot stop prefetching the whole corpus (see *Performance*).
+- A page's parts are presentations (the author's instruction; [[moldable-ui]]): its wiki links
+  are the pages they name, its headings, code blocks, tables and links out are objects of
+  their own types. The command loop's listener is on `#article`, so hovering, clicking and
+  the menu act on them by their translators, as in any UI.
 - On a direct / clean-URL hit the server renders a wiki page's markdown into `#article`
   server-side — **SSR-lite** (`bin/wiki render-page`, `wiki.render`, with wikilink
   resolution) — so crawlers, `curl`, and no-JS readers get real prose; the client then
@@ -668,4 +672,4 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
-- [[facts#d5a26f64]] (this documentation came with the tool)
+- [[facts#200cc3cc]] (this documentation came with the tool)

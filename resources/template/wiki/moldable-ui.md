@@ -504,6 +504,49 @@ command tables brought by composite components. The rest of this section is the 
   (`:inputs [[:state :selected]]`), and the loop is CLIM's command loop: read a command,
   run its effects, redraw the components whose sources depend on what changed.
 
+### A document's parts are presentations
+
+Markdown is drawn as presentations, after js-clim's clim-markdown (the author's instruction): each part a
+reader can act on is an object of a type, and what a gesture on it does is a translator's
+to say, in the command table. Every port draws the same presentations and runs the same
+translators: the browser from the HTML, a native port from the tree as data
+([[moldable-native]]).
+
+| part | type | object | translators (the global table's) |
+|---|---|---|---|
+| a heading | `heading` | its id | select: `scroll-to` |
+| a code block | `code-block` | its code | menu: `copy-text` |
+| a table | `markdown-table` | its header's text | — |
+| a link out | `link` | its address | select: `open-link`; menu: `copy-text` |
+| a wiki link (the wiki's) | the page's own type | the page | the page's: open, describe, inspect, explore |
+
+- The four types are the framework's own (`co.fwoar.moldable.markdown-presentations/types`),
+  under `value`. They are in the global table's `:types`, beneath the graph's types and a
+  document's `:ui/types`, so a document can declare a translator from them. A code block
+  in a language the dialect draws as something else (a query, drawn as its result) is not
+  a code block.
+- **The engine stays ignorant of presentations.** `co.fwoar.markdown/html` takes
+  `:attributes` (fn [opts node] -> `[[name value] …]`). That adds attributes to the
+  element a node is drawn as (its outermost), wherever the node is, in a tight list's item
+  too. The framework's `attributes` makes them a presentation's `data-pt`, `data-pobj`,
+  `data-pvalue`, `data-eid` and `data-pisa`. The tree as data carries the same, as a
+  node's `"presentation"` (`markdown-data/data`'s `:presentation`).
+- **An application resolves its own first** (`presentation-of`). The wiki presents a link to
+  a page the graph has as the page itself: its type, its computed types, its id, and
+  `href`, so the link goes to the section it names. A page the graph lacks presents nothing.
+- A heading's id is put on its node once (`wiki.markdown.wiki/with-heading-ids`; the
+  framework's `markdown-page` likewise). The HTML's id, the address's fragment and the
+  heading's object are then the same value. This also fixed two headings that read alike
+  being given the same id by the framework's drawing.
+- The effects the new commands need are `[:copy text]` and `[:open-url url]`. `:navigate`
+  on a link that presents the object goes where the link goes.
+- **The page view runs the command loop.** The viewer's page adopts its UI's command table,
+  and now also puts the one listener on `#article` (`co.fwoar.moldable.client/hear!`: once,
+  since the article stays while pages change). Before, a page's presentations were inert:
+  a link was an anchor and nothing else. Now hovering says what a click would do, a right
+  click (or a long press) raises the menu, and pointing at a page in the text answers a
+  command that wants one.
+
 ### Translators as the event model
 
 There are no event handlers on components at all (the author's instruction). The whole event model is the
@@ -1878,4 +1921,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#d5a26f64]] (this documentation came with the tool)
+- [[facts#200cc3cc]] (this documentation came with the tool)
