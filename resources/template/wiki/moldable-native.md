@@ -6,7 +6,9 @@ and served (see [[moldable-ui]]). Then (the author's instruction) `libs/moldable
 the core compiled for a JavaScript engine and the conformance tests: the core's pane trees
 equal the server's for the framework's documents, and the browser's equal the server's for
 all of this knowledge base's. Then (the author's instruction) the framework's region, input, menu,
-inspector and columns were given native panes; phase 2, the SwiftUI port, is next.** The plan covers a native iOS app for the wiki, and a
+inspector and columns were given native panes. Then (the author's instruction) phase 2 was built: the
+`MoldableKit` Swift package, with the SwiftUI port drawing the framework's UIs on the Mac
+over HTTP; the AppKit port and iOS are next.** The plan covers a native iOS app for the wiki, and a
 native macOS renderer, that draw [[moldable-ui]] documents with the platform's own controls
 instead of a web view. The app reaches the wiki's server over iroh, a peer-to-peer QUIC
 transport that dials a machine by its key. The renderers become a fifth library under `libs/`,
@@ -323,6 +325,40 @@ the app.
   - its own `deps.edn`, naming the framework by its published commit, with `:dev` using
     `../moldable`; a README; a place in `scripts/publish-libs.sh` (after the wiki, since
     its repository is not made yet).
+- **The command loop**, `co.fwoar.moldable-native.loop` (portable, in the core as
+  `gesture`, `menu` and `run`): what a gesture on a presentation runs, by the framework's
+  interaction model (`co.fwoar.moldable.interact`); the menu it raises; and what running a
+  command does — its state effects applied, every other effect handed to the host, a
+  missing argument reported for the host to ask for. A port therefore writes none of this
+  again.
+- **`MoldableKit`** (phase 2, `libs/moldable-native/swift/`), built and tested with Xcode's
+  toolchain through `swift.sh`:
+  - `MoldableCore`: the JSON model and pane tree, `Core` (the core script in
+    JavaScriptCore), `HTTPTransport` (`GET /api/ui`, `GET /api/ui/<name>?format=panes`, a
+    Bearer token when given), `LocalTransport` (trees made by the core on the device), and
+    `Session`, the one loop: a gesture asks the core what it runs, a command's new state is
+    applied and the tree fetched again, `show-ui` and `inspect` are done, and any other
+    effect, or an argument to ask for, is said in the window rather than done (sheets and
+    pointing come later).
+  - `MoldableSwiftUI`: the frame manager and concrete panes for every pane the framework
+    draws natively — stack, region, row (by its ratio, one under another where its box is
+    too narrow), section, heading, text, table, list, stat, choose (a `Picker`), value,
+    button, input, inspector (a segmented control over its views' panes) and columns —
+    with every view in one panel anatomy (`ViewFigure`: its source and slots, a body that
+    says when it waits or fails, the query line). A presentation is a button: a tap is
+    `select`, its context menu (a right click, a long press) is the core's menu. An island
+    is shown as text read from its HTML.
+  - `moldable-app`: the generic Mac app, a server's UIs in a sidebar.
+  - Tests: the core in JavaScriptCore makes the server's trees for every fixture document
+    (the fixtures are the conformance test's, written by
+    `co.fwoar.moldable-native.fixtures`, which fails when they are stale); a tap through a
+    session runs the document's translator and the tree follows; a document is drawn to an
+    image; and, given `MOLDABLE_SERVER`, every UI a server lists is drawn and a tap in
+    Browse runs over HTTP. Against the framework's own application all 8 of its UIs were
+    drawn (33 native panes, 6 islands).
+  - Found on the way: an image renderer draws nothing inside a scroll view and leaves
+    AppKit-backed controls as placeholders, so snapshots draw the content alone; a
+    `GroupBox` drew only its title there, so a section is a panel like the views.
 - **The wiki's own documents** use the wiki's components, which the core does not have, so
   their conformance is checked in the browser: `wiki.ui.local/panes` (`uiLocalPanes`) makes
   each document's pane tree, and `test/ui/run.sh` requires it to equal the server's for
@@ -343,4 +379,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#ae3728fa]] (this documentation came with the tool)
+- [[facts#f406fc5a]] (this documentation came with the tool)

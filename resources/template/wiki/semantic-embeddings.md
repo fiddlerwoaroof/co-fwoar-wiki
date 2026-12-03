@@ -177,4 +177,4 @@ fresh embedding of the same text.
 
 - source:nomic-embed-text-v2-moe-model-card.md (prefixes, 512-token limit, 768
   dims, mean pooling + L2 normalization)
-- [[facts#ae3728fa]] (this documentation came with the tool)
+- [[facts#f406fc5a]] (this documentation came with the tool)

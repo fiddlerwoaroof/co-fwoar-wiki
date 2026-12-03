@@ -449,8 +449,12 @@ under `ui/` or a graph attribute they query.
 - **Before committing changes under `src/`, `libs/` or `plugins/`**: `nix develop -c clj-kondo --lint
   libs test dev build.clj plugins` at zero errors and warnings, and `clojure -M:test:run-tests`. After changing
   the UIs' code or example documents: `test/ui/run.sh`. After changing the framework's
-  portable code or `libs/moldable-native`: its conformance test (the pane tree the core
-  makes must equal the server's; its README says how to run it). After changing the Worker or what
+  portable code or `libs/moldable-native`: its conformance and loop tests (the pane tree
+  the core makes must equal the server's; its README says how to run them), its fixtures
+  written again if their test says so, and the Swift package's tests
+  (`libs/moldable-native/swift/swift.sh test`, Xcode's toolchain, host-only). A port draws
+  and asks; **what a gesture runs and what a command does is the core's
+  (`co.fwoar.moldable-native.loop`), never logic written again in Swift.** After changing the Worker or what
   it shares with the server: `scripts/build-edge.sh --test`.
 
 ## Commands at a glance
