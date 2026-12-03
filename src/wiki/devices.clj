@@ -147,17 +147,28 @@
 
 (defn- flag [args f] (second (drop-while #(not= f %) args)))
 
+(defn pairing-code
+  "What `wiki pair` shows: the server's ticket and a pairing token, as the JSON text
+  a device reads (MoldableIroh's PairingCode)."
+  [ticket opts]
+  (json/write-str {"ticket" ticket "pair" (pairing-token opts)}))
+
 (defn pair-command
-  "wiki pair [--allow OPS] [--expires WHEN]: a QR code, on the operator's own screen,
-  for a device to pair with this server."
+  "wiki pair [--allow OPS] [--expires WHEN] [--text]: a QR code, on the operator's own
+  screen, for a device to pair with this server; with --text, the code's text as well,
+  to paste where there is no camera (the Mac app's --pair, the iOS app's paste field)."
   [args]
   (let [ops     (some-> (flag args "--allow") (str/split #","))
         expires (some-> (flag args "--expires") cap/expiry)
         id      (server-id)
         ticket  ((iroh 'id-ticket) id)
-        payload (json/write-str {"ticket" ticket "pair" (pairing-token {:ops ops :expires expires})})]
+        payload (pairing-code ticket {:ops ops :expires expires})]
     (run! println (qr-lines payload))
     (println)
+    (when (some #{"--text"} args)
+      (println "The code as text (it pairs a device just as the QR code does):")
+      (println payload)
+      (println))
     (println "Scan this with the wiki's app to pair it with this server (endpoint" (subs id 0 10) "…).")
     (println "It pairs one device, once, within" (if expires (str "until " expires) "ten minutes")
              "— and only while `wiki serve --iroh` is running. Keep it off screens others can see.")

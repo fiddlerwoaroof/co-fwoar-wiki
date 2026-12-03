@@ -43,7 +43,7 @@ device (MoldableIroh, `libs/moldable-native/swift-iroh`). The operator runs
 
 - **iOS:** "Scan the code from `wiki pair`" (or paste its text). The device pairs once, by
   its key (kept in the Keychain, this device only), and opens the wiki.
-- **Mac:** `./swift.sh run wiki-app --pair 'CODE'`, then
+- **Mac:** `./swift.sh run wiki-app --pair 'CODE'` (the code's text: `wiki pair --text`), then
   `WIKI_SERVER=<the server's ticket or id> ./swift.sh run wiki-app`.
 - **Without a code:** the app shows this device's id (`wiki-app --id`); the operator runs
   `wiki device add <id>`; the app opens the server by its id.

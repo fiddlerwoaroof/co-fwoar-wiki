@@ -350,9 +350,11 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
   discovery; capabilities must be on. A paired device's requests carry its own token; an
   endpoint not paired reaches only `/api/pair`. Only the operator starts it, as any tunnel —
   and its port mapper asks the local router for a mapping.
-- `bin/wiki pair [--allow OPS] [--expires WHEN]` — a QR code, drawn in the terminal on the
-  operator's own screen, holding the server's ticket and a pairing token (`allow pair`,
-  `once`, ten minutes by default): it pairs one device, while `serve --iroh` runs.
+- `bin/wiki pair [--allow OPS] [--expires WHEN] [--text]` — a QR code, drawn in the terminal on
+  the operator's own screen, holding the server's ticket and a pairing token (`allow pair`,
+  `once`, ten minutes by default): it pairs one device, while `serve --iroh` runs. `--text`
+  prints the code's text as well, to paste where there is no camera (`wiki-app --pair`, the
+  iOS app's paste field); it is as much a credential as the QR code.
 - `bin/wiki device list | add ENDPOINT-ID [--allow OPS] [--name NAME] | remove ENDPOINT-ID` —
   the paired devices (`.wiki-devices`, a secret: never commit or print it). `add` pairs a
   device by the id it shows, without a code; `remove` revokes its token. A device is given
@@ -481,4 +483,4 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 ## Sources
 
-- [[facts#885c740d]] (this documentation came with the tool)
+- [[facts#331adc80]] (this documentation came with the tool)
