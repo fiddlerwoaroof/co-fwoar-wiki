@@ -1,0 +1,20 @@
+;; A review item in brief: the question, what it concerns, where it stands.
+;; Useful on its own (a tab of the inspector) and as the head of review-card.
+{:doc      "a review item in brief: the question put to the operator, what it concerns, where it stands"
+ :presents :review
+ :title    "Question"
+ :order    20
+ :props    {:object {:type :object :required true :doc "the review item"}}
+ :example  {:object "review:40e2afa3"}
+ :sources  {:question {:query [:find ?q :in $ ?r :where [?r :review/question ?q]] :inputs [[:prop :object]]}
+            :status   {:query [:find ?s . :in $ ?r :where [?r :review/status ?s]] :inputs [[:prop :object]]}
+            :kind     {:query [:find ?k . :in $ ?r :where [?r :review/kind ?k]] :inputs [[:prop :object]]}
+            :raised   {:query [:find ?d . :in $ ?r :where [?r :review/raised ?d]] :inputs [[:prop :object]]}
+            :about    {:query [:find ?p :in $ ?r :where [?r :review/about ?p]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row
+             [:stat {:source :status :label "status"}]
+             [:stat {:source :kind :label "kind"}]
+             [:stat {:source :raised :label "raised"}]]
+            [:list {:source :question :title "The question"}]
+            [:list {:source :about :title "About"}]]}

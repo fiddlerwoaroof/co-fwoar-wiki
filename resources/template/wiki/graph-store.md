@@ -1,0 +1,494 @@
+# Graph Store
+
+The wiki keeps a **datascript graph store** for metadata: an in-memory, immutable triple
+store with Datalog queries ([datascript](https://github.com/tonsky/datascript)). The store
+is written in Clojure/ClojureScript (`libs/wiki/src/wiki/graph/`): it runs on the JVM, and is also
+compiled to one committed JavaScript file for node (see *Implementation*
+below). It sits beside the BM25 index and
+the [[semantic-embeddings]] layer. Search answers *what text is about X*; the graph answers
+structured questions such as *which works did Aquinas write*, *which concepts fall under
+virtue*, *which pages cite this source*, and *what was ingested on a given day*
+(the author's instruction).
+
+## Two layers, one schema
+
+Facts reach the store in two ways, split by whether working them out takes judgment
+(the author's instruction):
+
+- **The deterministic pipeline** (`bin/wiki build-graph`) extracts everything a program
+  can work out from the corpus: every addressable node (wiki pages, `wp:`/federated pages,
+  `source:` and `raw:` files at any depth, their names normalized to NFC as git stores them, so a
+  macOS working tree's decomposed name does not mint a second node the author's instruction, `ann:`,
+  `facts#<id>`), titles (the same ones the
+  search index gives: a `raw:`/`source:` file's path, an annotation's note or highlighted
+  text) the author's instruction, `[[links]]` in page bodies
+  (`:node/links-to`), the citations in each page's `## Sources` section (`:node/cites`), the
+  [[index]] category, summary and touched date, word counts and headings, git
+  created/modified dates, annotation anchors and quotes, [[log]] entries and the pages they
+  mention, facts.md entries, federated-wiki sidecars, which `sources/` extraction came
+  from which `raw/` file, each document's embedding record (`:embed/hash`,
+  `:embed/chunks`, `:embed/tokens` from `embeddings/manifest.json`, plus `:embed/stale`
+  when its current text no longer hashes to what was embedded), and page summaries
+  (`:summary/*`) the author's instruction. It writes **`graph/transactions.json`**: a JSON array of
+  datascript transactions, one per extractor. Each ends in a tx-metadata entity
+  (`:tx/source "pipeline"`, `:tx/label "wiki links & citations"` and so on), so
+  provenance is itself queryable. The viewer's `backlinks.json` is a named query over
+  `:node/links-to` and `:node/cites` (`wiki.graph.derived`), not a file the author's instruction.
+  The graph is also the source of document metadata the author's instruction: the pipeline marks every
+  document search covers `:node/indexed` (from `wiki.index/corpus`, the one corpus rule) and
+  records each annotation's stand-off anchors as their own entities (`:anchor/id`
+  `"<ann>#<n>"`, `:anchor/of`, `:anchor/seq`, `:anchor/page`, `:anchor/quote`,
+  `:anchor/occurrence`). `catalog.json` is a query over those, and `build-index` now runs
+  the graph first and takes each document's search-index record from the same query —
+  verified byte-identical to the index built the old way. Graph queries on the server may
+  call `wiki/search` (BM25 as a clause; see [[clojure-backend]]).
+- **The LLM layer** (`graph/llm/*.json`) records only what takes judgment: what a page is
+  *about* (`:entity/type` person / work / concept / doctrine / topic / …), roles and
+  aliases, life dates and composition years, authorship (`:work/author`), and typed
+  relations between subjects (`:rel/broader`, `:rel/part-of`, `:rel/about`,
+  `:rel/influenced-by`, `:rel/responds-to`, `:rel/critiques`, `:rel/defends`,
+  `:rel/opposes`, `:rel/member-of`, `:rel/student-of`). Each ingest adds **one
+  transaction file** of datascript tx-data. The existing wiki was described in a single
+  base-layer transaction, `graph/llm/0000-base-layer.json`, which covers all 282 pages as
+  of 2026-11-14. Its tx-metadata cites the operator's prompt and lists every page it was
+  read from (`:tx/basis`).
+
+Both layers share **`graph/schema.json`**. Every attribute there carries a `:graph/layer`
+(`pipeline` / `llm` / `meta`), a `:graph/doc`, and, for refs, a `:graph/label` and
+`:graph/inverse` that the viewer uses to name relations in both directions. A new
+relation is added to the schema and nowhere else.
+
+**Snapshot.** `bin/wiki build-graph` (in-process; `node scripts/graph.cjs snapshot` does the
+same) applies the schema, then the pipeline
+transactions, then the LLM transactions in filename order. It writes
+**`graph/db.json`**, datascript's `serializable` form of the db plus stats, which the
+server and the CLI load with `from-serializable` instead of replaying transactions. LLM
+transactions are checked, not trusted. An attribute missing from the schema, or one from
+the pipeline layer, is dropped with a warning. A lookup ref to a node the pipeline didn't
+produce mints that node with `:node/exists false` (a thing the wiki discusses but has no
+page for) and reports it. The tx-metadata entity is stamped with `:tx/source "llm"` and
+`:tx/file`. A transaction that still fails is skipped, and `--strict` makes any warning
+fatal. The JVM backend and the node CLI run the same sources
+(`wiki.graph.core/build-db` does the applying and validating for both), so the two
+can never disagree.
+
+`graph/transactions.json` and `graph/db.json` are generated and gitignored, like the search
+index. `bin/wiki build-index` rebuilds them on every run (pass `--no-graph` to skip), so does
+`scripts/init.sh` through it, and the viewer server queues a debounced background rebuild
+after each save, annotation, or filed answer. `graph/schema.json` and `graph/llm/` are
+committed source.
+
+## Types are in the graph
+
+The kinds of thing the graph knows are themselves entities in it (the author's instruction).
+`graph/types.json` (committed, next to the schema) declares each type: its name — a value
+an `:entity/type` has, a namespace's name for an untyped node (`source`, `raw`, `wp`,
+`fact`, `ann`; `page` for an untyped wiki page), or a presentation type a
+[[moldable-ui]] gives a plain value (`ingredient`, `year`: those descend from `value`,
+everything else from `entity`) — its supertypes (`isa`), a line of doc, and for a
+**computed type** a Datalog query (`when`) whose first column finds its members:
+
+| type | isa | members |
+|---|---|---|
+| `person`, `institution`, `school` | `agent` | by `:entity/type` |
+| `concept`, `topic` | `idea` (`doctrine` isa `concept`) | by `:entity/type` |
+| `work`, `recipe`, `source-page`, `page`, `source`, `raw`, `wp` … | `document` | by `:entity/type`, or the namespace |
+| `author` | `person` | `[:find ?p :where [_ :work/author ?p]]` |
+| `classified` | `entity` | anything in a `:rel/broader` relation |
+| `annotated` | `document` | a page that carries operator notes |
+
+The pipeline asserts them as `:type/name` / `:type/isa` / `:type/doc` / `:type/when`
+entities (its "types" transaction). Then the snapshot, after the pipeline and the LLM
+files, runs a third, **derived** step (`wiki.graph.core/derived-types`, a transaction
+tagged `:tx/source "derived"`): for every node it asserts `:entity/isa` — its primary type,
+the computed types whose query finds it, and all their supertypes. So a query asks for a
+kind of thing with one clause, no rule needed:
+
+```
+[:find ?p :where [?p :entity/isa "agent"]]
+```
+
+`:entity/type` stays what it was (one string, the LLM layer's); `:entity/isa` is in a
+third schema layer, `derived`, which the LLM layer may not assert (dropped with a warning,
+as pipeline attributes are). A computed type's query sees `:entity/type` and the
+relations, not other computed types; one that cannot be run has no members and a snapshot
+warning.
+
+In memory the lattice is a **Clojure hierarchy** (`make-hierarchy` / `derive`, built by
+`type-lattice`): `isa?`, `ancestors` and multimethod dispatch work on it, on the JVM and
+in ClojureScript alike. A hierarchy says nothing about distance, so `type-lattice` also
+gives each type's depth, and `types-of` orders an entity's types most specific first —
+what a translator's specificity (the last tie-break of its ranking; see [[moldable-ui]]) needs.
+
+**The schema's attributes are entities as well** (the author's instruction): the snapshot first asserts one
+per attribute of `graph/schema.json` — `:attr/ident` (the attribute, as a keyword),
+`:attr/kind` (`ref` or `value`), `:attr/layer`, `:attr/doc`, and `:attr/sensitive` for one
+the schema marks `":graph/sensitive": true` (money). A query joins on it:
+
+```
+[:find ?rel ?x :in $ ?e
+ :where [?e ?rel ?x] [?s :attr/ident ?rel] [?s :attr/kind "ref"]]
+```
+
+— everything `?e` refers to, by whatever reference attribute, with no list of attributes
+in the query. That is what the inspector's Facts view does; it used to carry two
+hand-written sets of attributes, which a new kind of thing (a wine) silently fell outside
+of. A number is still not mistaken for an entity: only a `ref` attribute's value is one.
+
+Two health checks keep it honest: `undeclared-types` (warn: an `:entity/type` in use, or
+a supertype, that `graph/types.json` does not declare) and `type-cycles` (error; a link
+that would close a cycle is left out of the lattice). A share's cut-down graph keeps the
+type entities — they are vocabulary, not content — so a shared UI has its hierarchy.
+`/ui/types` shows the hierarchy and the members of each type.
+
+Not everything in the graph is a page: [[tabular-records]] are rows of raw CSV files made
+entities by mappings in `graph/records/` (the pipeline's "records" transaction), typed by
+their namespace — the wine-cellar's wines, bottles and purchases.
+
+## Querying
+
+A query's inputs (`:in`) arrive as text — typed into the explorer, passed with `--in`, in
+a URL. Where the query uses that variable as an entity, the text is taken as the entity it
+names (`wiki.graph.core/bind-inputs`): `2153` is the entity id, `thomas-aquinas` or
+`wine:4177139` the node of that ref. Text for any other variable stays text. (Before, an id
+typed into the explorer reached datascript as the string `"2153"`, which it refuses for an
+entity — the author's instruction.)
+
+Attributes in the db are ordinary **keywords** (`:node/ref`), and query text is read as
+plain EDN, so users and the LLM write ordinary Datalog. The JSON files on disk
+(`graph/schema.json`, `graph/transactions.json`, `graph/llm/*.json`) still spell an
+attribute as the string `":node/ref"`, because JSON has no keywords; the store converts
+them when it loads a transaction (`wiki.graph.core/tx->edn`) and converts back when it
+hands results to JavaScript or prints JSON. (Before the Clojure port the db itself held
+string attributes, and every query had to be rewritten before it ran
+(the author's instruction).)
+
+```
+[:find ?w ?year
+ :where
+ [?a :node/ref "thomas-aquinas"]
+ [?w :work/author ?a]
+ [(get-else $ ?w :work/year "?") ?year]]
+```
+
+Some notes:
+
+- Reverse refs work in pull patterns (`{:node/_links-to [:node/ref]}`) and rules (`:in $ %`).
+- `#"regex"` literals don't. Use `[(re-pattern "^a") ?p] [(re-find ?p ?r)]` instead.
+- Attributes are keywords, so `[(namespace ?a) ?ns]` works on a variable attribute. A
+  string function needs the text first: `[(str ?a) ?s] [(clojure.string/starts-with? ?s
+  ":rel/")]` (calling `starts-with?` on `?a` directly is an error).
+- An input that looks like an attribute (`--in :rel/broader`, or `":rel/broader"` from
+  JavaScript) is passed as a keyword, so it can bind an attribute variable. An input
+  starting `[[` is read as rules (`%`).
+- **A variable attribute matches integers too.** In `[?e ?a ?v] [?v :node/ref _]`,
+  `:node/words 294` passes for entity 294. Restrict `?a` to ref attributes, for example
+  `[(contains? #{:rel/about :rel/broader} ?a)]`.
+
+Ways to run a query:
+
+- **Viewer**: `/graph`, the Datalog explorer (below).
+- **CLI**: `bin/wiki graph-query '<query>' [--in VALUE]… [-n N] [--json]` (the same
+  commands and options as `node scripts/graph.cjs query`), or
+  `--preset "Wanted pages"` / `--presets`. `--test-presets` runs every preset as a smoke
+  test. Entity columns print as their `:node/ref`.
+- **MCP**: the viewer server's `graph_query` tool, alongside `ask_wiki`, `search`, and
+  `read_page`.
+- **Ask**: the Query engine (`bin/wiki ask`, the viewer's Ask box) has a `graph_query` tool next
+  to `read_page` and `search_wiki`, for structured lookups mid-answer.
+- **Facts / neighbours**: `bin/wiki graph-query --facts REF…` prints refs' current LLM-layer
+  facts as JSON; `--neighbors SEED…` ranks the wiki pages adjacent to the seeds (typed
+  relations weighted 1.0, links 0.4, by seed rank; ties in alphabetical order).
+
+Large `--json` results are safe to pipe: the CLI waits for stdout to drain before
+exiting. (Calling `process.exit()` straight after a large write used to cut piped output
+off at 64 KB.)
+
+## In the viewer
+
+Results are drawn on the server (`wiki.views`, `GET /api/graph?fn=render`) and only hydrated
+in the browser; a page's live blocks come prerendered in its HTML on a direct hit
+(the author's instruction; details in [[viewer]]).
+
+- **`/graph`** has a query editor (⌘/Ctrl-↵ runs it), preset queries (each with a
+  default view), the schema with docs, a **health** panel (below), and four views:
+  **table**, **graph**, **timeline** (an entity column plus one or two year columns, as
+  lanes; negative years are BC) and **tree** (child/parent columns, e.g. `:rel/broader`
+  or `:rel/part-of`, as a nested outline). Tables sort by any column. Entity columns render as
+  wiki links: columns the query binds as entities are detected from the query's shape, and
+  values of a variable attribute only count when every row is a node. The graph view draws
+  node-valued columns with d3-force, using the first two node columns as an edge and a
+  string column as its label. With one node column it draws the nodes plus the wiki links
+  among them. Nodes are coloured by namespace and sized by degree; you can drag, pan, and
+  zoom. **Clicking an entity** in any view (table cell, tree, timeline, graph node, health
+  list) opens an **entity overview** above the results instead of leaving the explorer. The
+  overview lists every attribute the entity has (LLM-layer judgments first, then pipeline
+  facts, each tagged with its layer) and the entities that point at it, grouped by attribute.
+  Ref values are entity links, so you can walk from entity to entity, and an *open page →*
+  link goes to the page itself. Cmd/Ctrl/Shift-click or middle-click keeps ordinary link
+  behaviour. The overview's entity is recorded in the URL (`&ent=<ref>`), alongside the query
+  state (`/graph?q=…&in=…&view=graph`), so any query and overview can be linked the author's instruction.
+- **The "in the graph" panel** sits on every wiki page, under *cited by*. It shows the
+  page's type, roles, dates and aliases; its typed relations in both directions (for
+  example *author of* / *by*, *broader* / *narrower*); pipeline statistics (category,
+  words, created/modified, commits, citations, annotations); its recent [[log]] history;
+  and a one-hop ego graph that links to the explorer. It loads lazily when scrolled near.
+  Annotations typed as critiquing or responding to the page appear here too (*critiqued
+  by*, *responses*).
+- **Search facets.** Search results (lexical, semantic, or hybrid) get filter chips by the
+  linked page's entity type (non-wiki hits by namespace), loading the graph on demand.
+- **Link previews** show the page's entity type when the graph is already loaded.
+- **Live query blocks.** A fenced code block tagged `datalog` in any wiki page renders as a
+  live result table (tagged `datalog graph`, `datalog timeline` or `datalog tree` for the
+  other views). [[graph-views]] is a page made entirely of such blocks: people and works on
+  timelines, works by author, the concept hierarchy, part-whole trees, the catalog by
+  entity type, annotations as arguments, and disagreements. A query whose `:in` is
+  exactly `$ ?page` gets the current page's ref bound automatically, so one block can be
+  pasted into any page. On this page, for instance, the block below lists every
+  tooling page with its entity type:
+
+```datalog
+[:find ?p ?type
+ :where
+ [?p :node/category "Meta"]
+ [?p :entity/type ?type]]
+```
+
+## The review queue
+
+Questions the LLM cannot settle from the sources are entities too: one committed file per
+item, `graph/review/<id>.json`, loaded by the pipeline's "review queue" transaction
+(`:review/*`, layer `pipeline`; refs `review:<id>`, type `review`, with the computed types
+`open-review` and `answered-review`). The operator's answer is a fact the item links
+(`:review/answer`). See [[review-queue]] (the author's instruction).
+
+## Health checks
+
+`libs/wiki/src/wiki/graph/checks.cljc` holds the checks. They are pure functions over the db, shared by
+the viewer's health panel (`/graph?health=1`), `bin/wiki graph-check` / `node scripts/graph.cjs check` (report,
+`--json`, `--only ID,… --refs`, `--strict`), and `bin/wiki check-links`, which prints the
+errors and warnings in its own run and fails on errors only with `--graph-strict`
+(the author's instruction):
+
+- **untyped** (error): wiki pages with no LLM-layer facts.
+- **stale** (warn): a page edited after every LLM transaction that asserted about it or
+  listed it in `:tx/basis`. Pages carry `:node/modified-at`, the UTC time of the latest
+  commit (or the file's mtime when uncommitted); transactions carry `:tx/committed`, the
+  time their graph/llm/ file was last written (from `graph/meta.json`, which `build-graph`
+  writes). Second resolution matters, because day-granular dates miss same-day edits.
+- **cycles** (warn) in `:rel/broader` and `:rel/part-of`, which must be acyclic.
+- **uncited facts** (warn): facts.md entries no wiki page cites.
+- **org-roam duplicates** (warn): two raw notes sharing an org-roam `:ID:` (`:node/org-id`,
+  read from raw `.org` property drawers and the `org-id:` lines of their sources/ exports),
+  that is, two versions of one note.
+- **untyped notes** (info): operator notes the LLM layer hasn't read. A note counts as read
+  once it carries a typed relation, or appears in some transaction's basis with nothing to
+  assert.
+- **uncatalogued** (warn): a wiki page with no `:node/category` or no `:node/summary`.
+- **category mismatch** (info): the index category vs entity type. The graph checks the
+  hand-curated [[index]] rather than overwriting it.
+- **minted** (info): things the LLM layer refers to that have no page (wanted pages).
+- **works without an author** and **people without dates** (info).
+- **uningested raw** (info): raw files no wiki page reaches directly, through a cited parent
+  directory, through a cited extraction, or through a cited source sharing their org-roam ID.
+  (It replaced a separate script, `find_uningested_raw.py`, now removed.)
+- **stale embeddings** (info): documents edited since they were embedded (`:embed/stale`),
+  or indexed but never embedded. Rebuild with `build-embeddings` (incremental), after
+  checking the model.
+- **stale summaries** (info): page summaries written from an older version of the page
+  (`:summary/stale`; a human-edited summary is pinned and never stale), or blank.
+- **undeclared types** (warn) and **type cycles** (error): see *Types are in the graph* above.
+
+## The index is generated from the graph
+
+The operator asked whether index.md should be turned into facts, and agreed that a generated
+file makes sense (the author's instruction, the author's instruction). So the catalog of pages is two
+attributes of the LLM layer, asserted in the transaction of the ingest that writes a page:
+
+- `:node/category` — the section of the index the page belongs to. The schema lists the
+  sections in the index's order (`:graph/values`: Concepts, Entities, Recipes, Sources, Meta).
+- `:node/summary` — the page's one line.
+
+`bin/wiki build-index` (and the server's rebuild after a write) then writes **index.md** from
+them (`wiki.catalog`): a section a category, an entry a page by ref, with its summary and the
+date the page last changed — from git, where it used to be kept by hand. When the file comes
+out different the graph is built once more, since the index is itself a page whose links the
+graph records. Nothing reads index.md for facts any longer; it is there to be read — first,
+by whoever answers a query — and the viewer's sidebar is drawn from the same facts
+([[moldable-ui]]).
+
+- The first generation said what the hand-kept file said: the same 459 pages, categories and
+  summaries; only dates changed (233 of them, to the pages' true last changes).
+- A wiki page with no category or no summary is a **warning** of the health report
+  (`uncatalogued`): it would be missing from the index, or listed with nothing said of it.
+- `:node/touched`, the hand-kept date, is gone.
+
+## Ingest workflow
+
+On every ingest, after writing pages, the agent files **one** LLM transaction,
+`graph/llm/<NNNN>-<slug>.json`. It is datascript tx-data: entity maps keyed by
+`":node/ref"`, with ref values as lookup refs `[":node/ref", "<ref>"]`, and
+`[":db/retract", …]` vectors for wrong facts. A tx-metadata entity `{":db/id":
+"datomic.tx", ":tx/label": …, ":tx/date": …, ":tx/cites": […], ":tx/basis": […]}` closes
+it. The transaction asserts only `llm`-layer attributes.
+
+`bin/wiki draft-graph-tx` does the work:
+
+- Its targets are refs given explicitly, `--stale`, `--untyped` or `--notes`.
+- It asks a model from models.json (via the Ask engine's chat backend) for the changes. The model
+  is given the target pages (or notes with their anchored quotes), their current facts
+  (`--facts`), the llm vocabulary, and the valid refs.
+- With `--response FILE` it skips the model and validates a transaction drafted elsewhere,
+  for example by the agent in-session.
+- It drops any change whose subject isn't a target and adds the tx-metadata, with the
+  targets as basis.
+- It dry-runs the draft against the whole graph, in-process (`wiki.graph.draft`: it
+  applies it on top of everything and reports only its new warnings).
+- With `--write` it files the draft under the next number.
+
+Listing a page in the basis marks it reviewed, so filing a transaction clears the page from
+the stale queue even when nothing changed. Then run `bin/wiki build-index`.
+
+## Retrieval and connections
+
+- **Ask** fuses a third, lighter ranking (RRF weight 0.5) into its BM25 + embedding
+  retrieval. The top 8 text-retrieved wiki pages seed the neighbour ranking (`wiki.graph.core`), so a question
+  about Aquinas and charity also surfaces the charity questions of the *Summa* and *Deus
+  Caritas Est*. Set `ASK_GRAPH=0` to turn it off.
+- **`bin/wiki connections --graph`** annotates each embedding-similar pair with its typed
+  relation, if any, or with its hop distance in the graph. `--min-hops H` keeps only
+  unlinked pairs at least H hops apart: similar in meaning but far apart in the graph, which
+  are the most surprising candidates.
+
+## Node is optional
+
+`bin/wiki build-graph` builds and snapshots the graph on the JVM, in-process, so the
+backend needs no node; neither does the viewer, whose graph views query the server.
+`scripts/graph.cjs` (the same store compiled to node) remains for
+anyone who wants the graph CLI without a JVM.
+
+## Implementation: Clojure / ClojureScript
+
+The store was first written in JavaScript against datascript's JS API. It was ported to
+Clojure/ClojureScript as the pilot for moving the wiki's code to Clojure
+(the author's instruction); datascript is itself a Clojure library, so the store now uses it
+natively.
+
+| File | What it is |
+|---|---|
+| `libs/wiki/src/wiki/graph/core.cljc` | JSON → datascript conversion, `build-db` and LLM-transaction validation, running and shaping queries (entity columns, result shapes), `describe` / `relations`, LLM facts, neighbour ranking, the preset queries |
+| `libs/wiki/src/wiki/graph/checks.cljc` | the health checks |
+| `libs/wiki/src/wiki/graph/interop.cljs` | Clojure data → plain JS; loading a `graph/db.json` snapshot (either form) |
+| `libs/wiki/src/wiki/graph/api.cljc` | the functions behind `GET /api/graph?fn=…` (meta, q, execute, pull, describe, relations, queryInputs, checks, render), portable |
+| `libs/wiki/src/wiki/web.clj` | the viewer's queries on the server: `GET /api/graph` (calling `api.cljc`) and `GET /api/search` |
+| `libs/wiki/src/wiki/graph/store.clj`, `commands.clj`, `draft.clj`, `derived.clj`, `records.clj` | on the JVM: loading the snapshot; the `graph-query` / `graph-check` commands; `draft-graph-tx`; the named queries behind `catalog.json` and `backlinks.json`; [[tabular-records]] |
+| `libs/wiki/src/wiki/graph/cli.cljs` | the node CLI: `snapshot`, `query`, `check` |
+| `libs/wiki/src/wiki/graph/pipeline.clj` | the deterministic pipeline on the JVM, with an in-process snapshot (the `build-graph` command of the [[clojure-backend]]) |
+| `test/wiki/graph/core_test.cljc` | tests, run on the JVM and on node |
+
+The `.cljc` files are portable and take and return plain Clojure data, so they load in a
+JVM REPL (`clj`) as well as compiling to JavaScript; only the `.cljs` files touch
+JavaScript.
+
+**Build.** `scripts/build-cljs.sh` compiles with shadow-cljs (`shadow-cljs.edn`;
+dependencies in `deps.edn`) and installs one release output, which is **committed**:
+`scripts/graph.cjs`, the node CLI. It is committed because the build is host-only: the
+deployed container (which is given a JRE, not the build toolchain) can't compile it. After editing anything under `libs/wiki/src/wiki/graph/`, run
+the build and commit the file with the change. There used to be a second output, a browser
+bundle (`libs/wiki/resources/viewer/vendor/wiki-graph.js`, datascript included, about 500 KB) that ran the
+viewer's queries over a downloaded `db.json`; the viewer now asks the server instead
+(`GET /api/graph`, `wiki.web`), so it is gone the author's instruction. `scripts/build-cljs.sh --test` runs the tests first,
+on the JVM and on node. The build is host-only, and its toolchain (the JDK, which
+shadow-cljs needs at version 21 or newer, the `clojure` CLI and pnpm) comes from the
+flake: the script re-runs itself under `nix develop`, so the committed files are always
+built with the JDK pinned in `flake.lock` rather than whichever one is installed
+(the author's instruction). It needs nix; node is taken from the surrounding environment.
+
+**Page summaries are graph facts.** The one-paragraph summaries the server writes for link
+previews (see [[viewer]]) are committed under `graph/summaries/<ref>.json`, one entity map
+per page in this graph's vocabulary: `:summary/title`, `:summary/text`, `:summary/hash`
+(of the page text it was written from), `:summary/model`, `:summary/score`,
+`:summary/reviewed`, `:summary/edited`, `:summary/created`, `:summary/updated`.
+`wiki.summaries` reads and writes these files directly (they replaced its gitignored
+datascript store, `.wiki-summaries/`), the server rebuilds the graph after each write, and
+the pipeline loads them as its "page summaries" transaction, adding `:summary/stale` when
+the page has changed since. One file per page keeps concurrent edits of different pages
+from conflicting; git is their history and backup the author's instruction.
+
+**Stale bundles.** The build is reproducible, but advanced compilation renames identifiers
+across the whole file, so any source change rewrites some 1,500 minified lines, and a
+bundle that is rebuilt late lands days of changes as one unreadable diff (the bundles once
+went three days without a rebuild, missing the query-function allowlist). So the build
+stamps each bundle with a hash of its inputs: a `// wiki-graph-inputs: <sha256>` line (the
+second line of `graph.cjs`, after its `#!`). The hash is sha256 over `sha256sum`'s output
+for `libs/wiki/src/wiki/graph/*.clj[cs]`, `deps.edn`, `shadow-cljs.edn`, `package.json` and
+`pnpm-lock.yaml`, sorted bytewise. `bin/wiki check-links` recomputes it
+(`wiki.lint/bundle-inputs-hash`) and reports a missing or mismatched stamp as a problem,
+so a source change can't be committed without its rebuild going unnoticed. `.gitattributes`
+marks it (and the [[moldable-ui]] bundle, `libs/wiki/resources/viewer/ui.js`) `-diff linguist-generated`, so diffs report them as changed instead of
+listing the renamed lines (the author's instruction).
+
+Two things to know when changing the build:
+
+- The node tests run against an **optimized** (release) build, the same as the shipped
+  files. Datascript reads datom fields by name, and without its externs
+  (`datascript/externs.js`, set in `shadow-cljs.edn`) an optimized build renames them:
+  the db builds and counts correctly, but every query silently returns nils. An
+  unoptimized test run does not catch this.
+- Still JavaScript: `libs/wiki/resources/viewer/graph.js` (the views; it only calls `GET /api/graph`).
+  The pipeline (`pipeline.clj`), queries, checks and `draft-graph-tx` are all in the
+  [[clojure-backend]]; the Python originals have been removed.
+
+The port was checked against the JavaScript implementation on the full corpus: the same
+snapshot statistics, identical output for all 21 presets, identical results from all 11
+health checks, and identical LLM facts and graph edges. The one intended difference is
+that ties in the neighbour ranking are now ordered alphabetically rather than by
+whatever order the query returned.
+
+## History
+
+The base layer (`0000`) was extracted in parallel batches. Several extractors read only
+the intro and headings of long pages, so `0004-reextract-long-pages.json` re-read all 82
+pages over 1,500 words in full and added 469 datoms, mostly `:rel/about`,
+`:rel/influenced-by` and the stance relations. `0005` retracted the
+analogous-names ⇄ imposition-of-names *broader* cycle (neither is a species of the
+other) and read the operator's notes into the graph.
+
+## See also
+
+- [[graph-views]] — catalog views as live query blocks
+- [[viewer]], [[semantic-embeddings]]
+
+## What a query may call
+
+On the server (the CLI, MCP's `graph_query`, the model in Ask) a query may call only the
+functions listed in `wiki.graph.core/query-fns` and the aggregates in `query-aggregates`:
+comparison, arithmetic, simple predicates, `str`/`subs`/`count`/`get`, `re-find` and
+friends, the `clojure.string` predicates, the collection constructors, `get-else`,
+`get-some`, `missing?`, `ground`; `count`, `sum`, `min`, `max`, `avg`, `median`,
+`variance`, `stddev`, `distinct`, `count-distinct`. Anything else is an "Unknown function".
+This is a security boundary, enforced inside datascript rather than by inspecting the
+query, and a caller can grant a query further functions for one call (see
+[[clojure-backend]], Capabilities and Datalog queries; the author's instruction). The viewer's
+queries now run on the server too, under the same allowlist, with `wiki/search` granted
+the author's instruction.
+
+## The store is the UI framework's
+
+Building the graph — the schema, layers of transactions, validation of an authored layer,
+derived types — and reading, running and shaping queries are the moldable UI framework's
+(`co.fwoar.moldable.graph`, in `libs/moldable`; the author's instruction). `wiki.graph.core` names those
+functions too and supplies what is the wiki's: its layers (pipeline, LLM), how a ref with no
+page is minted, what a node is called, and the wording of its warnings. See [[moldable-ui]].
+
+## The moldable UI is in the graph
+
+Besides nodes, types and attributes, the graph has the parts of the moldable UI itself —
+documents, views, components, commands, capabilities — as entities under `:moldable/*`
+(layer `pipeline`: the transaction "moldable UIs", from `co.fwoar.moldable.meta`), with what
+is made of what (`:moldable/uses`) and what needs what (`:moldable/needs`). See [[moldable-ui]]
+(the author's instruction).
+
+## Sources
+
+- [[facts#1e772544]] (this documentation came with the tool)

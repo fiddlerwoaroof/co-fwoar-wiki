@@ -1,0 +1,785 @@
+{
+  ":node/ref": {
+    ":db/unique": ":db.unique/identity",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Namespaced ref of any addressable thing: a wiki page (\"michael-hanby\"), \"wp:Slug\", \"source:Name.txt\", \"raw:path\", \"ann:id\", \"facts#id\", or a special (\"index\", \"log\"). The join key between layers."
+  },
+  ":node/ns": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Namespace name: wiki, wp, rldev, osdev, lm, source, raw, ann, fact, special."
+  },
+  ":node/title": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Display title (a wiki page's H1, a federated page's title, else the file name)."
+  },
+  ":node/path": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Repo-relative file path, when the node has a file."
+  },
+  ":node/exists": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "false for a link target with no file yet (an uncached wp: page, a missing wiki page)."
+  },
+  ":node/links-to": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "[[link]] in the page body (outside its ## Sources section).",
+    ":graph/label": "links to",
+    ":graph/inverse": "linked from"
+  },
+  ":node/cites": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Ground-truth citation: a [[link]] or raw/ path in the page's ## Sources section.",
+    ":graph/label": "cites",
+    ":graph/inverse": "cited by"
+  },
+  ":node/category": {
+    ":graph/layer": "llm",
+    ":graph/doc": "The section of the index a wiki page is catalogued under: one of :graph/values, which are the sections in the index's order. Assert it for every wiki page; index.md is generated from it.",
+    ":graph/values": [
+      "Concepts",
+      "Entities",
+      "Recipes",
+      "Sources",
+      "Meta"
+    ]
+  },
+  ":node/summary": {
+    ":graph/layer": "llm",
+    ":graph/doc": "The page's one-line summary in the index: what it is and why one would open it, in a sentence or two of Markdown, with no date. Assert it for every wiki page and again when the page changes enough to make it wrong; index.md is generated from it."
+  },
+  ":node/section": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "A ## / ### heading of the page."
+  },
+  ":node/words": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Word count of the file."
+  },
+  ":node/indexed": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "true for a document the search index covers (wiki/, sources/ text, raw/ text, the federated caches, annotations/) — the one corpus rule, shared with build-index, so the catalog query and the index agree on the set."
+  },
+  ":node/created": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Date (YYYY-MM-DD) of the first git commit touching the file."
+  },
+  ":node/modified": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Date (YYYY-MM-DD) of the latest git commit touching the file."
+  },
+  ":node/modified-at": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "UTC timestamp of the latest commit touching the file (its mtime when uncommitted) — compared with :tx/committed to find stale LLM facts."
+  },
+  ":node/commits": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Number of git commits touching the file."
+  },
+  ":node/org-id": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "org-roam :ID: of a raw .org note (or the org-id: lines of its sources/ .md export); document ID first. Ground truth of a note's identity — two raw files sharing one are versions of the same note."
+  },
+  ":source/extracted-from": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "A sources/ extraction's original raw/ file (same basename stem).",
+    ":graph/label": "extracted from",
+    ":graph/inverse": "extractions"
+  },
+  ":fed/url": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Canonical URL of a cached federated-wiki page."
+  },
+  ":fed/revision": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "MediaWiki revision id of the cached copy."
+  },
+  ":fed/fetched": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When the federated page was cached (ISO timestamp)."
+  },
+  ":ann/kind": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "annotation | highlight."
+  },
+  ":ann/on": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The page(s) an annotation is anchored to (inline markers or stand-off anchors).",
+    ":graph/label": "annotates",
+    ":graph/inverse": "annotations"
+  },
+  ":ann/quote": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Annotated text (stand-off quote or the span between inline markers)."
+  },
+  ":ann/note": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The operator's note body (empty for most highlights)."
+  },
+  ":anchor/id": {
+    ":db/unique": ":db.unique/identity",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Identity of one stand-off anchor of an annotation: \"<annotation id>#<n>\" (1-based, frontmatter order)."
+  },
+  ":anchor/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The annotation an anchor belongs to.",
+    ":graph/label": "anchor of",
+    ":graph/inverse": "anchors"
+  },
+  ":anchor/seq": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The anchor's position in the annotation's frontmatter (1-based)."
+  },
+  ":anchor/page": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The anchor's page, as written in the frontmatter (a namespaced ref)."
+  },
+  ":anchor/quote": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The anchored text, as selected in the rendered page."
+  },
+  ":anchor/occurrence": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Which match of the quote in the rendered page (1-based)."
+  },
+  ":fact/time": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "ISO timestamp of a facts.md entry."
+  },
+  ":fact/text": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The verbatim prompt recorded in facts.md."
+  },
+  ":log/key": {
+    ":db/unique": ":db.unique/identity",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Stable key of a log.md entry (date|op|title, deduplicated)."
+  },
+  ":log/date": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Date (YYYY-MM-DD) of a log.md entry."
+  },
+  ":log/op": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "init | ingest | query | lint | schema."
+  },
+  ":log/title": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Title of a log.md entry."
+  },
+  ":log/seq": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Position of the entry in log.md (1-based)."
+  },
+  ":log/mentions": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Nodes [[linked]] from a log.md entry's heading or body.",
+    ":graph/label": "mentions",
+    ":graph/inverse": "log entries"
+  },
+  ":entity/type": {
+    ":graph/layer": "llm",
+    ":graph/doc": "What the page is about: person | work | concept | doctrine | institution | event | place | period | school | text-collection | tool | topic | source-page | recipe. The types and their hierarchy are declared in graph/types.json."
+  },
+  ":entity/isa": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "derived",
+    ":graph/doc": "Every type the node has, by name: its :entity/type (or, untyped, `page` or its namespace), the computed types whose query finds it, and all their supertypes. Derived by the snapshot from the type hierarchy; ask for a kind of thing with [?e :entity/isa \"agent\"]."
+  },
+  ":entity/aliases": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Other names (Latin titles, abbreviations, epithets) the subject goes by."
+  },
+  ":entity/role": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "A person's or institution's role(s): philosopher, theologian, pope, economist, saint, ..."
+  },
+  ":person/born": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Birth year (negative = BC), when the wiki states or the page plainly implies it."
+  },
+  ":person/died": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Death year (negative = BC)."
+  },
+  ":work/year": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Year of composition / publication (negative = BC); approximate years allowed."
+  },
+  ":work/author": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Author(s) of a work (work -> person).",
+    ":graph/label": "by",
+    ":graph/inverse": "author of"
+  },
+  ":rel/about": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Principal subject(s) of a work, source page, or topic page.",
+    ":graph/label": "about",
+    ":graph/inverse": "discussed in"
+  },
+  ":rel/broader": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Is-a / species-of: the narrower concept points at the broader one (prudence -> virtue).",
+    ":graph/label": "broader",
+    ":graph/inverse": "narrower"
+  },
+  ":rel/part-of": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Mereology: a chapter/question/treatise points at the larger work or series it belongs to.",
+    ":graph/label": "part of",
+    ":graph/inverse": "parts"
+  },
+  ":rel/influenced-by": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Intellectual dependence (person/work/doctrine -> its source), as the wiki presents it.",
+    ":graph/label": "influenced by",
+    ":graph/inverse": "influenced"
+  },
+  ":rel/responds-to": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Commentary on, reply to, or reading of another work or thinker.",
+    ":graph/label": "responds to",
+    ":graph/inverse": "responses"
+  },
+  ":rel/critiques": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Argues against a position, thinker, or work.",
+    ":graph/label": "critiques",
+    ":graph/inverse": "critiqued by"
+  },
+  ":rel/defends": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Argues for a position or doctrine.",
+    ":graph/label": "defends",
+    ":graph/inverse": "defended by"
+  },
+  ":rel/opposes": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Concept-level opposition (a vice opposed to a virtue, an error opposed to a thesis).",
+    ":graph/label": "opposes",
+    ":graph/inverse": "opposed by"
+  },
+  ":rel/member-of": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Person -> institution, order, school, or movement.",
+    ":graph/label": "member of",
+    ":graph/inverse": "members"
+  },
+  ":rel/student-of": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Person -> teacher.",
+    ":graph/label": "student of",
+    ":graph/inverse": "students"
+  },
+  ":tx/source": {
+    ":graph/layer": "meta",
+    ":graph/doc": "Transaction provenance: schema (the attributes themselves) | pipeline (deterministic extractor) | llm (graph/llm/*.json) | derived (what the snapshot infers from the two: each node's types)."
+  },
+  ":tx/label": {
+    ":graph/layer": "meta",
+    ":graph/doc": "Which extractor (pipeline) or which ingest (llm) produced the transaction."
+  },
+  ":tx/file": {
+    ":graph/layer": "meta",
+    ":graph/doc": "The graph/llm/ file an LLM transaction came from."
+  },
+  ":tx/date": {
+    ":graph/layer": "meta",
+    ":graph/doc": "Date the LLM transaction was written."
+  },
+  ":tx/committed": {
+    ":graph/layer": "meta",
+    ":graph/doc": "UTC time the graph/llm/ file was last written (latest commit, else mtime), stamped by the snapshot; a page modified after every transaction asserting about it is stale."
+  },
+  ":tx/basis": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "meta",
+    ":graph/doc": "Pages the LLM read to assert this transaction (its ground truth).",
+    ":graph/label": "basis",
+    ":graph/inverse": "basis of"
+  },
+  ":tx/cites": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "meta",
+    ":graph/doc": "facts#<id> / source refs grounding an LLM transaction."
+  },
+  ":recipe/ingredient": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Ingredients a recipe calls for, as normalised lowercase names (\"anchovy\", \"egg yolk\", \"kosher salt\") — the names in the page's ingredients table."
+  },
+  ":recipe/course": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Where a recipe sits in a meal or bar: main, soup, sauce, salad, bread, appetizer, cookie, dessert, cocktail, cocktail ingredient, …"
+  },
+  ":recipe/cuisine": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Cuisine, only as the source states it (Roman, Spanish, Chinese, …)."
+  },
+  ":recipe/yield": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Yield as the source gives it (\"Serves 6 to 8\", \"Makes 1¾ cups\")."
+  },
+  ":recipe/total-minutes": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Total time in minutes, when the source gives one."
+  },
+  ":recipe/active-minutes": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Active (hands-on) time in minutes, when the source gives one."
+  },
+  ":recipe/credit": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Who the source credits (author, chef, restaurant), as text; use :work/author only for people with a page."
+  },
+  ":recipe/publisher": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Where the recipe was published (site, book, column)."
+  },
+  ":recipe/url": {
+    ":graph/layer": "llm",
+    ":graph/doc": "The recipe's address at its source, when known."
+  },
+  ":recipe/technique": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "A cooking technique the recipe uses, as a page (braising, reduction, …).",
+    ":graph/label": "uses technique",
+    ":graph/inverse": "technique in"
+  },
+  ":embed/hash": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Content hash of the text the document was last embedded from (embeddings/manifest.json)."
+  },
+  ":embed/chunks": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Number of embedding chunks (overlapping 512-token windows) stored for the document."
+  },
+  ":embed/tokens": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Token count of the document as embedded."
+  },
+  ":embed/stale": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "true when the document's current text no longer hashes to :embed/hash: its vectors predate an edit (re-embed with build-embeddings)."
+  },
+  ":summary/title": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The page title the summary was written for (graph/summaries/<ref>.json, written by wiki.summaries)."
+  },
+  ":summary/text": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The page's one-paragraph summary: the link-preview description."
+  },
+  ":summary/hash": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Content hash of the page text the summary was written from."
+  },
+  ":summary/model": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Models.json id of the model that wrote the summary, or \"human\"."
+  },
+  ":summary/score": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Cosine similarity of the page's and the summary's embeddings (low = likely divergence); absent when unscored."
+  },
+  ":summary/reviewed": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "true once a human approved or edited the summary."
+  },
+  ":summary/edited": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "true when a human wrote the text: pinned, never regenerated."
+  },
+  ":summary/created": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When the summary was first written (ISO timestamp)."
+  },
+  ":summary/updated": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When the summary was last changed (ISO timestamp)."
+  },
+  ":summary/stale": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "true when the page has changed since an unedited summary was written (its text no longer hashes to :summary/hash)."
+  },
+  ":type/name": {
+    ":db/unique": ":db.unique/identity",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "A type's name (graph/types.json): the value an :entity/type has, or a presentation type a UI gives a plain value."
+  },
+  ":type/isa": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "A type's supertypes, by name: person isa agent, doctrine isa concept."
+  },
+  ":type/doc": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a type is, in a line."
+  },
+  ":type/when": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "For a computed type: a Datalog query (as text) whose first column finds its members, e.g. an author is a person some work names."
+  },
+  ":record/from": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The raw file(s) a record's row is in. A record is a row of tabular raw data made an entity by a mapping in graph/records/ (wiki.graph.records); it has no page, and its :node/ns is its type.",
+    ":graph/label": "from",
+    ":graph/inverse": "records"
+  },
+  ":wine/name": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "A wine's name as CellarTracker gives it, without the vintage."
+  },
+  ":wine/vintage": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "A wine's vintage year (absent for a non-vintage wine)."
+  },
+  ":wine/producer": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Who made the wine: a producer record.",
+    ":graph/label": "made by",
+    ":graph/inverse": "wines"
+  },
+  ":wine/varietal": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The wine's grape or blend, as labelled."
+  },
+  ":wine/master-varietal": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The wine's grape or blend, normalised (CellarTracker's MasterVarietal): a varietal record. (:wine/varietal is the label's own wording, as text.)",
+    ":graph/label": "of",
+    ":graph/inverse": "wines"
+  },
+  ":wine/designation": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The wine's designation (cuvée, reserve, …)."
+  },
+  ":wine/vineyard": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The vineyard, where the wine names one."
+  },
+  ":wine/country": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Country of origin: a country record.",
+    ":graph/label": "from",
+    ":graph/inverse": "wines"
+  },
+  ":wine/region": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Region of origin: a region record, :place/in its country.",
+    ":graph/label": "from",
+    ":graph/inverse": "wines"
+  },
+  ":wine/subregion": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Sub-region of origin."
+  },
+  ":wine/appellation": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The wine's appellation: an appellation record, :place/in its region.",
+    ":graph/label": "from",
+    ":graph/inverse": "wines"
+  },
+  ":wine/locale": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Country, region, sub-region and appellation in one line."
+  },
+  ":wine/type": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Red | White | Rosé | White - Sparkling | White - Sweet/Dessert | Red - Fortified …"
+  },
+  ":wine/color": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Red | White | Rosé | Orange | Other."
+  },
+  ":wine/category": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Dry | Sparkling | Sweet/Dessert | Fortified | Distilled."
+  },
+  ":wine/size": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Bottle size (750ml, 375ml, 1.5L)."
+  },
+  ":wine/quantity": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Bottles of the wine on hand (absent: never in the cellar export; 0: none left)."
+  },
+  ":wine/pending": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Bottles bought and not yet delivered."
+  },
+  ":wine/value": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Estimated value of a bottle, in the cellar's currency.",
+    ":graph/sensitive": true
+  },
+  ":wine/price": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a bottle cost, on average.",
+    ":graph/sensitive": true
+  },
+  ":wine/drink-from": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "First year of the wine's drinking window."
+  },
+  ":wine/drink-until": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Last year of the wine's drinking window."
+  },
+  ":wine/window-source": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Whose drinking window it is (Vinous, Community Average, …)."
+  },
+  ":wine/score": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "CellarTracker's community score for the wine."
+  },
+  ":wine/my-score": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The operator's own score for the wine."
+  },
+  ":drink/wine": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The wine a bottle leaving the cellar was.",
+    ":graph/label": "of",
+    ":graph/inverse": "bottles drunk"
+  },
+  ":drink/date": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The day a bottle left the cellar (ISO)."
+  },
+  ":drink/year": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The year a bottle left the cellar."
+  },
+  ":drink/kind": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "How it left: Drank | Restaurant | Gifted | Missing | Tasted | Drank friend | Returned."
+  },
+  ":drink/note": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The operator's note on the bottle."
+  },
+  ":drink/value": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The bottle's estimated value when it left.",
+    ":graph/sensitive": true
+  },
+  ":drink/price": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What the bottle had cost.",
+    ":graph/sensitive": true
+  },
+  ":purchase/wine": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The wine a purchase was of.",
+    ":graph/label": "of",
+    ":graph/inverse": "purchases"
+  },
+  ":purchase/date": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The day of the purchase (ISO)."
+  },
+  ":purchase/delivery": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The day the purchase was, or is to be, delivered (ISO)."
+  },
+  ":purchase/store": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where it was bought: a store record.",
+    ":graph/label": "at",
+    ":graph/inverse": "purchases"
+  },
+  ":purchase/price": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Price per bottle.",
+    ":graph/sensitive": true
+  },
+  ":purchase/quantity": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Bottles bought."
+  },
+  ":purchase/remaining": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Bottles of the purchase still on hand."
+  },
+  ":purchase/delivered": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Whether the purchase has arrived."
+  },
+  ":attr/ident": {
+    ":db/unique": ":db.unique/identity",
+    ":graph/layer": "meta",
+    ":graph/doc": "An attribute of this schema, as a keyword: the snapshot asserts one entity per attribute, so a query can join on it — [?e ?a ?v] [?s :attr/ident ?a] [?s :attr/kind \"ref\"]."
+  },
+  ":attr/kind": {
+    ":graph/layer": "meta",
+    ":graph/doc": "ref (the attribute's values are entities) | value."
+  },
+  ":attr/layer": {
+    ":graph/layer": "meta",
+    ":graph/doc": "The attribute's layer: pipeline | llm | derived | meta."
+  },
+  ":attr/doc": {
+    ":graph/layer": "meta",
+    ":graph/doc": "What the attribute means (its :graph/doc)."
+  },
+  ":attr/sensitive": {
+    ":graph/layer": "meta",
+    ":graph/doc": "true on an attribute the schema marks :graph/sensitive (money): general-purpose views leave it out unless asked."
+  },
+  ":place/in": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The place a place is in: an appellation in its region, a region in its country.",
+    ":graph/label": "in",
+    ":graph/inverse": "contains"
+  },
+  ":review/question": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "A review item's question for the operator: something the sources in the knowledge base do not settle (graph/review/<id>.json, written by wiki.review). An item has no page; its :node/ns is its type, review."
+  },
+  ":review/detail": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What the LLM found, and where: the context of a review item's question."
+  },
+  ":review/kind": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a review item is about: unsourced, contradiction, transcription, gap or question."
+  },
+  ":review/status": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where a review item stands: open (waiting for the operator), answered (waiting for the LLM), resolved."
+  },
+  ":review/raised": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The day a review item was filed."
+  },
+  ":review/resolved": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The day a review item was resolved."
+  },
+  ":review/resolution": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What was done about a review item when it was resolved."
+  },
+  ":review/about": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The pages (or other things) a review item concerns.",
+    ":graph/label": "about",
+    ":graph/inverse": "questioned by"
+  },
+  ":review/answer": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The fact(s) the operator stated in reply to a review item (facts.md).",
+    ":graph/label": "answered by",
+    ":graph/inverse": "answers"
+  },
+  ":moldable/ident": {
+    ":db/unique": ":db.unique/identity",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What names a part of the moldable UI: document:<name>, view:<tag>, component:<tag>, command:<name>, capability:<name>."
+  },
+  ":moldable/kind": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a part of the moldable UI is: document, view, component, command or capability."
+  },
+  ":moldable/name": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Its name: a UI document's, or a component's tag."
+  },
+  ":moldable/title": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "A UI document's or a view's title."
+  },
+  ":moldable/doc": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a part of the moldable UI is for."
+  },
+  ":moldable/component-kind": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a component: container, view, text, control or behaviour."
+  },
+  ":moldable/presents": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a view: the type whose objects it shows."
+  },
+  ":moldable/builtin": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "true of a document or a view that comes with the framework, where this knowledge base has not made its own."
+  },
+  ":moldable/uses": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a UI document or a view: the components its layout is made of.",
+    ":graph/label": "is made of",
+    ":graph/inverse": "is used by"
+  },
+  ":moldable/needs": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a component: the capabilities it is granted.",
+    ":graph/label": "needs",
+    ":graph/inverse": "is needed by"
+  }
+}

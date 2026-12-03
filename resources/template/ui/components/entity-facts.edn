@@ -1,0 +1,47 @@
+;; The view every object has: what the graph says about it.
+;;
+;; Which attributes are plain values and which are references is asked of the
+;; graph (the schema's attributes are entities: :attr/ident, :attr/kind), not
+;; listed here — so a new attribute, or a whole new kind of thing such as a wine,
+;; shows up without this file changing. A number is not a link even when it
+;; happens to equal some entity's id (:node/commits 1 is not "entity 1"): only a
+;; reference attribute's value is shown as one. Links and citations have their
+;; own view (page-links); bookkeeping about embeddings and summaries is left out.
+{:doc      "every fact about an object: its attributes, what it points at, what points at it"
+ :presents :entity
+ :title    "Facts"
+ :order    90
+ :props    {:object {:type :object :required true :doc "the object"}}
+ :example  {:object "example-author"}
+ :sources  {:attrs {:query  [:find ?a ?v
+                             :in $ ?e
+                             :where
+                             [?e ?a ?v]
+                             [?s :attr/ident ?a]
+                             [?s :attr/kind "value"]
+                             (not [?s :attr/sensitive true]) ; money: in the graph, not in a general view
+                             [(namespace ?a) ?ns]
+                             (not [(contains? #{"embed" "summary"} ?ns)])
+                             (not [(contains? #{:node/section :node/path :node/ref} ?a)])]
+                    :inputs [[:prop :object]]}
+            :out   {:query  [:find ?rel ?x
+                             :in $ ?e
+                             :where
+                             [?e ?rel ?x]
+                             [?s :attr/ident ?rel]
+                             [?s :attr/kind "ref"]
+                             (not [(contains? #{:node/links-to :node/cites} ?rel)])]
+                    :inputs [[:prop :object]]}
+            :in    {:query  [:find ?x ?rel
+                             :in $ ?e
+                             :where
+                             [?x ?rel ?e]
+                             [?s :attr/ident ?rel]
+                             [?s :attr/kind "ref"]
+                             (not [(contains? #{:node/links-to :node/cites} ?rel)])]
+                    :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:table {:source :attrs :title "Attributes"}]
+            [:row
+             [:table {:source :out :title "Points at"}]
+             [:table {:source :in :title "Pointed at by"}]]]}

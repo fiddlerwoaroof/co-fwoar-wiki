@@ -1,0 +1,19 @@
+;; A document that is not a page of the wiki proper — the index, the log — as the viewer
+;; shows it: its Markdown drawn, and the rail's heading index. It has no notes, no
+;; "cited by" and no place in the graph to show.
+{:ui/title "Document"
+ :ui/doc   "The index or the log as the viewer shows it: its Markdown and the rail's heading index."
+ :ui/state  {:page "index"}
+
+ :ui/sources
+ {:sections {:from :body :relation :sections}
+  :reading  {:from :scroll :relation :reading}}
+
+ :ui/layout [:stack
+             [:region {:name "page-behaviours"}
+              [:link-cards]
+              [:scroll-observer {:as :scroll :source :sections}]]
+             [:region {:name "article"}
+              [:markdown {:as :body :object [:state :page] :plain true}]]
+             [:region {:name "toc"}
+              [:contents {:source :sections :follows :reading}]]]}

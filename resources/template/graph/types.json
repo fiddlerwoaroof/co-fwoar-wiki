@@ -1,0 +1,362 @@
+{
+  "_comment": "The types of thing in the graph, and their hierarchy. Each key is a type's name — a value an :entity/type has, a namespace's name for an untyped node, or a presentation type a UI gives a plain value (those descend from `value`). `isa` lists its supertypes; `when` makes it a computed type: a Datalog query, as text, whose first column finds its members (it sees :entity/type and the relations, not other computed types). The pipeline asserts these as :type/* entities; the snapshot derives every node's :entity/isa from them, so a query asks for a kind with [?e :entity/isa \"agent\"], and wiki.ui matches presentation types through the same lattice (a Clojure hierarchy in memory). An :entity/type or a UI's type that is not declared here is reported by the health check and `wiki ui --check`.",
+  "types": {
+    "entity": {
+      "doc": "Anything the graph knows by a ref. The root of the entity types."
+    },
+    "document": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "Something to be read: a page, a work, a source."
+    },
+    "page": {
+      "isa": [
+        "document"
+      ],
+      "doc": "A wiki page the LLM layer has not typed yet."
+    },
+    "work": {
+      "isa": [
+        "document"
+      ],
+      "doc": "A written work: a book, a treatise, an article, an encyclical, a question of a Summa."
+    },
+    "text-collection": {
+      "isa": [
+        "document"
+      ],
+      "doc": "A collection of texts treated as one."
+    },
+    "source-page": {
+      "isa": [
+        "document"
+      ],
+      "doc": "A wiki page that stands for one ingested source."
+    },
+    "recipe": {
+      "isa": [
+        "document"
+      ],
+      "doc": "A recipe."
+    },
+    "source": {
+      "isa": [
+        "document"
+      ],
+      "doc": "An extraction under sources/."
+    },
+    "raw": {
+      "isa": [
+        "document"
+      ],
+      "doc": "A file under raw/."
+    },
+    "wp": {
+      "isa": [
+        "document"
+      ],
+      "doc": "A cached Wikipedia page."
+    },
+    "rldev": {
+      "isa": [
+        "document"
+      ],
+      "doc": "A cached RogueBasin page."
+    },
+    "osdev": {
+      "isa": [
+        "document"
+      ],
+      "doc": "A cached OSDev wiki page."
+    },
+    "lm": {
+      "isa": [
+        "document"
+      ],
+      "doc": "A cached Logic Museum page."
+    },
+    "ann": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "An operator's margin note or highlight."
+    },
+    "fact": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "A recorded prompt in facts.md."
+    },
+    "log": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "An entry of log.md."
+    },
+    "special": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "index, log, facts: the wiki's own pages."
+    },
+    "agent": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "One who acts or holds a position: a person, or a body of people."
+    },
+    "person": {
+      "isa": [
+        "agent"
+      ],
+      "doc": "A human being."
+    },
+    "institution": {
+      "isa": [
+        "agent"
+      ],
+      "doc": "An organised body: a university, an order, a publisher."
+    },
+    "school": {
+      "isa": [
+        "agent"
+      ],
+      "doc": "A school or movement of thought, as a body of people."
+    },
+    "idea": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "Something thought: a concept, a doctrine, a topic."
+    },
+    "concept": {
+      "isa": [
+        "idea"
+      ],
+      "doc": "A notion with a definition."
+    },
+    "doctrine": {
+      "isa": [
+        "concept"
+      ],
+      "doc": "A concept held and taught as a position."
+    },
+    "topic": {
+      "isa": [
+        "idea"
+      ],
+      "doc": "A subject matter, broader than one concept."
+    },
+    "tool": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "A piece of software, a model, a technique."
+    },
+    "event": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "Something that happened."
+    },
+    "place": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "Somewhere."
+    },
+    "period": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "A span of time."
+    },
+    "author": {
+      "isa": [
+        "person"
+      ],
+      "doc": "A person some work names as its author.",
+      "when": "[:find ?p :where [_ :work/author ?p]]"
+    },
+    "classified": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "Anything that stands in a broader/narrower relation.",
+      "when": "[:find ?x :where (or [?x :rel/broader _] [_ :rel/broader ?x])]"
+    },
+    "annotated": {
+      "isa": [
+        "document"
+      ],
+      "doc": "A page that carries the operator's notes or highlights.",
+      "when": "[:find ?p :where [_ :ann/on ?p]]"
+    },
+    "value": {
+      "doc": "A plain value shown as a presentation: a word, a number. The root of the value types; no node has one."
+    },
+    "text": {
+      "isa": [
+        "value"
+      ],
+      "doc": "A word or phrase."
+    },
+    "number": {
+      "isa": [
+        "value"
+      ],
+      "doc": "A number."
+    },
+    "year": {
+      "isa": [
+        "number"
+      ],
+      "doc": "A year (negative: BC)."
+    },
+    "type": {
+      "isa": [
+        "text"
+      ],
+      "doc": "The name of a type."
+    },
+    "attribute": {
+      "isa": [
+        "text"
+      ],
+      "doc": "A graph attribute's name."
+    },
+    "ingredient": {
+      "isa": [
+        "text"
+      ],
+      "doc": "A recipe ingredient's normalised name."
+    },
+    "course": {
+      "isa": [
+        "text"
+      ],
+      "doc": "A recipe's place in a meal."
+    },
+    "record": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "A row of tabular raw data made an entity (graph/records/): a thing with no page."
+    },
+    "wine": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A wine of one vintage, from the cellar's catalog."
+    },
+    "drink": {
+      "isa": [
+        "record",
+        "event"
+      ],
+      "doc": "A bottle leaving the cellar: drunk, given, lost."
+    },
+    "purchase": {
+      "isa": [
+        "record",
+        "event"
+      ],
+      "doc": "A purchase of bottles of one wine."
+    },
+    "cellared": {
+      "isa": [
+        "wine"
+      ],
+      "doc": "A wine with bottles on hand.",
+      "when": "[:find ?w :where [?w :wine/quantity ?q] [(> ?q 0)]]"
+    },
+    "awaited": {
+      "isa": [
+        "wine"
+      ],
+      "doc": "A wine with bottles bought and not yet delivered.",
+      "when": "[:find ?w :where [?w :wine/pending ?q] [(> ?q 0)]]"
+    },
+    "finished": {
+      "isa": [
+        "wine"
+      ],
+      "doc": "A wine once in the cellar of which none is left.",
+      "when": "[:find ?w :where [_ :drink/wine ?w] (not-join [?w] [?w :wine/quantity ?q] [(> ?q 0)])]"
+    },
+    "producer": {
+      "isa": [
+        "record",
+        "agent"
+      ],
+      "doc": "Who makes a wine."
+    },
+    "varietal": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A grape or blend, normalised."
+    },
+    "country": {
+      "isa": [
+        "record",
+        "place"
+      ],
+      "doc": "A country wine comes from."
+    },
+    "region": {
+      "isa": [
+        "record",
+        "place"
+      ],
+      "doc": "A wine region, in a country."
+    },
+    "appellation": {
+      "isa": [
+        "record",
+        "place"
+      ],
+      "doc": "A wine appellation, in a region."
+    },
+    "store": {
+      "isa": [
+        "record",
+        "agent"
+      ],
+      "doc": "Where wine is bought."
+    },
+    "wine-kind": {
+      "isa": [
+        "text"
+      ],
+      "doc": "A wine's type, colour or category."
+    },
+    "vintage": {
+      "isa": [
+        "year"
+      ],
+      "doc": "A wine's vintage year."
+    },
+    "review": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A question for the operator that the sources do not settle: an item of the review queue."
+    },
+    "open-review": {
+      "isa": [
+        "review"
+      ],
+      "doc": "A review item waiting for the operator's answer.",
+      "when": "[:find ?r :where [?r :review/status \"open\"]]"
+    },
+    "answered-review": {
+      "isa": [
+        "review"
+      ],
+      "doc": "A review item the operator has answered, waiting for the LLM to act on it.",
+      "when": "[:find ?r :where [?r :review/status \"answered\"]]"
+    }
+  }
+}

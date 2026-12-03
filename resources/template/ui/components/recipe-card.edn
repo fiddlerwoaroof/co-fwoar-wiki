@@ -1,0 +1,29 @@
+;; A recipe at a glance.
+{:doc      "a recipe at a glance: course, cuisine, time, yield, ingredients, techniques"
+ :presents :recipe
+ :title    "Recipe"
+ :order    10
+ :props    {:object {:type :object :required true :doc "the recipe"}}
+ :example  {:object "example-recipe"}
+ :sources  {:minutes     {:query [:find ?m . :in $ ?r :where [?r :recipe/total-minutes ?m]] :inputs [[:prop :object]]}
+            :facts       {:query [:find ?a ?v :in $ ?r
+                                  ;; every recipe attribute but those with a place of their own here
+                                  :where [?r ?a ?v]
+                                  [(namespace ?a) ?ns] [(= ?ns "recipe")]
+                                  (not [(contains? #{:recipe/ingredient :recipe/technique :recipe/total-minutes} ?a)])]
+                          :inputs [[:prop :object]]}
+            :ingredients {:query [:find ?i :in $ ?r :where [?r :recipe/ingredient ?i]] :inputs [[:prop :object]]}
+            :techniques  {:query [:find ?t :in $ ?r :where [?r :recipe/technique ?t]] :inputs [[:prop :object]]}
+            :shared      {:query [:find ?other (count ?i) :in $ ?r
+                                  :where [?r :recipe/ingredient ?i] [?other :recipe/ingredient ?i] [(not= ?other ?r)]]
+                          :inputs [[:prop :object]]}}
+ :layout   [:row {:ratio [1 1 2]}
+            [:stack
+             [:stat {:source :minutes :label "minutes in all"}]
+             [:table {:source :facts}]]
+            ;; an ingredient is a plain value, presented as one: what a click on it
+            ;; does is for the document that uses this card to say
+            [:list {:source :ingredients :title "Ingredients" :presents :ingredient}]
+            [:stack
+             [:list {:source :techniques :title "Techniques"}]
+             [:table {:source :shared :title "Recipes sharing ingredients"}]]]}

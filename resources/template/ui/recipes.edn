@@ -1,0 +1,56 @@
+;; The recipes: by course, by ingredient, and one at a glance.
+;; A course and an ingredient are plain values, not pages; the views present
+;; them with a type (:presents), so a click on one — in the tables here or in a
+;; recipe's card — is a command like a click on a recipe.
+{:ui/title "Recipes"
+ :ui/doc   "The recipes by course, time and ingredient. Click a course or an ingredient to see what uses it, a recipe to open its card."
+ :ui/exemplifies [:choose :inspector :recipe-card :table :list :stat :value]
+
+ :ui/state {:recipe nil :ingredient nil :course nil}
+
+ :ui/sources
+ {:count       {:query [:find (count ?r) . :where [?r :entity/type "recipe"]]}
+  :courses     {:query [:find ?course (count ?r) :where [?r :recipe/course ?course]]}
+  :ingredients {:query [:find ?i (count ?r) :where [?r :recipe/ingredient ?i]]}
+  :quick       {:query [:find ?r ?minutes :where [?r :recipe/total-minutes ?minutes]]}
+  :all         {:query [:find ?r ?course :where [?r :entity/type "recipe"] [?r :recipe/course ?course]]}
+  :of-course   {:query  [:find ?r ?minutes
+                         :in $ ?c
+                         :where [?r :recipe/course ?c] [(get-else $ ?r :recipe/total-minutes "—") ?minutes]]
+                :inputs [[:state :course]]}
+  :using       {:query  [:find ?r ?course
+                         :in $ ?i
+                         :where [?r :recipe/ingredient ?i] [(get-else $ ?r :recipe/course "—") ?course]]
+                :inputs [[:state :ingredient]]}}
+
+ :ui/commands
+ {:show            {:doc "Show this recipe" :key "r" :args [[:recipe :recipe]] :do [[:set :recipe :recipe]]}
+  :show-course     {:doc "Show this course's recipes" :args [[:course :course]] :do [[:set :course :course]]}
+  :show-ingredient {:doc "Show what uses this ingredient" :key "i" :args [[:ingredient :ingredient]]
+                    :do [[:set :ingredient :ingredient]]}}
+
+ :ui/translators
+ [{:from :recipe :gesture :select :command [:show :object]}
+  {:from :course :gesture :select :command [:show-course :object]}
+  {:from :ingredient :gesture :select :command [:show-ingredient :object]}]
+
+ :ui/layout
+ [:stack
+  [:row {:ratio [1 2 2]}
+   [:stat {:source :count :label "recipes"}]
+   [:table {:source :courses :title "By course" :presents [:course nil]}]
+   [:table {:source :quick :title "By time (minutes)"}]]
+  [:row
+   [:stack
+    [:value {:slot :course :label "Course" :empty "click a course"}]
+    [:list {:source :of-course :title "Recipes of that course"}]]
+   [:stack
+    [:value {:slot :ingredient :label "Ingredient" :empty "click an ingredient, here or in a recipe's card"}]
+    [:list {:source :using :title "Recipes using it"}]]]
+  [:section {:title "A recipe"}
+   [:choose {:source :all :slot :recipe :label "Recipe"}]
+   [:inspector {:slot :recipe :empty "Click a recipe anywhere on this page, or choose one."}]]
+  [:section {:title "Ingredients"}
+   [:row {:ratio [1 2]}
+    [:choose {:source :ingredients :slot :ingredient :label "Ingredient"}]
+    [:table {:source :ingredients :title "By number of recipes" :presents [:ingredient nil]}]]]]}

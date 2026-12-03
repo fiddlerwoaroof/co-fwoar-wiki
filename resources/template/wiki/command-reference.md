@@ -1,0 +1,471 @@
+# Command reference
+
+Every command of the wiki's tooling with its flags, and how the tool is built and deployed.
+This is the full reference; AGENTS.md keeps only the rules and a one-line list of commands,
+and points here (the author's instruction). The text was moved from AGENTS.md as it stood, so it is
+written as instructions to the agent. For how the pieces work see [[clojure-backend]],
+[[graph-store]], [[semantic-embeddings]], [[viewer]], [[moldable-ui]], [[tabular-records]]
+and [[share-edge-mirror]].
+
+## Commands
+
+The wiki's tooling is one binary, run as `bin/wiki <command>` (`bin/wiki` alone lists the
+commands; `clojure -M:run <command>` from a source checkout, or `java -jar target/wiki.jar
+[--root DIR] <command>` after `clojure -T:build uber`, are the same thing). Only two
+host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.py`
+(`uv run python …`; their one dependency, PyYAML, is in pyproject.toml).
+
+**Index, graph and lint**
+
+- `bin/wiki build-index [--no-graph]` — rebuild the graph store (unless `--no-graph`, which
+  uses the existing snapshot), then search-index.json; run after any edit to wiki/ or an
+  ingest (the server also rebuilds after its own writes and when it caches a federated
+  page). The graph is the source of document metadata: the pipeline marks the corpus
+  (`wiki.index/corpus`, the one definition of what search covers) `:node/indexed` and records
+  annotation anchors as `:anchor/*` entities, and the index takes each document's record
+  (title, annotation pages/anchors/kind) from the graph, adding only token lengths and
+  postings. `catalog.json` and `backlinks.json` are not files: the server answers them with
+  named Datalog queries (`wiki.graph.derived`, queries as data in its `queries` map),
+  waiting for a pending rebuild so they are fresh after a save; share links scope the same
+  data.
+- `bin/wiki build-graph [--no-snapshot] [--strict] [--quiet]` — the deterministic graph
+  pipeline alone: writes `graph/transactions.json`, then snapshots schema + pipeline +
+  `graph/llm/*.json` into `graph/db.json` in-process (prints LLM-tx warnings).
+- `bin/wiki check-links [--graph-strict]` — lint: broken links, orphan pages, missing
+  citations, malformed facts, annotation marker pairing and stand-off anchor validity,
+  stale graph-store bundles (inputs stamp mismatch), plus the graph health report's errors
+  and warnings (failing on graph errors only with `--graph-strict`).
+- `bin/wiki linkify-raw [--write]` — convert plain `raw/<path>` citations in wiki/ to
+  `[[raw:...]]` links (skips code spans and existing links; only where the target exists).
+  Dry-run by default; doubles as a check, exiting non-zero if conversions are pending.
+- `bin/wiki graph-query '<datalog>' [--in V]... [-n N] [--json] | --preset NAME | --presets
+  | --test-presets` — query the graph snapshot (entity columns print as refs); `--facts REF…` prints refs'
+  current LLM-layer facts as JSON; `--neighbors SEED…` ranks adjacent wiki pages (Ask's graph
+  retrieval). Also the MCP `graph_query` tool and a `graph_query` tool in the Ask engine.
+  These three grant queries `wiki/search` (`wiki.search/grant`): BM25 over the search index
+  as a clause, `[(wiki/search ?q) [[?path ?score]]]` (or `(wiki/search ?q ?n)`), joinable on
+  `:node/path` — hits the caller may not read are dropped. The viewer's /graph explorer
+  (on the server, `GET /api/graph`) grants it too.
+  `node scripts/graph.cjs query|check|snapshot` is the same store compiled to node.
+- `bin/wiki graph-check [--json] [--only ID,…] [--refs] [--strict] [-n N]` — the graph health
+  report (see [[graph-store]]).
+- `bin/wiki draft-graph-tx [REF…] [--stale] [--untyped] [--notes] [--max N] [--model ID |
+  --response FILE|-] [--write] [--label T] [--slug S] [--cite facts#ID] [--chars N]` — draft, validate
+  and file an LLM graph transaction. A model from models.json proposes changes (entity maps
+  plus `[":db/retract", …]`) given the target pages/notes, their current facts, the
+  vocabulary and the valid refs; or `--response` supplies a transaction drafted elsewhere
+  (e.g. by the agent in-session; an empty `[]` marks the targets reviewed). It is dry-run
+  in-process and, with `--write`, filed under the next number with the targets as
+  `:tx/basis`, which marks them reviewed and clears them from the stale queue. `--max`
+  (default 12) caps the targets — raise it for a large ingest.
+
+**Moldable UIs**
+
+- `bin/wiki ui [NAME [--state JSON | --prompt TEXT [--model ID] [--write]]] | --check |
+  --vocabulary` — the [[moldable-ui]] documents in `ui/`: list them, print one drawn as
+  HTML, ask a model for designer commands that carry out a request (`--prompt`: the
+  commands and a summary on stderr, the resulting document on stdout, saved with
+  `--write`; prompts in `libs/wiki/resources/wiki/ui.json`, logic in `wiki.ui-prompt`), check every document and
+  composite component — each well-formed document is also **drawn over the graph as a
+  test** (a failing query is a problem; exit 1 on problems) — or print the component
+  vocabulary as JSON. Run `--check` after editing anything under `ui/` or a graph
+  attribute the examples query.
+
+**Review queue**
+
+- `bin/wiki review [list [--open|--answered|--resolved|--all]] | add "question" [--about
+  REF]... [--kind K] [--detail T] | show ID | reply ID "text" | resolve ID "what was done"`
+  — the [[review-queue]]: questions for the operator that the sources do not settle, each a
+  committed entity under `graph/review/`. `add` files one (kinds: unsourced, contradiction,
+  transcription, gap, question); `reply` records the operator's answer as a fact and links
+  it (the `/ui/review` page does the same through `POST /api/reply`); `resolve` marks it
+  done, saying what was done. With no arguments it lists what is open or answered.
+
+**Ingest queue**
+
+- `bin/wiki ingest-queue [list [--all]] | wait [--timeout SECONDS] | start ID | done ID` — the
+  [[ingest-queue]]: sources the operator uploaded at `/ui/ingest`, which the server filed
+  in `raw/` and committed. `wait` blocks until a request is pending, prints it and exits —
+  run in the background by an agent session, its exit is what wakes the session; `start`
+  takes a request (it no longer wakes a watcher) and `done` marks it ingested. With no
+  arguments it lists what is pending or being ingested.
+
+**Journal**
+
+- `bin/wiki [--root DIR] init [--from DIR]` — **make a directory a knowledge base**
+  (the author's instruction: "an `init` command that initializes the wiki directory, creating the
+  various core files, including the meta documentation"). It writes the schema (`AGENTS.md`,
+  `ABOUT.md`, `CLAUDE.md`), the namespaces, the graph's vocabulary (`graph/schema.json`,
+  `graph/types.json`), the UI documents and components, the tool's documentation as wiki
+  pages, `facts.md`, `log.md` (its first entry), `.gitignore` and `.gitattributes`, makes
+  `raw/`, `wiki/`, `sources/`, `annotations/`, and then builds the graph and the index, so
+  the directory can be served and searched at once. Where the directory is not inside a git
+  repository it is made one (nothing is committed). **Nothing that is there is written
+  over**: run in a knowledge base, it adds only what is missing.
+  - What it writes comes from a *template* (`wiki.init`; `libs/wiki/resources/wiki/init.json` says
+    what is in one): bundled with a built program (`clojure -T:build` runs `init --export`
+    into the jar and the image), or taken from a knowledge base — `--from DIR`, or the
+    checkout `bin/wiki` runs from.
+  - **The meta documentation** is every page the index lists under *Meta*. Those pages come
+    with what they need and without what a new knowledge base cannot have: each page's category, summary and type (one graph
+    transaction), a link to a page outside the template as its text, and a citation of a
+    source, a raw file, a note or a federated page as the plain reference. Code — a span, a
+    fenced block — is left as written.
+  - **Examples come with it** (the author's instruction: "Can we synthesize some examples? Those are
+    pretty important for moldable stuff"). A few invented pages — a person and her teacher
+    ([[example-author]], [[example-teacher]]), a work and a chapter of it ([[example-work]],
+    [[example-work-chapter]]), a concept and a broader one ([[example-concept]],
+    [[example-broader-concept]]), a recipe and a technique ([[example-recipe]],
+    [[example-technique]]) — are Meta pages, so they are in the template with what the graph
+    says of them (types, authors, years, relations: every assertion of the LLM layer about a
+    template page, less any relation leading out of the template) and with the one example
+    question put to the review queue about them. The views' `:example`s name these, so a view
+    has something to show in a new knowledge base; an example naming anything else is left
+    out of the template. What is this knowledge base's own (the
+    cellar's UI and views, plugins, record mappings, `models.json`) is not in the template.
+  - **`facts.md` is not shipped** (the author's instruction: "we need to not include facts.md in the
+    image"): it is what the operator of the knowledge base the template was made in said. A
+    new knowledge base starts with one fact — that its Meta pages are the tool's
+    documentation, as it came with the program — and every shipped page cites that one: a
+    fact's citation in a page's text becomes the words "the author's instruction", and a
+    Sources entry that cited only facts goes. (What a page quotes of an instruction is still
+    in the page.)
+  - `init --export DIR [--from DIR]` writes a template with its manifest.
+  - **Any command run in an empty directory makes it a knowledge base first** (saying so on
+    stderr), then runs — empty meaning nothing in it but dot-files. `WIKI_INIT=auto` does the
+    same for any directory that has no `namespaces.json` (the container image sets it: its
+    volume may not be quite empty); `WIKI_INIT=never` turns it off.
+  - **The template is part of the program** (`libs/wiki/resources/template/`, on the classpath),
+    so the library alone can start a knowledge base, with the Meta pages, the schema, the
+    types and the UIs the image gives one (the author's instruction). It is exported from this
+    knowledge base (`init --export`) and holds nothing particular to it: links to pages that
+    are not in it are written as plain text, and it is checked against
+    `scripts/local-only.txt` like the rest of the library.
+  - **A new knowledge base can run the program**: `init` also writes a `deps.edn` naming the
+    program as it was run (the commit of its repository, or the directory it ran from) with a
+    `:run` alias, and a `bin/wiki` that is `clojure -M:run` there. Neither is written over,
+    and neither is written in a directory that is already a knowledge base.
+- `bin/wiki append-fact "prompt"` — append `<id> <iso>: prompt` to facts.md (newlines
+  collapsed; prints the citable `[[facts#<id>]]`). Body may come from stdin.
+- `bin/wiki append-log <op> "<title>" ["body"]` — append a log.md entry (`op` ∈
+  init/ingest/query/lint/schema; body from arg or stdin).
+
+**Search and similarity**
+
+- `bin/wiki search "query" [-n N]` — BM25 over the index, with subword matching (exact 1.0 /
+  prefix 0.6 / substring 0.35; the viewer's search is this, on the server). Index and query text both pass
+  through the same fold (a term hits whichever way it is spelled: `æ`/`ä`→`ae`, `œ`/`ö`→`oe`,
+  `ü`→`ue`, `ß`→`ss` expand before NFKD strips remaining diacritics) — `wiki.fold`. The
+  **embeddings layer folds too** (at the embed
+  boundary and the chunk token-count): the embedder tokenizes `hæc`/`haec` to disjoint
+  tokens, so unfolded they would embed apart. Changing the fold rules needs
+  `build-embeddings --rebuild` (the content hash is over unfolded text). Stored chunk
+  previews keep their original spelling.
+- `bin/wiki semantic-search "query" [-n N] [--docs]` — dense-vector (cosine) search over
+  chunks, or whole documents with `--docs`.
+- `bin/wiki hybrid-search "query" [-n N] [--k K] [--w-lexical W] [--w-semantic W]
+  [--candidates C]` — fuse BM25 and embedding rankings with Reciprocal Rank Fusion (rank-based,
+  so the incompatible score scales never meet). The recommended default search; the same
+  fusion runs in the viewer's "hybrid" mode.
+- `bin/wiki build-embeddings [--rebuild]` — the embedding index over wiki/, sources/, raw/
+  text, the federated caches and annotations into `embeddings/` (see [[semantic-embeddings]]).
+  Incremental by content hash; `--rebuild` re-embeds everything. Check the model first (see
+  [[semantic-embeddings]]).
+- `bin/wiki connections [--page REF] [-n N] [--min S] [--unlinked-only] [--sources] [--dot
+  PATH] [--discover] [--raw] [--center-n N] [--graph] [--min-hops H]` — per wiki page, the
+  most similar other documents by document-vector cosine, flagging similar-but-not-yet-linked
+  pairs. Ranks on **target-anchored centered** vectors by default (the corpus's uniformly
+  scholastic vocabulary inflates raw cosine between topically unrelated documents; each
+  page's own `--center-n` (default 200) nearest neighbours set its local correction; `--raw`
+  restores uncentered cosine — see [[semantic-embeddings]]). `--sources` widens the report to
+  source/raw docs; `--dot PATH` emits a Graphviz graph (solid = existing links, dashed =
+  proposed); `--discover` ranks source/raw docs by ascending max similarity to any wiki page
+  (most orphaned first) — the cleanest "what page is missing?" signal; `--graph` annotates
+  each pair with its typed relation or graph hop distance; `--min-hops H` keeps only unlinked
+  pairs ≥ H hops apart. Report only; never edits pages.
+- `bin/wiki distance REF_A REF_B [--center-n N] [--raw]` — direct one-to-one similarity: raw
+  cosine, plus target-anchored centered similarity from *each* ref's own neighbourhood
+  (asymmetric by construction, so both directions are shown, plus their average).
+
+**Annotations**
+
+- `bin/wiki bulk-highlight PARAGRAPHS.txt [--top N] [--threshold T]` — file `kind: highlight`
+  annotations in bulk from a `\n\n`-delimited text (e.g. reading highlights exported from
+  elsewhere). For each paragraph: hybrid-searches the corpus for candidate pages, locates the
+  paragraph in each (exact contiguous word-sequence match first, falling back to a word
+  alignment — difflib's matching blocks — above `--threshold` for wording that has drifted
+  further: OCR, rewrapped lines, smart quotes), shows the match, and **prompts for approval**
+  (`[y]es`/`[n]ext candidate`/`[s]kip paragraph`/`[q]uit`) before filing anything. Filing is
+  `wiki.edit/create-annotation!`, the viewer's own highlight path, so both anchoring schemes
+  are handled. For a stand-off `.md` target, matching runs against a render-ish text (markdown
+  link targets stripped to their visible text): a quote spanning `[text](url)` would otherwise
+  need the URL's words, which never appear in the rendered page.
+
+**The Query**
+
+- `bin/wiki ask "question" [--model ID] [--list-models] [--draft REF|FILE] [--instruction T]
+  [--prior-model L] [-n N] [--per-doc-chars C] [--max-tool-steps K] [--max-tokens M]
+  [--api-base URL] [--api-key K] [--no-tools] [--no-schema] [--no-stream] [--hide-reasoning]`
+  — the **Query** operation (read-only). `--model` takes a `models.json` id (shared with the
+  viewer; `--list-models` shows them), carrying the endpoint, key, tuning, tools toggle,
+  extra_body and delegate, or a raw slug with `--api-base`/`--api-key`. `--draft REF|FILE`
+  runs **review/handoff mode**: a (deeper) model grounds and improves a draft against the
+  wiki — reviewer commentary to stderr, the clean page to stdout. The conventions (AGENTS.md,
+  ABOUT.md) and the **catalog** (index.md — its sections in a fixed order, each sorted by page ref,
+  the author's instruction; generated from the graph since the author's instruction) are fed first as a constant, cacheable prefix;
+  hybrid retrieval (BM25 + embeddings + a lighter graph-neighbour ranking, `ASK_GRAPH=0`
+  disables it; wiki/ pages preferred; BM25-only if the embedder is down) **seeds a ranked
+  candidate list** (refs + titles + snippets, *not* full bodies — pre-loading whole pages
+  over-feeds the model and suppresses exploration), prefaced with a **namespace legend** so
+  the model reads and cites the right kind of ref; the model then works through the pages
+  with the `read_page` / `search_wiki` tools and streams a cited answer. In review mode the
+  seed comes from the draft's content, not the instruction. Reasoning streams to stderr, the
+  answer to stdout. **Read-only** — filing answers back into wiki/ is the agent's job. Tool
+  calls need an OpenAI-compatible chat server (llama.cpp with `--jinja`); `--no-tools`
+  answers from the seed and catalog alone. Switch the LLM by env (`ASK_API_BASE`,
+  `ASK_MODEL`, `ASK_API_KEY`) or flags; the query vector comes from `EMBED_API_BASE`. Its
+  prompts and tool definitions are data in `libs/wiki/resources/wiki/ask.json`. The same engine powers
+  the viewer's **Ask** box (`POST /api/ask`, SSE) with model swapping from `models.json`
+  (`GET /api/models`; keys from each entry's `key_env` in `.env`, sourced by serve.sh), an
+  `ask_gemma` delegation tool, per-backend `extra_body`, and **save to wiki ↓** (`POST
+  /api/file-answer`: writes `wiki/<ref>.md` with a provenance `the author's instruction`). See
+  [[semantic-embeddings]], [[viewer]].
+
+**Sources**
+
+- `bin/wiki extract FILE [first [last]] [--all]` — a new document for sources/, on Apache
+  Tika. **Extract to Markdown** wherever the format carries structure, so the extracted page
+  reads well in the viewer: HTML (the page's main content; `--all` keeps the whole body) and
+  Word/RTF/ODT/EPUB come out as Markdown — headings, emphasis, links, lists, quotes, tables,
+  and notes made into real footnotes (`[^N]`): by the page's own links where its references
+  and notes are anchored to each other, else a trailing run of numbered notes (`1.`, `(1)`,
+  `[1]`) that the text refers to — saved as `sources/<same basename>.md`. A PDF has no structure to keep: plain
+  text with `--- page N ---` markers, saved as `.txt`. Mirror raw/'s folders (e.g.
+  `sources/papal/`) and cite as `[[source:<name>.txt]] (page N)`, or by paragraph or line
+  where there are no pages. **New documents only**: existing `sources/` files came from older extractors
+  and are cited by page and line — never regenerate one. A `|` in a file name breaks
+  `[[ref|label]]` syntax: name the extraction without it and cite the raw file as a plain
+  path. Images have no text layer: transcribe by hand into sources/ and say so.
+- `bin/wiki pdf-render FILE OUTDIR [first [last]] [--scale N]` — render PDF pages to PNG (for OCR or a look at
+  sources whose text layer is missing or bad).
+- `bin/wiki fetch-wiki <wiki> "Page Title" [more...]` — fetch wikitext + metadata into a
+  federated cache (`<wiki>` ∈ wp/rldev/osdev/lm; creates dirs as needed, incl. `lm:`
+  subpaths). Cloudflare-gated wikis (osdev) read `<NAME>_COOKIE`/`<NAME>_UA` from the env.
+  Only on the operator's explicit request — never auto-fetch during ingest.
+- `bin/wiki markdown-check [DIR ...]` — draw every Markdown file (default `wiki`, `sources`, `raw`)
+  with the program's own parser (`co.fwoar.markdown`) and with commonmark-java, and list the files
+  whose structure differs ([[moldable-ui]]). It reports; it does not fail.
+- `bin/wiki plugins` — the program's own plugins (the model providers `local`, `anthropic`,
+  `openrouter`) and this knowledge base's (`plugins/*.clj`, `*.cljs`, `*.cljc`) with the commands and
+  model providers each adds, then every model provider ([[plugins]]). A plugin's commands appear
+  in `bin/wiki`'s list marked `[plugin: <name>]`.
+- `scripts/publish-libs.sh [--dry-run]` (host) — split `libs/peg`, `libs/markdown` and
+  `libs/moldable` and push each to its repository, bringing the commits they name one another
+  by up to date ([[clojure-backend]]).
+- `scripts/build-plugins.sh [--all] [--watch]` (host) — compile the plugins that run in the
+  browser, each to `plugins/<name>.js` ([[plugins]]).
+- commands a knowledge base's plugins add (`plugins/<name>.clj`): `bin/wiki plugins` lists
+  them, and a knowledge base describes its own on a page of its own
+  (this-knowledge-base).
+- `uv run python scripts/doc_to_md.py <file.doc> [--split-chapters DIR] [--title T]` — Word
+  document to Markdown that keeps the semantic structure (italics, superscripts,
+  paragraphs): textutil → .docx → pandoc, then Word link fields are rewritten — note
+  references become Markdown footnotes `[^N]`, endnote paragraphs become `[^N]: …`
+  definitions (continuation paragraphs indented), other link fields keep their text.
+  `--split-chapters DIR` splits a treatise laid out as bold `**Book I**` / `**Chapter 1**`
+  headings with per-book `**Endnotes to Book I**` sections into `DIR/Book01-Chapter01.md`
+  files, each with a heading, its Bekker range (from inline `[402a1]` tags and `[15]` line
+  markers) and exactly the footnotes it cites. It also writes the front and back matter as
+  `Introduction.md` (its subsections as `##`), `Acknowledgements.md`, `Abbreviations.md` (a
+  table), `Appendix01.md`… (each with its own `**Endnotes to Appendix N**` as footnotes),
+  `Glossary.md` and `Bibliography.md`; it warns on any unpaired footnote. Word's note fields
+  come in irregular shapes (an all-italic note, a bare note number, the field inside pandoc's
+  link brackets, two notes joined by one line break), all normalised before splitting. Used
+  for `sources/De_Anima/` (Coughlin's *De Anima*, 40 files), cited as
+  `[[source:De_Anima/Book02-Chapter01.md]]`. Host-only (textutil + pandoc).
+- `scripts/org_to_md.sh <file.org> [out.md]` — export an Org-mode source to Markdown via
+  Emacs's built-in `ox-md` in batch (Org is best parsed by Org). Resolves symlinks (raw/
+  notes may symlink into the operator's notebook) and **preserves org-roam IDs**: the
+  document `:ID:` goes in the title block, each headline `:ID:` as an italic `org-id:` line.
+  For each Org doc in raw/, save to `sources/<same basename>.md` and cite as
+  `[[source:<name>.md]]` (by heading/org-id, since Org has no pages).
+  **Org-roam `:ID:` is the ground truth of a note's identity — not its title or
+  filename.** raw/ may occasionally hold two versions of the *same* note (same ID,
+  different filename/timestamp/content). Before ingesting an Org file, grep wiki/ and
+  sources/ for its IDs; if an ID is already present, treat the file as a *new version*
+  of that note and reconcile/update the existing page and source rather than creating a
+  parallel one.
+
+**Export**
+
+- `uv run python scripts/export_print.py <source.md> <out.html> [--from RE] [--until RE]
+  [--page REF] [--title T] [--appendix FILE.md]` — export a slice of a Markdown source (e.g.
+  `raw/papal/mh.md`, intro + chapters 1–3 via `--until '^## Chapter Four'`) as a
+  self-contained, printable HTML page: the operator's stand-off annotations/highlights for
+  that page are applied (same word-sequence matching as `libs/wiki/resources/viewer/standoff.js`), annotations
+  with a note become numbered margin sidenotes, referenced footnotes are carried along, and
+  `--appendix` appends a Markdown file on a new page. Rendering goes through
+  `scripts/render_md.mjs` (the viewer's marked + marked-footnote setup; needs node). Writes
+  only the output path; anchors outside the slice are reported and skipped. With `--from`,
+  an anchor's occurrence is counted over the whole page (matches before the slice are
+  discounted), and a quote's footnote refs (`[^n]`, or the full page's 1–3 digit numbers) match
+  the slice's renumbered ones.
+  `--font-size 10pt` sets the body size; `--font Alegreya --font-files
+  node_modules/@fontsource/alegreya/files/alegreya-latin-{400,700}-{normal,italic}.woff2`
+  embeds a font as data URIs (the page stays self-contained; `@fontsource/alegreya` is a pnpm
+  dev dependency). Sidenotes sit in the margin when printed (the narrow-screen layout applies
+  to screens only).
+
+**Server, sharing and capabilities**
+
+- `./serve.sh [port]` (= `bin/wiki serve [port] [--viewer DIR]`) — the viewer server
+  (default port 8788). The viewer's files come from `--viewer`, `<root>/viewer`, or the copy
+  inside the jar. **It checks capabilities**: without a token a visitor can only read
+  (`--anonymous OPS|none`, `--no-auth`). The operator mints a token with `bin/wiki cap mint`
+  and opens the viewer once at `/#cap=<token>`; API and MCP clients send it as
+  `Authorization: Bearer <token>`. It starts an **nREPL server** on 127.0.0.1 (port in
+  `.nrepl-port`; `--nrepl-port N`, `--no-nrepl`) — never expose it. Also an **MCP** server at
+  `POST /mcp` with four read-only tools — `ask_wiki` (the Query, on the local Gemma 4
+  backend), `search` (hybrid retrieval; a `(lexical only — …)` first line when the token
+  lacks `embed` or the embedder is down), `read_page` (any namespaced ref) and
+  `graph_query` (Datalog over the graph) — every read by a client-supplied ref goes through
+  `wiki.namespaces/readable-file`, which confines a ref to its namespace's directory (so
+  `.wiki-secret`, `.env`, `.git` are not nameable); register with
+  `claude mcp add --transport http llm-wiki http://localhost:8788/mcp --header
+  "Authorization: Bearer <token>"`. **Reading is never ambient**: `mcp` only opens the
+  endpoint, and each tool call is checked against the token for exactly what it touches —
+  `read` of that page (its namespace and ref, so `ns`/`ref` caveats bind), `read` over every
+  namespace for `graph_query`, `ask` for `ask_wiki`, `embed` for semantic search; the Ask
+  engine (MCP and `/api/ask`) reads only what the caller may (`wiki.server/read-authority`).
+  So mint MCP tokens as `cap mint --allow mcp,read,ask,embed` (narrow with `--ns`).
+- `bin/wiki cap mint|attenuate|inspect|revoke [TOKEN] [--allow OPS] [--ns NAMES] [--model
+  IDS] [--ref REFS] [--expires WHEN] [--note TEXT]` — the macaroon tokens (caveats `allow`, `ns`,
+  `model`, `ref`, `before`; operations read, embed, fetch, ask, mcp, annotate, edit, file, share,
+  design, ingest); the root secret is the gitignored, never-served `.wiki-secret` — never
+  commit, print or log it or a token. Rewriting the secret signs every browser out (their
+  cookies no longer verify). See [[clojure-backend]].
+- `bin/wiki share REF [--mode page|viewer] [--depth N] [--without REFS] [--expires WHEN]
+  [--note TEXT] [--base URL]`,
+  `share --list`, `share --revoke NAME` — a share link `/s/<five-words>/` to a wiki,
+  `source:`, `raw:` or federated page: rendered standalone (`page`), or the sub-wiki within N
+  links of it in the full viewer under `/s/<name>/…`, cut down to those pages. The links followed
+  are to wiki pages and `source:` pages (so a page's citations and a source's links to other
+  sources resolve inside the share); `raw:` files and federated pages are covered only when
+  listed explicitly (the share dialog's page list, `POST /api/share` `pages`). Also the
+  viewer's **⤴ share** button (needs the `share` operation). `serve --share-port N` opens a
+  localhost listener that serves only share links, for a tunnel the operator runs
+  (`--share-base URL` records its address; `--share-tunnel tailscale|cloudflared` runs the
+  tunnel itself — only the operator starts a tunnel). The name is the permission — never
+  print, log or commit one (`.wiki-shares` is hidden and gitignored).
+  `GET /s/<name>/api/sitemap` lists everything a share serves, each entry hashed from the
+  response itself, for the edge mirror to pull.
+- `bin/wiki edge setup --worker URL | base | notify NAME... [--revoke] | --all` — the **share
+  edge mirror** ([[share-edge-mirror]]). `setup` mints the sync base (a token whose one
+  restricting caveat is `allow sync`, which the server grants nothing for, plus a `note` label) into `.wiki-edge`; `bin/wiki edge
+  base | wrangler secret put SYNC_BASE -c edge/wrangler.toml` hands it to the
+  Worker without displaying it. A notification is `POST <worker>/sync {share, action}` with
+  the base narrowed to `share <name>` and `before <now+15m>` — the protocol's only auth; the
+  Worker then pulls the share's sitemap and files through the tunnel, as a visitor would.
+  `share` and `share --revoke` notify on their own (and the viewer's share button), and the
+  server notifies every live share on start and after each rebuild; the Worker skips a share
+  whose sitemap generation is unchanged. Without `.wiki-edge` none of this runs.
+- `bin/wiki summaries …`, `bin/wiki render-page REF` — page summaries and the
+  server-rendered article. Summaries are **committed graph facts**: one entity map per page
+  in `graph/summaries/<ref>.json` (`:summary/text`, `:summary/hash`, `:summary/reviewed`,
+  …), written by `wiki.summaries` (the server generates them lazily, and every write
+  triggers a graph rebuild) and loaded by the pipeline. Commit them like any other change;
+  git is their history and backup. `summaries import FILE` loads the old store's JSON export.
+
+**Building**
+
+- `clojure -T:build uber` builds `target/wiki.jar` (not committed), for distribution only —
+  `bin/wiki` and the REPL run the sources, never the jar. The build writes a temporary jar and renames it into place, so a running `wiki serve`
+  keeps loading classes from the jar it started with (rewriting it in place broke the server
+  mid-request with `NoClassDefFoundError`); restart the server to pick up a rebuild. `clojure -T:build image` layers the app onto a base image with Jib (see
+  `scripts/build-image.sh` under Setup and deployment, below). `clojure -M:test:run-tests` runs the JVM tests. Both need the flake's JDK (`nix
+  develop`, or direnv).
+- `bin/repl [:cljs]` (= `clojure -M:dev:repl`, after loading `.env`) — a development nREPL
+  on the sources: `dev/user.clj` gives `(go [opts])` (opts: `wiki.server/start!`'s, plus
+  `:env {…}` laid over the environment), `(load-env!)` (re-read `.env`: a key added while
+  the REPL is up) and `(env! {…})` — both in effect at once, returning names, never values
+  — / `(stop)` / `(restart)` over
+  `wiki.server/start!`/`stop!`, `(wiki "cmd" …)` to run any command in-process, and
+  `(run-tests)`. While the server runs it **watches** `src/`, `test/` and `resources/` and,
+  on a save, restarts with the changed namespaces reloaded (tools.namespace refresh; a
+  resource change reloads all; a library **added** to `deps.edn` is loaded into the
+  running JVM first (`user/sync-deps!`, Clojure 1.12's add-libs — a removed or
+  re-versioned one needs the REPL restarted); a compile error leaves it stopped until the next save;
+  `(unwatch)`/`(watch)`). `:cljs` adds shadow-cljs.
+- `scripts/build-cljs.sh [--test]` — compile the graph store's ClojureScript
+  (`libs/wiki/src/wiki/graph/`) and install `scripts/graph.cjs`;
+  `--test` runs the tests first (JVM, then node on an optimized build). Host-only; runs
+  itself inside `nix develop`. It stamps the bundle with a `// wiki-graph-inputs: <sha256>`
+  line, a hash of its inputs (`libs/wiki/src/wiki/graph/*.clj[cs]`, `deps.edn`, `shadow-cljs.edn`,
+  `package.json`, `pnpm-lock.yaml`), recomputed by `wiki.lint/bundle-inputs-hash` — keep
+  the two input lists in step. `check-links` reports a stale bundle; `.gitattributes` marks
+  it `-diff` (advanced compilation renames across the whole file, so its text diffs are
+  noise).
+- `scripts/build-ui.sh [--test]` — compile the moldable UIs' browser code (`libs/wiki/src/wiki/ui/`,
+  shadow-cljs build `:ui`, advanced) and install `libs/wiki/resources/viewer/ui.js`, stamped `// wiki-ui-inputs:
+  <sha256>` over `libs/wiki/src/wiki/ui/*.clj[cs]`, the portable code the browser shares with the
+  server (`libs/wiki/src/wiki/*.cljc`, `libs/wiki/src/wiki/markdown/`, `libs/wiki/src/wiki/graph/`) and the same build files as the graph bundle
+  (`wiki.lint/bundles` lists both; keep its input lists in step with the scripts).
+  `--test` then runs `test/ui/run.sh`. Host-only, under `nix develop`. The bundle also
+  carries the viewer's LaTeX math (`libs/wiki/src/wiki/ui/math.cljs`, with KaTeX from `package.json`
+  compiled in by shadow-cljs; see [[viewer]]). Editing
+  `shadow-cljs.edn` or `deps.edn` stales **both** bundles: rebuild `scripts/graph.cjs` too.
+- `scripts/vendor-viewer.sh` — re-copy pnpm-managed JS deps into libs/wiki/resources/viewer/vendor/ after updates.
+- `scripts/build-edge.sh [--test]` — compile the share edge mirror's Worker (shadow-cljs build
+  `:edge`, `:target :esm`, `:simple` optimizations since the code is interop on Cloudflare's
+  objects) into `edge/dist/worker.js`. Host-only, under `nix develop` like build-cljs.sh.
+  `shadow-cljs.edn` is an input of the graph bundle's stamp, so editing it means rebuilding
+  `scripts/graph.cjs` too. `test/edge/run.sh` is the end-to-end test: a throwaway knowledge
+  base, the real server with a share listener, and the compiled Worker in node
+  (`test/edge/worker-host.mjs`, in-memory R2 and Durable Objects).
+- `test/ui/run.sh` — the [[moldable-ui]] end-to-end test: this knowledge base's server on
+  a spare port and headless Chrome driven over the DevTools protocol (`test/ui/e2e.mjs`,
+  no dependencies) through the UIs — presentations, translators, state, accepting an
+  argument, the inspector, and the designer from a new document to a saved file. Host-only
+  (Chrome, `$CHROME` to say where; node 22+). Run it after changing `libs/wiki/src/wiki/ui/`,
+  `libs/wiki/src/wiki/ui.cljc` or the example documents it walks (catalog, authors, inspect).
+- `nix develop -c clj-kondo --lint src test build.clj` — lint the Clojure/ClojureScript
+  (config in `.clj-kondo/config.edn`; library configs in `.clj-kondo/imports/`). Keep it at
+  zero errors and warnings; run it before committing changes under `src/`.
+
+## Setup and deployment
+
+- `scripts/init.sh` — refresh the working copy: merge `origin/main` into the `agent` branch
+  (the agent may only push to `agent`, so canonical updates arrive this way; the agent's own
+  commits are preserved), hydrate all Git LFS objects (embedding vectors + raw/ sources), and
+  rebuild the gitignored search index with `bin/wiki build-index`. Runs on boot (via `deploy/50-wiki`) and on an interval (the
+  `deploy/services.d/wiki-refresh` s6 longrun timer); serialized
+  with `flock`, skips the merge when the tree is dirty, and on conflict leaves the merge in
+  progress for the agent to resolve on request (later cycles skip until it's resolved). It
+  **never** rebuilds the embeddings — those are committed and pulled (rebuild deliberately with
+  `bin/wiki build-embeddings`). Without a JRE 17+ and the app (`$WIKI_CLASSPATH`, `$WIKI_JAR`, or the sources with the `clojure` CLI) it still merges and hydrates, and
+  skips the index rebuild with a warning.
+- `scripts/build-image.sh [--platform P] [--to TARGET] [--rebuild-base]` — the
+  standalone wiki image, in two stages: the OS base (flake output `wiki-base`: jlink'd
+  JRE, git, git-lfs, ssh, bash, flock, certs), built by Nix inside a `nixos/nix`
+  container and cached in `target/nix-base/` by flake hash; then the app layered by Jib
+  (`clojure -T:build image`, jib-core in build.clj). The image holds no wiki: mount a
+  knowledge base at `/wiki` (`docker run -p 8788:8788 -v "$PWD:/wiki" wiki:latest`;
+  default command `serve`, any other command works). Needs a docker daemon (Rancher
+  Desktop's `~/.rd/bin` on a Mac). See `deploy/README.md`.
+- `deploy/Dockerfile` — the **agent container**: the hermes agent image (`AGENT_BASE`) with
+  `/nix`, `/opt/wiki` and `/app` copied out of `wiki:latest`; only `/opt/wiki/tools/bin`
+  (JRE, git, git-lfs, ssh, curl — the flake's `wikiTools` profile) goes on PATH, and
+  `WIKI_CLASSPATH=/app/classes:/app/lib/*` makes `bin/wiki` run the Jib layers instead of
+  a jar. No apt packages, no jar to copy.
+- `deploy/50-wiki` — s6-overlay cont-init that runs once (as root) before the agent service:
+  ensures the working copy exists at `/opt/data/llm-wiki` (reuse a pre-existing volume clone or
+  clone an empty mount; a non-empty non-repo dir is a hard error), then delegates to `scripts/init.sh`.
+  See `deploy/README.md` for the Dockerfile/run wiring, env vars, and SSH/LFS prerequisites.
+- `deploy/services.d/wiki-refresh/run` — s6-overlay longrun "timer" (legacy `/etc/services.d/`
+  layout): re-runs `scripts/init.sh` every `WIKI_REFRESH_INTERVAL` seconds (default 900),
+  inheriting the container env via `with-contenv` so the periodic refresh keeps its SSH/cache
+  settings.
+
+## Sources
+
+- [[facts#1e772544]] (this documentation came with the tool)

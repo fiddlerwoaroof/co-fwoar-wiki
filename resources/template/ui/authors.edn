@@ -1,0 +1,64 @@
+;; Authors and their works. Click a person anywhere on the page to choose them;
+;; the timeline, the list and the graph are then drawn for that author.
+;; (See the wiki page moldable-ui: state, commands and translators.)
+{:ui/title "Authors and their works"
+ :ui/doc   "Authors and their works: choosing an object sets the state, and the views that read it redraw."
+ :ui/exemplifies [:choose :value :button :table :timeline :graph :list]
+
+ :ui/state {:author nil}
+
+ :ui/sources
+ {:authors   {:query [:find ?a (count ?w)
+                      :where [?w :work/author ?a]]}
+  :works     {:query  [:find ?w ?year
+                       :in $ ?a
+                       :where [?w :work/author ?a] [?w :work/year ?year]]
+              :inputs [[:state :author]]}
+  :all-works {:query  [:find ?w ?type
+                       :in $ ?a
+                       :where [?w :work/author ?a] [?w :entity/type ?type]]
+              :inputs [[:state :author]]}
+  :relations {:query  [:find ?a ?rel ?x
+                       :in $ ?a
+                       :where
+                       [?a ?rel ?x]
+                       [(contains? #{:rel/influenced-by :rel/student-of :rel/member-of
+                                     :rel/critiques :rel/responds-to :rel/defends} ?rel)]]
+              :inputs [[:state :author]]}
+  :about     {:query  [:find ?p ?rel
+                       :in $ ?a
+                       :where
+                       [?p ?rel ?a]
+                       [(contains? #{:rel/about :rel/influenced-by :rel/critiques
+                                     :rel/responds-to :rel/student-of} ?rel)]]
+              :inputs [[:state :author]]}}
+
+ :ui/commands
+ {:show-author {:doc  "Show this author's works"
+                :key  "a"
+                :args [[:author :person]]
+                :do   [[:set :author :author]]}}
+
+ :ui/translators
+ [;; clicking a person who has works chooses them (others keep the default: open the page)
+  {:from :person :gesture :select :command [:show-author :object]
+   :when [:find ?w . :in $ ?p :where [?w :work/author ?p]]}
+  ;; while an author is being asked for, a work stands for its author
+  {:from :work :to :person :doc "Its author"
+   :value [:find ?a . :in $ ?w :where [?w :work/author ?a]]}]
+
+ :ui/layout
+ [:stack
+  [:text "Click an author — in the table, or anywhere a person appears — to see their works. Press a (or the button) and then point at a person, or at a work to take its author."]
+  [:row {:ratio [2 2 1]}
+   [:choose {:source :authors :slot :author :label "Author"}]
+   [:value {:slot :author :label "Showing" :empty "no author chosen"}]
+   [:button {:command [:show-author] :label "Pick an author…"}]]
+  [:row {:ratio [1 2]}
+   [:table {:source :authors :title "Authors by number of works"}]
+   [:stack
+    [:timeline {:source :works :title "Dated works"}]
+    [:graph {:source :relations :title "Teachers, sources, opponents" :height 300}]]]
+  [:row
+   [:list {:source :all-works :title "All works"}]
+   [:list {:source :about :title "Pages about this author"}]]]}

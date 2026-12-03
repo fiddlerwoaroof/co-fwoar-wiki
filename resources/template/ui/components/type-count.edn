@@ -1,0 +1,8 @@
+;; A composite component: how many wiki pages the LLM layer types as `type`.
+;; Its source is its own, fed by the instance's :type prop.
+{:doc     "a count of the wiki pages of one entity type"
+ :props   {:type  {:type :string :required true :doc "the entity type to count, e.g. \"person\""}
+           :label {:type :string :doc "what to call them (default: the type)"}}
+ :sources {:count {:query  [:find (count ?p) . :in $ ?type :where [?p :entity/type ?type] [?p :node/ns "wiki"]]
+                   :inputs [[:prop :type]]}}
+ :layout  [:stat {:source :count :label [:prop :label]}]}

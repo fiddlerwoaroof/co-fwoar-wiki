@@ -1,0 +1,45 @@
+;; The operator's margin notes and highlights: where they are, and what they say.
+{:ui/title "Notes and highlights"
+ :ui/doc   "The operator's annotations: which pages carry them, and the notes on a chosen page."
+ :ui/exemplifies [:table :list :value :stat]
+
+ :ui/state {:page nil}
+
+ :ui/sources
+ {:notes      {:query [:find (count ?a) . :where [?a :ann/kind "annotation"]]}
+  :highlights {:query [:find (count ?a) . :where [?a :ann/kind "highlight"]]}
+  :pages      {:query [:find ?p (count ?a) :where [?a :ann/on ?p]]}
+  :on-page    {:query  [:find ?a ?kind ?quote
+                        :in $ ?p
+                        :where [?a :ann/on ?p] [?a :ann/kind ?kind] [(get-else $ ?a :ann/quote "") ?quote]]
+               :inputs [[:state :page]]}
+  :said       {:query  [:find ?a ?note
+                        :in $ ?p
+                        :where [?a :ann/on ?p] [?a :ann/note ?note] [(not= ?note "")]]
+               :inputs [[:state :page]]}
+  :arguing    {:query [:find ?note ?rel ?page
+                       :where
+                       [?note :ann/kind "annotation"]
+                       [?note ?rel ?page]
+                       [(contains? #{:rel/critiques :rel/responds-to :rel/about} ?rel)]]}}
+
+ :ui/commands
+ {:show {:doc "Show the notes on this page" :args [[:page :entity]] :do [[:set :page :page]]}}
+
+ :ui/translators
+ [;; a page that carries notes: show them (anything else opens as usual)
+  {:from :entity :gesture :select :command [:show :object]
+   :when [:find ?a . :in $ ?p :where [?a :ann/on ?p]]}]
+
+ :ui/layout
+ [:stack
+  [:row {:ratio [1 1 4]}
+   [:stat {:source :notes :label "notes"}]
+   [:stat {:source :highlights :label "highlights"}]
+   [:table {:source :pages :title "Pages carrying notes"}]]
+  [:value {:slot :page :label "Notes on" :empty "click a page above"}]
+  [:row {:ratio [3 2]}
+   [:table {:source :on-page :title "Marked passages"}]
+   [:list {:source :said :title "What the notes say"}]]
+  [:section {:title "Notes that argue"}
+   [:graph {:source :arguing :height 300}]]]}

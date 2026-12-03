@@ -1,0 +1,891 @@
+# Clojure Backend
+
+The wiki's tooling was rewritten from Python and JavaScript into Clojure. The
+[[graph-store]] went first, as a pilot (the author's instruction); the rest of the backend
+followed on the JVM, in phases, with Python removed only at the end
+(the author's instruction).
+
+## The goal: one binary, any knowledge base
+
+The long-term aim is to separate the [[viewer]] and infrastructure from the knowledge
+base, so that a single binary can be run in any directory laid out as one
+(the author's instruction). The port is built around that from the start:
+
+- **One entry point.** `wiki.main` takes `wiki [--root DIR] <command> [args]`. Commands
+  were added to it as scripts were ported; there are no per-script launchers.
+- **Everything resolves against the knowledge-base root**, which is `--root`, else
+  `$WIKI_ROOT`, else the working directory (`wiki.namespaces/*root*`). Nothing is resolved
+  relative to where the code lives. The Python scripts did the opposite: each found the
+  repo from its own file path.
+- **One jar.** `clojure -T:build uber` writes `target/wiki.jar` (about 47 MB with the viewer
+  and the document parsers inside; built beside it and renamed into place, so a running server
+  keeps the jar it started with and is not broken by a rebuild, the author's instruction), which needs
+  only a JVM: `java -jar wiki.jar build-graph` inside a knowledge base, or with
+  `--root DIR` from anywhere.
+- **No node at runtime.** The graph store's core is portable Clojure, so the JVM applies
+  the transactions and writes the snapshot in-process instead of shelling out to
+  `scripts/graph.cjs`. The file it writes is the same one the node CLI reads.
+
+**The jar now carries the viewer.** `clojure -T:build uber` copies `viewer/` into the
+jar, and `serve` takes the viewer's files from `--viewer DIR`,
+else `<root>/viewer`, else the copy inside the jar. Run against a copy of this
+knowledge base with no `viewer/` directory, `java -jar wiki.jar --root DIR serve`
+served a working viewer in Chrome: the graph explorer, a wiki page with its backlinks
+and graph panel, and no page errors.
+
+A knowledge base, for these purposes, is a directory with `wiki/`, `raw/`, `sources/`,
+`annotations/`, `graph/` (`schema.json`, `llm/`), the federated caches, `index.md`,
+`log.md`, `facts.md`, `namespaces.json` and `models.json`. Not yet separated:
+`namespaces.json` and `graph/schema.json` are configuration that still lives in the
+knowledge base with no built-in default.
+
+## Capabilities
+
+The Clojure server checks **capabilities**, as macaroons (the author's instruction). The Python
+server checked nothing: anyone who could reach it could edit pages, annotate, file
+answers and spend on the paid models.
+
+**Designation is confined to namespaces.** A token's operations say what its holder may
+do; what it can *name* is bounded separately, by `wiki.namespaces/readable-file`, which
+every read by a client-supplied ref goes through (MCP `read_page`, the Ask engine's
+`read_page` tool). A ref designates an object inside its namespace's directory — `raw:x`
+under raw/, `source:x` under sources/, a wiki ref under wiki/ — with symlinks followed,
+and the specials `index`, `log` and `facts` name their fixed files. Nothing outside the
+namespaces can be named: `.wiki-secret`, `.env`, `.git` and the code are not addressable
+at all. Until 2026-11-18 the check only kept a ref inside the knowledge-base root, so
+`raw:../.wiki-secret` read the root secret through MCP `read_page` (any `mcp` token could
+then mint itself a full one) and `source:../.env` the API keys; found and fixed the same
+day the author's instruction. A `raw:` symlink out of the repo (into the operator's notebook) is not
+readable this way either.
+
+A token is an identifier, a list of caveats and a signature that is an HMAC chain over
+them, keyed by a root secret. Only the secret can mint a token; anyone holding a token
+can append a caveat, because the new signature derives from the one the token carries;
+nobody can remove one. Every caveat must hold, so caveats only ever restrict, and a
+holder can hand on a narrower token without asking the server.
+
+| Caveat | Meaning |
+|---|---|
+| `allow read,annotate` | the operation is one of these |
+| `ns wiki` | for an edit, the page is in one of these namespaces |
+| `model gemma4` | for Ask, the model is one of these |
+| `before 2026-12-31T00:00:00Z` | not after this time |
+| `ref a,b` | the page read is one of these (`cap mint --ref`; what a share link's token carries) |
+| `note …`, `mode …` | labels; always hold (`mode` is a share's `page` or `viewer`) |
+
+An unknown caveat fails closed. The operations, and the routes that need them:
+
+| Operation | Needed for |
+|---|---|
+| `read` | every GET: pages, files, listings, page source, the model list, `/api/search`, `/api/graph`; over every namespace, also the POSTs that only read the graph (`/api/ui-applicable`, `/api/ui-attributes`, `/api/ui-draft`) |
+| `fetch` | fetching a federated page that is not cached yet |
+| `embed` | `/api/embed-query`, and the semantic side of `/api/search` |
+| `ask` | `/api/ask`, `/api/ui-prompt`, `/api/ui-explain` (the `model` caveat applies) |
+| `mcp` | `/mcp` — opens the endpoint, grants no reads: each tool call needs `read` (below) |
+| `annotate` | creating, editing and trashing annotations |
+| `edit` | `/api/save-page` (the `ns` caveat applies) |
+| `file` | `/api/file-answer` |
+| `share` | `/api/share`, `/api/share-preview` |
+| `design` | `/api/ui-save`: writing a [[moldable-ui]] document (`ui/<name>.edn`) |
+| `ingest` | `/api/ingest-file`, `/api/ingest`: uploading sources into `raw/` for the [[ingest-queue]] |
+
+**No ambient reads.** Reaching `/mcp` or `/api/ask` gives the engines behind them no
+authority of their own: they read on the caller's behalf, so every read is checked against
+the caller's token (`wiki.server/read-authority`) the author's instruction. `read_page`, the Ask engine's
+`read_page`/`ask_gemma` tools, and retrieval (MCP `search`, the model's `search_wiki`, Ask's
+seeds and its `index.md` catalog) each test a `read` *of that page*, with its namespace and
+ref in the context, so an `ns` caveat now binds reads here as it does edits, and search
+results the caller may not read are dropped before any is returned. `graph_query` (MCP and
+Ask) can't be filtered down from, so it needs read over every namespace: no `ns` caveat, or
+`ns *`, and no `ref` caveat. `ask_wiki` needs `ask` with the MCP model; semantic retrieval
+needs `embed` (without it, search is lexical, and MCP `search` says so in a first line, as
+it does when the embedder is down; `ask/retrieve` records why in its result's metadata,
+`:lexical-only`) the author's instruction. Tested with a capability matrix on a scratch
+knowledge base: `mcp` alone reads nothing; `mcp,read` reads pages and the graph but cannot
+ask; `ns raw` hides wiki pages and the graph; a page-limited (`ref`) token is refused at
+`/mcp`, as at every route that serves everything.
+
+A request presents a token in an `Authorization: Bearer` header or the session cookie.
+One with no token gets the **anonymous capability**, which is `read` by default:
+`serve --anonymous read,embed` widens it, `--anonymous none` closes the site, and
+`--no-auth` turns checking off altogether (what the Python server did). A bad, foreign
+or revoked token is a 401; a valid one that does not cover the request is a 403.
+
+Tokens are managed with the `cap` command:
+
+- `cap mint [--allow OPS] [--ns NAMES] [--model IDS] [--expires 30d] [--note TEXT]` — a
+  token with no `allow` caveat allows everything;
+- `cap attenuate TOKEN […]` — narrow a token; needs no secret;
+- `cap inspect TOKEN` — what it allows, and whether it is valid here;
+- `cap revoke TOKEN` — lists its identifier in `.wiki-revoked`; tokens narrowed from it
+  share the identifier, so they are revoked with it.
+
+The root secret is `$WIKI_SECRET`, else the hidden file `.wiki-secret` in the knowledge
+base, created on first use and readable only by its owner. It is gitignored and, being
+hidden, never served. Replacing it revokes every token.
+
+**In the browser.** Open the viewer at `/#cap=<token>`. A URL fragment is never sent to
+a server or written to its logs; the viewer trades the token for a session cookie
+(`HttpOnly`, `SameSite=Strict`) and removes it from the address bar. `GET /api/session`
+reports what the caller may do; `DELETE /api/session` signs out. For an MCP client, pass
+the token as a bearer header.
+
+Signing in must always be possible, so two things hold whatever the caller may do. The
+viewer's own files and an empty page shell (no article, no summary) are served even to a
+caller who may not `read` — with `--anonymous none` the viewer still loads, and then asks
+for the token. And a session cookie that no longer holds a valid token (revoked, or from
+before the secret changed) counts as no cookie, not as an error: the browser is signed
+out, not locked out. (Before this, a stale cookie got a 401 for every page, the viewer
+included.) A bad *bearer* token is still refused with 401.
+
+Checked end to end against a running server (30 checks): anonymous requests can read
+and nothing else; garbage and foreign tokens are refused; a read-and-annotate token can
+annotate but not save; a token narrowed offline to wiki edits can save a wiki page but
+not a raw one; a model-restricted token cannot ask another model; the cookie session
+works and signs out; revoking a token also stops the tokens narrowed from it. In Chrome,
+opening `/page#cap=…` signed in, cleared the fragment, kept the cookie invisible to page
+scripts, and left no trace of the token in the server's request log.
+
+What this does not do: the **nREPL server is total authority** and is outside the
+scheme, which is why it listens on localhost only. Inside the process, code still
+reaches for ambient authority (the root directory, the filesystem, git, API keys in the
+environment) rather than being handed capabilities; that is a refactor for later.
+
+### Capabilities and Datalog queries
+
+Where a query runs decides what governs it (the author's instruction):
+
+- **From the viewer** — the `/graph` explorer, the page panels and ```` ```datalog ```` blocks
+  are answered by the server (`GET /api/graph`, `wiki.web/graph-call`), no longer in the
+  reader's own browser. Over the whole snapshot it needs `read` over every namespace; under
+  a share link the server runs the query over the snapshot cut down to the share's pages
+  (`wiki.share/scoped-db`), so a query in a shared view can only see those pages and their
+  relations to each other.
+- **MCP and Ask** — the MCP `graph_query` tool and the `graph_query` tool the model uses
+  inside Ask run over the **whole** graph, so both need `read` over every namespace (no
+  `ns` caveat, or `ns *`, and no `ref` caveat) besides `mcp` or `ask`; there is no
+  page-level scoping there. Share links cannot reach either (they may not POST).
+- **The CLI** (`bin/wiki graph-query`) is the operator, with no capability check.
+
+**A query may call only an allowlist of functions, enforced inside the engine**
+(the author's instruction, the author's instruction). On the JVM datascript resolves any fully-qualified symbol
+in a clause to the Clojure var of that name and calls it, so before this
+`[(clojure.core/slurp ".wiki-secret") ?s]` read the signing secret and
+`clojure.java.shell/sh` ran programs — from an MCP client holding only `mcp`, or from a
+model steered by a question or by text in a page.
+
+The fix does not inspect queries (a first version walked the parsed query looking for
+function names; that depends on anticipating every shape a call can take). Datascript
+decides what a clause may call in three vars, and `wiki.graph.core` advises each of them
+with `alter-var-root` when it loads:
+
+| Var | What it is | Becomes |
+|---|---|---|
+| `datascript.built-ins/query-fns` | its table of functions | only the names in `wiki.graph.core/query-fns` |
+| `datascript.built-ins/aggregates` | its table of aggregates | only the names in `query-aggregates` |
+| `datascript.query/resolve-sym` | the lookup of any other var | only what the caller granted for this call |
+
+So the list in `wiki.graph.core` is the whole of what a query can call: comparison,
+arithmetic, simple predicates, `str`/`subs`/`count`/`get`, the regular-expression and
+`clojure.string` predicates, the collection constructors, and datascript's own `get-else`,
+`get-some`, `missing?`, `ground`. Left off on purpose: `range` (unbounded), `rand`,
+`rand-int` and `sample`, the printing functions, `meta`, `type`, `complement`. Adding a
+function is adding its name to the list.
+
+**Granting a query more, per call.** The replacement for `resolve-sym` looks in the dynamic
+var `wiki.graph.core/*granted*`, a map from symbol to function that is empty by default. A
+caller binds it for one call to functions of its own — `{'wiki/page-text (fn [ref] …)}` —
+and the query may call them by those names. This is how a capability can reach a query:
+the granted function closes over the request's token and decides per argument, so a query
+can do exactly what its caller was allowed to hand it. The query-running callers (the
+`graph-query` CLI, MCP `graph_query`, Ask's `graph_query`) grant `wiki/search`
+(`wiki.search/grant`): BM25 over the search index as a function clause,
+`[(wiki/search ?q) [[?path ?score]]]`, joined to graph facts on `:node/path` — e.g. people
+whose pages match "transhumanism technology", ranked (Bohan, Heidegger, Hanby). It closes
+over the caller's read authority and drops hits the caller may not read; it is lexical
+only, so it never touches the embedding server the author's instruction. Postings stay out of the graph
+on purpose: about 692,000 of them against the graph's 23,000 datoms would make `db.json`
+30–100 times larger, and BM25 scoring and subword expansion are not Datalog shapes.
+
+It fails closed: when the namespace loads it checks that every listed name exists in
+datascript, then runs three probe queries (an arbitrary var must not be callable, a
+built-in left off the list must not be, a listed one must be). If a datascript upgrade
+renames a var or a build links the calls directly, the namespace — and every command that
+can run a query — refuses to load. The limits apply to the whole JVM process, the wiki's
+own queries included. The node build is unchanged: there the lookup is already nil.
+(The viewer once ran queries in the browser, where `range` worked and the server refused
+it; its queries now go to the server, under the same allowlist the author's instruction.)
+
+Tested by effect rather than by message: queries that would write a file are run and the
+file is not there; every preset and health check still passes; the MCP tool on a running
+server refuses the query that read the secret.
+
+Still open: a server-side query has no time or size limit, so a deliberately expensive one
+(a large cross product, a pathological regular expression) ties up a server thread until
+it finishes.
+
+## Sharing
+
+`bin/wiki share REF` makes a link to part of the wiki that needs no sign-in
+(the author's instruction, the author's instruction, the author's instruction). The link is `/s/<name>/`, where the name
+is five random words (`plum-otter-lantern-quince-waltz`) and **is the permission**. Behind
+it is a capability token carrying `allow read`, a `ref` caveat listing exactly the pages
+covered, a `mode` and, with `--expires`, a time limit; names and tokens are kept in the
+hidden, never-served `.wiki-shares`. `share --list` shows the shares, `share --revoke NAME`
+withdraws one at once.
+
+`REF` is a wiki page, or a `source:`, `raw:` or cached federated page (the author's instruction).
+There are two modes:
+
+- **`--mode page`** (the default at depth 0): the page rendered on the server as a plain
+  document — no viewer, and every wiki link turned into its text. Markdown and plain-text
+  files only; anything else (a federated page, a PDF) needs the viewer.
+- **`--mode viewer`** (the default otherwise): the sub-wiki — the page and the wiki pages
+  within `--depth N` links of it, less any named by `--without` (and whatever was reachable
+  only through them), fixed when the link is made, so a later edit cannot widen an old
+  link. It opens the **full viewer under the share's own address**, `/s/<name>/<page>`
+  (the author's instruction): the name stays in the path of every page and every file the share
+  loads, so each share is a site of its own, one share cannot reach another's pages, and
+  no cookie is involved. Under that prefix the server cuts the catalog, backlinks, search
+  index, `index.md` and graph snapshot down to the covered pages, serves only their files,
+  and refuses everything else: other pages, sources, raw documents, annotations, facts,
+  the log, embeddings (so search there is lexical only), and every API that writes or
+  spends. Links to pages outside the share are still shown, and lead to a "not found"
+  page. Depth matters: here the median page reaches 9 pages at depth 1, a hub like
+  `thomas-aquinas` 35, and at depth 3 most pages reach two thirds of the wiki — so depth
+  is capped at 4 and there is no unbounded closure.
+
+The viewer is written against the site root, so the server serves a share's shell with its
+own addresses moved under the prefix and `libs/wiki/resources/viewer/share-boot.js` loaded first; that file
+makes root-relative `fetch`, `history` and `href`/`src` addresses mean "relative to the
+share" (see [[viewer]]).
+
+**From the viewer.** A session allowed the new `share` operation gets a **⤴ share** button
+on pages (the author's instruction). Its dialog chooses the mode and how many links to follow, draws
+the pages the link would cover as a graph laid out by distance from the page, and lists
+them; clicking a page in either leaves it out, and pages reachable only through it drop
+out with it. `POST /api/share-preview {ref, depth}` returns the pages and the links among
+them; `POST /api/share {ref, mode, depth, pages, expires}` makes the link for exactly the
+pages still in. Both need `share`, which anonymous visitors and share links never have.
+
+The links a share follows are to wiki pages and to `source:` pages, so a shared page's citations
+and a source's links to other sources (a playlist's transcripts) resolve inside the share.
+Before, only wiki pages were followed, and those links led outside it. `raw:` files, which may be
+the operator's private material, and federated pages are covered only when listed explicitly the author's instruction.
+
+**Publishing.** `serve --share-port N` opens a second listener, on localhost, that serves
+share links and nothing else — no anonymous reading, no sign-in, no operator tokens — and
+launches nothing (the author's instruction). Nothing on it reaches a model (the author's instruction): every
+POST is refused (403) — Ask, the UI prompts, MCP, the embedding proxy, signing in — as is ending
+a session; of the APIs only a share's own scoped, lexical `/api/search` and `/api/graph` (and its
+sitemap) answer, under `/s/<name>/`; and reading a shared page does not start its summary. To
+publish: point a tunnel at it, and `--share-base URL` records
+its public address for `share` to print. `--share-tunnel tailscale` (Tailscale Funnel) or
+`--share-tunnel cloudflared` (a Cloudflare quick tunnel) instead runs the tunnel program
+against that port for as long as the server runs and records the address it reports in the
+hidden `.wiki-share-base`; if the program cannot be run, the listener stays up. The main
+listener is never tunnelled.
+
+The name is in the path and not the hostname because hostnames are public (certificate
+transparency logs, DNS). A name in a URL can still leak through histories and chat logs,
+so: use `--expires`; the server masks names in its request log and sends `Referrer-Policy:
+no-referrer` and `noindex`. Five words from a list of 265 is about 40 bits — enough
+against guessing over a network, where each guess is a request; there is no rate limit on
+guesses yet.
+
+Verified: the scoping by request; the shared viewer (navigation, back, direct loads,
+search) and the share dialog in headless Chrome; revocation; and the tunnel plumbing with
+a stand-in program. **Not verified here: a real Tailscale Funnel or cloudflared tunnel**,
+which only the operator should open.
+
+## Switch-over
+
+The Clojure binary is now what runs. `bin/wiki <command>` is the launcher: it runs the
+sources directly, on the classpath the `clojure` CLI resolves from deps.edn (cached in
+`.cpcache`; about 2.7 s for a search), on the directory it sits in — it never builds a
+jar, which is for distribution and the Docker image only (the author's instruction).
+`$WIKI_CLASSPATH` (the container's unpacked classes) or `$WIKI_JAR` (a prebuilt jar)
+take precedence. On the dev host, where the
+default Java is too old, it re-runs itself inside the flake's shell. (It is `bin/wiki`
+and not `./wiki` because `wiki/` is the directory of pages.)
+
+- `./serve.sh` runs `bin/wiki serve`.
+- `scripts/init.sh` rebuilds the index with `bin/wiki build-index` when the binary can run
+  (`bin/wiki --available`: a JRE 17+ and the app — `$WIKI_CLASSPATH`, `$WIKI_JAR`, or the
+  sources with the `clojure` CLI), and otherwise skips the rebuild with a
+  warning; it no longer needs `uv`.
+- AGENTS.md now directs every workflow to `bin/wiki`, with a list of commands that points
+  to [[command-reference]].
+
+Two things change for the operator with the new server. It **checks capabilities**:
+sign each browser in once with a token from `bin/wiki cap mint`, at `/#cap=<token>`, and
+give MCP clients a bearer token. And, at the switch-over, the **summary cache started empty** until the old
+one was imported (`review_summaries.py export`, since removed, then `bin/wiki summaries
+import`); summaries are now committed files (below).
+
+**The Python originals have been removed** (2026-11-17), with the parity harness
+(`scripts/port-parity.sh`), the `WIKI_SERVER=python` fallback and the container's Python
+index fallback the author's instruction. By then the Clojure side had built the embeddings against the
+live server and served the viewer in daily use. `bulk_highlight.py` was ported first, as
+`bin/wiki bulk-highlight` (`bulk_highlight.clj`, its word alignment checked against
+Python's `difflib` on the same inputs), and `export_print.py` had its two annotation
+helpers inlined. Two host-only Python tools remain, `doc_to_md.py` and `export_print.py`,
+needing only PyYAML. The deployed container then had to be rebuilt with a JRE and the
+app; it now takes both from the wiki image, with no jar (below, and `deploy/README.md`).
+
+## Container image
+
+Because nothing resolves against the code's location, the binary containerises without
+a wiki inside it: `scripts/build-image.sh` builds an image whose base is a Nix
+`dockerTools` layered image (a jlink'd OpenJDK 25 runtime cut to the modules the wiki
+loads — about 660 MB of base against 1.2 GB with the full headless JDK — plus git,
+git-lfs, ssh, bash and flock for `scripts/init.sh`), built inside a `nixos/nix`
+container so a Mac needs no Linux builder, with the application layered on top by Jib
+(`clojure -T:build image`: dependency jars and the AOT'd classes as separate layers).
+A knowledge base mounted at `/wiki` is served on port 8788, and any other command runs
+the same way the author's instruction. Tested end to end: search, Tika extraction, PDF
+rendering, git and the server all work in it; `raw/` symlinks into directories outside
+the mount dangle there. See `deploy/README.md`. The agent container takes its runtime from the same
+image: `deploy/Dockerfile` copies `/nix`, `/opt/wiki` and `/app` onto the hermes agent
+image, puts only the flake's `wikiTools` profile (JRE, git, git-lfs, ssh, curl) on PATH,
+and `bin/wiki` runs the Jib layers through `WIKI_CLASSPATH` instead of a jar the author's instruction.
+
+## Linting
+
+The backend is linted with **clj-kondo** (in the flake's dev shell; config in `.clj-kondo/`):
+`clj-kondo --lint src test build.clj`. The first lint found no errors and seven real
+warnings — unused requires, a redundant `do`, test namespaces used without being required,
+and one false positive on a shared per-ref lock — all fixed or marked, leaving zero
+warnings the author's instruction. Its optional shadowed-variable check stays off: the code names
+locals `ref`, `name`, `ns` and `rest` by convention, and of its 217 warnings none was a bug.
+
+## Phases
+
+| # | Phase | Python it replaces | Status |
+|---|---|---|---|
+| 1 | Shared libraries and the graph pipeline | `namespaces.py`, `annotation_files.py` (reading), `build_graph.py` | done |
+| 2 | Indexing and lexical search | `build_index.py`, `search.py`, `text_fold.py` | done |
+| 3 | Embeddings, semantic and hybrid search | `embed_lib.py`, `build_embeddings.py`, `semantic_search.py`, `hybrid_search.py`, `connections.py`, `distance.py` | done |
+| 4 | Lint and small utilities | `check_links.py`, `append_fact.py`, `append_log.py`, `linkify_raw.py`, `graph_store.py` (and the node CLI's `query` / `check`) | done |
+| 5a | Viewer server on http-kit: static and viewer files (the viewer inside the jar), read-only APIs, streamed Ask, MCP; the federated-wiki fetcher | `serve.py` (those parts), `fetch_wiki.py` | done |
+| 5b | The server's write endpoints: page editing, annotations, filing an answer; an nREPL server while it runs | `serve.py` (the rest), `standoff_markers.py`, `annotation_files.py` (writing) | done |
+| 5c | Per-page summaries in link-preview tags, the server-rendered article; the summary cache out of SQLite (first datascript's own file-backed storage, now committed files under `graph/summaries/`) | `render_page.py`, `summary_store.py`, `review_summaries.py` | done |
+| 6 | Ask engine (done ahead of the server, so the server never has to call back into Python), and drafting graph transactions through the same chat backend | `ask_lib.py`, `ask.py`, `ask_models.py`, `draft_graph_tx.py` | done |
+| 7 | Extraction, on Apache Tika | `pdf_text.py`, `html_text.py`, `pdf_render.py`, `doc_text.sh` | done |
+| 8 | Bulk highlighting | `bulk_highlight.py` | done |
+| — | Not ported (host-only tools) | `doc_to_md.py`, `export_print.py`, `org_to_md.sh` | — |
+
+Each phase was checked against its Python original with `scripts/port-parity.sh` (byte-for-byte
+outputs where the format allowed it) before the originals were removed.
+
+## What exists
+
+Phase 1:
+
+| File | What it is |
+|---|---|
+| `libs/wiki/src/wiki/main.clj` | the entry point and the program's own commands, registered in the one command table |
+| `libs/markdown/src/co/fwoar/markdown.cljc` | the program's own Markdown engine (CommonMark, and the protocol dialects are built on), portable, so the server and the browser draw the same ([[moldable-ui]]); `libs/markdown/src/co/fwoar/markdown/gfm.cljc` and `libs/wiki/src/wiki/markdown/wiki.cljc` are GitHub's and this wiki's constructs on it; `libs/wiki/src/wiki/markdown_check.clj` is the `markdown-check` command that measures it against commonmark-java |
+| `libs/` | **the libraries the wiki is built on**, split out of it (the author's instruction: "split markdown/peg into libraries. I think we can temporarily have deps.edn refer by paths"; named `co.fwoar.*`, the author's instruction). Each is a directory with its own `deps.edn`, sources and tests, and the wiki's `deps.edn` names it by `:local/root`: `libs/peg` (`co.fwoar.peg`, no dependencies) and `libs/markdown` (`co.fwoar.markdown`, `co.fwoar.markdown.gfm`; depends on peg; `test/spec/` holds the CommonMark and GFM examples). Neither knows anything of the wiki: the wiki's own Markdown dialect stays here (`wiki.markdown.wiki`, built on the library's protocol). Their tests run with the wiki's (`clojure -M:test:run-tests`, `scripts/build-cljs.sh --test`) and from their own directories; the build copies their sources into the jar and the image; the stale-bundle check and the REPL's watcher include them. |
+| `libs/peg/src/co/fwoar/peg.cljc` | **a small parsing expression grammar** (the author's instruction): patterns written as data and matched at an index of a text — a substitute for regular expressions where one is wanted that reads the same on the JVM and in JavaScript, can be read, and can count. A grammar is a map of rule name → expression: a text, a rule's name (`:any`, `:end` built in), `[:cat …]`, `[:alt …]` (ordered), `[:* e]` `[:+ e]` `[:? e]` `[:repeat e n m]` (greedy, never given back), `[:& e]` `[:! e]` (lookahead), `[:in "_-" ["a" "z"]]` `[:not-in …]`, `[:ci "text"]`, `[:as k e]` (a capture). `(peg/grammar rules)` checks it (`check`: a missing rule, a malformed expression, left recursion) and compiles each expression to a function; `(peg/match g rule text i)` → `{:end :caps}` or nil, `find`, `matches?`. A rule may name itself, so brackets balance to any depth — the test grammar for a Markdown link's destination does what the engine's regular expression unrolls three deep by hand. `replace` puts something in place of every match. A step that keeps nothing allocates nothing: captures go to a log that a failed alternative puts back. `libs/peg/test/co/fwoar/peg_test.cljc` runs on the JVM and on node. **The Markdown engine is written with it** (the author's instruction: "redoing the markdown parse to use PEG grammars instead of regexes"): `co.fwoar.markdown`, `co.fwoar.markdown.gfm` and `wiki.markdown.wiki` each hold one grammar (line classifiers — headings, rules, fences, list markers, quotes; HTML tags and blocks; autolinks, entities, link destinations and titles, reference definitions; tables, bare links, task items, the tag filter; wikilinks, math, footnotes, frontmatter) and no regular expression: 69 are gone, the trimming, line-splitting and URL-encoding done by plain string code. Every Markdown file here (828) draws to the same HTML and heading ids, byte for byte, as before; the time over the sixty largest pages is the same (300 ms against 294). Where a grammar cannot go back into an alternative the way a regular expression does, CommonMark turned out to want the grammar's reading: a destination in `<…>` followed by more text is not then read as a bare one, and three more of the specification's examples pass (201, 493, 494). Parentheses in a destination now balance to any depth. Three things the two hosts used to read differently are gone with the regexes: `$` before a final line ending (the JVM stripped two line endings from a query block's code, JavaScript one), `.` and line separators, and percent-encoding a character beyond the basic plane (JavaScript threw on half a pair). |
+| `libs/wiki/src/wiki/plugin.clj` | the extension points (`command!`, `provider!`) and the loading of a knowledge base's `plugins/*.clj`; the `plugins` command ([[plugins]]) |
+| `libs/wiki/src/wiki/namespaces.clj` | namespace resolution (`split-ref`, `resolve-rel`, `ref-for-path`, …) from `namespaces.json`; the knowledge-base root |
+| `libs/wiki/src/wiki/annotations.clj` | reading annotation files (frontmatter anchors, kind), quote matching |
+| `libs/wiki/src/wiki/text.clj` | text helpers with Python's exact semantics (below) |
+| `libs/wiki/src/wiki/graph/pipeline.clj` | the deterministic graph pipeline and the in-process snapshot: the `build-graph` command |
+| `build.clj` | the jar build |
+| `test/wiki/backend_test.clj` | tests for the above |
+
+Phase 2:
+
+| File | What it is |
+|---|---|
+| `libs/wiki/src/wiki/index.clj` | `corpus` (the one definition of what search covers) and `search-index.json`: postings and token lengths over document records read from the graph |
+| `libs/wiki/src/wiki/graph/derived.clj` | files answered by named Datalog queries over the graph: `backlinks.json` the author's instruction, `catalog.json` the author's instruction |
+| `libs/wiki/src/wiki/search.clj` | the `search` command: BM25 with exact, prefix and substring matching |
+| `libs/wiki/src/wiki/fold.clj` | the Unicode folding shared by indexing and querying |
+| `libs/wiki/src/wiki/files.clj` | file listings in the orders the outputs depend on |
+| `libs/wiki/src/wiki/pyjson.clj` | a JSON writer that spells output exactly as Python's `json.dumps` |
+
+Phase 3:
+
+| File | What it is |
+|---|---|
+| `libs/wiki/src/wiki/embed.clj` | the embedding server client, both chunkers, previews and hashes, loading and saving `embeddings/` |
+| `libs/wiki/src/wiki/embeddings.clj` | the `build-embeddings`, `semantic-search` and `hybrid-search` commands |
+| `libs/wiki/src/wiki/connections.clj` | the `connections` and `distance` commands (target-anchored centered similarity) |
+| `libs/wiki/src/wiki/npy.clj` | reading and writing numpy `.npy` files, and float32 arithmetic in numpy's order |
+| `libs/wiki/src/wiki/graph/store.clj` | in-process access to the graph snapshot (what `graph_store.py` shelled out to node for) |
+
+Phase 4:
+
+| File | What it is |
+|---|---|
+| `libs/wiki/src/wiki/lint.clj` | the `check-links` and `linkify-raw` commands |
+| `libs/wiki/src/wiki/journal.clj` | the `append-fact` and `append-log` commands |
+| `libs/wiki/src/wiki/graph/commands.clj` | `graph-query` and `graph-check`: the node CLI's `query` and `check`, in-process on the JVM |
+
+Phase 6:
+
+| File | What it is |
+|---|---|
+| `libs/wiki/src/wiki/ask.clj` | the Query engine (`ask`, which reports its session through an event callback) and the `ask` command |
+| `libs/wiki/src/wiki/models.clj` | the model registry (`models.json`) |
+| `libs/wiki/resources/wiki/ask.json` | the engine's prompts and tool definitions, extracted verbatim from `ask_lib.py` |
+| `libs/wiki/src/wiki/graph/draft.clj` | the `draft-graph-tx` command (its system prompt is `libs/wiki/resources/wiki/draft.json`) |
+
+Phase 5a:
+
+| File | What it is |
+|---|---|
+| `libs/wiki/src/wiki/server.clj` | the `serve` command: the http-kit server (routes in its docstring) |
+| `libs/wiki/src/wiki/fetch.clj` | the `fetch-wiki` command and the on-demand fetch of an uncached federated page |
+| `plugins/*.clj` | a knowledge base's own commands and providers — plugins, not part of the program ([[plugins]]). The first was a command that had been `libs/wiki/src/wiki/summa.clj` until plugins existed (the author's instruction) |
+| `libs/wiki/resources/wiki/server.json` | the MCP tool definitions and protocol constants, extracted verbatim from `serve.py` |
+
+Phase 5b:
+
+| File | What it is |
+|---|---|
+| `libs/wiki/src/wiki/edit.clj` | the viewer's write operations: annotations (create, edit, trash), page source and saving, stand-off markers, filing an answer with its git checkpoints |
+| `libs/wiki/src/wiki/cap.clj` | the wiki's capability tokens: its operations, its `wk1_` prefix, where its secret and revocations are kept, the `cap` command — over the framework's token machinery, `co.fwoar.moldable.cap` (mint, attenuate, verify, revoke; [[moldable-ui]], the author's instruction) |
+
+Phase 5c:
+
+| File | What it is |
+|---|---|
+| `libs/wiki/src/wiki/summaries.clj` | lazily generated page summaries, their scoring and review, one committed file per page in `graph/summaries/<ref>.json`; the `summaries` command |
+| `libs/wiki/src/wiki/render.clj` | the server-rendered article (commonmark-java); the `render-page` command |
+
+Phase 7:
+
+| File | What it is |
+|---|---|
+| `libs/wiki/src/wiki/extract.clj` | the `extract` and `pdf-render` commands |
+
+Commands run from the launcher (`bin/wiki …`), a checkout (`clojure -M:run …`) or the jar
+(`java -jar wiki.jar …`); every command and its flags are listed in [[command-reference]]
+(and by `bin/wiki` alone).
+
+**Parity.** On the full corpus the Clojure pipeline writes a `graph/transactions.json`
+and `graph/meta.json` that are byte-for-byte identical to Python's, and a `graph/db.json`
+whose statistics and serialized indexes are identical to the one the node CLI writes.
+Both the node CLI and the browser bundle (since removed: the viewer now queries the
+server) read the JVM-written snapshot. The whole
+`build-graph` run takes a little over a second from the jar. Likewise
+`search-index.json`, `catalog.json` and `backlinks.json` were byte-identical (the latter two
+have since become graph queries, `wiki.graph.derived`; `search-index.json` built from the
+graph's records is byte-identical to the one built before), and
+`search` prints the same ranking, scores and tie order as `search.py` for every query
+in `scripts/port-parity.sh` (ligatures, umlauts, prefix, substring and no-result
+cases among them).
+
+For the embeddings, `build-embeddings` writes a `manifest.json`, `doc.npy` and
+`chunks.npy` byte-identical to Python's, including the vectors of newly embedded
+documents: `wiki.npy` normalizes in float32 with numpy's pairwise summation order. A
+second run reuses everything and rewrites identical files. `semantic-search`,
+`hybrid-search`, `distance` and `connections` (every mode, including the full report
+over all pages) print identical output. Those similarities are computed with plain
+float32 loops rather than the BLAS routines numpy uses, so they are guaranteed to
+agree to the printed precision, not bit for bit; on this corpus no line differs.
+
+For phase 4, `graph-query` and `graph-check` were compared with the node CLI over the
+same snapshot: identical output for the presets, the health report (text and JSON),
+LLM facts and neighbours; tables hold the same rows, though rows that tie are ordered
+by plain string comparison on the JVM and by JavaScript's locale collation in node.
+`check-links`, `linkify-raw`, `append-log` and `append-fact` were compared with the
+Python scripts on a scratch copy of the knowledge base seeded with one of each kind of
+defect (broken link and fact citation, orphan page, malformed fact, unbalanced
+markers, a bad annotation kind, four kinds of bad anchor, unanchored and unindexed
+annotations): the same problem lines and exit codes, the same rewritten page, the
+same log entry, and a fact line of the same shape whose id matches its content. Two
+deliberate differences: the lint's last line names `wiki graph-check` rather than the
+node command, and unbalanced-marker lines come out sorted (Python's order there
+varies from run to run). The graph part of the lint no longer needs node.
+
+For the Ask engine a live model cannot be compared run to run, so both
+implementations were run against a scripted stand-in chat server
+(`scripts/port_parity_stub.py`) that replays fixed streamed completions: reasoning, an
+inline `<think>` block split across chunks, server-parsed tool calls with arguments
+split across deltas, a raw Gemma tool-call block, usage chunks, and an HTTP 400 while
+tools are offered. Across five scenarios (an answer with seven tool calls, tools
+rejected, no schema, and review of a wiki page and of a file, including the nag that
+forces `submit_answer`), the requests each engine sends (system prefix, seed list,
+every replayed tool result) and everything it prints are identical. Not covered by
+that comparison: a real model, the `ask_gemma` delegation call, and the OpenRouter
+payload additions.
+
+`draft-graph-tx` was compared with `draft_graph_tx.py` in both modes. With `--response`
+(a transaction drafted elsewhere): the same draft and report for a clean transaction,
+one with unknown and pipeline-layer attributes, a non-target subject and a stray
+tx entity, input on stdin with a label, slug and citations, more targets than the
+label names, and nothing to do. In model mode, against the scripted server answering
+with a fenced JSON array: the same request (the current-facts block compared as data,
+since its order is not fixed), the same output, and an identical transaction file
+filed on each scratch repository. Its dry run is now the same check in-process rather
+than a node subprocess, so the command needs no node.
+
+One deliberate change: `read_page` and `ask_gemma` now refuse a ref that resolves
+outside the knowledge base (an absolute path, or `raw:../..`). The Python engine would
+read whatever file such a ref named, and the ref is chosen by the model.
+
+For the server, the Python and Clojure servers were started on the same knowledge
+base, each with its own scripted chat stub, and compared request by request
+(`scripts/port_parity_servers.py`): static and viewer files with their content types
+and caching headers, a conditional request answered 304, SPA shells for non-wiki
+pages, directory listings, the model list, cached federated pages, fifteen MCP calls,
+and two streamed Ask sessions frame by frame. 62 checks match. Four differences are
+expected: the shell of a wiki page (no summary or server-rendered article yet), the
+text of a query-parse error, and two cases where the Clojure server is deliberately
+stricter or more correct (it refuses `..` path segments, and it answers HEAD for
+viewer files, which Python answered 404).
+
+Two deliberate changes in the server. **Hidden files and directories are never
+served.** The Python server serves any file under the root, including `.env`, which
+holds the API keys, and `.git`; its comments describe running it behind a public
+tunnel. And the federated-wiki fetcher no longer has a contact address built into its
+client identification: it sends a generic name unless `WIKI_FETCH_UA` (or the
+per-wiki `<NAME>_UA`) is set. Fetching was not exercised against a live wiki, since
+federated pages are fetched only at the operator's request.
+
+For the write endpoints, each server was rooted on its own scratch copy of the
+knowledge base (a git repository) and driven through the same 48 requests
+(`scripts/port_parity_writes.py`): annotating a wiki page and stand-off pages,
+highlights, every refusal, editing notes, saving pages (an edit, a stale mtime, removed
+and unbalanced markers, stand-off markers moved, deleted and malformed), trashing, and
+filing answers including an overwrite with its two git checkpoints. All 48 responses
+match (23 successes, 23 refusals, 2 conflicts), and afterwards the two trees are
+identical: every file under `wiki/`, `annotations/`, `trash/`, `sources/` and `raw/`,
+`facts.md` (ids and times aside), the git history and the git status. Separately,
+every annotation file already in the repository is reproduced byte for byte when
+parsed and rewritten. That needed care: PyYAML single-quotes a multi-line quote where
+the Java library, though a port of it, would write a block scalar or a multi-line
+plain one, so `wiki.edit` builds the YAML nodes itself.
+
+**Summaries and the rendered article.** The summary store is no longer SQLite. It was
+first a datascript database with datascript's own durable storage under the gitignored
+`.wiki-summaries/` (the author's instruction); summaries are now committed graph facts instead,
+one entity map per page in `graph/summaries/<ref>.json`, which the graph pipeline loads
+(see [[graph-store]]) the author's instruction. The old store's 78 rows were carried over with
+`summaries export` (old code) and `summaries import`, which converts its epoch times to
+ISO strings.
+Against the scripted model, sixteen summary commands print the same output as
+`review_summaries.py`, the requests sent to the model are identical, the exports are
+identical (times aside), and each side imports the other's export to the same result.
+Scores were not compared, because that needs the embedding server; with it
+unreachable both sides record no score.
+
+The server-rendered article uses commonmark-java in place of markdown-it-py. Its
+markup is not byte-identical, and need not be: the viewer re-renders the article on
+load. For all 304 wiki pages the rendered text and the set of links are the same,
+with one deliberate difference: bare URLs become links (2 in the corpus). The Python
+renderer was configured to do that but never did, because the package its option
+relies on is not installed. With a summary present, the page shell (title,
+link-preview tags) is identical to the Python server's apart from that article markup.
+
+**Extraction.** The extractors are rebuilt on Apache Tika (the author's instruction) rather than
+ported line by line: PDFs go through PDFBox (one page at a time, with the same
+`--- page N ---` markers), HTML through jsoup (the same rule as before: the text of
+each leaf block element, blank lines between), and everything else, Word, RTF and
+OpenDocument among them, through Tika's auto-detecting parser. Two things follow.
+Word documents no longer need macOS's `textutil`, so extraction works anywhere the jar
+runs. And the jar grows from about 12 MB to about 47 MB, almost all of it the PDF and
+Office parsers.
+
+The output is **not** the same, line for line, as the Python extractors', because the
+underlying libraries differ, and existing `sources/` files are cited by page and line.
+So **existing extractions must not be regenerated with this**; it is for new documents.
+Measured against the 19 documents in `raw/` that have an extraction: the 9 HTML files
+come out identical (4) or at least 97.5% the same word sequence; 8 PDFs have the same
+page count and a median 98.8% match (the lowest 94.3%, a two-column paper); the Word
+document matches `textutil`'s output 99.2%. The ninth PDF is a scan with no text
+layer, which no extractor can read; `pdf-render` turns such pages into images.
+
+**Extraction to Markdown.** HTML and the Tika formats now extract to **Markdown** rather
+than flat text, so an extracted page is nicely formatted in the viewer
+(the author's instruction). HTML goes through a small jsoup converter: headings, emphasis,
+absolute links, lists, block quotes, preformatted text, tables and hard line breaks, with
+characters Markdown would misread escaped (a numbered paragraph `2. The …` becomes `2\. The
+…`, as in the hand-made `raw/papal/*.md`). It keeps only the page's main content: `<main>` (or
+a lone `<article>`) or the body, narrowed one child at a time while a single child holds 80%
+of the prose and no sibling before it carries a top-level heading, which drops the Holy See's
+menus, font-size buttons and footer but keeps a title above the article (`--all` keeps the whole
+body). Notes become Markdown footnotes (`[^N]` in the text, `[^N]: …` for the note), found in
+one of two ways (the author's instruction). **Where the page links its notes, the links are followed**: a
+reference and a note whose anchors point at each other (`<a name="-3" href="#$3">` in the text,
+`<a name="$3" href="#-3">` at the note) are paired by name, numbered in the order the notes are
+printed, and nothing is inferred from numbering. **Otherwise** a trailing run of paragraphs
+numbered 1, 2, 3… (`1.`, `(1)` or `[1]`) is taken as the notes — but only if the text before
+it refers to one of them as `[N]`, `(N)` or a superscript, since a document's own numbered
+paragraphs are such a run too. (That guard and the anchors were added after the extractor made
+footnotes of the 49 numbered paragraphs of sollicitudo-rei-socialis, whose real notes are
+linked and begin with a bold number the run did not recognise.) Word, RTF, OpenDocument and EPUB go through Tika's XHTML into the same converter.
+PDFs stay plain text with page markers. First used for the three encyclicals of
+`raw/papal/` (`sources/papal/*.md`, quas-primas and its Latin with 35 and 36 footnotes).
+
+Not ported, and still Python or shell: `doc_to_md.py` (a Word treatise to Markdown
+chapters with footnotes and Bekker ranges, built on pandoc), `export_print.py` (a
+printable slice of a source with the operator's notes as sidenotes) and `org_to_md.sh`
+(Org export, through Emacs, which is the right tool for Org). `bulk_highlight.py`
+(interactive filing of highlights) was ported after all, as `bin/wiki bulk-highlight`;
+the one-off script `extract_clim_spec.py` was removed; `fetch_summa.py` was removed too and
+later ported, as `bin/wiki fetch-summa` (the author's instruction); and
+`find_uningested_raw.py` was superseded by the graph health check.
+
+**nREPL.** While `serve` runs it also starts an nREPL server for live development
+(the author's instruction): on 127.0.0.1 only, since an nREPL is remote code execution, on a
+free port written to `.nrepl-port` in the working directory (removed on exit).
+`--nrepl-port N` pins the port and `--no-nrepl` turns it off. It works from the jar
+too: connected to a running jar, a redefinition changed what the server returned
+without a restart.
+
+**Anthropic's models, through Anthropic's own API** (the author's instruction). The model
+servers the engine speaks to are OpenAI-style chat servers (llama.cpp, OpenRouter).
+The Anthropic provider (once `wiki.anthropic`; now the framework's plugin `libs/moldable/resources/plugins/anthropic.clj`, active when `ANTHROPIC_API_KEY` is in the environment,
+beside `local` and `openrouter` — [[plugins]], the author's instruction) is a second kind of backend: a `models.json` entry whose `api_base` is
+`https://api.anthropic.com` (key `ANTHROPIC_API_KEY`, `model` a Claude model id) is
+spoken to through the Messages API with the official Java SDK
+(`com.anthropic/anthropic-java`), not through an OpenAI-compatible shim. Its
+`chat-stream` has the contract of `wiki.ask/chat-stream` — the same options, the same
+`reasoning` / `content` / `toolcall` / `usage` deltas — and `wiki.ask/chat-stream` hands
+over to it as a registered model provider (`wiki.plugin/provider!`, found by the `api_base`;
+a plugin registers another the same way, [[plugins]]), so the Ask engine's tool loop, the summaries, the graph
+drafter and the moldable UIs' prompts run on a Claude model unchanged. What differs is
+translated in that one namespace:
+
+- the conversation: a system message becomes the top-level `system` (marked cacheable:
+  the conventions and catalog lead every Ask request), an assistant turn's tool calls
+  become `tool_use` blocks, and the tool results that follow it are gathered into one
+  user message;
+- an assistant turn that called tools goes back **exactly as the model wrote it**,
+  thinking blocks included, since the API ties thinking to the turn it came with: the
+  namespace remembers each such turn by its tool-call ids;
+- **the tools never change within a conversation.** The API binds a turn's thinking to
+  the conversation it was written in, its list of tools included, and refuses a request
+  that replays the thinking under different tools (400, "The block is bound to a different
+  conversation … The `tools` list differs"). The loop used to withdraw the tools on its last
+  step (or keep only `submit_answer` in review), which broke every refine that used up its
+  look-ups. A provider now declares `:fixed-tools`: the loop (`wiki.ask/run-loop`) sends it
+  the same tools on every step, says in an appended message that the last look-up is done
+  (`last_step`, `last_step_review` in `libs/wiki/resources/wiki/ask.json` — said once, and kept), answers
+  a look-up asked for after that with "Not run" instead of running it, and does not retry
+  without tools after an error. Other servers are spoken to as before;
+- what these models reject is not sent — no `temperature`, no forced tool choice — and
+  thinking is adaptive, shown in summary so the reasoning stream is not empty;
+  `max_tokens` below 16000 (a figure tuned for a small local model) is raised to 64000,
+  since thinking shares the budget;
+- from an entry's `extra_body`: `effort` (`high` if absent) and `"fallbacks": "default"`,
+  which asks the API to re-run a request the model declines on another model within the
+  same call (a beta; set on the Opus, Sonnet and Fable entries, which support it);
+- a refusal, or an API error, is reported as an error with its category or status.
+
+The entries: `claude-opus` (Claude Opus 5.5), `claude-sonnet` (Sonnet 5.5),
+`claude-haiku` (Haiku 5.5), `claude-fable` (Fable 5.2). The registry's default is
+unchanged. **Tested against a stand-in for the API, not the API**: the tests run the
+SDK's real request building and stream parsing against a local server that answers in
+the Messages API's streaming format (the request's shape, thinking / text / tool-call
+deltas, the round trip of a tool-using turn, an authentication error), and the whole
+Ask loop was run that way once; no key was available to call the service itself, so
+model ids, the fallback beta and billing behaviour are as documented, unverified here.
+
+**The environment is a value** (the author's instruction). `System/getenv` is called in one
+kind of place, an entry point — `wiki.main/-main`, and `dev/user.clj` for a REPL — which
+hands what it read to `wiki.env/init!`. Everything else asks `wiki.env`: a model's API
+key (`wiki.models/api-key`, the variable a `models.json` entry's `key_env` names), the
+model and embedding servers (`ASK_API_BASE`, `EMBED_API_BASE`, …), `SUMMARY_MODEL`, the
+root secret (`WIKI_SECRET`), a federated wiki's cookie, `WIKI_ROOT`. So the
+configuration can be seen, and passed in: `(user/go {:env {"SOME_API_KEY" "…"}})` lays a
+map over the process's environment for that run. Values that used to be read when a
+namespace loaded (the default model server, the embedding server) are now functions,
+read when asked, since the entry point sets the environment after the code is loaded.
+Under test there is no environment unless a test supplies one, and a test fails if any
+other source file mentions `System/getenv`. (git, run for the viewer's saves, inherits
+the process's environment as any child process does.)
+
+**Keys and new libraries from the REPL** (the author's instruction). `dev/user.clj` keeps what it lays
+over the process's environment, so three things set a variable — a model's API key,
+say — for the running program, at once (keys are read when needed, so nothing
+restarts) and across the server's restarts:
+
+- `(load-env!)` re-reads `.env`, the file `serve.sh` and `bin/repl` source — the way to
+  add a key while the REPL is up, and the one that keeps it out of the REPL's history;
+- `(env! {"NAME" "value"})` sets variables directly (a nil unsets one), e.g. with the
+  value read from a file;
+- `(go {:env {…}})` does the same when the server starts.
+
+All three return the names set, never the values. And a **library added to `deps.edn`**
+while the REPL is up is loaded into the running JVM by `(sync-deps!)`, which `restart`
+and the watcher (it now watches `deps.edn` too) call first: a reload re-reads source
+but cannot add a jar, so without it a namespace using a new dependency fails with
+`ClassNotFoundException` until the REPL is restarted — as `wiki.anthropic` did the day
+its SDK was added. It uses Clojure 1.12's `add-libs`; a library removed or changed in
+version still needs the REPL restarted.
+
+**The REPL workflow** (the author's instruction) needs no jar at all: `bin/repl` (= `clojure
+-M:dev:repl` after loading `.env` as `serve.sh` does) starts an nREPL with cider's
+middleware on the sources, with `dev/` and `test/` on the classpath and
+`dev/user.clj` loaded. There `(go)` starts the server (`(go {:port 8790 :auth? false})`
+takes any `wiki.server/start!` option), `(stop)` stops it, `(restart)` stops, reloads the
+changed namespaces with tools.namespace and starts again with the same options, `(wiki
+"build-index")` runs any command in-process, and `(run-tests)` runs the JVM tests. The
+server is a plain start/stop pair, `wiki.server/start!` (an options map -> a system map
+of http-kit stop functions and the tunnel process) and `stop!`; the `serve` command is
+`start!` on its parsed arguments plus a block. The handler is passed as a var, so
+re-evaluating `handler` takes effect without a restart. `dev/` itself is outside the
+refresh dirs, since reloading `user` would forget the running system. While the server
+runs, `user` **watches** `src/`, `test/` and `resources/` (polling modification times
+twice a second) and on a save stops the server, refreshes and starts it again
+(the author's instruction): a source change reloads that namespace and its dependents, a resource
+change (the prompts and tool definitions are read once, at load) reloads everything, and
+a file that fails to compile prints its error and leaves the server stopped until the
+next save. `(unwatch)` and `(watch)` switch it off and on; `(stop)` stops both.
+`bin/repl :cljs` adds shadow-cljs, for the ClojureScript builds from the same JVM.
+
+One thing the comparison turned up about the embedding server itself: its output depends
+slightly on the requests it handled just before (each of its parallel slots appears to
+reuse what it last evaluated). With Python alone, a build that follows a search query and
+a build that follows another build differ by up to about 1e-3 in the vectors of the first
+document embedded (cosine 0.99999); like-for-like runs are bit-identical. So stored
+vectors are reproducible only up to that, whichever implementation builds them.
+`scripts/port-parity.sh` sends the same long query before each build, enough to occupy
+every slot, so that the two builds start from the same server state.
+
+The embedding server sits on the LAN, and macOS's Local Network privacy can block a
+JVM (or Python) process from reaching it while `curl` still works; the command then
+fails with "cannot reach the embedding server". The comparison above was run through
+a local forwarder for that reason.
+
+**Why `wiki.text` exists.** Byte-identical output needs the two languages to agree on
+details where Java's defaults differ from Python's, so the port goes through helpers
+rather than the nearest `clojure.string` function:
+
+- whitespace: Python's `strip` removes no-break spaces; Java's `trim` does not;
+- line breaks: `splitlines` splits on more characters than `\n` and `\r`, and in a
+  regex Python's `$` and `.` treat only `\n` as a line break;
+- `\w`, `\s`, `\d` are Unicode-aware in Python patterns, and `\w` excludes combining
+  marks;
+- length and slicing count code points, not UTF-16 units;
+- reading a text file converts `\r\n` to `\n`;
+- sorted directory listings compare path component by component;
+- JSON is written with Python's separators, escapes and key order;
+- folding drops exactly the characters with a canonical combining class. The JDK has
+  no accessor for that class, so `wiki.fold` infers it from how NFD normalization
+  reorders a probe string.
+
+## The libraries can be split off
+
+The three libraries under `libs/` — `peg`, `markdown`, `moldable` — are kept so that each can
+become a repository of its own with `git subtree split` (the author's instruction: "we need to make sure I
+can split the three libraries using git subtree split"):
+
+```
+git subtree split --prefix=libs/peg      -b peg
+git subtree split --prefix=libs/markdown -b markdown
+git subtree split --prefix=libs/moldable -b moldable
+```
+
+Each directory holds everything it needs and nothing of the wiki's: its `deps.edn`, sources,
+tests and test data, a `.gitignore`; `moldable` also its stylesheets
+(`resources/co/fwoar/moldable/css/`), the built script and stylesheet of its own page, and the
+`shadow-cljs.edn` and `build.sh` that make them. This was checked by splitting all three,
+cloning the branches side by side and, in the clones, running each library's tests and
+`moldable`'s build — which produced the committed files byte for byte.
+
+- **What the wiki takes from them**: the viewer's `ui.css` and `graph.css` are copies of the
+  library's stylesheets, written by `scripts/build-moldable.sh` (`check-links` reports a copy
+  that has fallen behind); edit the library's.
+- **They are repositories now** (the operator split and pushed them:
+  `github.com/fiddlerwoaroof/co-fwoar-peg`, `co-fwoar-markdown`, `co-fwoar-moldable`), and
+  name one another by repository (the author's instruction: "point the markdown at the peg dependency.
+  Moldable should depend on markdown for the markdown component"): `markdown`'s `deps.edn`
+  names `peg` by `:git/url` and `:git/sha`. `moldable` depends on `markdown` — its `:markdown`
+  component and the default `:page` and `:markdown` capabilities draw with it — and names it
+  the same way.
+- **The wiki still builds from `libs/`**: its own `deps.edn` names all three by
+  `:local/root`, and a dependency an application names takes the place of one its libraries
+  name. The clojure CLI nevertheless fetches a repository a library names, once, to read the
+  commit (`~/.gitlibs`): a first build needs the network, and a commit a library names must
+  exist on GitHub before the wiki that contains the library can be built.
+- **Publishing them** (the author's instruction): `scripts/publish-libs.sh` splits and pushes all three,
+  in the order they depend on one another — `peg`, then `markdown`, then `moldable`. Where a
+  library's published commit has moved, the commit the next one names in its `deps.edn` is
+  brought up to it and committed here first (for `moldable`, after `scripts/build-moldable.sh`,
+  since its `deps.edn` is among what its built script is stamped with), and only then is that
+  one split: a commit is never named before it is on the remote. It refuses to run with
+  uncommitted changes under `libs/`; `--dry-run` says what would be pushed and changed
+  without pushing or committing. The remotes are `$LIBS_PUSH_BASE<name>`
+  (`git@github.com:fiddlerwoaroof/co-fwoar-` by default), branch `main`.
+- **Run from GitHub**: `clojure -Sdeps '{:deps {co.fwoar/moldable {:git/url
+  "https://github.com/fiddlerwoaroof/co-fwoar-moldable" :git/sha "<commit>"}}}' -M -m
+  co.fwoar.moldable.run DIR [PORT]` serves a project directory with no checkout at all
+  ([[moldable-ui]]); http-kit is a dependency of the library for that.
+- **History**: a split carries the commits that touched the directory. The files were moved
+  into `libs/` recently, so `peg` and `markdown` start at that move; their earlier history is
+  under `libs/wiki/src/wiki/` in this repository.
+
+## The program is a library too
+
+The wiki's core — the program itself — is the fourth library, `libs/wiki` (`co.fwoar/wiki`),
+so that it can be split off like the other three (the author's instruction: "split the wiki core into
+a forth library").
+
+- **What moved**: the program's code (`src/wiki/` → `libs/wiki/src/wiki/`), its resources
+  (`resources/` → `libs/wiki/resources/`: the prompts and tool definitions, the `local`
+  provider plugin) and the viewer's static files (`viewer/` → `libs/wiki/resources/viewer/`).
+  The viewer is now on the program's classpath wherever the program is, so a knowledge base
+  needs no copy: the server takes `--viewer DIR`, else `<root>/viewer`, else the program's own
+  — the library's directory when it is run from its sources, the jar's entries otherwise.
+- **`libs/wiki/deps.edn`** lists what the program depends on and names `peg`, `markdown` and
+  `moldable` by a published commit. This repository's `deps.edn` is now only the four
+  libraries named by path, the REPL's two, and the aliases.
+- **A pin that had been implicit**: Tika brings a newer commonmark than the 0.24.0 the
+  footnote and autolink extensions are built for. While everything was listed at the top
+  level the listed version won; reached through a library, Tika's did, and a page with a
+  footnote failed to render. The library leaves commonmark out of Tika's dependencies, so the
+  versions are what they were.
+- **`bin/wiki` is `clojure -M:run`** in a checkout ("bin/wiki should probably just wrap a
+  clojure invocation?"): it changes to the knowledge base's directory and execs the clojure
+  CLI, where it used to ask the CLI for a classpath, make it absolute and run `java` itself to
+  keep the caller's directory. A relative file argument is therefore relative to the
+  knowledge base. The container's and a jar's ways of running it are as they were.
+- **What has not moved**, and why: the build scripts (`scripts/build-ui.sh`,
+  `build-cljs.sh`, `build-edge.sh`, the image build) with `shadow-cljs.edn` and the npm
+  configuration, the tests (`test/`: they run against this knowledge base's pages and data)
+  and the edge Worker's glue (`edge/`). So `libs/wiki` is not yet self-contained in the way
+  the other three are: it carries its compiled `resources/viewer/ui.js`, rebuilt from here.
+  `scripts/publish-libs.sh` splits and pushes it last, as `co-fwoar-wiki`, once that
+  repository exists.
+- **Namespaces are still `wiki.*`**, not `co.fwoar.wiki.*`: renaming them touches every page
+  of this wiki that names one.
+- **What was this knowledge base's has come out of it** (the author's instruction: "split the others"):
+  the viewer's typefaces (a theme plugin: [[plugins]]) and the operator's server addresses,
+  which were the program's defaults — `wiki.embed` now takes the embedding server from
+  `$EMBED_API_BASE` or the knowledge base's `models.json` (`"embed": {"api_base" "model"}`) and
+  says so when there is neither, and `wiki.ask` has no server of its own where a call names
+  none. Still in the program, and harmless: the wine examples in a docstring, the names of
+  three federated namespaces in a colour table, the kinds named in the designer's prompt,
+  and the tagline.
+- **Nothing local leaves by a split** ("make sure that the library split history doesn't
+  accidentally upload the local-only stuff"). `scripts/local-only.txt` lists what may not be
+  published — font files, secrets' files, the operator's addresses and sites, the licensed
+  typefaces by name, anything shaped like a capability token — and `scripts/publish-libs.sh`
+  checks each library against it before pushing (`guard`): its files as they are, and for a
+  library published with its commits, everything those commits ever added. A match stops the
+  run before anything of that library, or of those after it, is pushed.
+- **The program's published history begins with a squash** ("Can we split a subtree and
+  simultaneously compress it to a single (initial) commit?" — yes; and "it should only do
+  this initially: I want to have history following the initial commit. The squash is just to
+  prevent proprietary leaks"). The first publication is one commit whose tree is `libs/wiki`
+  as it then was (`git commit-tree HEAD:libs/wiki`, no parent), so nothing of this
+  repository's earlier history goes with it — the commit in which the fonts sat under
+  `libs/wiki` for a moment is not there. From then on each commit here that changes
+  `libs/wiki` becomes a commit there, on top of the published head, with its message, author
+  and date; every published commit names the commit here it came from (`Source-Commit:`),
+  which is how the next run knows where to go on. The guard reads those commits too — what
+  they add and what they say. Published so: `github.com/fiddlerwoaroof/co-fwoar-wiki`, one
+  commit. The other three keep being split with their history, which was already public.
+
+## Sources
+
+- the author's instruction (operator: shadow-cljs in the REPL's JVM; `(cljs!)` and `(cljs-stop!)` in dev/user.clj, described in [[plugins]])
+- [[facts#1e772544]] (this documentation came with the tool)

@@ -1,0 +1,45 @@
+;; The kinds of thing the graph knows, and what is of each kind.
+;;
+;; Types are entities in the graph (graph/types.json): a name, its supertypes,
+;; and for a computed type the query that finds its members. The snapshot
+;; derives every node's :entity/isa from them, so "everything that is an agent"
+;; is one clause. A type's name is a plain value presented as a `type`.
+{:ui/title "Types"
+ :ui/doc   "The type hierarchy: every type with its supertypes and how many things are of it. Click a type to see its members."
+ :ui/exemplifies [:table :list :value :stat]
+
+ :ui/state {:type nil}
+
+ :ui/sources
+ {:count    {:query [:find (count ?t) . :where [?t :type/name]]}
+  :lattice  {:query [:find ?name ?super :where [?t :type/name ?name] [?t :type/isa ?super]]}
+  :sizes    {:query [:find ?name (count ?e) :where [?e :entity/isa ?name]]}
+  :computed {:query [:find ?name ?doc ?when
+                     :where [?t :type/name ?name] [?t :type/when ?when] [?t :type/doc ?doc]]}
+  :about    {:query  [:find ?doc . :in $ ?n :where [?t :type/name ?n] [?t :type/doc ?doc]]
+             :inputs [[:state :type]]}
+  :subtypes {:query  [:find ?sub :in $ ?n :where [?t :type/isa ?n] [?t :type/name ?sub]]
+             :inputs [[:state :type]]}
+  :members  {:query  [:find ?e ?own
+                      :in $ ?n
+                      :where [?e :entity/isa ?n] [(get-else $ ?e :entity/type "—") ?own]]
+             :inputs [[:state :type]]}}
+
+ :ui/commands
+ {:show {:doc "Show what is of this type" :args [[:type :type]] :do [[:set :type :type]]}}
+
+ :ui/translators
+ [{:from :type :gesture :select :command [:show :object]}]
+
+ :ui/layout
+ [:row {:ratio [2 3]}
+  [:stack
+   [:stat {:source :count :label "types"}]
+   [:table {:source :sizes :title "How many of each" :presents [:type nil]}]
+   [:table {:source :lattice :title "Type and supertype" :presents [:type :type]}]
+   [:table {:source :computed :title "Computed types" :presents [:type nil nil]}]]
+  [:stack
+   [:value {:slot :type :label "Type" :empty "click a type"}]
+   [:stat {:source :about :label "what it is"}]
+   [:list {:source :subtypes :title "Its direct subtypes" :presents :type}]
+   [:table {:source :members :title "Everything of this type"}]]]}

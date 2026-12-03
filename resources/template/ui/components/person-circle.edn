@@ -1,0 +1,17 @@
+;; A person: teachers, sources, opponents, and who answers them.
+{:doc      "a person's intellectual circle: who they learned from, drew on, argued with, and who answers them"
+ :presents :person
+ :title    "Circle"
+ :order    20
+ :props    {:object {:type :object :required true :doc "the person"}}
+ :example  {:object "example-author"}
+ :sources  {:circle {:query  [:find ?from ?rel ?to
+                              :in $ ?a
+                              :where
+                              (or-join [?a ?from ?rel ?to]
+                                       (and [?a ?rel ?to] [(identity ?a) ?from])
+                                       (and [?from ?rel ?a] [(identity ?a) ?to]))
+                              [(contains? #{:rel/influenced-by :rel/student-of :rel/member-of :rel/critiques
+                                            :rel/responds-to :rel/defends :rel/opposes} ?rel)]]
+                     :inputs [[:prop :object]]}}
+ :layout   [:graph {:source :circle :height 340}]}

@@ -1,0 +1,17 @@
+{
+ ":node/ref": "review:40e2afa3",
+ ":node/title": "An example question: does 'On Slow Reading' belong to 1950?",
+ ":review/question": "An example question: does 'On Slow Reading' belong to 1950?",
+ ":review/detail": "An invented question about an invented page, filed so that the views of a review item have something to show (in this knowledge base and in a new one made by wiki init). Nothing needs deciding.",
+ ":review/kind": "question",
+ ":review/about": [
+  [
+   ":node/ref",
+   "example-work"
+  ]
+ ],
+ ":review/status": "resolved",
+ ":review/raised": "2026-12-01",
+ ":review/resolved": "2026-12-01",
+ ":review/resolution": "An example: kept as a record for the review views, with nothing to decide."
+}

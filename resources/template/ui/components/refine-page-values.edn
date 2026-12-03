@@ -1,0 +1,21 @@
+;; What refining a page needs to be told: which page, which model, and what the pass should
+;; attend to. It :accepts the command refine-page, so a refine that lacks its model and note
+;; asks in a sheet showing this view — every argument of the command in the one sheet, the
+;; page it was given already filled in. Each argument is a component's data: a field's
+;; text, the menu's choice.
+{:doc     "what refining a page needs to be told: the page, which model, and what the pass should attend to"
+ :accepts :refine-page
+ :title   "Refine"
+ :props   {:page {:type :object :doc "the page to refine"}}
+ :args    {:page  :which
+           :model :chosen
+           :note  :focus}
+ :sources {:models {:from :registry :relation :models}
+           :which  {:from :page :relation :value}
+           :chosen {:from :model :relation :value}
+           :focus  {:from :note :relation :value}}
+ :layout  [:stack
+           [:model-registry {:as :registry}]
+           [:field {:as :page :label "page" :value [:prop :page]}]
+           [:menu {:as :model :source :models :label "refine with"}]
+           [:field {:as :note :label "focus" :placeholder "optional: what should this pass attend to?"}]]}

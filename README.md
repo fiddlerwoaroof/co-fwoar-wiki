@@ -27,7 +27,7 @@ it at a directory laid out as one.
 | `src/wiki/cap.clj` | the wiki's capability tokens, on co.fwoar.moldable.cap |
 | `src/wiki/plugin.clj` | plugins: a knowledge base's own commands and model providers |
 | `resources/wiki/` | prompts and tool definitions, as data |
-| `resources/plugins/` | the program's own plugins (the `local` model provider) |
+| `resources/template/` | what `init` makes a directory a knowledge base from: the schema, the graph's vocabulary, the UIs, and the tool's documentation as wiki pages |
 | `resources/viewer/` | the viewer's static files, served from the classpath |
 
 ## It is built on
@@ -43,10 +43,29 @@ From a knowledge base's directory, with this library among its dependencies:
 ```
 clojure -M -m wiki.main            # lists the commands
 clojure -M -m wiki.main serve      # the viewer, at http://127.0.0.1:8788/
-clojure -M -m wiki.main init DIR   # a new knowledge base
+clojure -M -m wiki.main cap mint … # a capability token, to sign in with
+clojure -M -m wiki.main extract F  # a source's text (PDF, Word, HTML, EPUB …), by Tika
 ```
 
 `--root DIR` names the knowledge base where it is not the current directory.
+
+**Starting one.** Run any command in an empty directory and it is made a knowledge base first
+(`init` does it on purpose, and in a directory that is not empty; `WIKI_INIT=never` turns the
+automatic one off). The directory gets the schema, the graph's vocabulary, the UIs and the
+tool's documentation as wiki pages; a `deps.edn` naming this library, with a `:run` alias; and
+`bin/wiki`, which is `clojure -M:run` there. From nothing:
+
+```
+mkdir notes && cd notes
+clojure -Sdeps '{:deps {co.fwoar/wiki {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-wiki" :git/sha "<commit>"}}}' -M -m wiki.main serve
+```
+
+and from then on `bin/wiki serve`.
+
+**Models.** The program ships providers for Anthropic and OpenRouter, active when their key is
+in the environment. Anything else — a model server of your own — is a plugin of the knowledge
+base (`plugins/<name>.clj`), as are commands tied to your own sites and a theme of your own
+typefaces.
 
 ## What is not here yet
 

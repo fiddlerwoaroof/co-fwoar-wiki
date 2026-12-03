@@ -1,0 +1,1792 @@
+# Moldable UI
+
+A way to make new screens over the wiki's data without writing viewer code: a **UI is one
+EDN document** — named Datalog queries over the [[graph-store]] (its data sources) and a
+tree of components laid over them — and the server draws it (the author's instruction). It
+generalises the `datalog` blocks of [[graph-views]], which are one query in one
+fixed view, to many queries arranged freely. On top is a visual designer: set up
+the queries, place components by drag and drop, and reshape the UI with prompts to a
+model. The foundation is what makes those three interchangeable: every
+one of them is an edit to the same document.
+
+## The document
+
+`ui/<name>.edn`, shown at `/ui/<name>` (`/ui` lists the documents and the components):
+
+```clojure
+{:ui/title   "Works by author"
+ :ui/sources {:authors {:query [:find ?a (count ?w) :where [?w :work/author ?a]]}
+              :by-type {:query  [:find ?p :in $ ?type :where [?p :entity/type ?type]]
+                        :inputs ["person"]}}
+ :ui/layout  [:stack
+              [:heading "Who wrote what"]
+              [:row {:ratio [1 2]}
+               [:table {:source :authors :title "Authors"}]
+               [:list  {:source :by-type}]]]}
+```
+
+- `:ui/sources` — name → `{:query … :inputs [...]}`. The query is data, not text; `:inputs`
+  are the values for its `:in` clause.
+- `:ui/layout` — one node, `[tag props? child ...]`, hiccup-style.
+- `:ui/components` — composite components of the document's own (below).
+- `:ui/state` — the frame's slots and their initial values. A source reads one with
+  `[:state :slot]` among its `:inputs`; a source whose slot is empty waits ("choose a …")
+  instead of running.
+- `:ui/commands`, `:ui/translators`, `:ui/types` — the document's command table (see
+  Interaction).
+
+A document is **data only**. Nothing in it is evaluated: tagged literals other than EDN's
+own are refused, and its queries run under the same limits as any other query (the
+allowlist of functions a query may call, and `wiki/search` within what the caller may
+read; see [[clojure-backend]]). So a document can be written by a model, or shared,
+without being able to do more than query.
+
+A document with problems — an unknown component or prop, a missing source, a required
+prop left out — draws as the list of them, each with the path to the node, rather than
+as a partial UI. A query that fails shows its error where its view would be.
+
+## Components are added, not built in
+
+As Delphi has installed components and frames (the author's instruction), there are two ways to
+add a component, and neither changes the framework:
+
+**Code components** register themselves: `(wiki.ui/register! :tag {:kind :doc :props
+[:needs] :render})`. `:kind` is `:container` (takes child nodes), `:text` (takes strings), `:view`
+(draws a data source named by its `:source` prop) or `:control` (a gadget: no children);
+`:props` are its *published* props,
+each `{:type :doc [:required true]}` with a type of `:string`, `:number`, `:numbers`,
+`:source`, `:slot`, `:command`, `:object`, `:type`, `:types` or `:value`; `:render` is `(fn [ctx props children])` → HTML. The first
+components are registered through the same call, so a new one is a new namespace:
+
+| tag | kind | what it is |
+|---|---|---|
+| `:stack` | container | children one under another |
+| `:row` | container | children side by side (`:ratio [1 2]`); they wrap, then stack, as their box narrows |
+| `:section` | container | a titled group |
+| `:heading`, `:text` | text | a heading; a paragraph per string |
+| `:table`, `:graph`, `:timeline`, `:tree` | view | the four views of [[graph-views]] |
+| `:list` | view | one item per row: the first column, the rest as a note; `:presents` types its plain values |
+| `:stat` | view | one big value: the first column of the first row |
+| `:value` | control | what a slot holds, as a presentation, with a ✕ to clear it |
+| `:input` | control | a text field: what is typed goes into a slot as a plain value (a word, or a whole query for a source whose `:query` is `[:state :slot]`) |
+| `:button` | control | runs a command; an argument it lacks is asked for by pointing |
+| `:reply` | control | a box to answer in: what is typed is recorded as a fact about an object (of a review item, its answer) when its button is pressed |
+| `:upload` | control | a drop target for source files: what is dropped is uploaded under a name, filed in `raw/` and queued for ingest when its button is pressed |
+| `:choose` | view | a menu of what is in a source's first column (entities, or plain values); choosing one sets a slot |
+| `:inspector` | control | the object a slot holds, through every view that presents its type: a tab each |
+| `:columns` | control | a drill-down: the path of objects a slot holds, an inspector pane each |
+
+**Components are built on capabilities** (the author's instruction). A component can use what
+it is handed, and it is handed nothing ambient: there is no graph, no document, no
+state and no other component's data in what its render function receives.
+
+- A prop of type `:source` arrives as a **source handle**: the one way to read that one
+  source (`wiki.ui/render-view`, `cells`, `entities`, or `view-figure` to frame a view),
+  with its name and query for showing — never the graph the query runs over.
+- A prop of type `:slot` arrives as a **slot handle**: that slot's name, its value, and
+  the value drawn as a presentation.
+- Its context is `:tag` and `:draw` (to draw the children it was given).
+- Anything more is a **declared need**: a component registers `:needs #{…}` and is
+  granted exactly that. There is one so far, `:inspect` — given a ref, the object's
+  type, the object drawn, and its views, each as a function that draws it — which the
+  `:inspector` and `:columns` components declare. A component that asks for a need
+  there is not cannot register.
+
+So a component cannot start a query, read a source it was not given, or see a slot it
+was not pointed at: what it can reach is what the document passes it, and a document
+says in data which sources exist. (A document's and a composite's `:sources` are
+declarations of handles, visible and checked; they are not code asking for data. The
+browser side holds no query of its own either: the server draws.) A test hands a
+component everything a node can be given and checks that nothing it holds reaches the
+graph, another source or another slot.
+
+**Components adapt to their context** (the author's instruction). The same component is drawn
+in a full-width page, in one column of a row, in an inspector's pane, on the designer's
+canvas, so nothing asks how wide the window is: every box a component can sit in (the
+root, a row's cell, a section, a pane, a tab's panel, the canvas) is a CSS query
+container, and a component sizes itself with `@container` and `cqi` units, never
+`@media`. A row's cells sit side by side while what is in them fits, each taking its
+share (`:ratio`), and wrap onto the next line when it does not — how much room a cell
+needs depends on what it holds (a stat what its text is wide, a table more, a timeline
+or graph most), not on how many cells there are. A stat's cell is sized by its text, so a
+short figure ("Red") leaves its room to a long one (a wine's name) and nothing wraps
+while the row has room; `:ratio` then shares out only what is left over. (For that a
+stat's cell is not a query container — its width cannot depend on its own content — and
+the figure's size follows the box the row is in.) The inspector's **✎ design this view**
+sits on a line of its own: floated, it narrowed the whole view beside it and made rows
+wrap early (the author's instruction). A row's `:align` says how cells of unequal height sit:
+`"top"` (the default), `"center"`, `"bottom"`, or `"stretch"` — every cell as tall as the
+tallest in its line, a view's body taking the spare room, so two tables side by side end
+level and their captions line up (flexbox's own `align-items: stretch`). (The first rule went by count: three children stacked
+below a fixed width, so three figures that had plenty of room sat one above the other
+on the designer's canvas — the author's instruction.) A stat's
+figure scales with its box; a long list takes two columns in a wide box; a table gives
+up padding before it scrolls; a view's caption and its query wrap inside the box.
+
+**Composite components** are data, made of other components — `{:doc :props :sources
+:layout}` in `ui/components/<tag>.edn` (available to every document) or in a document's
+`:ui/components`:
+
+```clojure
+;; ui/components/type-count.edn
+{:doc     "a count of the wiki pages of one entity type"
+ :props   {:type  {:type :string :required true}
+           :label {:type :string}}
+ :sources {:count {:query  [:find (count ?p) . :in $ ?type :where [?p :entity/type ?type]]
+                   :inputs [[:prop :type]]}}
+ :layout  [:stat {:source :count :label [:prop :label]}]}
+```
+
+Inside a composite, `[:prop :name]` stands for the value an instance gives that prop
+(or the prop's `:default`), and a `[:children]` node for the instance's children. Its
+sources are its own — each instance gets a copy — so an instance's props can feed their
+inputs: `[:type-count {:type "person" :label "people"}]` runs its own count. Composites
+are expanded away before anything is checked or drawn, so the renderer only ever sees
+code components; one that contains itself is reported.
+
+### Views that present a type, and the inspector
+
+A composite may say which presentation type it is a view of — `:presents :person`, with
+a `:title` for its tab and an `:order` — and then takes the object as its one prop:
+
+```clojure
+;; ui/components/person-works.edn
+{:doc      "a person's works: the dated ones on a time axis, and all of them"
+ :presents :person
+ :title    "Works"
+ :order    10
+ :props    {:object {:type :object :required true}}
+ :sources  {:dated {:query  [:find ?w ?year :in $ ?a :where [?w :work/author ?a] [?w :work/year ?year]]
+                    :inputs [[:prop :object]]}}
+ :layout   [:timeline {:source :dated}]}
+```
+
+A prop of type `:object` holds a ref (or `[:state :slot]`), and in the composite's own
+sources it is bound as the entity. A view may also say **when** it applies, as a
+translator does — `:when`, a query with the object bound, true if it finds anything.
+
+### Larger views are made of smaller ones
+
+A view is a component, so one view's layout may use another by its tag: the wine card
+opens with `[:wine-brief-view {:object [:prop :object]}]`, the review card with
+`[:review-brief …]`. That is the way to build them: **compose a complex view out of
+smaller views that are each useful standing alone** — a summary split from the full
+detail — rather than one large layout (the author's instruction). The small view is a tab of its
+own in the inspector, a building block for other views of that type, and one place to
+change.
+
+### Writing back: the reply gadget
+
+Every effect but one reads. `[:reply object text]` — the global `reply` command's — records
+what the reader typed as a fact about an object: `POST /api/reply`, needing the `annotate`
+operation. The `:reply` component is its gadget: a box and a button whose
+`data-submit-command` names the command, the command loop adding the box's text as the
+last argument. Its `:object` prop is a ref or `[:state slot]`; the framework hands the
+component the ref the slot holds (a component still sees no state). It exists for the
+[[review-queue]], where an answer to a question becomes a fact the pages can cite
+(the author's instruction).
+
+The other effect that writes is `[:upload]` — the global `upload` command's, needing the
+`ingest` operation. Its gadget is the `:upload` component, a drop target: the command loop
+holds what is dropped on it (the component adds no listeners), and the effect sends the
+files and has the server file them in `raw/` and queue them for ingest. It exists for the
+[[ingest-queue]] (the author's instruction).
+
+### Views ask the graph; they do not carry lists
+
+A view that names the attributes or types it covers goes stale the day a new kind of
+thing arrives: the Facts view listed its attributes, and showed nothing for a wine; the
+Links view presented every entity, and gave a wine an empty tab (the author's instruction). So a general view
+asks: `entity-facts` joins on the schema's own attribute entities (`:attr/kind "ref"` or
+`"value"`, leaving out what the schema marks `:attr/sensitive`), `page-links` says `:when`
+it applies (the object has links), `wines-of` presents any record a wine points at by
+whatever attribute, `recipe-card` takes every attribute in the `recipe` namespace, and a
+query for a kind of thing uses `:entity/isa`, not a set of type names. What remains
+written out is a view's *subject* — `person-circle` is about these relations and no
+others — which is its meaning, not a list to keep up to date.
+
+### The type hierarchy
+
+Presentation types form a hierarchy, and it lives in the graph, not in the UI
+(the author's instruction; [[graph-store]], "Types are in the graph"): `graph/types.json` declares each
+type and its supertypes — `person` isa `agent`, `doctrine` isa `concept` isa `idea`,
+`work` isa `document`, a value type such as `ingredient` isa `text` isa `value` — and
+**computed types**, defined by a query: an `author` is a person some work names, a
+`classified` thing is anything in a broader/narrower relation. Wherever a type is
+matched — a translator's `:from` and `:to`, a view's `:presents`, the type a command
+argument accepts — a subtype matches. Among translators that apply, priority wins, then
+the document's own over the global table's, then the most specific type (see *Translators
+as the event model*); among views, `:order`, then the most specific. A document's
+`:ui/types` still adds types of its own on top.
+
+An element carries its primary type in `data-pt` and its computed types in `data-pisa`
+(`data-pt="person" data-pisa="author classified"`); the browser walks the same lattice
+(sent in the command table) from all of them. So `concept-kin` simply `:presents
+:classified`: the hierarchy holds concepts, doctrines, topics and tools alike, and what
+decides is being in it. (Before, the view was declared for `:concept`, and a topic in the
+tree got no "Kin" view; and the Concepts page's click, declared for concepts, left topics
+and tools to the default, which opens the page — the same tree answering a click two
+ways. That page declares its click for any entity.) In memory the lattice is a Clojure
+hierarchy, so a code component may dispatch a multimethod on it. `bin/wiki ui --check`
+reports a type that a translator, a command argument, a view or a `:presents` prop names
+and nothing declares. `/ui/types` (`ui/types.edn`) is the hierarchy as a UI: a type's
+name is itself a presentation (of type `type`), and a click lists everything of it.
+
+`ui/inspect.edn` is the inspector as a document — a path slot, one translator that makes
+a click drill, and a `:columns` — and the global table's `:inspect` command (in every
+UI's menu) opens any object there. The views so far: `entity-facts` (any entity) and
+`page-links` (any entity that has links: its `:when`), `person-works`, `person-circle`,
+`work-context`, `concept-kin` (anything `classified`), `recipe-card`, and for the
+wine-cellar `wine-card` and `wine-brief-view` (a wine) and `wines-of` (any record a
+wine points at). (`entity-facts` lists only attributes that are references: a first
+version took any value that matched an entity's id, so a commit count of 1 showed as a
+link to "entity 1" — the author's instruction.)
+
+### Examples
+
+A document may say what it is for and which components it exemplifies:
+
+```clojure
+:ui/doc         "The recipes by course and ingredient; click a recipe to open its card."
+:ui/exemplifies [:choose :inspector :recipe-card :table :list :stat]
+```
+
+`/ui` lists each document with its purpose and, under each component, the documents
+that are examples of it. `bin/wiki ui --check` *draws* every well-formed document over
+the graph and reports a failing query or a subject that is no component — an example
+is run, not only read. The collection over this wiki's data: `catalog` (counts, lives,
+recent pages), `authors` (choose an author; their works and circle), `inspect` (the
+inspector), `concepts` (the broader/narrower hierarchy; a concept among its kin),
+`recipes` (by course, time and ingredient; a recipe's card), `notes` (the operator's
+annotations by page), `sources` (what is cited most, and what rests on a source),
+`activity` (the log, recent pages, upkeep queues), `types` (the type hierarchy; click a
+type for everything of it), `cellar` (the wine-cellar: [[tabular-records|records]],
+things with no page, whose card is what a click opens).
+
+`wiki.ui/vocabulary` lists both kinds with their props as plain data. It is what `/ui`
+shows, and what the designer's palette and inspector, and a model drafting a UI, are
+given as the vocabulary.
+
+## How it is drawn
+
+`wiki.ui` (`libs/wiki/src/wiki/ui.cljc`) reads, checks and draws. Drawing is a **pure function of
+(document, component library, graph snapshot)**, written portably (`.cljc`, like
+`wiki.views`, whose table/graph/timeline/tree renderers the view components call). That
+is the property that will let a UI be shared (the author's instruction): a share would carry
+the document, the composites it uses and a snapshot of the data, and the
+[[share-edge-mirror]]'s Worker — which already draws `wiki.views` over a share's cut-down
+graph — would draw the same UI. Not built yet, and the ClojureScript side of `wiki.ui`
+has not been compiled or tested.
+
+`wiki.ui-store` is the JVM side: the files under `ui/`, and what answers the endpoints
+(routed in `wiki.server`)
+`GET /api/ui` (`{uis, components}`), `GET /api/ui/<name>[?state=…]` (`{name, title, html,
+problems, state, table, source}`), `POST /api/ui-applicable`, `POST /api/ui-explain`, and the designer's
+`POST /api/ui-draft`, `POST /api/ui-attributes`, `POST /api/ui-prompt` and `POST /api/ui-save`. They need read authority over every namespace, as `/api/graph`
+does, since a UI's queries see the whole graph (`ui-prompt` and `ui-explain` also need the
+`ask` operation, `ui-save` the `design` operation). Names are `[A-Za-z0-9_-]+`, so a request
+can only address files in `ui/` and `ui/components/`.
+
+Under each view its query can be opened, **laid out for reading** (`wiki.ui/format-query`:
+`:find`, `:in` and each `:where` clause on a line of their own; what is sent back to be
+run is always the compact text), with an **explain** button that asks a model for a
+plain account of what the query finds — `POST /api/ui-explain`, under the `ask`
+operation; the model is given the query, its inputs and the docs of the attributes it
+uses, and each query is explained once (the author's instruction). A view with no results
+says so.
+
+Each view is drawn as the same figure a `datalog` block is, with the query and
+its inputs alongside, so the [[viewer]] (`libs/wiki/resources/viewer/ui.js`, compiled from `libs/wiki/src/wiki/ui/`)
+hydrates it with the code it already has: a table re-sorts, a graph drags and zooms, and every view links to the
+`/graph` explorer with its query.
+
+`bin/wiki ui` lists the documents; `bin/wiki ui NAME [--state JSON]` prints one's HTML;
+`bin/wiki ui --check` reports every document's and composite's problems and draws each
+document as a test (exit 1 if any); `bin/wiki ui
+--vocabulary` prints the components as JSON.
+
+## Interaction: presentations and commands
+
+**Built:** presentations, the command table, state, and the loop that ties them
+together; `ui/authors.edn` uses all of it.
+
+- Every entity a view draws — a table cell, a list item, a tree node, a timeline bar, a
+  graph node — carries `data-pt` (its `:entity/type`; else `page` for an untyped wiki
+  page; else its namespace) and `data-pobj` (its ref), from
+  `wiki.views/presentation-type`.
+- The command table is the document's `:ui/commands` and `:ui/translators` over
+  `wiki.ui/global-table`: the commands `:open`, `:describe`, `:explore` and `:inspect` (and
+  the gadgets' own, below), with translators on the root type `entity` — a click opens
+  the page, alt-click describes, and the menu offers inspect and explore — and one on
+  `record`, whose click inspects (a record has no page). It travels with the drawn UI (`table` in `GET /api/ui/<name>`).
+- `libs/wiki/resources/viewer/ui.js` has the one listener and the applicability test. Hovering highlights
+  only what a translator applies to and says what each gesture would do; right-click
+  lists the applicable commands; a command's `:key` runs it from the keyboard.
+- A command's body is a list of effects: `[:navigate x]`, `[:describe x]`,
+  `[:explore x]`, `[:set slot x]`, `[:clear slot]` (and `[:drill slot x]`, `[:inspect x]`
+  and the gadgets' `assign`, `unassign`, `tab`, `sort`, `explain`, below: twelve in all,
+  `wiki.ui/effects`). After one that changes the state the
+  viewer asks for the UI again in the new state (`GET /api/ui/<name>?state={…}`) and
+  swaps in only the views whose markup differs. The state is also in the address
+  (`/ui/authors?author=thomas-aquinas`), so a view of a UI can be linked to and the back
+  button undoes a choice.
+- A translator's `:when` and `:value` queries stay on the server: after each draw the
+  viewer posts the objects on the page to `POST /api/ui-applicable` and learns which
+  tested translators apply to which.
+- A command run without one of its arguments accepts it: everything that cannot supply
+  the wanted type dims, what can is outlined, and a click (or Esc) ends it.
+- **An object is an entity.** A slot set from a presentation holds its ref; a query that
+  takes it as an input (a source fed from the state, a `:when`, a `:value`) has it bound
+  to the entity itself.
+
+```clojure
+:ui/state       {:author nil}
+:ui/sources     {:works {:query  [:find ?w ?year :in $ ?a
+                                  :where [?w :work/author ?a] [?w :work/year ?year]]
+                         :inputs [[:state :author]]}}
+:ui/commands    {:show-author {:doc "Show this author's works" :key "a"
+                               :args [[:author :person]]
+                               :do   [[:set :author :author]]}}
+:ui/translators [;; click a person who has works: choose them
+                 {:from :person :gesture :select :command [:show-author :object]
+                  :when [:find ?w . :in $ ?p :where [?w :work/author ?p]]}
+                 ;; while an author is wanted, a work stands for its author
+                 {:from :work :to :person
+                  :value [:find ?a . :in $ ?w :where [?w :work/author ?a]]}]
+```
+
+**Components are gadgets** (the author's instruction). What can be done *to* a component — a
+table's column header, an inspector's tab, the menu gadget, a slot's ✕, a view's
+"explain" — is not a handler belonging to the component. It is an element naming the
+**command** it issues (`data-command='["show-tab","person-works"]'`; a control whose
+value changes names one with `data-value-command`, and the new value is the command's
+last argument), dispatched by the same loop that runs a translator's command. The
+gadgets' commands are in the global table: `set-slot`, `clear-slot`, `show-tab`,
+`sort-view`, `explain-view`, with the effects `assign`, `unassign`, `tab`, `sort`,
+`explain` (the last three act on the view the gadget is in). So everything a UI does
+is a command, and there is one place where a UI is live or not. The one thing that is
+not a command is direct manipulation of a graph (dragging a node, panning, zooming),
+which is attached only when a UI is live.
+
+**Plain values are presentations too.** A list's `:presents :ingredient` gives each
+row's first value a presentation type when it is not an entity; a table's `:presents
+[:course nil]` does so per column; the menu gadget offers a source's plain values when
+its first column holds no entities. Such a presentation belongs to a second lattice,
+under `value`, not under `entity`: what applies to any entity (open its page, inspect
+it) does not apply to a word, and a translator `{:from :ingredient …}` does. Wherever a
+value could be confused with an entity of the same name it is written with a mark in
+front — `=egg` — in a slot, in the address (`?ingredient==egg`), and where the viewer
+asks the server about it; a source fed from such a slot gets the value itself (a number
+when it reads as one), never the page called "egg". `ui/recipes.edn` uses this: a
+course or an ingredient, in the tables or inside a recipe's card, is clicked like a
+recipe, and one translator per type says what that does.
+
+Further effects: `[:drill slot x]` (extend a path; see the inspector below) and
+`[:inspect x]` (open x in the inspector UI). A draggable graph takes its nodes' clicks
+itself, so the viewer hands a plain click on a node back as the select gesture.
+
+Not built: the command line (the fourth of CLIM's styles), drag gestures, actions, and
+command tables brought by composite components. The rest of this section is the design.
+
+- **Presentations.** Everything a view draws that stands for something is a
+  presentation: the element carries the object and its
+  **presentation type**. The types come from the graph — an entity's `:entity/type`
+  (`person`, `work`, `concept`, …) under a root `entity`, the namespaces (`source`,
+  `raw`, `fact`), and value types (`year`, `attribute`, `number`, `string`) — and form a
+  lattice (`person` < `entity`). A component only *presents*; it wires no events. A table
+  cell, a graph node, a timeline bar and a list item showing the same person are all the
+  same presentation.
+- **Commands.** A command is a named operation with typed arguments, as data, in the
+  document's **command table** (clim-command-processing):
+  `:ui/commands {:show-author {:args [[:author :person]] :do [[:set :selected :author]]}}`.
+  Its body is a list of effects (set a slot of the state, go to a page, open a query in
+  the explorer), never code. A document's table inherits from a global one (open the
+  page, describe the entity, open in the explorer), and a composite component can bring
+  its own.
+- **Translators.** A translator in the table says that a
+  gesture on a presentation of one type is a command:
+  `{:from :person :gesture :select :command [:show-author :object]}`. Clicking a person
+  *anywhere*, in any component, then runs it; where several apply, priority wins, then the
+  document's own over the global table's, then the most specific type. Because the
+  table is the one place commands live, the same commands are reachable the four ways
+  CLIM's are: by pointing (translators), from a menu (the commands applicable to the
+  presentation under the pointer), by keystroke, and from a command line.
+- **Input contexts.** A command invoked without one of its arguments *accepts* it: while
+  it waits for a `person`, exactly the person presentations on the page become sensitive
+  (highlighted, clickable), and pointing at one supplies the argument.
+- **The frame.** `:ui/state` is the frame's slots. A source may take an input from it
+  (`:inputs [[:state :selected]]`), and the loop is CLIM's command loop: read a command,
+  run its effects, redraw the components whose sources depend on what changed.
+
+### Translators as the event model
+
+There are no event handlers on components at all (the author's instruction). The whole event model is the
+translator applicability test, which is **type-directed, not target-directed**: a DOM
+event is turned into "the reader designated *this object* of *this type* in *this
+context*", and what happens is decided by the type lattice and the current input
+context, not by which element was hit
+(raw:wine-inventory-project-docs/clim-event-system.md, §7). The practice here follows
+the JavaScript CLIM (fiddlerwoaroof-clim), which had to make the same move onto the
+DOM:
+
+- **One listener.** A single delegated listener on the UI's root; DOM bubbling stands in
+  for CLIM's sheet distribution, and `closest("[data-pt]")` finds the presentation under
+  the pointer, innermost first
+  (raw:wine-inventory-project-docs/clim-spec-deviations.md, DEV-006).
+- **The registry is the markup.** Each presentation carries `data-pt` (type; computed
+  types in `data-pisa`) and its object (`data-pobj`: a ref, or a value marked
+  `data-pvalue`), and the component that drew it is the enclosing `.ui-view`'s `data-view`. The
+  JavaScript CLIM needed a side table because a view there is an object that cannot be
+  serialised (raw:wine-inventory-project-docs/clim-presentation-registry.md); here a
+  view is a component's tag, so the server-drawn HTML is the whole registry, and it
+  survives being mirrored.
+- **A translator** is data: `{:from :to :gesture :when :priority :doc :command|:value}`.
+  `:to` is the context it answers — `:command` at the top level, where the loop is
+  always accepting a command, or an argument's type while a command is being filled in.
+  It applies when the presentation's type is a subtype of `:from`, `:to` is a subtype of
+  the context's type, the gesture matches (`:select`, `:describe`, `:menu`, or a drag),
+  and its tester passes; among those that apply, priority wins, then the document's
+  own over the global table's, then the more specific `:from`
+  (presentation-translators). The document comes before specificity because the
+  global table has a rule for records (a click inspects one, having no page to open):
+  a document that says what a click on an `:entity` does — the inspector's drills into
+  the next pane — has said it of a wine too.
+- **Testers are queries.** CLIM's tester is a function; here `:when` is a Datalog query
+  with the object bound, true if it finds anything — so "only for people who have
+  works" is data too. The view is available to it, which is how the JavaScript CLIM
+  stops a click inside a detail pane from re-running the command that opened it.
+- **Three kinds**, as in CLIM: a translator *to a command*; a translator *to a value*,
+  which answers a pending argument and composes through the lattice (a `work` → its
+  author answers a context wanting a `person`, by a query); and an *action*, which has
+  an effect but does not answer the context
+  (raw:wine-inventory-project-docs/clim-translators-input-commands.md, §1.2, §5.3).
+- **Sensitivity is derived.** A presentation is highlighted on hover exactly when some
+  translator applies to it in the current context, so nothing looks clickable that is
+  not, and the same test yields the pointer documentation ("click: show author · menu:
+  3 commands") and the contents of the menu. Highlighting is two CSS classes, with
+  per-type styling by attribute selector
+  (raw:wine-inventory-project-docs/clim-spec-deviations.md, DEV-007).
+- **The command loop sits above the event loop**: acquire a command by any of the four
+  styles, acquire its arguments (each its own input context; a later argument's type may
+  depend on an earlier one), run its effects, redraw what changed. Commands are the unit
+  of testing and of undo.
+- **Gadgets are `accept` drawn as a control.** A text field, a select or a button is not
+  a second event system: a button is a command-menu item (`[:button {:command …}]`), and
+  an input is `accept` of a type through a gadget view, writing a slot of the state
+  (raw:wine-inventory-project-docs/presentations-vs-gadgets.md).
+
+This also gives the designer its shape. The designer is itself a UI whose command table
+edits a document — add a component, move it, bind a source, set a prop. The palette
+presents components and the canvas presents the document's nodes, so drag and drop is a
+drag-and-drop translator onto a container, the inspector is `accept` on a prop's type,
+and a prompt is one more way of producing commands: the model answers with commands from
+the same table, which are checked, shown, and undone like any others.
+
+## The designer
+
+`/ui/<name>?design=1` (the **✎ design** link on a UI, or "Design a new UI" on `/ui`)
+edits a working copy of a document that is written nowhere until **Save**.
+
+- **Every change is a command.** The designer never rewrites the document: a palette
+  click, an inspector field, the outline's arrows and the EDN pane each issue a command
+  from one table (`wiki.ui/edit-commands`), and `wiki.ui/edit` applies it:
+  `add-node`, `remove-node`, `move-node`, `wrap-node`, `set-prop`, `set-text`,
+  `set-source`, `remove-source`, `set-slot`, `remove-slot`, `set-key`, `set-title`,
+  `set-doc`, `replace`. A node is addressed by its path — child indexes from the
+  layout's root. This is the point of the design: drag and drop, and a model answering a
+  prompt, are two more ways of producing the same commands, checked and undone like
+  any others.
+- **The server holds the meaning.** `POST /api/ui-draft {source, commands, state}`
+  reads the text, applies the commands, checks the result and draws it, and returns the
+  new text with the drawing, the problems, an outline of the layout, the sources and
+  slots. Nothing is saved, so it needs only the authority to read the graph. A command
+  that cannot apply leaves the text alone and says why. Undo and redo are the list of
+  texts.
+- **The canvas is a picture of the real UI.** In design mode each node of the
+  document's own layout is drawn inside a box carrying its path (`:design?` in
+  `wiki.ui/render`; `expand` keeps each node's path as metadata, so a composite's
+  instance is one box), and **nothing on it acts** (the author's instruction): the command
+  loop is not attached, so no gadget and no translator fires; no graph is given its
+  drag, pan and zoom; and the stylesheet takes the pointer away from everything inside
+  a node — a link, a column header, a menu, a graph, a query's disclosure triangle — so
+  that a click or a drag anywhere lands on the node it is in, to select it or move it.
+  (The first version attached the live behaviour and then tried to intercept it, which
+  is how a graph came to pan and a table to sort while being designed.) **Try it**
+  hands the canvas to the ordinary interaction — translators, gadgets, state, redraws —
+  running on the draft. The browser test clicks each component, where it would do
+  something if live, with real hit-tested input, in a document that holds every
+  component.
+- **Panes.** *Outline* (the layout as a tree) and *Components* (the palette: a click
+  places one in the selected container, or after the selected node) on the left. On the
+  right: *Component* (the selected node's published props as fields — a menu of the
+  sources for a `:source`, of the slots for a `:slot`, EDN for the rest — with move,
+  wrap and remove); *Sources* (name, query, inputs, and the query run as a table);
+  *State* (slots, and the commands, translators and types as EDN); *EDN* (the whole
+  document).
+- **Drag and drop.** A component dragged from the palette is placed where it is
+  dropped; a node dragged on the canvas or in the outline is moved. Where the pointer
+  is in the node under it decides: before or after it (along the way its siblings run —
+  across in a `:row`, down elsewhere), or, in the middle half of a container, into it;
+  the place is marked while dragging, and a drop that would change nothing, or put a
+  node inside itself, is not offered. The drop issues `add-node` or `move-node`
+  (`wiki.ui.interact/drop-zone`, `drop-command`): CLIM's drag-and-drop translator, as
+  one more source of the same commands.
+- **Prompts.** The bar under the title asks a model for a change — "add a timeline of
+  people by birth year", "make this a list" (about the selected component). The model
+  does not write the document: `POST /api/ui-prompt` gives it the document, its layout
+  by path, the selection, the component vocabulary, the designer's command table and
+  the graph's schema, and it answers with **commands**. They are applied to a copy and
+  the result is checked and *drawn* — a problem it introduces, or a query of its that
+  fails, goes back to the model once, with why. What comes back is a **proposal**: the
+  canvas shows the result, the commands are listed above it, and it is accepted (one
+  undoable change) or discarded. Any model in `models.json` can be chosen; it needs the
+  `ask` operation. `bin/wiki ui NAME --prompt "…" [--model ID] [--write]` does the same
+  from the command line. The prompts are data (`libs/wiki/resources/wiki/ui.json`); the logic is
+  `wiki.ui-prompt` (the framework's engine, `co.fwoar.moldable.prompt`, with the wiki's
+  prompts and models: [[plugins]], the author's instruction). A request the designer arrives with waits in
+  the prompt, beside the model picker, until Ask is pressed; a view's explain button first
+  shows the models (the author's instruction). A small local model manages simple requests and gets placement or
+  a query wrong on harder ones, which is why a proposal is reviewed, never applied.
+- **Saving** is `POST /api/ui-save`, which needs the new `design` operation
+  (`bin/wiki cap mint --allow …,design`). A document with problems can be saved: a
+  half-made UI is worth keeping. The server prints the document its own way, so
+  comments in a hand-written file do not survive a save.
+
+Not there yet: the designer's own chrome is ordinary viewer code, not a UI document.
+(Views that `:present` a type are made from the object in hand: see *Designing a view from
+the object in hand* below.)
+
+A click in a pane on an object that pane or one to its left already shows does not open
+it again: the path **rewinds** to that pane, closing what is to its right
+(`wiki.ui.interact/drill`; the author's instruction). Each pane has a **✕** that closes it and
+what it led to — a gadget like any other: it issues `set-slot` with the path up to that
+pane (`clear-slot` on the first), so closing needed no new command (the author's instruction).
+
+### Prompt first, looking at the data, and digging
+
+Three ways from a thing one wants to a view of it (the author's instruction).
+
+**Prompt first.** `/ui` has an **Ask** field — "the wines I should drink this year, by
+country" — which names a new UI from the request's words and opens the designer *prompt
+first* (`/ui/<name>?design=1&first=prompt&ask=…`): only the prompt and the result, the
+request put to the model at once and its answer simply taken (it started from nothing; it
+can be undone or asked for again, and later answers are proposals as usual). **show the
+designer** brings back the outline, palette and panes. The inspector's **+ view** opens the
+same way, on the object in hand. It is the designer, not a second tool.
+
+**The model looks before it designs.** Asked to "find" something, a model cannot know how
+it is spelled or which attribute holds it. So besides commands it may answer with look-ups,
+`["query", "[:find …]"]`: each is run with the reader's authority and it is shown the
+columns and the first 20 rows (`wiki.ui-store/look`), up to three rounds, and only then
+answers with commands. A model that does not ask is shown, once, what the queries of the
+sources it proposes find — an empty result said plainly — and answers again. The prompt
+also lists every kind of thing with its size (`:entity/isa`), so records are as findable
+as pages. (The small local model still makes mistakes these do not cure — a malformed
+comparison kept after being shown it finds nothing; a larger model is the remedy, not more
+prompt.)
+
+**Digging.** The designer's **Dig** pane starts from an object — the one a slot of the UI
+holds, or any ref typed in — and shows what the graph says of it: each attribute with a few
+values, and what points at it (`POST /api/ui-attributes`). Following a reference shows the
+same of what it leads to, the attributes followed kept as a path. **＋** on any attribute
+makes the path a source, the query written for it (`wiki.ui.interact/path-query`): **＋
+this** starts from the object the slot holds (`[:find ?v :in $ ?x :where [?x
+:wine/appellation ?e1] [?e1 :place/in ?v]]`, fed `:state :object`), **＋ every wine**
+from everything of its type. It issues `set-source` like any other edit.
+
+**An inspector primed by a query.** A source's query may be held in a slot — `:query
+[:state :query]` — and the new `:input` component is a text field that fills a slot (a
+gadget: its change is the `set-slot` command, the text a plain value). `/ui/inspect` has
+one: type a query (or give it in the address, `/ui/inspect?query==[:find ?w :where [?w
+:entity/isa "cellared"]]`) and what it finds is listed to click, so anything can be
+inspected — a wine, a purchase, a fact — not only the typed wiki pages of the menu. Until
+what is typed reads as a query the source waits.
+
+### Designing a view from the object in hand
+
+The moldable idea is that a view is added while looking at the object that needs it
+(gt-inspector; moldable-tools). So the inspector is where a view is made
+(the author's instruction): each tab carries **✎ design this view**, and the head **+ view** — "a new
+view of this kind of thing" — and both open the designer *on the object being inspected*.
+
+A composite component is designed as what it most resembles, a document
+(`wiki.ui/view->doc`, `doc->view`), under the name `view:<tag>`:
+
+| the component (`ui/components/<tag>.edn`) | as a document (`/ui/view:<tag>`) |
+|---|---|
+| `:props {:object {…}}` | `:ui/state {:object "thomas-aquinas"}` — a prop is a slot |
+| `:example {:object "thomas-aquinas"}` | the slot's value: the object in hand |
+| `[:prop :object]` in a source's inputs or a node's props | `[:state :object]` |
+| `:sources`, `:layout`, `:title`, `:doc` | `:ui/sources`, `:ui/layout`, `:ui/title`, `:ui/doc` |
+| `:presents`, `:when`, `:order`, the props' declarations | `:ui/view {:presents … :when … :order … :props …}` |
+
+So the designer needs nothing new: the canvas draws the view live on its example, the
+palette, drag and drop, the source editor, prompts and "try it" all work, and **Save**
+writes the component back (`POST /api/ui-save` with the name `view:<tag>`; the `design`
+operation, as for a document). A new slot is a new prop; the object the designer was
+opened on (`?object=`) becomes the view's `:example`; a new view (`?presents=<type>`)
+starts as one table of everything said of that object. A view document may not have
+commands, translators or types of its own — what a click on a view's presentations does is
+for the documents that use it to say — and the check says so. `/ui/view:<tag>?object=<ref>`
+is also simply that view, alone, on that object.
+
+The `:example` is kept in the component file, after the Glamorous Toolkit's examples
+(gt-examples): `bin/wiki ui --check` draws every component that has one on it, so a
+view whose query fails is reported like a document's. The design links are left out while
+designing (the canvas is not where one leaves to design something else).
+
+## The browser side is ClojureScript
+
+The client and the designer were first written as plain JavaScript and then ported
+(the author's instruction). The sources are `libs/wiki/src/wiki/ui/`:
+
+- `interact.cljc` — the interaction model as pure functions of data: the type lattice,
+  the translator applicability test, the menu, the pointer documentation, a
+  drill-down's path. Shared: `wiki.ui` walks the lattice with it on the server, the
+  browser runs it on every hover and click, and it is tested on the JVM.
+- `client.cljs` — showing a UI, hydration, the one listener, commands and effects,
+  accepting an argument, redrawing what differs.
+- `designer.cljs` — the designer.
+- `dom.cljs` — DOM helpers, JSON over fetch as Clojure data, and the calls into the
+  hand-written viewer (`setArticle`, `hydrateView`, `NS.href`, …), each by a string so
+  that advanced compilation cannot rename it.
+- **The framework as a library** (the author's instruction: "split out the UI framework as a library the
+  wiki depends on: it should include the full moldable experience and the basic components
+  (including the router, but it shouldn't force the wiki shape)"). It is being moved, a piece
+  at a time, into `libs/moldable` (`co.fwoar.moldable.*`), which the wiki names in `deps.edn`
+  by path.
+  - **The seam** (the author's instruction: "a blend: we need some conventions that reflect the UI
+    framework's own data needs (maybe routes should be in datalog for example) but we should
+    be able to adapt to generic applications"). The framework has conventions for *its own*
+    things, kept in the graph it is drawn over: the kinds of thing there are are entities
+    (`:type/name`, `:type/isa`, `:type/when`), and each object's `:entity/isa` is derived from
+    them. What an *object* is, it asks of the application: `co.fwoar.moldable.graph/adapt!`
+    takes `:entid` (the entity a ref names), `:object?`, `:describe` (what an entity is called:
+    `{:eid :ref :title :ns :exists}`) and `:primary-type`. It also takes `:href` (an object's
+    address), `:colors` (the colour of a graph's node, by the `:ns` an object is described
+    with) and `:link-attr` (the attribute by which objects link, drawn among a graph's nodes);
+    the wiki gives those from `wiki.views`. The wiki's graph store is that host
+    (`wiki.graph.core` calls `adapt!` once: an object is a node, found by its `:node/ref`).
+  - **Moved so far**: `co.fwoar.moldable.graph` — what a query may call (the allow-list and
+    `*granted*`), reading, running and shaping queries, the type lattice. `wiki.graph.core`
+    keeps the store (transactions, building the db, the LLM layer, health) and names the
+    framework's functions too, so its callers are unchanged; only `*granted*` is bound by its
+    own name. `co.fwoar.moldable.views` — a result drawn as a table, a graph (with its
+    force layout), a timeline or a tree, an entity as a link, a query block. `wiki.views`
+    keeps what is the wiki's — a ref's address and label under its namespaces, the page's
+    panel, what a search's hits show — and names the framework's functions too.
+    `co.fwoar.moldable.ui` — reading, checking and drawing a document, composites, views as
+    documents, the designer's editing commands, and the basic components (`:stack :row
+    :section :heading :text :el :links :region :router :dialog :field :grid :menu :table
+    :graph :list :stat :value :input :button :choose :inspector :columns`).
+    `co.fwoar.moldable.interact` — the applicability test. **Where this page says `wiki.ui/…`
+    of the renderer (`register!`, `render`, `check`, `edit`, `vocabulary`, `view->doc`,
+    `format-query`, `global-table` …) or `wiki.ui.interact/…`, the function is now the
+    library's, under the same name.**
+  - **What the wiki registers** (`wiki.ui`, loaded by the store and the browser's client):
+    - *capabilities* — the set a component may `:needs` is a registry
+      (`capability! need doc (fn [env] …)`); the framework has `:place` and `:inspect`, the
+      wiki adds `:page`, `:markdown`, `:describe`, `:listing`, `:search`, `:models`;
+    - *commands and effects* — `extend-table!` adds to the table every UI inherits (the
+      notes', Ask's, search, the top bar's, reply, upload); the framework keeps slots, tabs,
+      sorting, open/describe/explore/inspect, folding, scrolling and the routed `show-*`;
+    - *components* — `:markdown`, `:contents`, `:scroll-observer`, the notes, backlinks, the
+      graph panel, sources and folders, search results, Ask, the catalog, and the frame's
+      wordmark, search box and buttons.
+  - **The browser's side** is the library's too: `co.fwoar.moldable.client` (the command
+    loop, presentations, menus, the long press, sheets for arguments, redrawing, `show`),
+    `.designer`, `.sheet`, `.grid`, `.route` (the router), `.live` (live sources, the scroll
+    observer, folds) and `.dom`. It reaches the page only through its **host**
+    (`dom/host!`): the element a UI is shown in, the prefix its store answers at, an object's
+    address, the window's title, what tidies before another address shows, what a graph's
+    script does. The wiki sets the host in `wiki.ui.shell`, which also registers what its own
+    effects do (`client/effect!` — notes, search, Ask, reply, upload, the routed `show-page`),
+    what it adds to a drawing (`on-draw!`: typeset formulas; `on-attach!`: the upload gadget's
+    drop target), and holds what an address shows of the wiki (a page by its views, a search,
+    a note). `wiki.ui.page`, `.ask`, `.math` and `.local` stay the wiki's. **Where this page
+    says `wiki.ui.client`, `.designer`, `.route`, `.grid`, `.sheet` or `.dom`, the namespace is
+    now `co.fwoar.moldable.<same>`; `show-page`, `show-search` and `show-annotation` are
+    `wiki.ui.shell`'s.**
+  - **The store** is `co.fwoar.moldable.store` (JVM): the documents and composites in a
+    directory, `page`, `accept`, `editor`, `applicable`, `draft`, `save!`, `listing`,
+    `vocabulary`, and `check` (every document drawn as a test). The application says where
+    the directory is (`configure!`) and hands a drawing what its capabilities read by binding
+    `*given*`, which reaches a capability as `(:given env)`. `wiki.ui-store` is the wiki's
+    part: `ui/` under the knowledge base's root, the request's `*text*`, `*listing*`,
+    `*search*` and `*models*`, what the graph says of an entity for the designer, the model's
+    proposals, and the `ui` command.
+  - **The Datalog store is the framework's** (the author's instruction: "The data log store should be
+    part of the UI framework"). `co.fwoar.moldable.graph` builds the graph from layers kept as
+    JSON-shaped data: the schema (which describes itself, an entity per attribute), *base*
+    transactions taken as they are, then *authored* files validated one by one (`prepare-tx`:
+    an unknown attribute or one of a protected layer is dropped, a ref with no object is
+    minted), and last each object's derived types (`build-db`, `derived-types`,
+    `vocabulary`, `tx->edn`). The host says which attribute names an object in a lookup ref
+    (`:ident`). `co.fwoar.moldable.api/graph-call` is what a client asks of a snapshot by name
+    (`q`, `execute`, `pull`, `describe`, `queryInputs`, `render`), an application adding its
+    own. The wiki's `wiki.graph.core/build-db` is that store with the wiki's layers — the
+    pipeline's transactions as the base, the LLM files as the authored layer, a minted node
+    marked as not existing, messages naming `graph/schema.json` — and `wiki.graph.api` adds
+    `meta`, `relations` and `checks`. What extracts facts from pages (the pipeline), tabular
+    records, the health checks and the LLM drafts stay the wiki's ([[graph-store]]).
+  - **It runs without the wiki.** `libs/moldable/test/co/fwoar/moldable_test.clj` draws a
+    document over a graph of people with attributes of its own (`:person/id`,
+    `:person/knows`), told to the framework with `adapt!`; it is run from the library's
+    directory, where no `wiki.*` namespace is on the classpath (the command is in
+    `libs/moldable/deps.edn`). It is not among the wiki's own tests: the host is one per
+    program, and the wiki's is the wiki.
+  - **The framework by itself: a fresh project opens in the designer** (the author's instruction: "the
+    UI code should open a fresh project to the designer full-page. Then we'll add an app
+    wiring UI to set the root page and configure the app from within itself").
+    `co.fwoar.moldable.app` serves a *project directory* — `ui/` (its documents and
+    composites), optionally `ui/shell.edn` (its frame), `graph/schema.json`, and
+    transactions under `graph/base/` and `graph/authored/` — through `handler`, a function of
+    a request map to a response map, so any server runs it; `co.fwoar.moldable.run` starts
+    http-kit on the loopback interface (`clojure -M:run DIR [PORT]` in `libs/moldable`).
+    - **An empty directory is a project.** Its one page is the framework's frame
+      (`resources/co/fwoar/moldable/app/shell.edn`: the `:router` with `/`, `/ui` and
+      `/ui/<name>`, and the element a UI is put in), its script
+      (`co.fwoar.moldable.boot`) and its styles. At `/`, a project with no UI is shown the
+      **designer, on the whole page**, on a document called `main`; one that has a `main`
+      shows it; any other shows the list. A project's own `ui/shell.edn` takes the frame's
+      place — which is where the app-wiring UI will write the root page and the routes (not
+      built yet).
+    - **Its objects** are the framework's own convention where the application has none:
+      an entity with an `:object/id`, called by its `:object/title`, of the type its
+      `:object/type` names, linking by `:object/links` (`app/standalone!`).
+    - **Access is by capability, as in the wiki** (the author's instruction: "we also need the capability
+      system in the moldable UI"). The token machinery is the library's,
+      `co.fwoar.moldable.cap` — macaroons: an identifier, caveats (`allow`, `ns`, `model`,
+      `ref`, `before`, `note`, `mode`) and an HMAC chain, so a holder can narrow a token and
+      nobody can widen one — parameterised by a *keeper*: `{:prefix :ops :secret :revoked}`.
+      `wiki.cap` is now the wiki's keeper over it (its eleven operations, the `wk1_` prefix,
+      `.wiki-secret`, `.wiki-revoked`); the wiki's tokens and their checks are unchanged.
+      - The framework's own application (`co.fwoar.moldable.app`) has four operations: `read`
+        (UIs, the graph, the models there are), `ask` (a model; the `model` caveat says
+        which), `edit` (import, schema, facts) and `design` (save a UI). Each request needs
+        one (`app/operation`); the page and its script are anyone's, so there is something to
+        sign in from. A request with no token may only `read` (`--anonymous OPS|none`);
+        `--no-auth` turns checking off.
+      - The project's keeper keeps its secret in `.moldable-secret` (made on first use,
+        readable by its owner only; or `$MOLDABLE_SECRET` from the environment the entry
+        point passes) and revocations in `.moldable-revoked`. Neither is served. **A project
+        kept in git should ignore `.moldable-secret`.**
+      - Tokens: `clojure -M:run DIR cap mint|attenuate|inspect|revoke …` (the wiki's `cap`
+        command's options). Sign in by opening `http://127.0.0.1:PORT/#cap=<token>`: the
+        fragment is sent to no server; the page trades it for an HttpOnly session cookie
+        (`POST /api/session`) and takes it out of the address. `DELETE /api/session` signs out.
+        The server prints how to do this when it starts — never a token.
+      - An empty project opens in the designer only for a session that may `design`; anyone
+        else is told how to sign in. The designer's Save and Ask follow the session's
+        operations, as in the wiki.
+    - **A model**, when the environment it is started in has a provider's key
+      (`ANTHROPIC_API_KEY`): the designer's Ask and a view's explain, each with its model
+      picker ([[plugins]], the author's instruction); without one Ask is disabled.
+    - **The designer's Dig pane** works there too (the author's instruction: it said "unknown endpoint"):
+      what the graph says of one object is the library's (`co.fwoar.moldable.store/attributes`,
+      once the wiki's), answered at `POST <api>/ui-attributes` as a `read`. Every address the
+      framework's client asks for is now answered by the framework's own application.
+    - **Instructions, ideas, and something to read first** (the author's instruction: "more user friendly
+      instructions … and ideas … READMEs and some tutorial content").
+      - *In the page*: a **Guide** (`/ui/guide`, a document of the framework's own
+        application only — `builtin/guide`, not among the documents the wiki inherits; linked
+        last in the bar): five steps to a first screen, ideas of what to make, and what to do
+        when something looks wrong. A new screen's starter text says what to do next, and the
+        notice an unsigned visitor gets on an empty project points at the Guide.
+      - *In the repositories*: each library has a `README.md` — `libs/peg` (the expressions,
+        a rule that names itself), `libs/markdown` (text to HTML, GitHub's dialect, a
+        construct of one's own: `==highlight==`, run as written) and `libs/moldable` (trying
+        it, the screens, the idea in one page, a project's layout, importing, capabilities,
+        models, plugins, the namespaces). Their examples were run before they were written
+        down.
+      - *A tutorial*, `libs/moldable/docs/tutorial.md`, with screenshots
+        (`docs/images/`): from an empty directory to a screen of a calendar's concerts — the
+        calendar reader as a plugin, the import form, Browse, a first screen in the designer,
+        the whole document read piece by piece, a card for a concert that the inspector finds
+        by type, and following links in the inspector. The finished files are
+        `libs/moldable/examples/concerts/`. The screenshots were taken by driving headless
+        Chrome over a scratch project that imported the operator's concert feed (1088
+        events: 177 composers, 205 venues, 51 cities, 222 ensembles, 11 eras); the feed's
+        address and its data are not in the repository, only the pictures.
+      - *What making it turned up, and fixed*: a column of dates and times may have all-day
+        dates among them (`datetime` keeps such a one as its date); what an inspector shows
+        inside a window-filling stack is laid out as it would be anywhere (the fill's rules
+        had squeezed a card's views to nothing); a panel's heading calls a chosen object by
+        its title, not its ref.
+    - **The designer's State pane says what its parts are, and a slot takes an id typed
+      plainly** (the author's instruction: "I also can't figure out this bit" — `composer:mozart` typed
+      for a slot gave "no results"). A slot's value was read as EDN and nothing else, so an
+      id typed without quotes became a symbol that names no object. `set-slot` now reads EDN
+      where it is written as EDN (a string in quotes, a number, a keyword, a vector, `nil`,
+      `true`) and takes anything else as the text typed, which is how a person says an
+      object. The pane now says in words what a slot is (and that the value is what the
+      screen *starts* with), what a command and a translator are, and that types are rarely
+      needed — above the shapes it used to give alone.
+    - **The router has a server side** (the author's instruction: "the router component needs a server
+      side part so that updates in the UI also update the server routing"). Reading the
+      route table is portable, `co.fwoar.moldable.routes` (`compile-routes`, `match`,
+      `path-for`, `of-document`; the browser's `co.fwoar.moldable.route` now only runs
+      commands and keeps the address), and `co.fwoar.moldable.store/route` answers what an
+      address is for from the frame's `:router` **as the frame is saved** — so a route added
+      or changed in the designer is the server's from the next request, with no restart and
+      nothing else to edit.
+      - *The framework's own application*: an address the table has no command for is
+        answered 404 (the page still comes, to say so and to leave by).
+      - *The wiki* (`wiki.server/render-shell`): the page the server draws for an address is
+        the one its route says — what `show-page`'s pattern caught, or the argument its row
+        fixes (`["/about" "show-page" {:page "about-us"}]` draws that page at `/about`, whole,
+        before any script) — and an address whose command is something else gets the frame
+        alone, with no page looked for by that name. Before, every address was taken for a
+        page's ref whatever the table said.
+      - Rows are tried in order, on both sides: a route listed after `/{page*}`, which
+        catches everything, is never reached.
+    - **An input may be optional** (the author's instruction). A source waits until every slot among
+      its inputs holds something; `[:optional [:state :venue]]` does not make it wait — the
+      query is given `nil` while the slot is empty and says what that means itself:
+      `(or [(nil? ?chosen)] [(= ?v ?chosen)])` is "that venue, or any while none is chosen".
+      Once the slot is filled the view's heading shows it, with its ✕, as for any input.
+    - **One query, one relation** (the author's instruction). The first concert card joined a concert's
+      composers and its eras in one query, which pairs every composer with every era: the
+      feed gives a concert two lists and does not say which composer is of which era. The
+      card now shows two lists. The relation can be partly recovered — a concert with one
+      composer and one era says that composer's era (`not-join` on both) — but in this feed
+      that settles 60 of the 177 composers, and 330 concerts name no composer and 305 no era:
+      as the operator said, "the data source might not actually be good enough to
+      disambiguate this". The tutorial says so, and that the fix is upstream (the feed, a
+      small file of composers and eras, or facts by hand).
+    - **What it leaves out**, for want of a host: the script that makes a drawn graph draggable (the wiki's
+      `graph.js`); a graph is shown as the server laid it out.
+    - **Built files**: `scripts/build-moldable.sh` compiles the script (shadow build
+      `:moldable`, about a quarter of the viewer's bundle) and writes the stylesheet — the
+      library's `app/base.css`, then the wiki's `libs/wiki/resources/viewer/graph.css` and `libs/wiki/resources/viewer/ui.css`, which
+      are still kept with the viewer — into `libs/moldable/resources/…/public/`, committed and
+      stamped (`check-links` reports a stale one).
+    - Tests: `co.fwoar.moldable-app-test` (the handler on a temporary directory), run by
+      itself from the library's directory.
+  - **Plugins and model providers are the framework's** (the author's instruction; [[plugins]]).
+    `co.fwoar.moldable.plugin` loads a directory's plugins at run time — `.clj` in the server,
+    `.cljs` in the browser, `.cljc` in both — and keeps the registry that says who owns what;
+    a browser plugin is compiled as a bundle of its own (`co.fwoar.moldable.build`, with
+    shadow-cljs, where the application is built — nothing is compiled where it is deployed;
+    the author's instruction, the author's instruction) and meets the page at one interface, `window.moldable`
+    (`co.fwoar.moldable.plugins`; `co.fwoar.moldable.plugin.api` for a plugin in
+    ClojureScript);
+    `co.fwoar.moldable.models` is the registry of model providers and the dispatch to them,
+    and `co.fwoar.moldable.openai` the OpenAI-style protocol for the providers that speak it.
+    A project served by itself loads `<project>/plugins/` the same way.
+  - **Markdown is the framework's** (the author's instruction: "Moldable should depend on markdown for the
+    markdown component"). The `:markdown` component is the library's: it draws the text an
+    object's ref names (`:object`, through the `:page` capability) or a piece of text given as
+    it is (`:text`, through `:markdown`), and is a data source of its headings, its sections
+    and what is marked in it. The library's own capabilities read an object's text from
+    whoever draws (`render`'s `:text`) and draw it with `co.fwoar.markdown` in GitHub's
+    dialect, a heading's id its slug. The wiki registers both capabilities again with its
+    dialect — wikilinks, annotation marks (each with its note's kind), footnotes, sources drawn
+    by the page — and uses the same component. In a project served by itself an object's text
+    is its `:object/text`.
+  - **Importing data** (the author's instruction: "There should be a way to import data. We probably should
+    bundle JSON and CSV support and a basic UI for mapping to facts … it should drop it
+    verbatim somewhere so that I can just replace the CSV file with a new version to update
+    the data").
+    - *The engine* is `co.fwoar.moldable.import`: a table read from CSV or from JSON (an array
+      of objects, or the first such array in an object; a nested value is kept as its JSON),
+      and a **mapping** — the format the wiki's tabular records have always had — that says
+      how rows become entities: a namespace that is the type, an id and a title filled from
+      columns, each attribute a column read as text, a number, a truth value or a date, or a
+      reference to another entity. What an entity is *written as* is the application's (its
+      `shape`: the attribute that names it, what every entity of a type is given). `suggest`
+      proposes a mapping for a table nobody has mapped: the type from the file's name, the id
+      a column whose values are all present and all different, each column read as what its
+      values all are. The wiki's `wiki.graph.records` is now this engine with the wiki's shape,
+      and so reads `.json` tables too; its transactions came out byte for byte the same.
+    - *The files*: in a project served by itself a file to import is **kept as it was given**,
+      `data/<name>.csv` or `.json`, and its mapping is `graph/imports/<name>.json`. The graph
+      is built from both whenever either changes, so **putting a newer file in the old one's
+      place — by uploading it again under the same name, or copying it there — is all it takes
+      to bring the data up to date**; nothing imported is stored anywhere else. Attributes a
+      mapping asserts are added to the schema with it.
+    - *The UI* is a document the application comes with, `/ui/import` (a project's own
+      `ui/import.edn` takes its place), made of one component, `:import`: a gadget that takes
+      a file and, for the file its slot holds, the suggested mapping to correct — what a row
+      is, which column names it, which is its title, and for each column whether to keep it,
+      its attribute and how to read it — and a button that imports. Two kinds of gadget were
+      added for it, both in the one listener: one that **takes a file** (`data-file-command`:
+      the file is given to the store, `POST <api>/import-file`, and its command is issued with
+      the name it was kept under) and one that **sends a form** (`data-form-command`: its
+      command, with what the fields of the box it is in hold as the last argument). A
+      component whose drawing follows the state marks itself `ui-part` to be drawn again.
+    - Checked in a browser (`libs/moldable/test/run-browser.sh`): a file chosen, its mapping
+      corrected, imported, and its rows found by a query.
+    - **The mapping is the schema, loaded in one go** (the author's instruction: the schema screen
+      "doesn't really give us a convenient way to load this in one go"). Importing never
+      needed the Schema screen — each attribute a mapping names is declared with it — but the
+      form could only make values. Each column is now read as a value (`string`, `long`,
+      `double`, `bool`, `date`, `datetime`: ISO text, seconds and all) **or as a link**: an
+      object of a type of its own (the "a link to a" field), one made of each name met and
+      called by it, so a venue two rows name is one venue. **Several** says the cell holds
+      several values — the composers of a concert — and the attribute then has many
+      (`:db.cardinality/many`), of values or of links. In a mapping file this is `"each":
+      "Column"` on an attribute's spec or on an entity (with `"sep": ","` to split a
+      comma-separated cell). A cell of several values holds them joined by
+      `co.fwoar.moldable.import/many-sep`; read as one value it is a list in words. Every
+      imported object is named before any is written in full, so one may point at another the
+      same file makes. `suggest` proposes: a column some row has several names in is several
+      links; an extension column (`X-CONCERT-VENUE`) is named without what they all begin
+      with (`venue`); a `UID` names a row and a `SUMMARY` is what it is called; what says only
+      how a file was made (`DTSTAMP`, `SEQUENCE`, `TRANSP`) is not kept unless ticked.
+    - **A kind of file is a reader a plugin registers** (the author's instruction: "a plugin I could drop
+      into my directory … deps.edn to pull in the ical4j library"). The framework reads CSV
+      and JSON; `co.fwoar.moldable.import/reader!` adds an extension: `{:read (fn [text]) ->
+      {:columns […] :rows [[[column text] …] …]}}`. The calendar reader is the example,
+      `libs/moldable/examples/plugins/ical.clj`, on ical4j: copied into a project's
+      `plugins/`, with `org.mnode.ical4j/ical4j {:mvn/version "4.5.0"}` in the project's
+      `deps.edn`, the Import screen takes an `.ics` — a row for each event, a column for each
+      property (and `DTSTART.TZID` for a parameter), times in ISO, a repeated property
+      (`X-CONCERT-COMPOSER`) or a list (`CATEGORIES`) one cell of several values. Tried on a
+      concert feed's event: one concert, three composers, two eras, a venue and a city, the
+      schema declared by the one form.
+    - **A project is given what it takes to run it** (the author's instruction: "initialized with a
+      deps.edn … -M alias already setup"). The first time a directory is served, the runner
+      writes a `deps.edn` — the framework as it is being run (the commit of its repository,
+      read from where the clojure CLI keeps a git library, or the checkout's path), a `:run`
+      alias, and the place for what plugins need — and a `.gitignore` keeping
+      `.moldable-secret` out of a repository; neither is written over one that is there. From
+      then on, in that directory: `clojure -M:run`, `clojure -M:run 8800`, `clojure -M:run cap
+      mint`.
+    - *Not there*: several kinds of entity that share a row's columns (a venue's address,
+      which is the venue's and not the concert's) can be written in a mapping file but not
+      made in the form; the wiki's own viewer has no import page (its records are mapped by
+      files, as before).
+  - **Editing the schema and the facts** (the author's instruction: "a UI to manipulate the datascript
+    schema directly and assert/retract facts"). Two more documents come with a project served
+    by itself, each of one component:
+    - `/ui/schema` (`:schema`): the graph's attributes — what each holds (a value or an
+      object), one or many, whether it names its object, its layer, what it says — a form to
+      add or change one, and a ✕ on those the project added. It writes
+      `graph/schema.json`; an import's attributes show too, but come with its mapping.
+      **A whole kind of object is declared at once** (the author's instruction: "a way to declare a whole
+      object worth of attributes at once: adding the VEVENT attributes to the schema one at a
+      time is a pain"). A second form on the screen takes what each one is (`concert`) and a
+      box of text, and writes every attribute in one step (`POST <api>/schema` with
+      `declare`; the command `schema-declare`; `app/declare-kind!`). The text is either
+      - *the attributes, a line each*: a name (`start`); `name -> type` where it is a link to
+        another object (`venue -> venue`); `*` after the name where there are several
+        (`composer* -> composer`); ` — ` and what it says. An attribute is `:<type>/<name>`
+        unless the name says its own kind (`show/billing`); or
+      - *an example of one*: a JSON object, or the lines of a calendar event (`NAME:value`,
+        `BEGIN`/`END` left out). Its attributes are then what importing such a thing would
+        propose (`import/suggest`): extension names without what they all begin with, several
+        where the example has several, a link where it lists names — less what names it
+        (`UID`, an `id`) and what says only how it was made (`DTSTAMP`, `TRANSP`).
+      Declaring again replaces; each attribute has its ✕. The kind itself is declared too (a
+      transaction under `graph/authored/`). An example cannot say that a single name is a
+      thing (a venue): write that line as a link, or use the list.
+    - `/ui/facts` (`:facts`): name an object (one there is, or a new one) to see what the
+      graph says of it; assert a fact (an attribute of the schema, a value read as a number or
+      a truth value where it reads as one, a reference where the attribute holds an object) or
+      retract one with its ✕. What is derived is shown and not retracted.
+    - **A change is a file**, as everything the graph is built from is: each assertion and
+      each retraction is one more transaction under `graph/authored/`, numbered after the
+      last (`0007-assert.json`, `0008-retract.json`), so what was said is kept in the order it
+      was said and can be read, edited or removed by hand. A retraction of an imported fact
+      holds as long as the import still asserts it.
+    - The commands are in the table every UI has (`schema-set`, `schema-remove`,
+      `fact-assert`, `fact-retract`), their gadgets the form and command gadgets already there,
+      and what there is to show comes through two capabilities (`:schema`, `:facts`) that the
+      application answers — so another application can give the same components its own store.
+    - **On storage** (the same message asked whether the database is persisted or bridged to
+      other stores): the files are the store, and the datascript database is rebuilt from them
+      — in memory, a cache. datascript can also persist itself (its `datascript.storage`
+      protocol writes its index to a key-value store, for which there are SQL backends), and a
+      query can be given other collections of tuples as extra sources beside the database; it
+      has no way to treat an external table as facts without reading it in. Neither is used
+      here yet.
+    - Checked in a browser: an attribute added, a fact asserted and retracted.
+  - **The screens are connected, and the graph can be browsed** (the author's instruction: "finish the meta
+    UI for moldable: connect these various screens together and give some more tools to
+    actually browse"). A project served by itself now has:
+    - *links between its screens*, in the frame it comes with: Home, UIs, Browse, Query,
+      Facts, Schema, Import — a `:links` component that follows the router, so the screen
+      being shown is marked (the router's live data gained a row keyed `ui:<name>` for the UI
+      being shown). The designer and every UI are under it;
+    - **Browse** (`/ui/browse`): the types there are with how many of each, the objects of the
+      type clicked, the attributes in use, and the objects with no type — a document of
+      tables, a type's name presented as something to click;
+    - **the inspector** (`/ui/inspect?path=<id>|<id>…`), where a click on any object leads —
+      **the one of many columns, as the wiki's is** (the author's instruction: "We should have the
+      multi-column inspector from the wiki: it's a core part of the moldable paradigm"): each
+      object of the path in a pane, shown through every view that presents its type, one tab
+      each; a click on an object in a pane opens it in the next pane to the right, and a
+      pane's ✕ closes it and what it led to. It starts from a menu of the typed objects or
+      from a query typed in. So that a pane always has something to show, the application
+      comes with two views of any object (composite components, as a project's own are):
+      *Facts* — what the graph says of it, to assert and retract in the pane, with what it
+      points at and what points at it — and *Text*, where it has one. A view a project makes
+      for a type is one more tab; "+ view" in a pane starts one on the object in hand, and
+      "✎ design this view" opens a view — the application's own included — in the designer,
+      to be saved as the project's;
+    - **Query** (`/ui/query`): a Datalog query written in a box and run, its answer a table;
+      the query is in the address, so one can be linked to. The component (`:query`) is handed
+      the ability to run the text it is given (a capability of the same name) and starts no
+      query otherwise; a query that cannot be read or run says so where its answer would be.
+      A view's "open in explorer" leads here with the view's query written out (the host's
+      `:explorer-href`; in the wiki it still leads to `/graph`).
+    All are documents the application comes with (`resources/co/fwoar/moldable/app/ui/`),
+    made of the framework's own components: a project's document of the same name takes one's
+    place, and "✎ design" on any of them opens it in the designer and saves it as the
+    project's own. Checked in a browser: the links and their mark, a type clicked, an object
+    opened, a query run.
+  - **The wiki inherits the framework's screens** (the author's instruction: "The wiki should inherit all
+    these meta views from the library unless they overlap with views already defined in the
+    wiki"). The documents and views the framework comes with are a named set
+    (`co.fwoar.moldable.builtin`) that any application gives its store; the wiki's store has
+    them, so `/ui/browse`, `/ui/query`, `/ui/schema`, `/ui/import` and `/ui/moldable` are
+    there, listed among its UIs. Where they overlap, the wiki's stands:
+    - a **document** of the wiki's with the same name takes the framework's place — its own
+      `inspect` (the inspector) and `facts` (the page facts.md);
+    - a **view** takes a framework view's place when it has the same tag, *or presents the
+      same type under the same title*: the wiki's `entity-facts` is the Facts tab, so the
+      framework's is not a second one.
+    They are written with what any graph the framework is drawn over has — an object's types
+    (`:entity/isa`), the schema's attributes as entities — so *Browse* shows the wiki's
+    types and objects as it is. What edits is read-only here: *Schema* lists the attributes
+    (the sensitive ones left out) with no form, since the schema is `graph/schema.json` and
+    is changed with the code; *Import* says data is not imported this way (the wiki's
+    tabular records are mapped by files). The capabilities' answers say whether they may be
+    edited (`"editable"`), and the server and the browser's renderer give the same one.
+    (The framework's component that edits an object's facts is `:facts-of`: the wiki already
+    had a `:facts` of its own.)
+  - **The UI itself is in the graph** (the author's instruction: "there should be graph elements
+    corresponding to the moldable UI itself: views, attributes, etc. are all objects that
+    should be queryable"). `co.fwoar.moldable.meta` describes what the UI is made of as
+    entities — every **document**, **view**, **component**, **command** and **capability** —
+    under attributes of its own: `:moldable/ident` (`document:catalog`, `view:entity-facts`,
+    `component:table`, `command:open`, `capability:page`), `:moldable/kind`, `/name`,
+    `/title`, `/doc`, `/component-kind`, `/presents` (the type a view shows), `/builtin`, and
+    two relations — `:moldable/uses` (a document or view → the components its layout is made
+    of) and `:moldable/needs` (a component → the capabilities it is granted). (Attributes and
+    types were entities already: `:attr/ident`, `:type/name`.) So:
+
+    ```datalog
+    [:find ?doc ?component
+     :where [?d :moldable/kind "document"] [?d :moldable/uses ?c]
+            [?d :moldable/name ?doc] [?c :moldable/name ?component]]
+    ```
+
+    In the wiki they are a transaction of the pipeline ("moldable UIs"; the attributes are
+    in `graph/schema.json`, layer `pipeline`), entities beside the nodes as types and
+    attributes are, called by their title where they are drawn. In a project served by
+    itself they are objects like any other — of the types `document`, `view`, `component`,
+    `command`, `capability` — so they are in Browse and open in the inspector. The screen
+    **`/ui/moldable`** shows them: the documents, the views and the type each presents, the
+    components and what they need, and a graph of what is made of what.
+  - **The framework's screens work by reflection** (the author's instruction: "browse should discover
+    attributes from the app that's actually being used … These meta-UIs should work by
+    reflection to adapt to the way the framework is used"). None of them names an attribute
+    of any application; each asks the graph what is there:
+    - *Browse* discovers a type's attributes from the data — which attributes the objects of
+      the type you click actually carry, and how many of them — and, for the attribute you
+      click, what each object holds: a value, or another object (which of the two is asked of
+      the schema, whose attributes are entities). Sensitive attributes are left out by the
+      same join. The types themselves are whatever `:entity/isa` holds.
+    - *The inspector* starts from any object with a type; its *Facts* view finds what an
+      object points at and what points at it through the attributes the schema says hold an
+      object; its *Text* view applies where the object holds something for **the attribute
+      whose role is text**.
+    - **An attribute's role** is new: a schema may say what an application uses an attribute
+      for (`":graph/role"`: `id`, `title`, `type`, `text`, `link`), and the graph records it on
+      the attribute's entity (`:attr/role`) where the schema has that attribute. The project
+      served by itself marks its own five; the text an object's `:markdown` draws is found by
+      that role, not by name.
+    - *Schema*, *Facts* and *Import* show what the application answers through their
+      capabilities (and whether it may be edited); *Moldable* reads the UI's own entities.
+    What is still fixed, in a project served by itself: that an object is an entity with an
+    `:object/id` (how a ref finds it, how an import writes it). Its title, type and links are
+    marked by role but still read by name in that host.
+  - **Layout: long lists, and a screen that fits the window** (the author's instruction: "we should be able
+    to constrain the stack to screen height and force some of the lists to scroll … refine
+    the default structural components to make good layout more automatic").
+    - *By default, a view never grows without end.* A table's or a list's box is at most so
+      tall (`--ui-view-max`, 28rem) and scrolls inside itself, its headings staying in
+      place; a table is as wide as its box. So a long result no longer pushes what is under
+      it off the page, in any document, with nothing asked for.
+    - *A stack may fill the window*: `[:stack {:fill true} …]` is as tall as the window has
+      room for below where it starts. Its rows share that height — a row's `:grow` is its
+      share — their cells are as tall as the row, and a table or a list in a cell takes the
+      cell's height and scrolls in its own box; what is not a row (a line of text, a value)
+      keeps its own height. In a narrow box the rows stack again and the screen is a page
+      that scrolls. The height is a style the script sets (`--ui-fill-height`, from where the
+      stack starts to the window's foot, again when the window is resized); before it runs
+      the stack has a fair height of its own.
+    - *A long table's rows come as it is scrolled.* A table is drawn with its first 500 rows
+      and a line saying how many there are (`data-shown`, `data-total`); when its box is
+      scrolled near the end the client asks for the next rows in the order it is sorted
+      (`GET <api>/graph?fn=render` with `offset`) and adds them, until it has them all. This
+      is loading on demand, not a virtual list: rows once added stay in the page.
+    - *Every view is a panel, and it is the panel that lines things up* (the author's instruction: "do
+      some design here so that the components involved make it hard to get sloppy
+      layouts"). `view-figure` draws one anatomy for every view, so no document arranges it:
+      - a **heading** of a fixed height (`.ui-view-head`): the title and, beside it, *what
+        the view is of* — a chip for each slot its source reads (`:slots` on the source
+        handle), with what the slot holds and a ✕ that empties it (`clear-slot`). A document
+        no longer puts a `:value` above a table to say what was chosen, which is what made
+        neighbouring tables start at different heights; a heading too narrow shortens the
+        chips' values, never the title;
+      - a **body** with an edge of its own, which is what scrolls; an empty or waiting view
+        says so in the middle of its body ("choose an attribute");
+      - the **query line** under it, quiet until pointed at, and kept even where there is
+        nothing to show, so bodies side by side end together as well as begin together.
+      In a filled stack a row is exactly its share of the height and a cell cannot grow past
+      it. An `:inspector` given a `:title` is a panel of the same anatomy.
+    - *A table's columns are headed in words*: a column is headed by its variable's name
+      (`?type` → "type", `(count ?e)` → "count"; the variable is the heading's tooltip), or by
+      what the table's `:columns` prop says (`["type" "objects"]`); the headings travel with a
+      re-sort and with rows loaded on scroll (`data-headings`).
+    - *Browse* is laid out so: types, the chosen type's attributes and its objects on top;
+      under them what the objects hold for the chosen attribute (values, references) and the
+      object clicked, in an inspector. **A click on an object there selects it** (the
+      document's own translator for `:entity`, command `show-object`), as a click on a type or
+      an attribute does, and no longer leaves the screen for the object's page
+      (the author's instruction); the inspector's heading is the way to the page.
+    - A knowledge base's own `ui/browse.edn` replaces the framework's Browse, as any
+      document of the same name does — a copy saved from the designer keeps the layout it was
+      saved with until it is deleted or saved again.
+    - In the wiki's page a view's table is now a table (the page's rule that makes tables
+      blocks, for prose, no longer applies to it), so its columns fill the box.
+  - **Not yet**: the app-wiring UI; routes as data in the graph (they are the `:router`
+    component's `:routes` prop); the framework's styles in the library itself.
+- **Gestures in a sheet: the rules** (the author's instruction: the hint must not "cause the view to move",
+  and "we need to make sure event handling makes sense: it was really tricky to make gestures
+  predictable"). A sheet is a modal `<dialog>`: it is over the UI, and everything outside it is
+  inert. So the rule is one: **what a gesture answers with is put where the gesture was
+  made.** While a sheet is open —
+  - *the hint* (what a click on the thing pointed at would do) is written in a line of the
+    sheet's own, and the line under the UI, which is behind the sheet, is left empty. The
+    sheet's line is drawn with the sheet (the `:dialog` component) at a fixed height, so the
+    sheet is the same size before and after and nothing in it moves; a long hint is cut short
+    with an ellipsis, not wrapped;
+  - *the menu* (right click, or a finger held down) is made inside the sheet and shown as a
+    popover: over the sheet, not cut off by its box, at the point touched in the window. Made
+    in the page it would be behind the sheet and could not be clicked;
+  - *a description* (alt-click) is drawn in the sheet, above what it shows;
+  - *Escape undoes one thing, the innermost*: an open menu; else a pending choice (a command
+    waiting to be pointed at something); else the sheet, by its ✕, which empties its slot.
+    Before this one Escape closed the menu, abandoned the choice and closed the sheet at once.
+  - *a click* that answers a command does what it does anywhere: one that opens a page leaves
+    the UI, sheet and all; one that sets a slot redraws, and the sheet stays while its slot
+    holds something.
+
+  Each of these is a browser check on the *Accepting values* example. The long press was
+  checked on the page, not again in a sheet, though it raises the menu by the same path.
+- **Every sheet is in the UI's tree** (the author's instruction: "sheets should all be inside the tree:
+  it's surprising to have a different event handling path outside the general UI path"). The
+  sheet that asks for a command's values used to be made beside the page, with handlers of
+  its own for its buttons and its Enter key, and what it showed took no gestures. Now
+  `co.fwoar.moldable.sheet/asking` makes only its markup — its ✕, *cancel* and accepting
+  button are gadgets naming the commands `sheet-cancel` and `sheet-accept` (in the table
+  every UI has) — and the client puts it in the root of the UI the command came from, where
+  the one listener (`listen!`) hears it as it hears anything: a gadget's command, a gesture on
+  a presentation, the hint, the menu, Enter in a field. Where no UI is listening — a command
+  run from a page — the sheet is given that same listener itself, so there is still one path.
+  Its Escape follows the rule above (the innermost thing first, else `sheet-cancel`).
+
+- **A view's example is an invented page** (the author's instruction). The views that present a kind of
+  object carry an `:example` — what the designer and `ui --check` draw them with. Those named
+  pages of this knowledge base (Aquinas, a commentary, prudence), which a knowledge base made by
+  `wiki init` does not have. They now name a small set of invented pages kept for the purpose
+  and shipped with the template: [[example-author]] for a person's views, [[example-work]] for
+  a work's, [[example-concept]] for a concept's, [[example-recipe]] for a recipe's, and an
+  example question about the work for the review views ([[command-reference]]).
+- **Views that edit a kind of value** (the author's instruction: "we should be able to register views
+  for this object property inspector … a view specifically for editing routes"). The designer's
+  Component pane drew every property that is not a source, a slot or a number as one box of
+  EDN. A property may now say **what kind of value it holds** (`:is`, in its component's
+  `:props`: the router's `:routes` is `"routes"`), and a view may say it **edits** that kind:
+  a composite with `:edits "<kind>"`, a `:value` prop (the value as it stands, as written) and
+  `:value <source>` naming the source of its own that holds the edited value — a component's
+  data, read in the browser, as with a view that `:accepts` a command. Wherever properties are
+  edited, a property of that kind is edited by that view: registering one is one file, and the
+  designer needs no code for it. Where no view edits the kind, the property is a box of EDN as
+  before.
+  - `ui/components/routes-editor.edn` edits `"routes"`: the route table as rows — pattern,
+    command, the arguments it fixes — in the order they are tried.
+  - `:grid` is the component it is made of: rows to edit, a box in every cell, a ✕ to take a
+    row out, a button to add one; a column is a name, or `[name :edn]` where its cells hold
+    data. Its rows are its own data (`:value`, as written), kept by `wiki.ui.grid` in the box
+    that carries them, which says it changed — so a sheet or the designer reads a grid as it
+    reads a field.
+  - `GET /api/ui-editor?kind=&value=` draws the view for a kind with a value
+    (`wiki.ui/editing`, `edit-view`, `wiki.ui-store/editor`); the designer puts it in the
+    property's place and, when it changes, issues `set-prop` with what it holds.
+- **The frame of the page, and routing as a component** (the author's instruction: "design it so
+  routing can be an invisible component that emits data about the current page (i think the js
+  clim for the wine cellar app had a design for this modeled loosely on my npm. library
+  routedux)"). **The frame is `ui/shell.edn`**: the sidebar, the main column, the places a
+  page's view fills, the selection toolbar and the note panel are a tree of plain elements
+  (`:el`) with the frame's components in them, and `libs/wiki/resources/viewer/index.html` is a head, the scripts
+  and one root element (`#shell`) the server fills with that drawing. A place a page fills is
+  an empty element with an id; the server puts the frame in first, then each of the page's
+  regions in its place. The frame is drawn whatever there is to show — where no graph has been
+  built yet, over an empty one — since the routes are in it. Everything in it measures as it
+  did when it was static HTML (twenty elements compared, wide and narrow).
+  - **The route table is data, and the one source of truth, read both ways**, as in that
+    router (`raw/wine-inventory-project-docs/clim-router-package.md`: "the route table is the
+    single source of truth. Commands just do their work, and the router handles URL updates
+    automatically"). The invisible `:router` component in `shell.edn` holds it:
+
+    ```clojure
+    [:router {:as :route
+              :routes [["/"            "show-home"]
+                       ["/graph"       "show-graph"]
+                       ["/ui"          "show-ui" {:name ""}]
+                       ["/ui/{name*}"  "show-ui"]
+                       ["/ann:{id}"    "show-annotation"]
+                       ["/{page*}"     "show-page"]]}]
+    ```
+
+    A pattern is text with `{name}` (caught up to the next slash) and `{name*}` (the rest of
+    the path); a row's third item fixes arguments and may say `:history "replace"`.
+    - *address → command*: when the address changes (a load, back, a link followed) the first
+      row it fits names the command, run through the one command loop with what was caught.
+    - *command → address*: when a command of the table is run by anything else — a gadget, a
+      translator, another script — the address becomes the one its row gives for those
+      arguments. A command not in the table leaves the address alone; one run for the address
+      it is already at adds no step to the history.
+  - **It emits what is being shown.** The component `:provides` a live relation, `:current`
+    (`route/current`): a row keyed by the page's ref and one keyed `route:<part>` (index, log,
+    graph, ui), with the kind and the file. Whatever follows it marks its own entry with no
+    script of its own: the catalog's drawers (`:follows`) and the top links. This replaced
+    `markActive`, which reached into both by class.
+  - **Code.** `wiki.ui.route` (ClojureScript): the pattern compiler, `match`, `path-for`,
+    `dispatch!` (`window.route`), `executed!` (called by the command loop after a command
+    runs), `current!`, and the one listener for links and for back. The routed commands
+    (`show-home`, `show-page`, `show-ui`, `show-graph`, `show-annotation`) are global commands,
+    and the shell's own command table arrives with every shell (`#shell-ui`), so they exist
+    before any page is drawn. Gone from the hand-written scripts: `route()`, `onLinkClick`,
+    `markActive`, the `show…` functions and the `show:` entries of the namespace table.
+    `window.uiRunCommand([name, arg…])` runs a command by name.
+  - **Drawn by the shell so far**: the routes, the sidebar catalog, the top links (`:links`,
+    following the router) and the top bar's buttons (`:doc-actions`: refine, share, edit, each
+    naming a command — `refine-current`, `share-current`, `edit-current` — issued through the
+    command loop; where each shows is still said by the script). A live relation's follower may
+    be one row itself (`data-follows` and `data-key` on the same element). Also the wordmark
+    (`:wordmark`), the catalog's toggle (`:catalog-toggle`, the command `toggle-catalog`) and
+    the search (`:search-box`): its box names the command `search` for what is typed and `ask`
+    for Enter, each way of looking is a button naming `search-mode`, and the way in use is the
+    component's live data (`search/mode`), which the buttons follow. Two new kinds of gadget
+    serve it, for a control that is typed in: `data-typing-command` (issued once the typing
+    rests, the text its last argument) and `data-enter-command`. The sidebar measures the same
+    as before, element for element, wide and narrow.
+  - **What is still the script's in the frame**: the model picker's choices, the kicker's
+    text and the count of documents are written by `app.js`; where each of the top bar's
+    buttons shows is said by it too; the selection toolbar and the note panel are elements the
+    page's script drives, not yet a `:dialog` whose buttons name commands. `app.js` (739 lines)
+    still holds those, the editor, sign-in from a token, and the wikitext parser's loader.
+- **A view drawn where there is no server** (the author's instruction: "redo the UI framework in a
+  way shares can use so we can handle search results without the legacy code"). The renderer
+  is portable, so what decides whether a view can be drawn somewhere is only whether its
+  **capabilities** can be answered there. `wiki.ui.local` now answers `:search` as well as
+  `:text` and `:listing`, each from an address any reader may ask — a share link's reader
+  included, and its mirror: a search's hits from `/api/search`, shaped into what the cards
+  show by `wiki.views/search-hits` (portable; the server's `wiki.web/search-view` is now a
+  call to it), with the catalog, the graph and each hit's text fetched as needed. Drawing is
+  synchronous, so a capability that lacks its data notes what it lacks, the data is fetched,
+  and the document is drawn again.
+  `wiki.ui.local/page` (`window.uiLocalPage(name, state)`) gives what `GET /api/ui/<name>`
+  answers — regions, state, command table — made in the browser. Inside a share the
+  documents and components come from the share's `ui.json` ([[share-edge-mirror]]). The
+  browser test holds the two to each other: the search view drawn in the browser is the
+  server's byte for byte, for lexical and hybrid searches, with and without hits.
+- `local.cljs` — **the renderer in the browser** (the author's instruction, the author's instruction).
+  `wiki.ui` draws a UI as a pure function of document, library, state and graph snapshot, and
+  is portable, so the same code is compiled into the bundle and given those four here: the
+  snapshot from `GET /graph.json` (`graph/db.json`, under the authority `/api/graph` needs),
+  the composite components as written from `GET /api/ui`'s `library`, and `namespaces.json`.
+  `window.uiLocalRender(source, state)` draws a document's EDN text. The browser test draws
+  every UI document both ways and requires the HTML to be identical, byte for byte. It is the
+  ground for the viewer being rebuilt from UIs: a first page load drawn by the server and a
+  later one drawn in the browser cannot differ. Two things had to be made the same on both
+  platforms, since a set's order belongs to each platform's hashing: the rows of a query
+  result are put in one order (`wiki.graph.core/compare-rows`, in `to-rows`), and a query is
+  printed with its sets in that order (`print-form`). Not yet used for display: `/ui/<name>`
+  is still drawn by the server. What the browser lacks is what only the server has — a
+  query calling a granted function such as `wiki/search` — which is what will mark a
+  component as needing the server, and so as not shareable.
+- **`co.fwoar.markdown`** (`libs/markdown/src/co/fwoar/markdown.cljc`) — the program's own Markdown engine, written
+  so that Markdown too is parsed and drawn by one piece of code on both sides
+  (the author's instruction, the author's instruction). The operator's rule was to write one "unless there's
+  a parser that just works in the frontend": the only pure-`.cljc` parser, markdown-clj, drew
+  314 of the 767 Markdown files here with the structure the existing renderer gives them, and
+  the others (nextjournal/markdown) use a different engine on each platform. `parse` gives a
+  tree of `[tag attrs child …]` nodes; `html` draws it.
+  - **A protocol, with dialects built on it** (the author's instruction). The engine holds
+    CommonMark and nothing else. A *dialect* is data: the constructs that are on, in the order
+    they are tried. A construct is a keyword with methods on the engine's multimethods:
+    `block` and `interrupts?` (a block beginning at a line), `inline`, `starts` and `pair`
+    (an inline at a position; delimiter runs such as emphasis), `prepare` and `complete`
+    (passes before and after the blocks are read: definitions, task items), `draw` and `text`
+    (a node, by its tag), `drawing` and `append` (around the drawn body: footnotes), and
+    `code-block`, the one for fenced code (the author's instruction): it dispatches on the block's
+    language, the first word after the fence, for the languages a dialect turns on
+    (`:languages`), and everything else — another language, a block the method declines,
+    indented code — is a `<pre>`. A query block or a diagram is a method there, not a case in
+    the drawing of code. The first use is the wiki's **query blocks**: a fence that is a graph
+    query (` ```datalog `, with a view or without; ` ```table `, ` ```graph `, ` ```tree `,
+    ` ```timeline ` when it holds a query) is drawn as its result. The dialect knows no graph:
+    whoever draws passes `:query-block`, and the `:page` capability passes one that draws over
+    the graph the UI is drawn over (`wiki.views/block`), so the result is drawn by the same
+    code on the server and in the browser and is there before any script runs.
+    `co.fwoar.markdown.gfm` adds GitHub's tables, strikethrough, bare links and e-mail addresses,
+    task items and the filter on raw HTML; `wiki.markdown.wiki` adds, over that, wikilinks and
+    annotation markers, footnotes, `$…$` math and heading ids, and is the dialect pages are
+    written in. Neither touches the engine: a further construct is another namespace. One
+    limit: a construct must be compiled into the browser bundle as well as loaded on the
+    server, or the two no longer draw alike, so a `plugins/*.clj` file (server only) is not
+    the place for one.
+  - **Conformance.** `libs/markdown/test/co/fwoar/markdown_spec_test.cljc` runs the specifications' own
+    examples on the JVM and on node: all 652 of CommonMark 0.31.2 against the engine, and the
+    54 of GitHub's extensions against the GFM dialect (`libs/markdown/test/spec/`, with their sources
+    and licence). 611 and 46 pass. The rest are listed in
+    `libs/markdown/test/spec/expected-failures.edn` with the reason for each group — entity
+    references kept as written, link reference definitions on one line only, some rules for a
+    link's destination and for links inside links, tabs inside containers — and the test
+    fails on any example outside the list, and on a listed one that passes. Running it on
+    both platforms found what the JVM alone could not: `\s` and `clojure.string/trim` take a
+    non-breaking space as whitespace in JavaScript and not on the JVM, so the engine uses
+    neither.
+  - **Other checks.** `test/wiki/markdown_test.cljc` holds exact HTML for the wiki dialect;
+    the browser test draws every wiki page with the browser's copy and requires the server's
+    HTML (`GET /api/markdown?ref=`), byte for byte; `bin/wiki markdown-check` compares its
+    structure with commonmark-java's on every Markdown file here (756 of 767 agree, and the
+    rest are meant: math is not emphasis; a footnote may have several paragraphs; one
+    back-link per note).
+  - **Progressive enhancement** (the author's instruction). What the server draws must read right
+    as it arrives; scripts only improve it. So the tree is drawn completely by the shared
+    code — links, footnotes with their numbers and back-links, task checkboxes, tables — and
+    what needs a script is drawn in a form that is already legible: a formula as its TeX in
+    `<span class="math">`, which the browser then typesets in place. The operator accepts
+    that for math (the author's instruction): KaTeX only turns the TeX into MathML, which the
+    browser draws itself, and there is no such converter on the server.
+  The **`:markdown` component** draws a page with it: `[:markdown {:object [:state :page]}]`.
+  It declares the need `:page`, a capability the framework grants: a function from a ref to
+  that document's Markdown drawn as HTML, wikilinks as the viewer's links (marked missing
+  where the graph has no such page). The component never sees the text or the graph. The text
+  comes from whoever is drawing: the server reads the file under the reader's authority
+  (`wiki.ui-store/*text*`); the browser's renderer draws, fetches the texts it lacked
+  (`GET /api/markdown`), and draws again. Formulas are typeset when the UI is placed
+  (`wiki.ui.math/typeset!`). The capability gives the page read once per drawing, as
+  `{:html :headings :marks :mark-texts :text :source}`.
+- **A wiki page, as the viewer shows it, made of components** (the author's instruction,
+  the author's instruction). The rule is that a page built from components is the hand-written
+  viewer's page — same markup, same behaviour — so each component draws exactly what that
+  viewer's script drew for one part of the page, with its class names:
+  - **`:contents`** — the rail's heading index: a row per heading of its source under "On
+    this page" and its fold button; nothing for fewer than two. Heading ids are numbered as
+    the viewer numbered them (`a`, `a-2`; `section` for one with no text).
+  - **`:note-index`** — the rail's note index: the count, and a row per note with its glyph
+    by kind, the text it marks, and the `#ann:` link.
+  - **`:margin-notes`** — the margin's cards, one per note in the order of the marks: the
+    kind, the edit and trash tools, the note drawn from its Markdown (and, unseen, the note
+    as written, for the editor).
+  - **`:backlinks`** — "cited by" and a link to each citing page by its title.
+  - The body's marks are drawn as the viewer draws them (`<mark class="ann" data-ann>`).
+- **A component can be a data source** (the author's instruction: "a toc component that treats the
+  markdown block as a data source and a protocol for components to act as data sources").
+  The heading index does not read the page: the **Markdown block** says what it holds, and
+  the index draws that.
+  - A component registers `:provides`: relation → `{:doc :columns [name …] :rows (fn [ctx
+    props])}`. `:rows` is given what `render` is given — the capabilities declared, the props
+    handed — so a component can say only what it could draw. `:markdown` provides
+    `:headings` and `:sections` (level, id, text; `:sections` the second and third level) and
+    `:notes` (id, kind, the text marked — the kind read from the note's own file, so a note
+    is right before the graph has heard of it).
+  - A node of the layout is named with **`:as`**, and a source of the document is then
+    `{:from <name> :relation <relation>}` beside the ones that are queries. A component given
+    it reads rows exactly as it reads a query's (`:records`, `cells`, …), so `:list` or
+    `:table` can show a component's data too. The rows are asked for once per drawing,
+    whatever the order of the layout.
+  - `wiki.ui/check` reports a source `:from` a node that is not there, a relation the
+    component does not provide, and a name on a component with no data.
+  - `ui/page.edn`: `[:markdown {:as :body …}]`, sources `:sections` and `:notes` from
+    `:body`, and `:contents`, `:note-index`, `:margin-notes` each given one. The graph query
+    for a page's notes is gone.
+- **Live data: what changes in the browser** (the author's instruction: "The data source protocol
+  would also be the way we propagate scroll information … maybe an invisible scroll observer
+  component"). A relation marked `:live true` has its rows made in the browser by the script
+  the component asks for; where the UI is drawn it is empty.
+  - **`:scroll-observer`** is invisible. It takes a source of rows with an `id` — the block's
+    `:sections` — and provides **`:reading`**, the id being read as the page scrolls. Its mark
+    carries the ids to watch and the name the relation is published under (`data-live`, the
+    node's name and the relation: `scroll/reading`).
+  - A component that follows a live source draws the hook: `:contents` with `:follows
+    :reading` draws `data-follows="scroll/reading"` on its list and `data-key` on each row.
+  - The script (`wiki.ui.page/publish!`) keeps each live source's rows and marks `active` the
+    rows whose key is in them. No script names a component's class, and the heading index
+    knows nothing of scrolling.
+  - The other direction is a command: a row of the index issues `scroll-to` with its id.
+- **The page's behaviour, ported** (the author's instruction: "We should be trying to get rid of
+  app.js so port them to the components used here"). What the hand-written viewer's script
+  did for a page is now `libs/wiki/src/wiki/ui/page.cljs`, attached to what the components drew:
+  - *Commands.* The affordances are gadgets: the fold buttons (`fold`), a heading row
+    (`scroll-to`), a note row (`focus-note`), a card (`note-mark`; a double click or ✎,
+    `note-edit`; ✕, `note-trash`). A double click's command is `data-double-command`. They
+    run through the one command loop; their effects only move what is on the screen.
+  - *Behaviours.* Invisible components in the page's document ask for the rest:
+    `:scroll-observer`, **`:note-placement`** (the cards set level with their marks, again
+    when the window or the article changes; a click on a mark; `#ann:` in the address) and
+    **`:annotate-selection`** (the selection toolbar and note panel, and what is filed
+    appearing in place). Without its mark a behaviour does nothing, so a page the
+    hand-written viewer drew is left to that viewer.
+  - *What a reader has just made* — a note filed or edited — is the one thing drawn in the
+    browser, and by the component's own code (`wiki.ui/draw-component` over rows at hand,
+    `rows-source`) and the program's Markdown engine, not by a second implementation.
+  - `libs/wiki/resources/viewer/app.js` keeps its own copy for the pages it still draws, and stands down while a
+    component-drawn page is showing (`inPageView`). That copy goes when the default does.
+- **`:graph-panel`** — "in the graph", under the page: what kind of thing the page is, its
+  typed relations by label (a group of more than twelve folds all but ten away), its
+  statistics, its last six log entries, and its neighbourhood as a graph with the link to
+  explore it. The component has no graph: it declares the need **`:describe`**, a capability
+  that says what the graph holds of a page as data and drawn presentations
+  (`wiki.views/page-panel`, by the same shared code the browser's graph used). The graph
+  comes drawn and the script makes it draggable (`data-hydrate`). Two things are settled
+  that the hand-written panel left to chance: the relation groups come in a fixed order
+  (those the page has to others first, each way by attribute — the script's order was a
+  hash set's), and titles are sorted by the program's own rule (`title-order`: digits as
+  numbers, case and accents aside, punctuation first), which reproduces the browser's
+  `localeCompare` on the titles here. The hand-written panel filled itself when scrolled
+  near; this one is there from the first render.
+- **A source, made of components** (the author's instruction). `ui/source.edn` is a source's page
+  as the viewer shows it, and `?view=page` on a source's address previews it as it does a
+  wiki page's:
+  - **`:source-title`** — the name as the title, and for a source in a folder the path back
+    through its folders.
+  - **`:markdown`** draws a source's text too: its Markdown as it stands, with the
+    `--- page N ---` markers as dividers (parsed whole, so a footnote resolves across a page
+    break); a plain-text extraction preformatted, a page at a time.
+  - **`:standoff`** — the notes anchored by quotation. A source's file is never touched, so
+    its notes say what they mark by quoting it (the `:anchor/*` facts of the graph). This
+    container draws its children and marks each quote in what they drew, by
+    `wiki.standoff`, the portable twin of `libs/wiki/resources/viewer/standoff.js`: the page's text is its text
+    nodes one after another, a quote is its words with anything between, the nth match is
+    marked, one mark per stretch of text it covers. It **provides** `:notes` — first those
+    whose quote is no longer there (drawn "⚠ quote not found on this page"), then the rest
+    in the order of their marks — which the note index and the margin's cards are given, as
+    on a wiki page they are given the Markdown block's. So a source arrives from the server
+    with its marks in place; the hand-written view placed them after drawing.
+  - Where the two could differ is text a script makes after the page is drawn (a typeset
+    formula): a quote whose words also occur inside one could be counted differently.
+  - A component's `:rows` now gets its children too (a container's data depends on what is
+    in it), and a context has **`:once`**, a memo for the drawing in hand, so what is
+    marked for the notes is not marked again to be drawn.
+  - **Raw files of text have the same view** (`ui/source.edn` again, the page a `raw:` ref):
+    Markdown as it stands, any other text preformatted whole, the path back through its
+    folders always shown and its last part the title. What is not text — a PDF, a web page,
+    an image — has no view and is left to the hand-written one (the server draws nothing
+    for it, and the viewer falls back).
+  - A folder of sources or of raw files is still listed by the hand-written view.
+- **A Markdown link is drawn as the viewer draws it**: `<a class="ext" … target="_blank"
+  rel="noopener">`, its title not kept — every `[text](address)`, autolink and bare address,
+  since the viewer's renderer made no exception. The engine takes how a link is drawn as an
+  option (`:link`), which the wiki dialect gives; CommonMark's own drawing is untouched.
+  Found by comparing a raw file full of links between the two views.
+- **Every page compared with the viewer's own rendering** (a sweep run from the browser:
+  each file's Markdown through `marked` as the viewer has it and through `co.fwoar.markdown`,
+  formulas, queries, wikilinks and footnotes set aside). Of 453 wiki pages 447 are the same,
+  and of 314 Markdown sources and raw files 284; what differs was either made the same or is
+  listed here.
+  - Made the same: a heading's id comes from the heading *as written* — markup and a link's
+    address included (`## [#](#STIIIIq23)Quaestio XXIII` is `stiiiiq23-quaestio-xxiii`), so
+    the fragments that point into the Summa files still land; a bare address ends before the
+    quotation mark and semicolon that close a clause.
+  - Different, and left so, because the viewer's `marked` departs from CommonMark and the
+    page's author plainly meant what CommonMark reads: a line that happens to start
+    "44) " or "7) " in the middle of a paragraph is text, not a list numbered from 44 (two
+    wiki pages); `**<10 faster**` is bold (one); emphasis inside a note's mark is emphasis
+    (two); a footnote definition indented by a space is a footnote (one raw file).
+  - **Decided** (the author's instruction, the author's instruction): the new engine's reading stands where
+    the two differ, on the criterion "as long as we are closer to CommonMark, I'm fine with the
+    change"; the sweep is not kept as a standing check, since `marked`
+    is to be discarded altogether once the new engine is stable; and `markdown-check` leaving
+    the footnote heading and back-links out of its count is fine.
+  - Not differences once the viewer's script has run: a repeated heading's id (`-2`), which
+    the heading index gives it there; a task item's attribute order.
+- **The index, the log and the facts** (the author's instruction). `ui/document.edn` shows the index
+  and the log — Markdown and the rail's heading index, with no notes, citations or graph panel,
+  as the viewer shows them. `ui/facts.edn` shows facts.md by the **`:facts`** component: a row
+  a line, its id and timestamp, the prompt drawn as Markdown, and a fact named in the address
+  brought into view and flashed. The component holds text, not a page, so it declares the need
+  **`:markdown`**: a capability that draws a piece of Markdown as a page's is drawn (a query
+  written in it stays code). Two more places where the engine is nearer the specifications
+  than `marked` turned up here and stand: an address after a quotation mark is not made a link
+  (GitHub's rule: only at a line's start, after a space, or after `*`, `_`, `~`, `(`), and
+  `<draft_ref>` is text, not an HTML tag (a tag's name has no underscore). `wiki ui --check`
+  now recognises a failed query by the element it draws, not by the words "query error",
+  which a recorded fact may quote.
+- **Folders** (the author's instruction). `ui/folder.edn` lists a folder of sources or of raw files by
+  the **`:folder`** component: the path back, the folder's name, a link to each thing in it
+  (folders first), and for a raw folder the pages that cite it. What a folder holds is not in
+  the graph, so the component declares the need **`:listing`**, a capability that — like a
+  page's text — comes from whoever is drawing: the server lists the directory under the
+  reader's authority (`wiki.ui-store/*listing*`), the browser's renderer asks the server's
+  listing routes. Two things were put right on the way: a component that lays a source's rows
+  out itself gets none, rather than failing the whole drawing, where its query cannot run (a
+  page the graph has no node for); and an address is escaped exactly as the viewer's
+  `encodeURIComponent` escapes it (`~`, `(`, `)`, `!`, `'` left as they are), on the server and
+  in the browser alike.
+- **A raw file that is not text** — a PDF, a saved web page — is `ui/frame.edn`: the
+  **`:raw-frame`** component draws the path back and the file in a frame (a web page's
+  sandboxed; a PDF's not, or the browser's PDF viewer is disabled), with the pages citing it.
+- **Federated pages: the wikitext is drawn in the browser** (the author's instruction: "Let's just
+  render wikitext in the browser"). `ui/federated.edn` and the **`:wikitext`** component show a
+  page of Wikipedia or another federated wiki. The server draws what it can — the title, the
+  card saying where the page came from and when, the notes' cards, what cites it — and sends
+  the wikitext with the page, undrawn, under a line saying the wiki is being consulted. The
+  script (`wiki.ui.page/hydrate-wikitext!`) then draws it with the viewer's own
+  `wtf_wikipedia`, marks in it the notes anchored to the page (those whose quote is not there
+  go first and say so), and makes the heading index from the headings there now are — by the
+  `:contents` component's own code — telling the scroll observer which to watch. Only a page
+  already in the cache has the view: nothing is fetched to draw a page, and one not yet
+  cached is left to the hand-written view, which fetches it. The route that gives the
+  browser's renderer a page's text (`/api/markdown`) now gives whatever a drawing may read.
+- **Search results** (the author's instruction). `ui/search.edn` is what the viewer shows as something
+  is typed in its search box, by the **`:search-results`** component: the line saying what was
+  looked for, a card for each hit (score, title, where it is, how it ranked, the best passage
+  or a snippet with the terms marked; a note linked to its place on its page), and — where the
+  hits are of several kinds — buttons that narrow to one (the gadget command `facet`). Its two
+  slots hold what to look for and how (hybrid, semantic, lexical). The component declares the
+  need **`:search`**: the knowledge base's search with what a card shows of each hit
+  (`wiki.web/search-view`), under the reader's authority. Only the server has the indexes, so
+  this is the one capability a UI drawn in the browser lacks. The viewer asks the server for
+  the drawing as each search is made (`wiki.ui.client/show-search`); before, it asked for the
+  hits, fetched their texts and drew the cards itself, then asked the graph for the kinds.
+- **Asking the wiki** (the author's instruction). `ui/ask.edn` is the viewer's Ask view: a question put
+  to the wiki and its answer streamed.
+  - **`:ask`** draws the frame — the question, and the places an answer fills: the pages it
+    was seeded from, the model's thinking, each page read, a reviewer's notes, the answer, its
+    cost, what can be done with it.
+  - **`:ask-stream`** is invisible: it asks the script to put the question in its slot to the
+    wiki and stream the answer into the frame (`wiki.ui.ask`, ported from the viewer's
+    `askQuestion`). The answer's Markdown is drawn as it grows by the program's own engine.
+  - **`:ask-actions`** draws what follows an answer: a menu of the models that can take it
+    (one that did not write it offered first, a reviewer before others), a note of what the
+    pass should attend to, and the two gadgets — `ask-refine` and `ask-file`.
+  - Nothing here needs the server to draw, so in the viewer the frame and the toolbar are
+    drawn in the browser by the components' own code (`wiki.ui/draw-component`) with no
+    request before the question is asked; the commands run on the table every UI has.
+    Shown alone (`/ui/ask`) the document has its own box for the question.
+  - The browser tests hold both views to a fixed stream: the same seeds, tools, answer,
+    figures, toolbar, refine request and filing.
+  - Refining a page asks which model, and what the pass should attend to, in a sheet (see
+    *Sheets, and accepting values*); the page's text is then put to the model as a draft,
+    through the Ask view.
+- **The sidebar catalog** (the author's instruction). `ui/shell.edn` holds what of the viewer's shell is
+  the same on every page — so far the catalog: the **`:catalog-drawers`** component draws a
+  drawer for each category of the index and, in it, a link to each page by its title, from
+  the graph (`:node/category`). The categories' order is a prop of the document; the pages
+  go by ref. Asked for a page with `?view=page`, the server draws it into the shell with the
+  page, so the catalog is there in the first render; the hand-written viewer builds it from
+  the index's text once the tab has loaded. The two are the same, which needed the index's
+  sections put in order by ref throughout (two of them were two sorted runs, one after the
+  other).
+- **Sheets, and accepting values** (the author's instruction: "The accepting values thing makes sense
+  but we also need the dialog concept (I think it corresponds to sheets in clim). We should
+  also be able to use the data source protocols and some other piece to associate specific
+  views with accepting specific commands").
+  - **A sheet** is a surface over the UI. **`:dialog`** shows its children — any components,
+    a whole view — in one while a slot holds something; its ✕, or Esc, empties the slot. It is
+    the browser's own `<dialog>`, which takes the focus and dims what is under it, and needs
+    no hover or right click.
+  - **Accepting values.** A command that lacks an argument has always asked for it: for an
+    object, by having the reader point at one. An argument that is a *value* (type `:any`) —
+    a model's name, a note — has nothing on the screen to be pointed at, so the command loop
+    asks for all such arguments at once, in a sheet whose button carries the command's own
+    words. Cancelling the sheet gives the command up; an argument still lacking after it (an
+    object) is then pointed at as before.
+  - **A view accepts a command.** A composite says `:accepts <command>` as it would say
+    `:presents <type>`, and is then what the sheet shows (`wiki.ui/accepting`; the server
+    draws it: `GET /api/ui-accept`). The arguments the command already has reach the view as
+    props of those names. Where no view accepts the command the sheet holds a field for each
+    argument.
+  - **The arguments are data sources.** The view's `:args` says, for each argument it
+    supplies, which of its sources holds it — and that source is a component's data
+    (`{:from <node> :relation :value}`): **`:field`** provides the text typed in it and
+    **`:menu`** the choice made in it, both *live* relations, held in the browser. When the
+    sheet is accepted each argument is read from the element that carries its live source
+    (`wiki.ui.sheet/live-value`). So a view gathers arguments with the same protocol by
+    which a heading index reads a Markdown block.
+  - **`:model-registry`** is invisible and provides the models that can be asked (a new
+    capability, `:models`), for a menu to choose among.
+  - **A command that destroys asks first**: a command's `:confirm` is put to the reader in
+    a sheet, with what the command was given, before it runs.
+  - `ui/components/refine-page-values.edn` accepts **`refine-page`** (a page, a model, a
+    note): issued with only its page it asks for the rest in a sheet.
+    `ui/components/file-answer-values.edn` accepts **`ask-file`**, which arrives with a name
+    to propose. `ui/accepting.edn` shows the cases.
+  - **In the page view** three things the hand-written viewer asks in other ways go through
+    this: the page's *refine* button issues `refine-page`, so the model and the
+    note are asked in a sheet over the page (the hand-written view puts a setup panel in the
+    article's place); *save to wiki* asks the page's name in a sheet (for `prompt()`); and
+    trashing a note confirms in a sheet (for `confirm()`).
+  - **A sheet shows every argument of its command at once** (the author's instruction): what the
+    command already has is what a field holds to begin with — the page being refined is in
+    the sheet with the model and the note — and a command marked `:sheet true` always asks
+    so (`ask-file`: the name it arrives with is a proposal).
+- **What the designer's Ask checks** (the author's instruction: "How does the ask tool here verify
+  the results? Here it generated empty queries"). A model's answer is a list of designer
+  commands; before it is taken it passes three tests, and may be asked again.
+  - *It can be applied*: the commands are run on a copy of the document.
+  - *It is well formed and its queries run* (`verify`): the copy is checked (unknown
+    components, props, sources, slots) and drawn, and a query that throws is a problem. Any
+    of these goes back to the model once, with what was wrong; an answer still wrong is not
+    used.
+  - *It shows something* (`advise`, new): a source the answer added or changed whose query
+    finds nothing, and a graph, tree or timeline given a source with no entities in its
+    columns, are found by running and drawing the copy. The model is told once and may look
+    at the data again and correct itself; what is still so afterwards does not refuse the
+    answer but is said to the reader with it ("…but the source :types finds nothing").
+    Before this, an empty result was only shown to the model with a request to correct it,
+    and not at all to a model that had already looked something up.
+  - The requests do not form a conversation: each Ask sends the system prompt, the
+    components, the graph's schema, **the document as it now stands** and the new request.
+    Continuity is the document. Within one request there are a few rounds: up to three
+    look-ups, the showing of what the proposed queries find, and one correction of each kind.
+    (The viewer's Ask over the wiki is the same: each question stands alone; *refine* passes
+    the last answer as a draft, not the exchange.)
+- **How a graph's nodes are named** (the author's instruction). There is no title column: a row of a
+  `:graph`'s source is `[entity entity]`, or `[entity label entity]` with a string that labels
+  the *edge*. A node is labelled by what its entity is called (`wiki.graph.core/describe`): a
+  page's title, a log entry's date and title, a transaction's label — and now a **type's
+  name** and an **attribute's ident**, which before were drawn as `#<id>`. A column counts as
+  nodes only if it holds entities or node refs; one of names draws nothing.
+- **Footnotes are drawn as the viewer draws them.** `wiki.markdown.wiki` now writes
+  marked-footnote's markup exactly (checked against the viewer's own output): numbered
+  references with `footnote-ref-<id>` ids (`-2`, `-3` for a note referred to again), the
+  notes under a "Footnotes" heading only a screen reader hears — which the heading index
+  lists, as it always has — each with a link back to every reference. `bin/wiki
+  markdown-check` leaves that heading and the extra links out of its count (commonmark-java
+  has neither); its totals are unchanged.
+- **Regions.** The viewer's shell has places — the article, the rail's two indexes, the
+  margin, the backlinks — and a page's parts go in different ones. **`:region`** names the
+  place its children are drawn for (`[:region {:name "toc"} [:contents …]]`), through the
+  capability `:place`; `wiki.ui/render` returns what each drew as `:regions`, and
+  `GET /api/ui/<name>` as `"regions"`. Shown alone (`/ui/page?page=<ref>`), a UI's regions
+  simply follow one another. `ui/page.edn` is the five regions of a wiki page.
+- **First render whole, then adopted** (the author's instruction). Asked for a page with
+  `?view=page`, the server draws `ui/page.edn` and puts each region in the shell's element
+  of that name (`wiki.server/fill-shell`), marking the article with the page drawn
+  (`data-drawn`) and sending the page's command table with it. The viewer adopts it
+  (`wiki.ui.client/show-page`): it draws nothing and asks for nothing — no drawing, no page
+  text, no note files — and attaches the page's behaviour to what arrived
+  (`wiki.ui.page/behave!`). When a link is followed, the drawing of the next page is asked of the
+  server once (`/api/ui/page`) and its regions put in place the same way.
+- **Where this stands.** The page view is **the default** since the author's instruction, and
+  since the author's instruction the only one: the hand-written view and `?view=classic` are gone
+  ([[viewer]]), share links included. (What follows records how it was held to the
+  hand-written view while both existed; those comparisons are now checks on the page view
+  alone — that what is beside a page agrees with the page, that each kind of source page is
+  made as it should be.) The browser tests hold it to the same fifteen checks
+  of behaviour as the hand-written view (`pageBehaviour` in `test/ui/e2e.mjs`), compare the
+  two views' rail, margin, backlinks, headings and marks element for element, and check
+  that the first render is whole and nothing is asked for; for sources they compare the
+  whole article character for character. Known differences, all from the
+  Markdown engine and none from the view: emphasis inside a mark is drawn as emphasis
+  (`marked` leaves the asterisks), a paragraph's trailing space is dropped, a formula sits
+  in a `span.math`, and a query block arrives marked as prerendered. Not yet components:
+  the selection toolbar and note panel's markup (the shell's own; their behaviour is the
+  component's). Every kind of page has the view: wiki pages, sources,
+  raw files, folders, the index, the log, the facts and federated pages. `marked` and commonmark-java still draw every
+  page by default.
+- **Invisible components** (the author's instruction). A component of kind `:behaviour` draws
+  nothing a reader sees: placed in a document, it turns something on for that UI, as the
+  non-visual components of a Delphi form do. What it turns on is an enhancement a script
+  adds to what was drawn; the component only leaves the mark that asks for it (a hidden
+  element naming the behaviour, `wiki.ui/behaviour-mark`), so it stays within the rule that
+  a component adds no listeners, and the server and the browser still draw the same. Where a
+  UI is designed, an invisible component shows as a badge, so that it can be picked and
+  moved, and the palette lists the kind. The first is **`:link-cards`**: link preview cards
+  are off in a UI, where links are usually the data (the author's instruction), and a document
+  that holds `[:link-cards]` has them again — `ui/page.edn`, whose links are a page's prose.
+- **Touch** (the author's instruction). A touch screen has no right button and no hover, and what
+  those give a mouse must not be lost there. Holding a finger (or pen) on a presentation for
+  half a second raises the same menu a right click does — the menu gesture by another
+  route (`long-press!` in `client.cljs`): a finger that drifts more than a few pixels is
+  scrolling and raises nothing, and the click a finger makes on lifting neither follows the
+  link nor closes the menu. The menu is also where a touch reader finds what the hover line
+  tells a mouse (each command with its name), is kept inside the window, and has rows a
+  finger can hit. The system's own link preview is turned off on presentations so that it
+  does not cover it. Not covered: the designer, whose drag and drop is the browser's, which
+  a touch screen does not have.
+- `math.cljs` — not part of the UIs, but in the same bundle: LaTeX math for the viewer's
+  Markdown ([[viewer]]). It is the bundle's one npm dependency, KaTeX, which shadow-cljs
+  compiles in from `node_modules` — the way to bring a JavaScript library to the browser
+  here, in place of a vendored script.
+
+`scripts/build-ui.sh` compiles them (shadow-cljs build `:ui`, advanced) into the one
+script `libs/wiki/resources/viewer/ui.js`, which is **committed** — the viewer is served as files, and the
+deployed container cannot compile — and stamped with a hash of its inputs, which
+`check-links` verifies as it does the graph store's bundle. It exports `showUi` for the
+viewer's router. The server stays the one place a document is read, checked, edited
+and drawn; the browser holds no EDN.
+
+`test/ui/run.sh` is the end-to-end test: this knowledge base's server on a spare port
+and headless Chrome, driven over the DevTools protocol with no dependencies, through
+the index, presentations and translators, state and accepting an argument, the
+inspector's panes, and the designer from a new document to a saved file. It was
+written against the JavaScript and passed unchanged on the port.
+
+## From the Glamorous Toolkit
+
+The GTInspector and GT-Examples chapters of
+molding-objects-with-the-glamorous-toolkit were read for what a
+moldable tool needs beyond components and commands
+(the author's instruction). Four things are taken over:
+
+- **Several views per kind of object, found by type.** "Every object is interesting
+  from multiple points of view", and the inspector finds an object's presentations by
+  its class. Here a composite component may declare the presentation type it
+  `:presents`; an inspector component then offers, as tabs, every view that presents
+  the type of the object in hand (or a supertype), with a generic "facts" view always
+  there. Adding a view of people is adding one file, and nothing lists the views.
+- **Drill-down to the right.** Miller columns: choosing an object in a pane opens it in
+  the next pane and keeps the path, so "one inspector window holds one drill down
+  session". Here the path is a slot of the state, so it is in the address and the back
+  button walks it.
+- **Molded from within.** The inspector's extensions were mostly written inside the
+  inspector, against the object that needed them. The designer should open on the
+  object being looked at: "add a view for this kind of thing", with the object as the
+  example the view is drawn on while it is edited.
+- **Examples.** An example is a small document that exercises components on real data
+  and names what it exemplifies (its subjects). Examples are what the palette previews,
+  what `/ui` lists under each component, and what `ui --check` draws as a test — the
+  book's "documentation that doubles as testing" (the author's instruction).
+
+## Plan
+
+1. **Done:** the document format, checking, the renderer, the open component registry
+   and composites, `/ui` and `/ui/<name>` (read-only; documents are written by hand).
+2. **Done:** presentations — typed output from every view; the one listener and the
+   applicability test; the global command table (open, describe, explore) through
+   translators, with derived highlighting, pointer documentation and menu.
+3. **Done:** commands, translators (to a command, to a value; query testers) and state
+   in the document; sources fed from state; redrawing what changed; input contexts;
+   keystrokes; buttons and menus as gadgets.
+4. **Done:** the molded inspector — views that declare the type they present, tabs
+   chosen by the object's type, drill-down to the right — and examples with subjects,
+   drawn as tests, with a collection of them over the wiki's data.
+5. **Done:** the designer — commands as the one way a document changes, a canvas that
+   is the real UI, outline, palette, inspector, sources, state, saving under the
+   `design` operation.
+5a. **Done:** the browser side ported to ClojureScript (`libs/wiki/src/wiki/ui/`), with an
+   end-to-end browser test.
+6. **Done:** drag and drop in the designer — from the palette, and of nodes on the canvas
+   and in the outline.
+7. **Done:** prompts — a model answers a request with designer commands, drawn as a
+   proposal to accept or discard; and a model's explanation of any view's query.
+8. Sharing a UI with a snapshot of its data (low priority).
+
+## Sources
+
+- presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
+- raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
+- the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
+- [[facts#1e772544]] (this documentation came with the tool)

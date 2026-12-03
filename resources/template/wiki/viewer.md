@@ -1,0 +1,671 @@
+# Wiki Viewer
+
+The wiki's reading interface: a static single-page app in `viewer/`, served by
+`bin/wiki serve` behind the `./serve.sh [port]` entrypoint (default port 8788). It renders
+the live repo content directly — there is no build step (except the compiled `ui.js`; see
+*Moldable UIs*) and no duplicated state. Its wordmark
+calls it "a personal memex," after Vannevar Bush's device (see memex).
+
+## URLs
+
+Client-side and server-side routing match, so every URL is bookmarkable, shareable, and
+survives reload. `/viewer/` never appears in URLs, and URL namespaces are identical to
+wikilink namespaces — resolution depends only on the namespace, consistently in all contexts:
+
+- `/` — the [[index]] (catalog, also rendered as the sidebar)
+- `/log` — the operations [[log]]
+- `/facts` — a log view of facts.md, each fact shown with its citable `[[facts#<id>]]` reference;
+  `/facts#<id>` scrolls to and flashes that fact
+- `/graph` — the Datalog explorer over the [[graph-store]] (`libs/wiki/resources/viewer/graph.js`): query editor,
+  presets, schema, sortable table / force-graph / timeline / tree views; state lives in the URL
+  (`/graph?q=…&in=…&view=graph`)
+- `/<ref>` — a wiki page, e.g. `/fundamental-attribution-error`
+- `/wp:Slug` — a Wikipedia page, e.g. `/wp:Abelian_group`; and the other federated wikis
+  `/rldev:ADOM` (RogueBasin), `/osdev:Getting_Started` (OSDev), `/lm:Authors/Thomas_Aquinas`
+  (Logic Museum; subpage slugs nest)
+- `/source:<name>` — an extracted source, e.g. `/source:Repenning-Sterman_CMR_su01_.txt`,
+  rendered with its `--- page N ---` markers as page headings (`.md` sources render as markdown,
+  footnotes included). Sources may nest in folders, e.g. a work split by chapter as
+  `/source:De_Anima/Book02-Chapter01.md`. A path without a file extension, including bare
+  `/source:`, is a **folder index page**: a listing via `/api/source-ls/<path>`, subfolders first,
+  with breadcrumbs, the same way `raw:` directories render. Nested source files carry the same
+  breadcrumbs back to their folder the author's instruction.
+- `/raw:<path>` — a raw/ document or directory, with structured (nested) paths, e.g.
+  `/raw:alb-de-predicamentis/tr01-cap01.md`. Files render by type: PDFs in an iframe that
+  delegates to the browser's own PDF viewer, HTML in a sandboxed iframe, markdown rendered,
+  anything else as preformatted text. Directories render as listings (via `/api/raw-ls/<path>`)
+  and every view carries breadcrumbs linking each ancestor directory. Text and markdown raw
+  files are editable (see *Editing*) and annotatable (see *Annotations*); the *operator*
+  drives both; with uploads at `/ui/ingest` (the [[ingest-queue]], which adds files and never
+  replaces one) they are the only paths by which raw/ changes through the viewer — the agent
+  still never writes to raw/.
+- `/ann:<id>` — an annotation link. It resolves via the boot catalog (`catalog.json`: the
+  annotation doc's anchor-page field) to the page the annotation is anchored to, then opens
+  `/<ref>#ann:<id>`.
+
+The server resolves real files first (viewer assets at the root, then repo files like
+`/wiki/<ref>.md` and `/search-index.json`); namespaced or extensionless paths fall back to
+the SPA, which routes by pathname (a file-looking path that doesn't exist gets an honest
+404). In-app navigation uses pushState against the same paths.
+
+## Rendering
+
+- Markdown pages render with **marked** (vendored), extended with a custom inline tokenizer
+  for our wikilink conventions: local refs (`[[ref]]`, `[[ref|label]]`), namespaced refs
+  (`[[wp:slug]]`, `[[source:name]]`, `[[raw:path]]`, `[[ann:id]]`), annotation span markers
+  (`[[<ann:id]] ... [[>ann:id]]`), and special refs (`[[index]]`, `[[log]]`, `[[facts]]`).
+  **The index is always at `/index`** (its nav link and `[[index]]` go there); `/` is home — the
+  index in the wiki itself, but in a share the page that was shared (the author's instruction,
+  [[share-edge-mirror]]).
+  Links to pages that don't exist yet render in a distinct "missing" style.
+- Wikipedia pages are raw wikitext, parsed client-side with **wtf_wikipedia** (vendored) and
+  rendered by a custom renderer (sections, paragraphs, lists; boilerplate sections like
+  References are skipped; a metadata card shows source URL, revision, and fetch date).
+- Markdown `[^n]` **footnotes** render via the vendored **marked-footnote** plugin (refs become
+  superscript links, definitions collect into a `<section class="footnotes">`). This works for
+  every markdown-rendered view — wiki pages, source `.md` extractions, and `raw:` markdown alike
+  (source `.md` is parsed in a single pass so footnotes resolve across page-break markers).
+  Clicking a ref/backref scrolls to it in place rather than navigating (see *Fragment scrolling*
+  below).
+- **LaTeX math**: `$…$` is inline math and `$$…$$`, alone in its block, a displayed equation.
+  KaTeX renders it as **MathML**, which the browser draws itself, so there is no stylesheet and no
+  fonts to ship. KaTeX is an npm dependency (`pnpm`) compiled into `libs/wiki/resources/viewer/ui.js` by shadow-cljs —
+  not a vendored script — and the syntax is a `marked` extension written in ClojureScript
+  (`libs/wiki/src/wiki/ui/math.cljs`), installed when `ui.js` loads (after marked, before `app.js`). It
+  therefore works in every Markdown view: pages, sources, facts, notes, previews, answers.
+  (the author's instruction, the author's instruction)
+  - A dollar sign is also money, so the inline form follows pandoc's rule: the opening `$` does
+    not follow a letter or digit and is followed by a non-space; the closing `$` follows a
+    non-space and is not followed by a letter or digit. "\$5 and \$10" and "US\$5" stay text, and a
+    code span is never math.
+  - An error in the TeX shows the source in red with the message as its tooltip.
+  - Browsers no longer draw MathML's `mathvariant`, which KaTeX writes for `\mathbb{R}` and
+    `\mathbf{1}`; the extension replaces such a letter with its Unicode character (ℝ, 𝟏).
+  - The server's own rendering (`wiki.render`: what a crawler or a reader without scripts gets)
+    leaves the TeX as written.
+- The **right rail** (`#rail`) is a sticky column holding two stacked panels — the section
+  heading index and, under it, this page's note index. Each is a self-contained panel: a fixed
+  `.rail-label` header (title, count, collapse button) over a `.rail-scroll` list that carries
+  the `overflow-y`, so the label stays put while a long list scrolls under it, and each
+  collapses independently (state persists while browsing). The rail shares grid-column 2 with
+  the annotation margin: its panels **layer over** an ann-card (opaque background, higher
+  z-index) instead of hiding whenever a page carries margin notes, and an ann-card is nudged
+  right so a sliver still shows past the rail's edge, popping to the front on hover. The rail
+  itself is transparent and click-through, so a card also shows through the gap between panels.
+  On narrow screens, where the right rail collapses into the flow, the whole rail is hidden.
+  - The **section heading index** ("On this page"): after each render the `h2`/`h3` headings of
+    the article are collected into `#toc` (ids are assigned and de-duplicated there, so anchors
+    are reliable regardless of render path), with the current section highlighted on scroll and
+    clicking an entry scrolling to it. It appears only when a page has at least two headings.
+  - The **note index** ("Notes") lists this page's annotations and highlights, one row per
+    margin card and in the same order (orphans first, then marks in article order). It is
+    derived from the cards themselves (`buildAnnIndex()`), so it inherits their kind — 🖌 for a
+    highlight, ✎ for an annotation, ⚠ for an orphaned stand-off quote — and labels each row with
+    the *marked text* (clamped to two lines), since a highlight's note is usually blank; an
+    orphan, having no mark, falls back to its note body. Clicking a row activates and scrolls to
+    the mark and flashes its card (`focusAnnotation()`, shared with `#ann:<id>` deep links) —
+    the cards sit behind the rail, so on a long page this is how you reach them.
+- **Pages are shown by the page view** (the author's instruction: "let's now switch the view=page
+  setting to default on"). The viewer was rebuilt out of UI-framework components
+  ([[moldable-ui]]) under the operator's rule that nothing about using the wiki changes: "The
+  goal of this exercise was to create the components etc. necessary to create the original wiki
+  in the UI framework, not to change the interaction of the original wiki"
+  (the author's instruction); a page drawn that way "should behave exactly like it used to", and
+  arrive whole in the server's first render, "not flash in via a fetch" (the author's instruction).
+  - Every kind of page — wiki pages, sources, raw files, folders, federated pages, the index,
+    the log, the facts — and search results, the Ask view and the sidebar catalog are drawn by
+    components, the server sending the page whole.
+  - **The hand-written drawing is gone** (the author's instruction: "Clean it up", after
+    the author's instruction, the author's instruction, the author's instruction). It went in four steps: the Ask
+    view, refine setup and filing an answer (reachable from neither view); share links onto
+    the page views ([[share-edge-mirror]]); a share's search results onto the search view,
+    drawn in the browser; and last everything else — the page drawers for wiki pages,
+    sources, raw files, folders, federated pages and the facts, the annotations and their
+    margin layout, the heading index and its scroll spy, the note index, the selection
+    toolbar's wiring, the backlinks, the catalog built from the index's text, and the
+    `marked` set-up with its wikilink extension. `?view=classic` no longer means anything.
+    `libs/wiki/resources/viewer/app.js` went from 2,611 lines to under 900 and **draws nothing**: it routes an
+    address to `showPage`, runs the search box, the model picker and the editor, and loads
+    `wtf_wikipedia` for a federated page's wikitext. `marked` is no longer loaded by the
+    viewer or vendored (it stays a dev dependency, the reference `markdown-check` compares
+    the engine with); a link card's excerpt is drawn by the wiki's own engine
+    (`window.wikiExcerptHtml`).
+    What this page describes below of the notes, the rail and the selection toolbar is their
+    behaviour, which the components and `wiki.ui.page` reproduce; where it names a function
+    of `app.js`, that function is gone.
+  - **Where there is nothing to draw** — no such page, a page this reader may not read, a
+    file with no text (an image, an archive) — the viewer says the card is not found; for a
+    raw file it adds a link to open the file itself. (The hand-written view showed such a
+    file's bytes as text.)
+  - **A reader of part of the graph gets the same views.** A capability that does not open
+    the whole graph (an `ns` or `ref` caveat) used to fall back on the hand-written drawing,
+    since a view needs the graph. Such a reader is now drawn the page from the graph **cut
+    down to what its capability lets it read** (`wiki.server/reader-snapshot`,
+    `wiki.share/readable-db`; cut once per token and snapshot): the page, its notes, and
+    beside it only pages it may read. `GET /api/ui/<name>` answers such a reader the same
+    way; the listing of UIs (`/api/ui`) still asks for the whole graph.
+  - Briefly it was the default (the author's instruction): its layout differed from this viewer's
+    (contents, notes and linked-from as sections in a side column; a note box in place of the
+    selection toolbar), and the viewer fetched the drawing again on every load. Both were
+    faults against the rule above, and the default was put back.
+  - What must be reproduced exactly is, above all, what was designed with care here: "The
+    old annotation and highlight behavior was carefully designed and must be replicated
+    exactly. Same with the behavior of the contents and note panels on the right"
+    (the author's instruction).
+  - **Now**: the page view is this viewer's page, part for part — the article, the rail's
+    heading index and note index, the margin's cards, "cited by", "in the graph" — each drawn by a component
+    with the markup described on this page ([[moldable-ui]]). The server sends it whole in
+    the first render, and the script adopts it: it draws nothing and asks for nothing.
+  - Its behaviour is no longer this script's (the author's instruction): what is described above —
+    folding, the section being read, the notes beside their marks, bringing a note to
+    attention, editing in place, the trash, the selection toolbar and filing — is ported to
+    `libs/wiki/src/wiki/ui/page.cljs` as commands and behaviours of the components, and `app.js` stands
+    down while such a page shows. The browser tests run the same checks of that behaviour
+    against both views. The heading index is fed by the Markdown block as a data source, and
+    the section being read by an invisible scroll observer (the author's instruction).
+  - Two things differ in the adopted page, each to keep it as this viewer has it: it opens at
+    its top (the browser would otherwise put a reloaded page back where it was scrolled), and
+    a card carries its note as written, so editing it needs no fetch.
+  - **Sources and raw files of text have the view too** (`ui/source.edn`): the title and crumbs, the text
+    (Markdown, or preformatted pages), the notes anchored by quotation marked by the server
+    as it draws (`wiki.standoff`), the rail and the margin. The browser tests compare a
+    source's whole article between the two views character for character.
+  - **Notes are placed again when the article's entrance animation ends**, in both views
+    (the author's instruction). The animation holds the article's blocks 10px low; notes placed
+    meanwhile — their texts at hand before it was over — used to stay that much under their
+    marks.
+  - What the operator changed on purpose, with the mechanism of sheets
+    ([[moldable-ui]]): refining a page asks its model and note in a sheet over the page,
+    filing an answer asks the page's name in a sheet, and trashing a note confirms in one —
+    where the hand-written view uses a setup panel, `prompt()` and `confirm()`.
+- **Touch** (the author's instruction): nothing important is reached only by hover or a right click
+  ([[moldable-ui]] has the rule for UIs). Link and footnote cards are for a mouse and do not
+  open for a finger. A selection made with a finger offers the note and highlight buttons
+  once it rests (the selection is watched, there being no mouse-up), placed under it, where
+  the system's own menu is not. A margin note has an edit button (✎) beside its ✕, since a
+  touch screen has no double click.
+- **Fragment scrolling** — headings, footnote refs/defs, fact rows, or any other in-page id — is
+  handled from one place, `scrollToLocationHash()`: content renders asynchronously after a route
+  dispatches, so the browser's native one-shot on-load fragment scroll fires before the target
+  exists, and every view re-checks `location.hash` once its DOM is in place instead of each
+  re-implementing its own ad hoc logic. It takes an optional id-mapping (facts prefix their raw
+  hash with `fact-`) and scroll style, and covers both a fresh load/reload *and* an in-app click
+  (`onLinkClick` treats any same-document `#fragment` link this way, so a footnote or heading
+  link scrolls instead of triggering a full re-render). `#ann:<id>` deep links are the one
+  exception, handled by `setupAnnotations` instead, since they need to flash/activate both a
+  mark and its margin card, not just scroll to one element.
+- Every page shows **backlinks** ("cited by"), read from **`backlinks.json`** — a map
+  (linked-to ref → the wiki refs that link to or cite it), which the server answers with a
+  Datalog query over the [[graph-store]]'s `:node/links-to` and `:node/cites`
+  (`wiki.graph.derived`), so the client never scans page text. Annotations and the special
+  files are not backlink sources; links inside code spans don't count, and targets are the
+  canonical refs (`wp:Integer`, not `wp:integer`), so a federated page finds every page
+  citing it however the link was spelled the author's instruction. This is what let boot stop prefetching the whole corpus (see *Performance*).
+- On a direct / clean-URL hit the server renders a wiki page's markdown into `#article`
+  server-side — **SSR-lite** (`bin/wiki render-page`, `wiki.render`, with wikilink
+  resolution) — so crawlers, `curl`, and no-JS readers get real prose; the client then
+  re-renders `#article` authoritatively on load (progressive enhancement).
+
+## Federated wikis
+
+Several MediaWiki sites behave as **federated wikis**, lazily expanded as the operator browses:
+`wp:` (Wikipedia), `rldev:` (RogueBasin), `osdev:` (the OSDev wiki), and `lm:` (the Logic
+Museum). Following any such link calls `GET /api/wiki/<wiki>/<slug>` (with `/api/wp/<slug>` kept
+as the wp alias), which serves `<dir>/<slug>.wikitext` from cache or fetches it from the wiki's
+`api.php` on first visit, writing the wikitext plus a `<slug>.json` metadata sidecar (creating
+nested directories for `lm:` subpages). Internal links inside a rendered article stay inside the
+viewer, so browsing crawls more of each wiki into the local cache. All four are indexed and
+embedded like the rest of the corpus; a new federated wiki is registered in `namespaces.json`
+(the per-namespace data, shared verbatim by `wiki.namespaces` and `libs/wiki/resources/viewer/namespaces.js`
+— see *Namespace registry* below) and nowhere else. The LLM never auto-fetches these during
+ingest (Wikipedia included) — only the operator's browsing, or an explicit request, expands the
+caches. osdev is behind a Cloudflare challenge, so its server-side fetch needs a solved-in-browser
+clearance cookie (`OSDEV_COOKIE`/`OSDEV_UA`; see `bin/wiki fetch-wiki`).
+
+### Namespace registry
+
+Every `[[ref]]`/URL namespace (`wp:`, `rldev:`, `osdev:`, `lm:`, `source:`, `raw:`, `ann:`, plain
+wiki refs) resolves from one shared **data** file, `namespaces.json` at the repo root: name,
+prefix, directory, suffix, `annotatable`, `standoff`, `federated`, and (federated only) `api`/
+`page_url`/`expand`. Neither side hardcodes a second copy of these facts — each loads the JSON
+and attaches its own **behavior** on top, which can't be serialized since it calls into that
+side's own functions:
+
+- `wiki.namespaces` (the backend) loads it into namespace records, plus `split-ref` /
+  `resolve-rel` / `ref-for-path` / `slugify-ref` and two small per-namespace decisions used by
+  the annotation machinery: `contiguous-quote-match?` (does a stand-off anchor's quote match
+  contiguously against the raw file, or only as a subsequence — source:/raw: `.txt` vs. `.md`/
+  wikitext) and `markdown-file?` (used by `bin/wiki bulk-highlight` to decide whether to strip
+  markdown link syntax before matching).
+- `libs/wiki/resources/viewer/namespaces.js`'s `NS.init()` fetches the same JSON once during the viewer's boot
+  (awaited before anything else touches `NS.registry`) and merges in `href` / `filePath` /
+  `label` / `exists` / `show` per namespace — a small hand-maintained table for source/raw/ann/
+  wiki, and one shared shape for all four federated wikis (parameterized by name/directory).
+
+A new namespace (or federated wiki) is a `namespaces.json` entry plus, on the JS side only, its
+`href`/`filePath`/`label`/`exists`/`show` behavior (federated ones need none — they reuse the
+shared federated shape automatically).
+
+## Annotations
+
+Selecting text raises an *annotate* button; the note typed in (markdown, wikilinks allowed) is
+saved as `annotations/<id>.md` via `POST /api/annotate`. Two anchoring schemes are chosen by
+namespace:
+
+- **Wiki pages — inline markers.** The selected span is wrapped with
+  `[[<ann:id]] ... [[>ann:id]]` markers in the page source (the matcher tolerates inline
+  markup inside the selection and refuses selections that would cut through a link).
+- **`wp:`, `source:`, and text/markdown `raw:` pages — stand-off.** The target file is never
+  mutated; the anchor (page ref + quote + occurrence) lives in the annotation's YAML
+  frontmatter, and the viewer re-locates the quote in the rendered page at view time (a
+  word-sequence match tolerant of markup drift), flagging "quote not found" rather than
+  silently dropping it if the quote no longer matches. This is what makes raw/ annotatable
+  without writing to it — e.g. translating passages of the raw Albert commentary as margin
+  notes (the author's instruction). PDF and HTML raw files are *not* annotatable: they render in an
+  iframe with no reachable text layer.
+
+Creating one updates the page in place rather than reloading it: the client seeds its
+in-memory caches with the new annotation's metadata and note body, then wraps the selection in
+a mark the same way a stand-off anchor is placed at render time (word-sequence matching against
+the live DOM, so it's correct whichever anchoring scheme the server chose) and rebuilds the
+margin cards — falling back to a reload only if that local placement fails.
+
+Notes float in the right margin, approximately aligned with their annotated
+text (collapsing into the flow on narrow screens). Annotated spans carry no inline highlight:
+clicking a margin note highlights and scrolls to its span (the highlight persists until
+another note is clicked), and clicking a span flashes its note. Double-clicking a note opens
+it for editing in place: the rendered note stays in the card as a hidden text layer and the
+textarea overlays a raw-text replica of it, so the editor fills the container and grows with
+its content (the editing card also borrows width from the article gutter). Saving rewrites the
+note body via `POST /api/edit-annotation` without touching the page markers and re-renders the
+note in place; discard restores the original text layer. The ✕ on a note
+moves the annotation to `trash/` and strips the
+markers from the page (`POST /api/trash-annotation`). `[[ann:<id>]]` links, mainly useful
+from pages other than the annotated page, and annotation search results open the annotated
+page at `/<ref>#ann:<id>`, scrolled to the highlight, so annotations are always displayed with
+the thing they annotate.
+
+A second **🖌 highlight** button sits next to *annotate* on selection. It is the same
+mechanism end to end — same file (`annotations/<id>.md`), same two anchoring schemes, same
+margin-note UI — just tagged `kind: highlight` in the annotation's frontmatter (the `kind`
+key is otherwise absent; an ordinary annotation's implicit kind is `"annotation"`). The only
+functional difference is that a highlight's note is optional (an annotation still requires
+one), and its margin card gets a brass border and a 🖌 mark before the label instead of the
+default look — a purely cosmetic tag so highlights (verbatim passages worth marking, no
+commentary) read as visually distinct from annotations (a note worth writing) at a glance. The
+annotated span itself behaves identically either way (transparent until its card is clicked or
+it's deep-linked). `bin/wiki bulk-highlight` files highlights in bulk from a `\n\n`-delimited
+text — for each paragraph it hybrid-searches the whole corpus for the best-matching page,
+locates the paragraph there (exact word-sequence match, falling back to a fuzzy difflib
+alignment for wording that has drifted further than punctuation), and prompts for approval
+before filing each one via the same `wiki.edit/create-annotation!` the viewer's buttons call.
+
+## Editing
+
+Editable pages — `wiki/`, `source:`, and text/markdown `raw:` — carry an *edit* affordance that
+opens an in-page **CodeMirror 6** editor (vendored as native ESM under `libs/wiki/resources/viewer/vendor/cm/`). It
+loads the page source with `GET /api/page-src?ref=<ref>` and saves with `POST /api/save-page`,
+which writes the file and reindexes. A `base_mtime` captured at load guards against clobbering a
+concurrent change (a mismatch returns 409). Because saving is **operator-driven**, the editor
+may write to `raw/` — the one path by which raw/ changes through the viewer; the agent still
+never edits raw/ directly.
+
+Saving enforces the annotation invariants: on a wiki page the `[[<ann:id]] ... [[>ann:id]]`
+marker pairs must stay balanced and reference real annotation files (or the save is rejected),
+and stand-off cases surface as a warnings list. So that stand-off annotations stay visible and
+editable in source, the editor **materializes** them as inline markers while editing and
+**projects them back** to frontmatter anchors on save, leaving the underlying file unmutated.
+
+## Refining a page
+
+Every wiki page carries a **⟳ refine** button (beside *edit*), shown only on curated `wiki/`
+pages and only when a model is available to hand off to. Clicking it first opens a **setup
+panel** — pick the handoff model (and an optional focus note) before anything runs; the choice is
+deliberate, not auto-picked — with a *cancel* that returns to the page. *refine →* then runs the
+wiki's [[semantic-embeddings|Query]] in **review/handoff mode** (`bin/wiki ask --draft <ref>`): the
+page's current text becomes a draft, and the chosen (deeper) model grounds and improves it
+against the wiki, verifying claims by reading the cited pages. The page's own ref is passed as `draft_ref`, so it
+is dropped from the retrieval seeds and protected from `read_page` (the model has it already and
+mustn't self-cite). The result streams in like any Query — reasoning, tool trace, and the
+rewritten page — and the post-answer **refine with** box lets the operator chain further passes
+(deeper model, optional focus note) before saving.
+
+**Save back over the page.** When the streamed result is filed (`save to wiki ↓`) under the same
+ref, `POST /api/file-answer` takes the `overwrite` path: it first commits the page's current
+state as a checkpoint (so the pre-refine version is preserved), overwrites the file, then commits
+the refined version with its provenance `[[facts#id]]`. Both commits are made with **git
+plumbing** — a throwaway index seeded from HEAD, `write-tree` → `commit-tree` → `update-ref` —
+so the real index and working tree are never touched and a commit lands even mid-merge (a normal
+`git commit -- <path>` is refused during a merge). These per-file commits are the trail a future
+change-history view reads (the author's instruction). Filing under a *new* ref instead creates a fresh
+page as before (no overwrite, no checkpoint).
+
+## Link previews
+
+Previews are for links in prose. Where links are the data — a [[moldable-ui]] and its
+designer, the `/graph` explorer's results — a card over every row gets in the way, and a
+click there shows the thing anyway, so no card is shown; any container can opt out with
+`data-no-preview` (the author's instruction).
+
+Hovering a link to a **wiki page** pops up an index card for it, wherever else the link sits: the
+article, margin notes, *cited by*, the per-page graph panel, search results, or the catalog
+(the author's instruction). Federated (`wp:` &c.), `source:`, `raw:`, special, and missing targets
+don't preview, and neither does a link to the page you're on. The card shows catalog metadata (the
+[[graph-store]] entity type when the graph is already loaded, the index category, and the touched
+date), the title, the [[index]] one-line summary, and the page's opening paragraphs. The excerpt
+stops at `## Sources` and skips headings, annotation markers, and footnote refs. Page text goes
+through the same `fetchText` cache as navigation, so a previewed page opens instantly.
+`libs/wiki/resources/viewer/preview.js` + `preview.css`.
+
+**Footnote cards** work the same way for footnotes in any rendered markdown (extracted `.md`
+sources such as the chapters of De Anima, raw markdown, wiki pages).
+Hovering a footnote reference (marked-footnote's `[data-footnote-ref]` link) shows the note's
+text in the same card, cloned from the page's footnotes section without its "↩" back-link, under a
+"note N" label. Nothing is fetched, so the card appears after about 180 ms rather than 380, and it
+shares the page cards' dismissal rules below. Clicking the reference still jumps to the note
+the author's instruction.
+
+**Dismissal is designed so a card can't be stranded**, because a hover card that outlives its link
+is the classic failure:
+
+- There is one card element, ever.
+- Every async step is checked against a generation token, so a slow fetch for a link the pointer
+  has already left never pops a card later.
+- Show (≈380 ms of hover intent) and hide (≈220 ms grace, to travel from link to card) run on
+  timers. Entering the card cancels the hide, so its links can be clicked and its text read.
+- A **watchdog** re-checks, from the last known pointer position (`elementFromPoint`), whether the
+  pointer is still over the link or the card. It runs on every pointer move and scroll, and on a
+  400 ms poll while a card is visible. That covers the cases where no `mouseleave` ever fires: the
+  page scrolls under a still pointer, or the content is re-rendered.
+- A card whose link has left the DOM hides at once.
+- The card also hides on view change (`setArticle`, popstate), Escape, any pointer-down outside it,
+  window blur or resize, the pointer leaving the window, and the tab being hidden.
+- Mouse only: touch and pen taps just navigate.
+
+These paths were exercised at the time by a one-off headless-Chrome DevTools-protocol check
+covering 18 scenarios; it is not a script in the repository.
+
+Building this exposed a long-standing bug. `NS.exists` for wiki/ann refs checked only the
+fetched-text cache, so once boot stopped prefetching every page, almost every wiki link rendered in
+the "missing" style. Existence now comes from the boot catalog (`catalog.json`), falling back to
+the text cache.
+
+## Signing in
+
+Under the server ([[clojure-backend]]) what a visitor may do is decided by a
+capability token, not by who they are: with none, a visitor can read and nothing else.
+Opening the viewer at `/#cap=<token>` signs the browser in: `adoptCapability()` in
+`app.js` posts the token to `/api/session`, which sets an `HttpOnly` cookie, and removes
+the fragment from the address bar and history, before anything else loads. A fragment is
+never sent to a server, so the token does not reach a log (the author's instruction).
+
+## Sharing
+
+**Sharing from a page** (`libs/wiki/resources/viewer/share.js`). A session allowed the `share` operation (the
+viewer asks `GET /api/session` at boot) sees a **⤴ share** button on wiki, source, raw and
+federated pages (the author's instruction). The dialog offers:
+
+- **this page only** — a link to the page as a plain document, with links to other pages
+  turned into text (markdown and plain-text pages);
+- **in the viewer** — a link to this viewer limited to the page and the pages within 0–3
+  links of it. The dialog draws what the link would cover: a graph (d3-force, laid out
+  left to right by distance from the page; hidden above 250 pages) and, beneath it, the
+  same pages as a checklist grouped by distance. Clicking a page in either leaves it out
+  (dashed, struck through); pages that were reachable only through it drop out too
+  (faded), and the count updates. Changing the depth keeps what was left out.
+
+"create link" posts the pages still in to `/api/share` and shows the link, with its
+expiry (a day, a week — the default — 30 days, or never). The link's address is the share
+tunnel's public address when the server knows one, else this server's. See
+[[clojure-backend]] for the links themselves.
+
+**Shared views** (`libs/wiki/resources/viewer/share-boot.js`). A sub-wiki link opens this same viewer under
+the share's own path, `/s/<name>/<page>` (the author's instruction). The viewer is written against
+the site root, so the server serves the shell with its own addresses moved under the
+prefix, `window.WIKI_BASE` set to it, and `share-boot.js` loaded first, which makes
+root-relative addresses mean "relative to the share": it wraps `fetch` and
+`history.pushState`/`replaceState`, and rewrites `href`/`src` attributes as elements
+appear (so a link opened in a new tab stays in the share). Code that reads an address
+back — the router, the hover previews, search results — strips the prefix with
+`wikiPath()` (`namespaces.js`), and the two scripts the viewer adds by hand prefix their
+own `src`. Outside a share `WIKI_BASE` is empty and none of this runs. The server hands a
+share a catalog, backlinks map, search index, `index.md` and graph snapshot cut down to
+its pages, an empty model list, and refuses the rest, so the home page, search (lexical
+only — the embeddings are withheld), backlinks and graph panels simply show less, and
+editing, annotating, Ask and the share button are absent or refused.
+
+**Ask is offered only to a session that may ask** (the author's instruction). The model picker, the "↵ to ask" hint and the **⟳ refine** button carry no meaning for a visitor whose session lacks the `ask` operation (`GET /api/session`), so the viewer hides them and Enter in the search box does nothing more than search (`updateAskAccess`, `sessionMay` in `libs/wiki/resources/viewer/share.js`). A share's session is `read` alone, so a shared view has no Ask at all; the same holds for a read-only visitor to the main listener. Nor does a shared view start a model in the background: a shared page is served with its summary if one exists, and never generates one (see *Link previews* below). Share links can also be mirrored to a Cloudflare Worker, which pulls each share through its `/s/<name>/api/sitemap` and keeps serving it while the laptop sleeps: see [[share-edge-mirror]].
+
+## Graph store
+
+Three views over the [[graph-store]] (all in `libs/wiki/resources/viewer/graph.js` + `graph.css`). The store is
+queried **on the server**: `GET /api/graph?fn=NAME&args=[JSON…]` runs one of
+`wiki.web/graph-call`'s functions (meta, q, execute, pull, describe, relations,
+queryInputs, checks) over `graph/db.json`, so the viewer downloads neither the snapshot nor
+a compiled store the author's instruction. Query results are **drawn on the server** too
+(`fn=render`, `wiki.views`): a table, timeline, tree or force graph as HTML/SVG that reads
+without JavaScript — the force layout is a deterministic port of the d3-force simulation,
+laid out once on the server. On a direct hit a page's `datalog` blocks arrive
+**prerendered in the article** (marked `data-ssr`); the viewer adopts them on first load
+instead of querying again, and on in-app navigation fetches the same HTML. `graph.js` only
+**hydrates**: a table re-sorts by asking for itself again, sorted; a graph gets d3-force
+drag / pan / zoom starting from the server's positions; its nodes are links for readers
+without JavaScript the author's instruction. The entity overview, health list and page panel are still
+built in the browser, from entities described in one batched `describe` call. The views: the **`/graph` explorer**; the per-page **in the
+graph** panel under *cited by* (type, roles, dates, typed relations both ways, pipeline stats,
+log history, a 1-hop ego graph); and **live `datalog` blocks** — a fenced code block tagged
+`datalog` (or `datalog graph`) renders as a live table (or graph), with `:in $ ?page` bound to
+the current page. A fence may also be named by its view alone — `table`, `graph`, `tree` or
+`timeline` — when it holds a query, i.e. its text starts `[:find` (the author's instruction); a block
+with one of those names that is not a query stays an ordinary code block. Views: table, force graph, **timeline** (years as lanes), and **tree**
+(child/parent outline); `/graph` also has a **health** panel (`?health=1`) running the
+graph checks, and search results get **entity-type facet chips**. [[graph-views]] is a page
+of live blocks. Explorer queries may call `wiki/search` (BM25 over what the session may
+read). Calls need read over every namespace; inside a share they run over the snapshot cut
+down to the shared pages. See [[graph-store]] for the data model and query notes.
+
+## Moldable UIs
+
+`/ui` lists the [[moldable-ui]] documents in `ui/` and the components they may use;
+`/ui/<name>` shows one (`libs/wiki/resources/viewer/ui.js` + `ui.css`, linked from the top links). The server
+draws the whole UI (`GET /api/ui/<name>`); the viewer places the HTML and hydrates its
+tables and graphs with the same code as a page's `datalog` blocks, since each view is
+drawn as the same figure (the author's instruction). `libs/wiki/resources/viewer/ui.js` also holds the interaction
+(one listener, translators, state in the address) and the designer at
+`/ui/<name>?design=1`. Unlike the rest of the viewer it is **compiled**: ClojureScript
+from `libs/wiki/src/wiki/ui/`, built by `scripts/build-ui.sh` and committed; never edit it by
+hand. It calls the hand-written viewer's functions by name. See [[moldable-ui]].
+
+## Search
+
+The sidebar search has a **hybrid / semantic / catalog** toggle, defaulting to *hybrid*. All
+three cover the same corpus — `wiki/`, `sources/`, the federated wiki caches (`wikipedia/`,
+`rldev/`, `osdev/`, `lm/`), `annotations/`, and markdown &
+text under `raw/` (the Albert commentary, project notes, etc.), which `sources/` would
+otherwise exclude since it holds only PDF/HTML/org extractions (the author's instruction).
+
+All three run **on the server** (`GET /api/search?q=&mode=hybrid|semantic|lexical&n=`,
+`wiki.web/search`), bounded by what the session may read; the viewer only renders the hits
+the author's instruction. It used to download the 30 MB index and 48 MB of vectors and rank in the
+browser.
+
+*Catalog* mode is BM25 over `search-index.json` (`bin/wiki search`'s ranking)
+with **subword matching**: exact terms weigh 1.0, prefix matches 0.6, substring matches 0.35.
+Results show scores, paths, and snippets highlighted from the hit's text.
+
+Before tokenizing, both index and query text pass through a **Unicode fold**
+(`wiki.fold`) so a term hits whichever
+way it is spelled: Latin ligatures and German umlauts expand to two-letter ASCII *before*
+diacritics are stripped (`æ`/`ä` → `ae`, `œ`/`ö` → `oe`, `ü` → `ue`, `ß` → `ss`), then NFKD
+strips remaining combining marks (`é` → `e`, `poëta` → `poeta`) and compatibility ligatures
+(`ﬁ` → `fi`). Index time and query time apply the *same* fold — the load-bearing invariant, since
+a folded posting is reachable only by a folded query (the author's instruction). The
+[[semantic-embeddings|embeddings layer]] folds the same way — the embedder tokenizes `hæc` and
+`haec` to *disjoint* tokens, so the variants must be unified before embedding too.
+
+*Semantic* mode ranks by [[semantic-embeddings|dense embedding]] similarity: the server
+embeds the query and ranks chunks by dot product (both sides are L2-normalized), keeping
+the best chunk per document. It needs the session's `embed` authority. Results show the
+cosine score, the matched section heading, and the chunk preview.
+
+*Hybrid* mode (the default) fuses the two by **Reciprocal Rank Fusion**: it takes the BM25
+document ranking and the semantic document ranking (each doc's best chunk) and sums
+`1/(60 + rank)` across both, so the incompatible BM25 and cosine scales never have to be
+reconciled. (The Cave project's own clim-docs-browser independently arrived at the same
+three-tier BM25 + semantic, k=60 RRF design for its offline Markdown corpus.) Each result shows its fused score, its provenance (`bm25 #r · vec #r`), and a
+snippet. If the semantic side can't run (no `embed` authority — a share never has it — or
+the embedder or vectors are unavailable), hybrid mode falls back to catalog search and
+says so above the results ("lexical only — …").
+
+## Ask (the Query operation)
+
+Where *search* finds pages, **Ask** answers questions. Pressing **↵** in the search box (live
+typing still filters the catalog) runs the wiki's read-only **Query** operation in the main
+panel: the viewer `POST`s the question to `/api/ask`, which streams Server-Sent Events from the
+shared engine in `wiki.ask` — the same engine behind the `bin/wiki ask` CLI. Hybrid
+retrieval seeds a ranked candidate list (not full page bodies, which would over-feed the model);
+the model then works through the wiki pages, reading what it needs with `read_page` /
+`search_wiki` and following `[[ref]]` links, and synthesizes a cited answer (see
+[[semantic-embeddings]]). `read_page` returns a **word-boundary character slice** (≈10k
+chars by default — enough for ~80% of wiki pages whole) ending in a note that gives the
+char range and total; a longer page is paged by calling again with the `offset` the note
+reports. Because each read is bounded, every tool result is replayed across turns intact
+(no eliding to a stub), so the model keeps the exact text it read (the author's instruction). The view renders each event as it arrives: the **seed** candidates as
+links, the model's **reasoning** in a collapsible panel that streams live (and collapses when
+the answer begins), a **tool trace** — each line **timestamped** — showing every page read
+(`read … [[ref]]`, with the byte count), search, or `ask·gemma` delegation, the **answer**
+rendered as Markdown (its `[[ref]]` citations are clickable wikilinks that navigate the SPA), and
+a **metrics** line (tokens in/out, cost when the backend reports it, call count, and wall-clock).
+Navigating away aborts the in-flight stream.
+
+**Model swapping and handoff.** A model picker in the sidebar (`ask with …`) chooses which
+backend answers, from a registry in **`models.json`** (`GET /api/models`): the local llama.cpp
+servers (Gemma 4 for fast drafts; MiniMax, CPU-bound, for high-value review) and OpenRouter
+models (Claude Opus, GPT-5.5, Gemini, GLM 5.2, Mercury 2, MiniMax M3, and DeepSeek), and
+**Anthropic's models through Anthropic's own API** (Claude Opus 5.5, Sonnet 5.5, Haiku 5.5,
+Fable 5.2; key `ANTHROPIC_API_KEY`; see [[clojure-backend]]). Keys come
+from each entry's `key_env` (e.g. `OPENROUTER_API_KEY`,
+sourced from `.env` by `serve.sh`); the picker greys out backends whose key is unset. `api_base`
+omits `/v1` (the engine appends it), and per-model context tuning + an optional OpenRouter
+`extra_body` (e.g. a Fusion preset plugin — supported, though no model currently sets one) live
+in the registry. The workflow is **draft → refine**: take a quick
+Gemma draft, then **refine with** a deeper model — that hands the draft off in *review mode*
+(`draft` + a reviewer brief), where the deeper model is told to **verify each claim by reading
+the cited pages** before improving the answer. In review mode the seed candidates are retrieved
+from the **draft's content**, not the reviewer brief — a generic brief ("tighten this") would
+otherwise seed off "fix/improve" instead of the page's subject. An iteration breadcrumb shows the chain (e.g.
+*Gemma 4 → Claude Opus*). In review mode the model's running commentary (what it checked,
+corrected, cut) streams into a **reviewer notes** panel, while the finished page comes back
+through a **`submit_answer`** tool — so the answer the viewer shows and saves stays clean of
+commentary. A model that trails off into commentary and forgets `submit_answer` is **nagged**
+once (re-prompted with the tool forced) before the engine gives up, so the finished page is not
+lost to the commentary stream. Deeper models also get an **`ask_gemma`** tool that delegates a narrow
+per-page question to the fast local model (the registry's `delegate`), so they spend their budget
+on synthesis and verification. The large prefix — conventions + the `index.md` catalog — is sent
+as a cacheable system prefix (with an explicit cache breakpoint for Anthropic via OpenRouter).
+
+**Filing answers back.** `bin/wiki ask`/the engine is **read-only**, but the answer toolbar's **save to
+wiki ↓** persists the current answer as a new wiki page (`POST /api/file-answer`): it writes
+`wiki/<ref>.md` with the answer and a provenance `[[facts#id]]` citation, then opens it for
+editing (it refuses to overwrite an existing page, except when a refined page is saved back over itself — see *Refining a page*). Tool calls need the chat server started with
+llama.cpp `--jinja`; the default chat endpoint/model are still env-configurable (`ASK_API_BASE` /
+`ASK_MODEL` / `ASK_API_KEY`) for the CLI, while the viewer routes through `models.json`.
+
+**MCP endpoint.** The wiki is exposed to MCP clients (Claude Code/Desktop, &c.) at `POST /mcp` — a
+stateless JSON-RPC **Model Context Protocol** server over the Streamable HTTP transport
+(`initialize` / `tools/list` / `tools/call`; notifications get `202`, a `GET` gets `405`). Four
+read-only tools:
+- **`ask_wiki`**`(question)` — the full Query: retrieval + tool-use, returning a cited answer.
+  Hard-wired to the **free local Gemma 4** backend (`mcp_model` in `libs/wiki/resources/wiki/server.json`) — no model selection
+  is exposed — so the endpoint can be shared without handing out the paid OpenRouter models.
+- **`search`**`(query, n?)` — hybrid (BM25 + embedding RRF) retrieval; ranked `[[ref]]`s + snippets.
+  When the semantic half can't run — the token lacks `embed`, or the embedder or index is
+  unavailable — the hits are BM25 only and the result opens with a `(lexical only — <why>)`
+  line, rather than degrading silently the author's instruction.
+- **`read_page`**`(ref)` — the full stored text of any namespaced ref (`wiki`, `wp:`, `source:`,
+  `raw:`, `ann:`).
+- **`graph_query`**`(query, inputs?, limit?)` — Datalog over the [[graph-store]] snapshot
+  (`graph/db.json`, in-process: `wiki.graph.commands/query-text`); TSV with entity columns as refs.
+
+`search` and `read_page` use the Query engine's own retrieval (`wiki.ask/retrieve`) and the
+namespace resolver (`wiki.namespaces/readable-file`), so an external agent can drive the
+same find-then-read loop the Query uses. The endpoint needs a token allowed the `mcp`
+operation (`bin/wiki cap mint --allow mcp,read,ask,embed`); register with e.g. `claude mcp add
+--transport http llm-wiki http://localhost:8788/mcp --header "Authorization: Bearer <token>"`.
+
+## Performance: lazy loading, just-in-time data, revalidation
+
+First load is kept to a handful of requests:
+
+- **Boot loads only small companions.** Instead of the full `search-index.json` (tens of MB)
+  plus a prefetch of every page's text, boot fetches **`catalog.json`** (titles/structure —
+  the same records as the index's `docs`, minus the token lengths) and **`backlinks.json`**,
+  both Datalog queries over the [[graph-store]] answered by the server
+  (`wiki.graph.derived`) the author's instruction, plus `index.md` for the catalog. The index's `docs` are
+  built from that same catalog query, so a title is the same in the catalog and in a
+  search hit.
+- **The editor and wtf_wikipedia load on demand.** CodeMirror (`editor.js` + ~19
+  `vendor/cm/*` ES modules via the import map) loads the first time a page is edited
+  (`ensureEditor()`); wtf_wikipedia (≈145 KB) loads the first time a federated page is viewed
+  (`ensureWtf()`). A normal read pays for neither. Likewise d3-force and the graph's
+  metadata (`/api/graph?fn=meta`: stats, schema, presets, the ref → entity id map) load only
+  when something graph-shaped is shown — `/graph`, a `datalog` block, or the per-page *in
+  the graph* panel (which waits until it is scrolled near). The metadata is revalidated with
+  a `HEAD` (its `Last-Modified` is the snapshot's), so a graph rebuild shows up without a
+  reload.
+- **Search downloads nothing.** Search and graph queries are answered by the server, so
+  the tab holds only `catalog.json`, `backlinks.json` and the pages it shows.
+- **Server caching.** `bin/wiki serve` serves `search-index.json`, `catalog.json` and `backlinks.json`
+  (both stamped with the graph snapshot's time), `graph/db.json`,
+  and `embeddings/*.npy` + `manifest.json` with `Cache-Control: no-cache` (cache-but-revalidate)
+  so repeat loads cost a 304 when unchanged; everything else stays `no-store`.
+
+## Link previews (Open Graph) and page summaries
+
+Clean URLs carry per-page **Open Graph** metadata so a shared link unfurls with a real title
+and description. The description is a one-paragraph summary generated **lazily on first
+request** and **committed** as a graph fact: one entity map per page in
+**`graph/summaries/<ref>.json`**, loaded into the [[graph-store]] by its pipeline (each write
+triggers a graph rebuild) the author's instruction:
+
+- The first time a wiki page is served — as its markdown (SPA navigation) or as a clean-URL hit
+  (a crawler/`curl`) — `wiki.summaries` generates a faithful plain-prose summary via
+  the local **Gemma** backend (`gemma4`), embeds it (length-safe), and **scores** it by cosine
+  similarity to the page's own document vector (low score ⇒ drift ⇒ flagged for review).
+  Generation runs in a background thread, so no request is blocked (it's slow — a reasoning
+  model); a first, uncached hit serves generic OG and fills in for next time. Wiki pages only.
+  **A share never seeds a summary** — a page read through `/s/<name>/…` uses the summary it has
+  and starts no generation, so visitors to a share link cannot drive the model
+  (the author's instruction).
+- Summaries are marked **unreviewed**; **`bin/wiki summaries`** lists them worst-score
+  first and lets the operator `approve` / `edit` (an edit pins the row so Gemma never clobbers
+  it) / `regen`; git is the backup. A page edit (content-hash change) re-seeds an un-edited
+  row; until then the graph marks it `:summary/stale`.
+- `bin/wiki serve` injects the tags into the shell's `<!-- og:start -->…<!-- og:end -->` block and,
+  for wiki pages, the SSR-lite article (above).
+
+## Responsive layout
+
+On wide screens the layout is three columns (sidebar · article · heading rail). Below 1200px the
+ToC rail drops and margin notes fold into the flow; below 880px the sidebar collapses to a compact
+top bar — wordmark, search, and toplinks stay visible while the long catalog hides behind a
+**browse catalog** toggle (so a few hundred entries don't bury the article), `#main` falls back to
+single-column block flow, and form fields render at 16px to stop iOS Safari zooming on focus.
+
+## Assets
+
+Everything is vendored; the viewer makes no CDN or third-party requests. Type: the program's
+viewer names typefaces a reader's machine has (a serif for body and display, a sans, a
+monospace: the four variables `--display`, `--body`, `--sans`, `--mono` of `style.css`), and a
+knowledge base's theme may name and ship its own ([[plugins]]). JS dependencies
+(`marked`, `wtf_wikipedia`) are pnpm-managed and copied into `libs/wiki/resources/viewer/vendor/` by
+`scripts/vendor-viewer.sh`; **CodeMirror 6** (the in-page editor) is vendored as native ESM
+into `libs/wiki/resources/viewer/vendor/cm/` by `scripts/vendor-esm.mjs`; **d3-force** with its UMD deps
+(`vendor/d3/`) is copied by `vendor-viewer.sh` for the [[graph-store]] views; the store
+itself runs on the server (the author's instruction, the author's instruction). The design is a card-catalog /
+academic-journal aesthetic: warm
+paper, ink, oxblood accents, drawer-style sidebar.
+
+## Sources
+
+- [[facts#1e772544]] (this documentation came with the tool)

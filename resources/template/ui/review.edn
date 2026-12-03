@@ -1,0 +1,32 @@
+{:ui/title "Review queue"
+ :ui/doc
+ "Questions the sources do not settle. Click one to read it and answer; an answer is recorded as a fact."
+ :ui/exemplifies [:inspector :reply :review-card :review-brief]
+ :ui/state {:item nil}
+ :ui/sources
+ {:open
+  {:query
+   [:find
+    ?r
+    ?kind
+    ?raised
+    :where
+    [?r :entity/isa "open-review"]
+    [?r :review/kind ?kind]
+    [?r :review/raised ?raised]]}
+  :answered
+  {:query [:find ?r ?fact :where [?r :entity/isa "answered-review"] [?r :review/answer ?fact]]}
+  :resolved
+  {:query [:find ?r ?day :where [?r :review/status "resolved"] [?r :review/resolved ?day]]}}
+ :ui/commands
+ {:show {:doc "Read this question", :args [[:item :entity]], :do [[:set :item :item]]}}
+ :ui/translators [{:from :review, :gesture :select, :command [:show :object]}]
+ :ui/layout
+ [:stack
+  [:row
+   {:ratio [2 3]}
+   [:stack [:table {:source :open, :title "Waiting for you"}]]
+   [:inspector {:slot :item, :empty "Click a question to read and answer it."}]]
+  [:row
+   [:table {:source :answered, :title "Answered — waiting for the LLM to act"}]
+   [:table {:source :resolved, :title "Resolved"}]]]}

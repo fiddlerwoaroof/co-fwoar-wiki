@@ -1,0 +1,18 @@
+;; Anything with links: what it links to, cites, and what links back. It says
+;; when it applies with a query, since having links is not a matter of type (a
+;; wine, a purchase or a fact has none, and should not get an empty tab).
+{:doc      "a page's links: what it links to, what it cites, and what links back"
+ :presents :entity
+ :when     [:find ?x . :in $ ?e :where (or [?e :node/links-to ?x] [?x :node/links-to ?e] [?e :node/cites ?x])]
+ :title    "Links"
+ :order    80
+ :props    {:object {:type :object :required true :doc "the page"}}
+ :example  {:object "example-author"}
+ :sources  {:to    {:query [:find ?x :in $ ?e :where [?e :node/links-to ?x]] :inputs [[:prop :object]]}
+            :cites {:query [:find ?x :in $ ?e :where [?e :node/cites ?x]] :inputs [[:prop :object]]}
+            :from  {:query [:find ?x :in $ ?e :where [?x :node/links-to ?e] [?x :node/ns "wiki"]]
+                    :inputs [[:prop :object]]}}
+ :layout   [:row
+            [:list {:source :to :title "Links to"}]
+            [:list {:source :from :title "Linked from"}]
+            [:list {:source :cites :title "Cites"}]]}

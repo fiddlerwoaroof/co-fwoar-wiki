@@ -1,0 +1,14 @@
+;; A question put to the wiki, as the viewer shows its answer: the frame, which the script
+;; fills as the answer streams. Shown alone the document has its own box for the question;
+;; in the viewer's shell the question comes from the search box (Enter).
+{:ui/title "Ask"
+ :ui/doc   "The viewer's Ask view: a question put to the wiki, and its answer streamed — seeds, thinking, pages read, the answer, its cost, and what can be done with it."
+ :ui/exemplifies [:ask :ask-stream]
+ :ui/state  {:q ""}
+
+ :ui/layout [:stack
+             [:input {:slot :q :label "ask" :placeholder "a question for the wiki…"}]
+             [:region {:name "page-behaviours"}
+              [:ask-stream {:query :q}]]
+             [:region {:name "article"}
+              [:ask {:query :q}]]]}

@@ -1,0 +1,47 @@
+;; A page of a federated wiki (Wikipedia and the others), as the viewer shows it. Its
+;; wikitext is drawn in the browser, by the viewer's script: the server sends the page's
+;; head, the text to draw, the notes anchored to it and what cites it; the script draws the
+;; text, marks the notes in it and makes the heading index.
+{:ui/title "Federated page"
+ :ui/doc   "A federated wiki's page as the viewer shows it: its head, its wikitext (drawn in the browser), the notes anchored to it and what cites it."
+ :ui/exemplifies [:wikitext]
+ :ui/state  {:page "wp:Thomas_Aquinas"}
+
+ :ui/sources
+ {:cited-by {:query  [:find ?a
+                      :in $ ?b
+                      :where
+                      [?a :node/ns "wiki"]
+                      (or [?a :node/links-to ?b] [?a :node/cites ?b])
+                      [(not= ?a ?b)]]
+             :inputs [[:state :page]]}
+  :anchors  {:query  [:find ?a ?quote ?occurrence ?kind
+                      :in $ ?p
+                      :where
+                      [?p :node/ref ?ref]
+                      [?x :anchor/page ?ref]
+                      [?x :anchor/of ?a]
+                      [?x :anchor/quote ?quote]
+                      [(get-else $ ?x :anchor/occurrence 1) ?occurrence]
+                      [?a :ann/kind ?kind]]
+             :inputs [[:state :page]]}
+  :sections {:from :body :relation :sections}
+  :notes    {:from :body :relation :notes}
+  :reading  {:from :scroll :relation :reading}}
+
+ :ui/layout [:stack
+             [:region {:name "page-behaviours"}
+              [:link-cards]
+              [:scroll-observer {:as :scroll :source :sections}]
+              [:note-placement]
+              [:annotate-selection {:object [:state :page]}]]
+             [:region {:name "article"}
+              [:wikitext {:as :body :object [:state :page] :anchors :anchors}]]
+             [:region {:name "toc"}
+              [:contents {:source :sections :follows :reading}]]
+             [:region {:name "ann-index"}
+              [:note-index {:source :notes}]]
+             [:region {:name "margin-notes"}
+              [:margin-notes {:source :notes}]]
+             [:region {:name "backlinks"}
+              [:backlinks {:source :cited-by}]]]}

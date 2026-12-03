@@ -1,0 +1,11 @@
+;; What filing an answer needs to be told: the page's name. It :accepts the command
+;; ask-file, which always asks in a sheet: the name it arrives with is a proposal.
+{:doc     "what filing an answer as a wiki page needs to be told: the page's name"
+ :accepts :ask-file
+ :title   "Save to the wiki"
+ :props   {:page {:type :value :doc "the name proposed"}}
+ :args    {:page :name}
+ :sources {:name {:from :page-name :relation :value}}
+ :layout  [:stack
+           [:text "The page's name, lowercase with hyphens. Keeping a refined page's own name saves over it."]
+           [:field {:as :page-name :label "page name" :value [:prop :page]}]]}

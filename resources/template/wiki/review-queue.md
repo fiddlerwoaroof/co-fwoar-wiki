@@ -1,0 +1,93 @@
+# Review queue
+
+Questions the LLM could not settle from the sources, put to the operator, who answers in
+words that become facts (the author's instruction).
+
+Linting or ingesting, the LLM meets things it must not decide by itself: a claim no source
+in the knowledge base supports, two sources that disagree, a transcription that looks
+wrong, a gap only the operator can fill. Guessing would put an unsourced claim on a page;
+a line in the log is never read again. So it files an **item**, and the items are a queue
+the operator works through at `/ui/review`.
+
+## An item is a graph entity
+
+Each item is one committed file, `graph/review/<id>.json`: a single entity map in the
+graph's vocabulary, like a page summary ([[graph-store]]). The id is a hash of the
+question, so the same question filed twice is one item.
+
+| Attribute | Holds |
+|---|---|
+| `:node/ref` | `review:<id>` — an item has no page; its namespace is its type, `review` (a `record`) |
+| `:review/question` | the question, one line |
+| `:review/detail` | what was found, and where |
+| `:review/kind` | `unsourced`, `contradiction`, `transcription`, `gap` or `question` |
+| `:review/about` | the pages (or other things) concerned |
+| `:review/status` | `open` → `answered` → `resolved` |
+| `:review/raised`, `:review/resolved` | the days |
+| `:review/answer` | the fact(s) the operator stated in reply |
+| `:review/resolution` | what was done about it |
+
+The pipeline loads them (its "review queue" transaction), so the queue is a query:
+`[?r :entity/isa "open-review"]` finds what waits for the operator and
+`"answered-review"` what waits for the LLM — two computed types declared in
+`graph/types.json`. An item is never deleted: with its answer it is the record of why a
+page says what it says.
+
+## Answering is stating a fact
+
+The operator's answer is a fact like any other the operator states. Recording it appends
+a line to `facts.md` — `In reply to review:<id> (<the question>): <the answer>` — so it has
+an id and can be cited, links that fact from the item, and marks the item `answered`. The
+LLM then does what the answer says (corrects the page, citing `[[facts#<id>]]`) and marks
+the item `resolved`, saying what was done.
+
+```
+bin/wiki review                      # open and answered items
+bin/wiki review add "question" --about REF [--about REF]... --kind K --detail "what was found"
+bin/wiki review reply ID "answer"    # the operator's answer, from the command line
+bin/wiki review resolve ID "what was done"
+bin/wiki review list --all | --open | --answered | --resolved
+bin/wiki review show ID
+```
+
+## The page
+
+`/ui/review` is a [[moldable-ui]] document, `ui/review.edn`: three tables (waiting for
+you; answered, waiting for the LLM; resolved) and an inspector beside them. A click on a
+question opens it there through two views of the type `review`:
+
+- `review-brief` — the question, its kind and status, what it is about. Useful by itself
+  (a tab of the inspector anywhere an item appears).
+- `review-card` — the brief view, then what was found, the answers so far, and a box to
+  answer in.
+
+The card is built from the brief view, as the wine card is built from the wine summary:
+larger views are composed of smaller ones that are useful standing alone
+(the author's instruction).
+
+The box is the `:reply` gadget. Its button names the global `reply` command, and the
+command loop adds what was typed as the last argument; the command's one effect,
+`[:reply object text]`, posts to `POST /api/reply`, which needs the `annotate` operation
+(a reply is the operator's note on something shown). The server records the fact, waits
+for the graph to be rebuilt, and the page is redrawn: the question has moved to
+"answered" and shows the fact. A reply to anything that is not a review item is recorded
+too, as a fact that names it (`About [[ref]]: …`).
+
+## Where it fits
+
+- **Lint and ingest** file an item instead of leaving an unresolved finding in the log.
+  The first fifteen came from the lint of 2026-11-27.
+- **At the start of a session** the LLM runs `bin/wiki review list --answered` and acts
+  on what the operator has answered.
+- The code is `wiki.review` (`libs/wiki/src/wiki/review.clj`); the endpoint and its operation are in
+  `wiki.server`; the gadget and effect in `wiki.ui` and `wiki.ui.client`.
+
+## See also
+
+- [[graph-store]] — the graph the items live in; `graph/summaries/` is the same pattern
+- [[moldable-ui]] — documents, views found by type, gadgets and commands
+- [[command-reference]] — every command
+
+## Sources
+
+- [[facts#1e772544]] (this documentation came with the tool)

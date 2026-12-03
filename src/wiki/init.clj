@@ -245,6 +245,53 @@
     (spit (io/file dir "manifest.json") (json/write-str (vec (keys files)) :escape-slash false))
     (count files)))
 
+;; ----------------------------------------------------- what runs the program
+;;
+;; A knowledge base made by the program is given what it takes to run the program in
+;; it: a deps.edn naming the program as it is being run (the commit of its repository,
+;; where the clojure CLI fetched it from there; else the directory it is run from) and
+;; a bin/wiki that is `clojure -M:run` there. Neither is written over one that is there.
+
+(def ^:private repository "https://github.com/fiddlerwoaroof/co-fwoar-wiki")
+
+(defn- coordinate
+  "How the program being run is named as a dependency, or nil where that cannot be
+  told (it is run from a jar)."
+  []
+  (when-let [url (io/resource "wiki/main.clj")]
+    (when (= "file" (.getProtocol url))
+      (let [path (.getPath (io/file (.toURI url)))]
+        (if-let [[_ sha] (re-find #"/\.gitlibs/libs/co\.fwoar/wiki/([0-9a-f]{40})/" path)]
+          (str "{:git/url " (pr-str repository) "\n                       :git/sha " (pr-str sha) "}")
+          (when-let [[_ root] (re-matches #"(.*)/src/wiki/main\.clj" path)]
+            (str "{:local/root " (pr-str root) "}")))))))
+
+(defn- runner-files
+  "deps.edn and bin/wiki for a new knowledge base -> {path text}; none where the
+  program cannot say how it is named."
+  []
+  (if-let [coord (coordinate)]
+    {"deps.edn"
+     (str ";; This knowledge base, and the program it is kept with (co.fwoar/wiki).\n"
+          ";;\n"
+          ";;   bin/wiki <command>      run the program here: bin/wiki alone lists the commands\n"
+          ";;   bin/wiki serve          the viewer, at http://127.0.0.1:8788/\n"
+          ";;   bin/wiki cap mint       a capability token, to sign in with\n"
+          ";;\n"
+          ";; What this knowledge base's plugins (plugins/*.clj) need is added to :deps.\n"
+          "{:paths []\n"
+          " :deps {co.fwoar/wiki " coord "}\n"
+          " :aliases {:run {:main-opts [\"-m\" \"wiki.main\"]}}}\n")
+     "bin/wiki"
+     (str "#!/usr/bin/env bash\n"
+          "# Run the wiki program on this knowledge base: bin/wiki <command> [args].\n"
+          "# It is `clojure -M:run` here, where deps.edn names the program; a relative file\n"
+          "# argument is relative to the knowledge base.\n"
+          "set -euo pipefail\n"
+          "cd \"$(dirname \"${BASH_SOURCE[0]}\")/..\"\n"
+          "exec clojure -M:run \"$@\"\n")}
+    {}))
+
 ;; ----------------------------------------------------------------- init
 
 (defn initialized?
@@ -261,10 +308,13 @@
   [^File root files]
   (let [cfg   @config
         fresh (not (initialized? root))
-        extra {".gitattributes" (get cfg "gitattributes")
-               ".gitignore"     (get cfg "gitignore")
-               "log.md"         ""
-               "index.md"       ""}
+        extra (merge {".gitattributes" (get cfg "gitattributes")
+                      ".gitignore"     (get cfg "gitignore")
+                      "log.md"         ""
+                      "index.md"       ""}
+                     ;; what runs the program here — for a directory that is being made a
+                     ;; knowledge base, not one that already is (it has its own way)
+                     (when fresh (runner-files)))
         result (reduce (fn [acc [rel text]]
                          (let [f (io/file root rel)]
                            (if (.exists f)
@@ -275,6 +325,9 @@
                        {:wrote [] :kept []}
                        (merge extra files))]
     (doseq [dir (get cfg "directories")] (.mkdirs (io/file root dir)))
+    (let [launcher (io/file root "bin" "wiki")]
+      (when (and (some #{"bin/wiki"} (:wrote result)) (.isFile launcher))
+        (.setExecutable launcher true false)))
     ;; a knowledge base is a git repository: made one, where it is not inside one
     ;; already and git is at hand (nothing is committed: that is the operator's)
     (when fresh

@@ -1,0 +1,28 @@
+;; A work: who wrote it, what it belongs to, its parts, and what it answers.
+{:doc      "a work in context: its author, what it is part of, its parts, and what it responds to or is about"
+ :presents :work
+ :title    "Context"
+ :order    10
+ :props    {:object {:type :object :required true :doc "the work"}}
+ :example  {:object "example-work"}
+ :sources  {:authors {:query [:find ?a :in $ ?w :where [?w :work/author ?a]] :inputs [[:prop :object]]}
+            :whole   {:query [:find ?x :in $ ?w :where [?w :rel/part-of ?x]] :inputs [[:prop :object]]}
+            :parts   {:query [:find ?p ?whole :in $ ?w
+                              :where
+                              [?p :rel/part-of ?whole]
+                              (or-join [?p ?w ?whole]
+                                       [(= ?whole ?w)]
+                                       [?whole :rel/part-of ?w])]
+                      :inputs [[:prop :object]]}
+            :about   {:query [:find ?rel ?x :in $ ?w
+                              :where
+                              [?w ?rel ?x]
+                              [(contains? #{:rel/about :rel/responds-to :rel/critiques :rel/defends
+                                            :rel/influenced-by} ?rel)]]
+                      :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row
+             [:list {:source :authors :title "By"}]
+             [:list {:source :whole :title "Part of"}]]
+            [:table {:source :about :title "About, answering, drawing on"}]
+            [:tree {:source :parts :title "Parts"}]]}

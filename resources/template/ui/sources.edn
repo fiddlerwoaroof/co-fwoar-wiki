@@ -1,0 +1,43 @@
+;; What the wiki rests on: the sources, how much each is cited, and what cites one.
+{:ui/title "Sources and citations"
+ :ui/doc   "Which sources the wiki cites most, extractions and their originals, and the pages resting on a chosen source."
+ :ui/exemplifies [:table :list :value :graph]
+
+ :ui/state {:source nil}
+
+ :ui/sources
+ {:cited    {:query [:find ?s (count ?p)
+                     ;; a cited document that is not a wiki page: an extraction, a raw file, any federated wiki
+                     :where [?p :node/cites ?s] [?s :entity/isa "document"] (not [?s :node/ns "wiki"])]}
+  :by-ns    {:query [:find ?ns (count ?s)
+                     :where [?p :node/cites ?s] [?p :node/ns "wiki"] [?s :node/ns ?ns]]}
+  :citing   {:query  [:find ?p ?type
+                      :in $ ?s
+                      :where [?p :node/cites ?s] [(get-else $ ?p :entity/type "—") ?type]]
+             :inputs [[:state :source]]}
+  :origin   {:query  [:find ?raw :in $ ?s :where [?s :source/extracted-from ?raw]]
+             :inputs [[:state :source]]}
+  :web      {:query  [:find ?p ?other
+                      :in $ ?s
+                      :where [?p :node/cites ?s] [?p :node/cites ?other] [(not= ?other ?s)]
+                      [?other :node/ns "source"]]
+             :inputs [[:state :source]]}}
+
+ :ui/types {:raw {:isa :document} :source {:isa :document} :wp {:isa :document}}
+
+ :ui/commands
+ {:show {:doc "Show what cites this source" :args [[:source :document]] :do [[:set :source :source]]}}
+
+ :ui/translators
+ [{:from :document :gesture :select :command [:show :object]}]
+
+ :ui/layout
+ [:stack
+  [:row {:ratio [3 1]}
+   [:table {:source :cited :title "Sources by number of pages citing them"}]
+   [:table {:source :by-ns :title "Citations by kind"}]]
+  [:value {:slot :source :label "Source" :empty "click a source above"}]
+  [:row {:ratio [2 1]}
+   [:table {:source :citing :title "Pages citing it"}]
+   [:list {:source :origin :title "Extracted from"}]]
+  [:graph {:source :web :title "Pages citing it, and the other sources they share" :height 360}]]}

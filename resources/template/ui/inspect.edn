@@ -1,0 +1,33 @@
+;; The inspector: any object through the views that present its type, and where
+;; they lead. Clicking an object in a pane opens it in the next pane to the
+;; right; the path is in the address. (After the GTInspector; see moldable-ui.)
+;;
+;; It can be primed with a query: what is typed in the field (or given in the
+;; address, /ui/inspect?query==[:find …]) is the :found source's query, and a
+;; click on anything it finds opens it. Any kind of thing can be reached that
+;; way — a wine, a purchase, a fact — not only the typed wiki pages of the menu.
+{:ui/title "Inspector"
+ :ui/doc   "Any object through the views that present its type; clicking drills to the right. Type a Datalog query to find what to inspect."
+ :ui/exemplifies [:columns :choose :input :entity-facts :page-links :person-works :person-circle
+                  :work-context :concept-kin :recipe-card]
+
+ :ui/state {:path nil :query nil}
+
+ :ui/sources
+ {:typed {:query [:find ?p ?type :where [?p :entity/type ?type] [?p :node/ns "wiki"]]}
+  :found {:query [:state :query]}}
+
+ :ui/commands
+ {:drill {:doc "Open in the next pane" :args [[:object :entity]] :do [[:drill :path :object]]}}
+
+ :ui/translators
+ [{:from :entity :gesture :select :command [:drill :object]}]
+
+ :ui/layout
+ [:stack
+  [:row {:ratio [1 2]}
+   [:choose {:source :typed :slot :path :label "Start from"}]
+   [:input {:slot :query :label "or find with a query" :rows 2
+            :placeholder "[:find ?w ?until :where [?w :entity/isa \"cellared\"] [?w :wine/drink-until ?until]]"}]]
+  [:table {:source :found :title "Found — click one to inspect it"}]
+  [:columns {:slot :path :empty "Choose something to inspect — or right-click any object in another UI and Inspect."}]]}

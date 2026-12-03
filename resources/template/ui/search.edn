@@ -1,0 +1,19 @@
+;; What a search finds, as the viewer shows it while something is typed in its search box:
+;; the server looks, and draws the cards. In the slots: what to look for, and how.
+{:ui/title "Search"
+ :ui/doc   "The viewer's search results: a card for each hit of a hybrid, semantic or lexical search, with buttons to show one kind of result."
+ :ui/exemplifies [:search-results :input]
+ :ui/state  {:q "" :mode "hybrid"}
+
+ ;; Shown alone (/ui/search) the document has its own box to type in and its own choice of
+ ;; how to look: in the viewer's shell those are the sidebar's, and only the regions are used.
+ :ui/layout [:stack
+             [:row {:ratio [3 1 1 1]}
+              [:input {:slot :q :label "look for" :placeholder "what to look for…"}]
+              [:button {:command [:set-slot :mode "=hybrid"] :label "hybrid"}]
+              [:button {:command [:set-slot :mode "=semantic"] :label "semantic"}]
+              [:button {:command [:set-slot :mode "=lexical"] :label "lexical"}]]
+             [:region {:name "page-behaviours"}
+              [:link-cards]]
+             [:region {:name "article"}
+              [:search-results {:query :q :mode :mode}]]]}

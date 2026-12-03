@@ -1,0 +1,37 @@
+;; The concept hierarchy, and a thing among its kin.
+;;
+;; The hierarchy is not made of one type of thing — concepts, doctrines, topics
+;; and tools all have broader and narrower ones — so the click is declared for
+;; any entity: whatever is clicked on this page is shown on the right. (Opening
+;; its page is still in the right-click menu.)
+{:ui/title "Concepts"
+ :ui/doc   "The broader/narrower hierarchy; click anything to see it among its kin."
+ :ui/exemplifies [:tree :inspector :concept-kin :graph]
+
+ :ui/state {:concept nil}
+
+ :ui/sources
+ {:hierarchy {:query [:find ?narrow ?broad :where [?narrow :rel/broader ?broad]]}
+  :opposed   {:query [:find ?a ?rel ?b
+                      :where [?a ?rel ?b] [(contains? #{:rel/opposes} ?rel)]]}
+  :loose     {:query [:find ?c ?type
+                      :where
+                      [?c :entity/isa "concept"] ; a doctrine is a concept (graph/types.json)
+                      [?c :entity/type ?type]
+                      (not [?c :rel/broader _])
+                      (not [_ :rel/broader ?c])]}}
+
+ :ui/commands
+ {:show {:doc "Show this among its kin" :args [[:concept :entity]] :do [[:set :concept :concept]]}}
+
+ :ui/translators
+ [{:from :entity :gesture :select :command [:show :object]}]
+
+ :ui/layout
+ [:row {:ratio [2 3]}
+  [:stack
+   [:tree {:source :hierarchy :title "Broader and narrower"}]
+   [:list {:source :loose :title "Concepts and doctrines in no hierarchy yet"}]]
+  [:stack
+   [:inspector {:slot :concept :empty "Click anything on this page."}]
+   [:graph {:source :opposed :title "Oppositions" :height 320}]]]}

@@ -1,0 +1,25 @@
+;; A review item in full: the question (review-brief), what was found, what the
+;; operator has answered, and a box to answer in. An answer is recorded as a
+;; fact (the :reply gadget), which the item then cites.
+{:doc      "a review item in full: the question, what was found, the operator's answers, and a box to answer in"
+ :presents :review
+ :title    "Review"
+ :order    1
+ :props    {:object {:type :object :required true :doc "the review item"}}
+ :example  {:object "review:40e2afa3"}
+ :sources  {:detail     {:query [:find ?d :in $ ?r :where [?r :review/detail ?d]] :inputs [[:prop :object]]}
+            :answers    {:query [:find ?f ?when ?text :in $ ?r
+                                 :where [?r :review/answer ?f] [?f :fact/time ?when] [?f :fact/text ?text]]
+                         :inputs [[:prop :object]]}
+            :resolution {:query [:find ?day ?what :in $ ?r
+                                 :where [?r :review/resolved ?day] [?r :review/resolution ?what]]
+                         :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:review-brief {:object [:prop :object]}]
+            [:list {:source :detail :title "What was found"}]
+            [:table {:source :answers :title "Answers so far"}]
+            [:reply {:object [:prop :object]
+                     :label "Your answer — recorded as a fact, which the pages can then cite"
+                     :placeholder "What is the case, and how you know it"
+                     :button "Record answer"}]
+            [:table {:source :resolution :title "Resolved"}]]}

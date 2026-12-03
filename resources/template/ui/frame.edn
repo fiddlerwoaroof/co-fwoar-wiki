@@ -1,0 +1,21 @@
+;; A raw file that is not text — a PDF, a saved web page — as the viewer shows it: in a
+;; frame, under the path back, with the pages that cite it.
+{:ui/title "Framed file"
+ :ui/doc   "A raw PDF or web page as the viewer shows it: the path back, the file in a frame, and what cites it."
+ :ui/exemplifies [:raw-frame]
+ :ui/state  {:page "raw:Attention_Is_All_You_Need.pdf"}
+
+ :ui/sources
+ {:cited-by {:query  [:find ?a
+                      :in $ ?b
+                      :where
+                      [?a :node/ns "wiki"]
+                      (or [?a :node/links-to ?b] [?a :node/cites ?b])
+                      [(not= ?a ?b)]]
+             :inputs [[:state :page]]}}
+
+ :ui/layout [:stack
+             [:region {:name "article"}
+              [:raw-frame {:object [:state :page]}]]
+             [:region {:name "backlinks"}
+              [:backlinks {:source :cited-by}]]]}

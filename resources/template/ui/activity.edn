@@ -1,0 +1,55 @@
+{:ui/title "Activity and upkeep"
+ :ui/doc
+ "The log by operation, recent pages, and the upkeep queues: stale summaries and embeddings, the largest pages."
+ :ui/exemplifies [:table :list :stat :type-count :timeline]
+ :ui/sources
+ {:stale-emb {:query [:find ?p :where [?p :embed/stale true]]}
+  :words {:query [:find (sum ?w) . :with ?p :where [?p :node/ns "wiki"] [?p :node/words ?w]]}
+  :largest {:query [:find ?p ?w :where [?p :node/ns "wiki"] [?p :node/words ?w] [(> ?w 2500)]]}
+  :touched
+  {:query
+   [:find
+    ?p
+    ?date
+    :where
+    [?p :node/ns "wiki"]
+    [?p :node/touched ?date]
+    [(>= ?date "2026-11-20")]]}
+  :ops {:query [:find ?op (count ?l) :where [?l :log/op ?op]]}
+  :pages {:query [:find (count ?p) . :where [?p :node/ns "wiki"] [?p :node/exists true]]}
+  :stale-sum {:query [:find ?p :where [?p :summary/stale true]]}
+  :missing
+  {:query
+   [:find
+    ?p
+    (count ?from)
+    :where
+    [?p :node/exists false]
+    [?p :node/ns "wiki"]
+    [?from :node/links-to ?p]]}
+  :busiest {:query [:find ?p ?n :where [?p :node/ns "wiki"] [?p :node/commits ?n] [(> ?n 12)]]}
+  :facts {:query [:find (count ?f) . :where [?f :fact/text _]]}
+  :log
+  {:query
+   [:find ?l ?date ?op :where [?l :log/date ?date] [?l :log/op ?op] [(>= ?date "2026-11-15")]]}}
+ :ui/layout
+ [:stack
+  [:row
+   [:stat {:source :pages, :label "wiki pages"}]
+   [:stat {:source :words, :label "words in them"}]
+   [:stat {:source :facts, :label "recorded prompts"}]
+   [:type-count {:type "work", :label "works"}]]
+  [:row
+   {:ratio [1 3], :align "top"}
+   [:table {:source :ops, :title "Log entries by operation"}]
+   [:table {:source :log, :title "The log since 15 November"}]]
+  [:row
+   [:list {:source :touched, :title "Pages touched since 20 November"}]
+   [:table {:source :largest, :title "Largest pages (words)"}]
+   [:table {:source :busiest, :title "Most revised (commits)"}]]
+  [:section
+   {:title "Upkeep"}
+   [:row
+    [:list {:source :stale-sum, :title "Summaries behind their page"}]
+    [:list {:source :stale-emb, :title "Embeddings behind their document"}]]
+   [:table {:source :missing, :title "Linked but not written"}]]]}

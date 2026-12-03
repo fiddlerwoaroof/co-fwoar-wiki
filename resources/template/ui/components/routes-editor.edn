@@ -1,0 +1,13 @@
+;; The viewer's routes, as a table to edit. It :edits the kind of value "routes" — what the
+;; :router component's :routes property holds — so wherever that property is edited (the
+;; designer's Component pane) it is edited here: a row for each route, in the order they are
+;; tried. The edited value is the table's own data.
+{:doc    "the viewer's routes as a table to edit: a row for each — the address's pattern ({name} to the next slash, {name*} the rest), the command it runs, and the arguments it fixes — tried from the top"
+ :edits  "routes"
+ :title  "Routes"
+ :props  {:value {:type :string :doc "the routes as written: [[pattern command extra] ...]"}}
+ :value  :edited
+ :sources {:edited {:from :table :relation :value}}
+ :layout [:grid {:as :table
+                 :rows [:prop :value]
+                 :columns ["pattern" "command" ["fixed arguments" :edn]]}]}

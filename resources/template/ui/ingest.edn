@@ -1,0 +1,11 @@
+;; The ingest page: a drop target. Files dropped here are uploaded under a name,
+;; filed in raw/ (never over anything there), committed, and queued for the LLM
+;; to ingest (wiki.ingest; `wiki ingest-queue`). Uploading needs a token with the
+;; `ingest` operation.
+{:ui/title "Ingest"
+ :ui/doc   "Drop source files here. They are filed in raw/ under the name you give, committed, and queued for the LLM to ingest."
+ :ui/exemplifies [:upload]
+
+ :ui/layout
+ [:stack
+  [:upload {}]]}

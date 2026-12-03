@@ -1,0 +1,79 @@
+[
+  {
+    "name": "wp",
+    "prefix": "wp:",
+    "directory": "wikipedia",
+    "suffix": ".wikitext",
+    "annotatable": true,
+    "standoff": true,
+    "federated": true,
+    "api": "https://en.wikipedia.org/w/api.php",
+    "page_url": "https://en.wikipedia.org/wiki/{title}"
+  },
+  {
+    "name": "rldev",
+    "prefix": "rldev:",
+    "directory": "rldev",
+    "suffix": ".wikitext",
+    "annotatable": true,
+    "standoff": true,
+    "federated": true,
+    "api": "https://roguebasin.com/api.php",
+    "page_url": "https://roguebasin.com/index.php/{title}"
+  },
+  {
+    "name": "osdev",
+    "prefix": "osdev:",
+    "directory": "osdev",
+    "suffix": ".wikitext",
+    "annotatable": true,
+    "standoff": true,
+    "federated": true,
+    "api": "https://wiki.osdev.org/api.php",
+    "page_url": "https://wiki.osdev.org/{title}"
+  },
+  {
+    "name": "lm",
+    "prefix": "lm:",
+    "directory": "lm",
+    "suffix": ".wikitext",
+    "annotatable": true,
+    "standoff": true,
+    "federated": true,
+    "api": "https://www.logicmuseum.com/w/api.php",
+    "page_url": "https://www.logicmuseum.com/wiki/{title}",
+    "expand": true
+  },
+  {
+    "name": "source",
+    "prefix": "source:",
+    "directory": "sources",
+    "suffix": "",
+    "annotatable": true,
+    "standoff": true
+  },
+  {
+    "name": "raw",
+    "prefix": "raw:",
+    "directory": "raw",
+    "suffix": "",
+    "annotatable": true,
+    "standoff": true
+  },
+  {
+    "name": "ann",
+    "prefix": "ann:",
+    "directory": "annotations",
+    "suffix": ".md",
+    "annotatable": false,
+    "standoff": false
+  },
+  {
+    "name": "wiki",
+    "prefix": "",
+    "directory": "wiki",
+    "suffix": ".md",
+    "annotatable": true,
+    "standoff": false
+  }
+]

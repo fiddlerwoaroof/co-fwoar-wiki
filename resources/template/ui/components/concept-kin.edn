@@ -1,0 +1,31 @@
+;; Anything that stands in a broader/narrower relation, among its kin: the
+;; broader ones above it, the narrower below, and what opposes it.
+;;
+;; It presents the computed type `classified` (graph/types.json: anything in a
+;; broader/narrower relation), because what matters is that the thing is in the
+;; hierarchy, not what it was typed as: concepts, doctrines, topics and tools
+;; all are.
+{:doc      "a thing among its kin: broader and narrower ones, and what it opposes"
+ :presents :classified
+ :title    "Kin"
+ :order    10
+ :props    {:object {:type :object :required true :doc "the concept"}}
+ :example  {:object "example-concept"}
+ :sources  {:kin     {:query [:find ?n ?b :in $ ?c
+                              :where
+                              [?n :rel/broader ?b]
+                              (or-join [?c ?n ?b]
+                                       [(= ?n ?c)]
+                                       [(= ?b ?c)])]
+                      :inputs [[:prop :object]]}
+            :opposed {:query [:find ?x ?rel :in $ ?c
+                              :where
+                              (or-join [?c ?x ?rel] [?c ?rel ?x] [?x ?rel ?c])
+                              [(contains? #{:rel/opposes :rel/critiques :rel/defends} ?rel)]]
+                      :inputs [[:prop :object]]}
+            :works   {:query [:find ?w :in $ ?c :where [?w :rel/about ?c]] :inputs [[:prop :object]]}}
+ :layout   [:row
+            [:tree {:source :kin :title "Broader and narrower"}]
+            [:stack
+             [:list {:source :opposed :title "Opposes, defends, criticised by"}]
+             [:list {:source :works :title "Pages about it"}]]]}

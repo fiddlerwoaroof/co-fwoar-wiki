@@ -1,0 +1,31 @@
+;; A first moldable UI (see the wiki page moldable-ui): the catalog at a glance.
+{:ui/title "The catalog at a glance"
+ :ui/doc   "The catalog at a glance: counts by type, works by author, lives on a time axis, recent pages."
+ :ui/exemplifies [:stack :row :section :text :stat :table :timeline :list :type-count]
+ :ui/sources
+ {:types   {:query [:find ?type (count ?p)
+                    :where [?p :entity/type ?type] [?p :node/ns "wiki"]]}
+  :authors {:query [:find ?author (count ?w)
+                    :where [?w :work/author ?author]]}
+  :lives   {:query [:find ?p ?born ?died
+                    :where
+                    [?p :entity/type "person"]
+                    [?p :person/born ?born]
+                    [(get-else $ ?p :person/died 2026) ?died]]}
+  :recent  {:query [:find ?p ?date
+                    :where [?p :node/ns "wiki"] [?p :node/touched ?date] [(>= ?date "2026-11-20")]]}}
+ :ui/layout
+ [:stack
+  [:text "Counts and views drawn from the graph store. This page is one EDN document, ui/catalog.edn."]
+  [:row
+   [:type-count {:type "person" :label "people"}]
+   [:type-count {:type "work" :label "works"}]
+   [:type-count {:type "concept" :label "concepts"}]
+   [:type-count {:type "tool" :label "tools"}]]
+  [:row {:ratio [1 1]}
+   [:table {:source :types :title "Pages by type"}]
+   [:table {:source :authors :title "Works by author"}]]
+  [:section {:title "Lives"}
+   [:timeline {:source :lives}]]
+  [:section {:title "Touched since 20 November"}
+   [:list {:source :recent}]]]}

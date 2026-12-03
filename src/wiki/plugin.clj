@@ -34,9 +34,9 @@
   (libs/moldable/resources/plugins/) — `anthropic` (Anthropic's API by its SDK)
   and `openrouter`, each loaded when the environment the program was started
   with holds its key (ANTHROPIC_API_KEY, OPENROUTER_API_KEY:
-  co.fwoar.moldable.models/activate!) — and the wiki's own
-  (resources/plugins/): `local`, an OpenAI-compatible chat server and the
-  default. They are loaded the same way, before the knowledge base's.
+  co.fwoar.moldable.models/activate!). They are loaded the same way, before
+  the knowledge base's. The program has no other: a provider for a model
+  server of the operator's own is a plugin of the knowledge base.
 
   A plugin has the whole classpath and no sandbox: it is the operator's code,
   as trusted as the program. Nothing the server accepts from a client writes
@@ -86,16 +86,13 @@
 
 ;; ----------------------------------------------------------------- loading
 
-(def own
-  "The wiki's own plugins, on its classpath (resources/plugins/<name>.clj):
-  `local`, the provider for an OpenAI-style chat server, and the default."
-  ["local"])
-
 (def bundled
   "The program's own plugins: the framework's model providers
-  (libs/moldable/resources/plugins/) and the wiki's (`own`). A knowledge base's
-  plugin may not take one of these names."
-  (into (mapv :name models/bundled) own))
+  (co.fwoar.moldable.models/bundled: anthropic, openrouter). A knowledge base's
+  plugin may not take one of these names. The program has none besides: a
+  provider for a server of the operator's own — a local llama.cpp — is the
+  knowledge base's plugin."
+  (mapv :name models/bundled))
 
 (defn files
   "The knowledge base's plugin files that run in the server, <root>/plugins/*.clj
@@ -110,7 +107,6 @@
   []
   ;; the providers the environment has a key for (co.fwoar.moldable.models/activate!)
   (models/activate! (env/all))
-  (plug/load-bundled! own)
   (plug/load-dir! (nss/file "plugins") (set bundled)))
 
 (defn loaded "What `load!` last reported for this root." [] (plug/loaded (nss/file "plugins")))

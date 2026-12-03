@@ -195,10 +195,16 @@
       (alter-var-root #'nss/*root* (constantly (.getCanonicalFile (io/file root)))))
     ;; init makes the directory if need be
     (when (= cmd "init") (.mkdirs nss/*root*))
-    ;; where it is asked for ($WIKI_INIT=auto: the container image), a directory
-    ;; that is not yet a knowledge base is made one before anything is run in it
-    (when (and (= "auto" (env/get "WIKI_INIT")) (not= cmd "init")
-               (.isDirectory nss/*root*) (not (init/initialized? nss/*root*)))
+    ;; a directory that is not yet a knowledge base is made one before anything is run
+    ;; in it — when it is empty (nothing in it but dot-files: there is nothing to
+    ;; mistake it for), or wherever that is asked for ($WIKI_INIT=auto: the container
+    ;; image, whose volume may not be quite empty). $WIKI_INIT=never: not at all.
+    (when (and (not= cmd "init") (some? cmd)
+               (.isDirectory nss/*root*) (not (init/initialized? nss/*root*))
+               (case (env/get "WIKI_INIT")
+                 "auto"  true
+                 "never" false
+                 (every? #(.startsWith (.getName ^java.io.File %) ".") (.listFiles nss/*root*))))
       (binding [*out* *err*]
         (println (str "wiki: " nss/*root* " is not a knowledge base yet — initializing it")))
       (let [code (binding [*out* *err*] (init-command []))]

@@ -1,0 +1,23 @@
+;; Sheets and accepting values, shown: a command that lacks a value asks for it in a sheet —
+;; by the view that accepts the command, or a field made for the argument — and any view can
+;; be shown in a sheet of its own.
+{:ui/title "Accepting values"
+ :ui/doc   "Sheets, and commands that ask for their values: a view that accepts a command, a field made for an argument, and a dialog showing a view."
+ :ui/exemplifies [:dialog :field :menu :model-registry]
+ :ui/state  {:said nil :sheet nil}
+
+ :ui/sources
+ {:concepts {:query [:find ?c :where [?c :entity/type "concept"] [?c :node/category "Concepts"] [?c :node/ref "usury"]]}}
+
+ :ui/layout [:stack
+             [:text "A command whose argument is a value, not something to point at, asks for it in a sheet."]
+             [:row
+              ;; refine-page lacks its model and note: the view that accepts it gathers them
+              [:button {:command [:refine-page "usury"] :label "Refine usury…"}]
+              ;; set-slot lacks its value, and no view accepts it: a field is made for the argument
+              [:button {:command [:set-slot :said] :label "Say something…"}]
+              ;; a sheet of the document's own, showing a view
+              [:button {:command [:set-slot :sheet "=open"] :label "Show a sheet"}]]
+             [:value {:slot :said :label "said" :empty "nothing yet"}]
+             [:dialog {:slot :sheet :title "A view in a sheet"}
+              [:list {:source :concepts}]]]}

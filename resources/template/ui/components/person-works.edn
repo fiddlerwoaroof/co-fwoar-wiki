@@ -1,0 +1,14 @@
+;; A person: what they wrote, on a time axis and in full.
+{:doc      "a person's works: the dated ones on a time axis, and all of them"
+ :presents :person
+ :title    "Works"
+ :order    10
+ :props    {:object {:type :object :required true :doc "the person"}}
+ :example  {:object "example-author"}
+ :sources  {:dated {:query  [:find ?w ?year :in $ ?a :where [?w :work/author ?a] [?w :work/year ?year]]
+                    :inputs [[:prop :object]]}
+            :all   {:query  [:find ?w ?type :in $ ?a :where [?w :work/author ?a] [?w :entity/type ?type]]
+                    :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:timeline {:source :dated}]
+            [:list {:source :all}]]}
