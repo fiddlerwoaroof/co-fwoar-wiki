@@ -24,7 +24,11 @@ let defaultServer = "http://127.0.0.1:8788"
 @MainActor
 func makeReader(_ text: String) -> WikiReader? {
     switch WikiAddress(text) {
-    case .http(let base): return WikiReader.connect(to: base, token: ProcessInfo.processInfo.environment["WIKI_TOKEN"])
+    case .http(let base):
+        // WIKI_TOKEN is for the wiki the app was started with, and no other (a server
+        // chosen in Settings has the Keychain's token for it)
+        let token = text == startedWith ? ProcessInfo.processInfo.environment["WIKI_TOKEN"] : nil
+        return WikiReader.connect(to: base, token: token)
     case let address?: return WikiReader.connect(address)
     case nil: return nil
     }
@@ -33,10 +37,14 @@ func makeReader(_ text: String) -> WikiReader? {
 /// The window: the wiki chosen, reconnected when Settings chooses another.
 struct WikiWindow: View {
     @AppStorage("server") private var server = ""
+    /// Raised by Settings when what the wiki is opened with changes but not which
+    /// wiki (a token saved for it): the window connects again.
+    @AppStorage("serverRevision") private var revision = 0
     @State private var reader: WikiReader?
     @State private var opened: String?
 
     var chosen: String { startedWith ?? (server.isEmpty ? defaultServer : server) }
+    var connection: String { "\(chosen)#\(revision)" }
 
     var body: some View {
         Group {
@@ -53,10 +61,10 @@ struct WikiWindow: View {
             }
         }
         .frame(minWidth: 640, minHeight: 480)
-        .task(id: chosen) {
-            guard opened != chosen else { return }
+        .task(id: connection) {
+            guard opened != connection else { return }
             reader = makeReader(chosen)
-            opened = chosen
+            opened = connection
         }
     }
 }

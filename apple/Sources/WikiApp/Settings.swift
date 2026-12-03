@@ -30,6 +30,7 @@ struct ServerSettings: View {
     let startedWith: String?
     let defaultServer: String
     @AppStorage("server") private var server = ""
+    @AppStorage("serverRevision") private var revision = 0
     @State private var draft = ""
     @State private var token = ""
     @State private var said: String?
@@ -81,6 +82,8 @@ struct ServerSettings: View {
         if case .http(let base) = address, !token.isEmpty {
             TokenStore.save(token, for: base)
             token = ""
+            // the window connects again, with it, even when the wiki is the one open
+            revision += 1
         }
         server = draft.isEmpty ? "" : address.text
         said = "Reading \(draft.isEmpty ? defaultServer : address.text)."

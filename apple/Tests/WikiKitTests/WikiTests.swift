@@ -13,6 +13,8 @@ final class RecordedWiki: Transport, @unchecked Sendable {
     let pages: [String: JSON]
     let shell: String
     var asked: [String] = []
+    /// How long a page's answer takes (to answer an earlier request after a later one).
+    var delays: [String: Duration] = [:]
 
     init() throws {
         let fixtures = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
@@ -32,11 +34,15 @@ final class RecordedWiki: Transport, @unchecked Sendable {
 
     func panes(name: String, state: JSON) async throws -> PaneTree {
         asked.append(name == "page" ? "page:\(state["page"]?.string ?? "")" : name)
-        if name == "shell" { return PaneTree(["title": "Shell", "source": .string(shell)]) }
+        // the shell carries the command table every UI's does (its router's commands)
+        if name == "shell" {
+            return PaneTree(["title": "Shell", "source": .string(shell), "table": pages["example-concept"]?["table"] ?? [:]])
+        }
         guard name == "page", let ref = state["page"]?.string, let tree = pages[ref] else {
             struct NotRecorded: Error {}
             throw NotRecorded()
         }
+        if let delay = delays[ref] { try await Task.sleep(for: delay) }
         return PaneTree(tree)
     }
 
@@ -59,9 +65,10 @@ final class WikiTests: XCTestCase {
 
     func testAPageIsReadAndALinkFollowedThroughTheShellsRoutes() async throws {
         let (reader, wiki) = try reader()
-        await reader.start(at: "example-concept")
+        await reader.start(at: "/example-concept")
         XCTAssertNotNil(reader.session.frame, "the shell's route table")
         XCTAssertEqual(reader.page, "example-concept")
+        XCTAssertEqual(reader.session.address, "/example-concept")
         let pane = try XCTUnwrap(markdown(reader.session.tree?.root))
         XCTAssertNil(pane.html, "a page's Markdown is drawn natively, not as an island")
         XCTAssertEqual(pane["doc"]?.markdownTag, "doc")
@@ -69,20 +76,67 @@ final class WikiTests: XCTestCase {
         // a wiki link, as the page has it: through the route table to show-page, to the page
         await reader.session.follow("/example-author")
         XCTAssertEqual(reader.page, "example-author")
-        XCTAssertEqual(reader.history, ["example-concept"])
+        XCTAssertEqual(reader.session.address, "/example-author")
+        XCTAssertEqual(reader.session.backList, ["/example-concept"])
         XCTAssertEqual(markdown(reader.session.tree?.root)?["object"], "example-author")
-        await reader.back()
+        await reader.session.goBack()
         XCTAssertEqual(reader.page, "example-concept")
-        XCTAssertEqual(wiki.asked, ["shell", "page:example-concept", "page:example-author", "page:example-concept"])
+        XCTAssertEqual(reader.session.forwardList, ["/example-author"])
+        await reader.session.goForward()
+        XCTAssertEqual(reader.page, "example-author")
+        XCTAssertEqual(reader.session.backList, ["/example-concept"])
+        XCTAssertEqual(
+            wiki.asked, ["shell", "page:example-concept", "page:example-author", "page:example-concept", "page:example-author"])
 
-        // another UI is the session's own (show-ui); a heading's address is pointed at
+        // a command run on the page (not a link) is shown at its address, as the browser's is
+        await reader.session.run(["show-page", "example-concept"])
+        XCTAssertEqual(reader.session.address, "/example-concept")
+        XCTAssertEqual(reader.session.backList, ["/example-concept", "/example-author"])
+
+        // a heading's address is pointed at; a place on the page is pointed at, nothing run,
+        // and pointed at again scrolls again
         await reader.session.follow("/example-concept#sources")
         XCTAssertEqual(reader.session.fragment, "sources")
+        let asked = wiki.asked.count
+        let pointings = reader.session.pointings
+        await reader.session.follow("#sources")
+        await reader.session.follow("#sources")
+        XCTAssertEqual(reader.session.pointings, pointings + 2)
+        XCTAssertEqual(wiki.asked.count, asked, "a place on the page runs nothing")
+        XCTAssertEqual(reader.page, "example-concept")
+
         // /ui: the gallery of the wiki's UIs, drawn natively
         await reader.session.follow("/ui")
         XCTAssertEqual(reader.session.tree?.title, "UIs")
         XCTAssertEqual(reader.session.tree?.root?.tag, "ui-gallery")
+        XCTAssertEqual(reader.session.address, "/ui")
         XCTAssertTrue(reader.manager.draws("ui-gallery"))
+    }
+
+    func testALaterPageIsNotOverwrittenByAnEarliersSlowAnswer() async throws {
+        let (reader, wiki) = try reader()
+        await reader.start(at: "/example-concept")
+        wiki.delays["example-author"] = .milliseconds(400)
+        // the slow page asked for first, the quick one after: the quick one stays shown
+        let slow = Task { await reader.session.follow("/example-author") }
+        try await Task.sleep(for: .milliseconds(50))
+        await reader.session.follow("/example-concept")
+        await slow.value
+        XCTAssertEqual(reader.page, "example-concept")
+        XCTAssertEqual(markdown(reader.session.tree?.root)?["object"], "example-concept")
+        XCTAssertFalse(reader.session.loading)
+    }
+
+    func testWithTheServerDownTheShellComesFromTheCopy() async throws {
+        let (reader, _) = try reader()
+        await reader.start(at: "/example-concept")
+        XCTAssertNotNil(reader.session.frame)
+        // a session that could not reach the shell tries again when a link is followed
+        let wiki = try RecordedWiki()
+        let session = Session(transport: wiki, core: try Core())
+        let loaded = await session.loadFrame("nowhere")
+        XCTAssertFalse(loaded, "no such frame, and no copy")
+        XCTAssertNotNil(session.notice)
     }
 
     func testTheWikisNodesAreDrawn() async throws {

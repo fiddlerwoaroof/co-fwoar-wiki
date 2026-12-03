@@ -12,16 +12,16 @@ import UIKit
 /// A reader of one wiki: a MoldableKit session over the wiki's server with what the
 /// wiki adds. A page is the `page` UI in the state {page: ref}; a link is followed
 /// through the shell's route table (ui/shell.edn), by the core, so an address shows
-/// here what it shows in the browser; the pages read are a history to go back in.
+/// here what it shows in the browser, and the addresses shown are the session's
+/// history to go back and forward in.
 @MainActor
 @Observable
 public final class WikiReader {
     public let session: Session
     public let manager: FrameManager
-    /// The pages read before this one, the last most recent.
-    public private(set) var history: [String] = []
+
     /// The page shown, when a page is.
-    public private(set) var page: String?
+    public var page: String? { session.name == "page" ? session.state["page"]?.string : nil }
 
     public init(session: Session) {
         self.session = session
@@ -105,30 +105,22 @@ public final class WikiReader {
         return m
     }
 
-    /// Ready the reader: the shell's route table, then the first page.
-    public func start(at ref: String = "index") async {
-        if session.frame == nil {
-            // the shell: its route table, and the frame a page is drawn in
-            let shell = try? await session.transport.panes(name: "shell", state: [:])
-            session.frame = shell?.source
-            session.frameTree = shell
-        }
+    /// Ready the reader: the shell (its route table, and the frame a page is drawn in;
+    /// from the copy when the server does not answer), then the first address.
+    public func start(at address: String = "/") async {
+        if session.frame == nil { await session.loadFrame("shell") }
         await session.refreshListing()
-        await open(ref, from: session)
+        if session.frame != nil {
+            await session.follow(address)
+        } else {
+            // no route table, not even a copy: the index, as the page UI shows it
+            await open("index", from: session)
+        }
     }
 
-    /// Show a page, keeping the one shown to go back to.
+    /// Show a page (what `show-page` does).
     public func open(_ ref: String, from session: Session) async {
-        if let page, page != ref { history.append(page) }
-        page = ref
         await session.show("page", state: ["page": .string(ref)])
-    }
-
-    /// Back to the page read before.
-    public func back() async {
-        guard let previous = history.popLast() else { return }
-        page = previous
-        await session.show("page", state: ["page": .string(previous)])
     }
 }
 
@@ -150,19 +142,28 @@ public struct WikiBrowser: View {
         }
         .navigationTitle(reader.page ?? reader.session.tree?.title ?? "Wiki")
         .toolbar {
-            ToolbarItem(placement: .navigation) {
+            ToolbarItemGroup(placement: .navigation) {
                 Button {
-                    Task { await reader.back() }
+                    Task { await reader.session.goBack() }
                 } label: {
                     Label("Back", systemImage: "chevron.backward")
                 }
-                .disabled(reader.history.isEmpty)
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(reader.session.backList.isEmpty)
+                Button {
+                    Task { await reader.session.goForward() }
+                } label: {
+                    Label("Forward", systemImage: "chevron.forward")
+                }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(reader.session.forwardList.isEmpty)
             }
             ToolbarItem {
                 Menu {
-                    Button("Index") { Task { await reader.open("index", from: reader.session) } }
+                    // through the route table, as a link would: each is an address
+                    Button("Index") { Task { await reader.session.follow("/") } }
                     ForEach(reader.session.uis.filter { $0.name != "page" && $0.name != "shell" }) { ui in
-                        Button(ui.title) { Task { await reader.session.show(ui.name) } }
+                        Button(ui.title) { Task { await reader.session.follow("/ui/" + ui.name) } }
                     }
                 } label: {
                     Label("Go to", systemImage: "list.bullet")

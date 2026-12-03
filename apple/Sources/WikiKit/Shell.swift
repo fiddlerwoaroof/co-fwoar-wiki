@@ -18,9 +18,7 @@ func registerShell(_ m: FrameManager) {
                 title: drawer["label"]?.string ?? "",
                 items: (drawer["pages"]?.array ?? []).compactMap { page in
                     guard let href = page["href"]?.string else { return nil }
-                    return SidebarItem(
-                        title: inlineMarkdown(page["title"]?.string ?? page["ref"]?.string ?? ""),
-                        address: href, key: page["ref"]?.string)
+                    return SidebarItem(title: inlineMarkdown(page["title"]?.string ?? page["ref"]?.string ?? ""), address: href)
                 })
         }
     }

@@ -321,6 +321,28 @@ the app.
    of HTTP caching would need Rust of our own, because iroh-ffi leaves `iroh-blobs` and
    `iroh-docs` out (iroh-ffi-readme).
 
+### Parity with the web viewer on macOS
+
+The current aim (the author's instruction) is for the Mac app to do what the web viewer does, in this
+order:
+
+1. **Navigation as the browser's** — *done:* the session keeps the address shown and a
+   history of addresses to go back and forward in (⌘[ ⌘]); a command run anywhere is shown at
+   the address the route table gives it (\`co.fwoar.moldable-native.loop/executed\`, as the
+   browser's \`route/executed!\`); a link to a place on the page (\`#id\`) scrolls without
+   running anything, and scrolls again when followed again; only the latest redraw's answer
+   is shown; the shell is the session's to load (\`loadFrame\`: kept for offline, drawn from
+   the copy when the server is down, tried again on the next link); the sidebar's chosen row
+   is the one whose address is shown. Settings' token reconnects the window, and
+   \`WIKI_TOKEN\` is only for the wiki the app was started with.
+2. **The page's rail and panels natively**: contents (following the reading), backlinks,
+   margin notes and the note index, the kicker, the page's actions.
+3. **Asking for what a command lacks**: sheets for values, the object menu reachable
+   without a right click.
+4. **Writing back**: annotate and highlight a selection, reply, refine and edit a page,
+   share, upload (phase 6).
+5. **Ask** with the model picker; the graph panel and the graph explorer; link previews.
+
 ## What is built
 
 - **Iroh, the server's side** (phase 5, begun):
@@ -603,4 +625,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#736b05ca]] (this documentation came with the tool)
+- [[facts#108222c6]] (this documentation came with the tool)
