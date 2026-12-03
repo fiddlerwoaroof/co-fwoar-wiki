@@ -328,16 +328,24 @@ sources and state as `render`; only the last step differs.
   `draw` draws for that node, so every document has a pane tree from the start and a port
   draws natively only what it knows. The panes so far: `:stack`, `:row`, `:section`,
   `:heading`, `:text`, `:table`, `:list`, `:stat`, `:value`, `:button`, and then
-  (the author's instruction) `:region` (its children; the frame lists the regions' names), `:input`
-  (`slot`, `text`, `lines`, the `command` what is typed is given to), `:choose` (its
-  `options` as `{"value" "text"}`, as the HTML menu offers them, and the one `selected`),
+  (the author's instruction) `:region` (its children; the frame lists the regions' names), `:input`, `:choose`,
   `:inspector` and `:columns`; then (the author's instruction) `:el` and `:links` (their props say
   everything: a port lays out a frame by its elements' tags and fills its empty elements by
   id), so a frame such as the wiki's shell is native ([[moldable-native]]). A behaviour keeps
   its island, and a port draws nothing for it. An inspector's pane carries the object it inspects as data
   (`{"ref" "type" "object" "views"}`), and each view that presents its type as a pane of
   its own: the `:inspect` capability gives each view a `:pane` beside its `:draw`, and the
-  object's `:presentation` beside `:present`. A column carries the command that closes it.
+  object's `:presentation` beside `:present`.
+- **A control's pane names its commands only through a gadget** (`co.fwoar.moldable.ui/gadget`,
+  after CLIM; the author's instruction): `{"class" …}` with callbacks, each a command, as the
+  HTML's attributes name them. A `push-button` has `activate` (`data-command`): `:button`,
+  and the clear and close buttons of `:value`, `:inspector` and each of `:columns`' panes. A
+  `text-field` or `text-area` (`:input`: its `value`, `lines`, `placeholder`) or an
+  `option-pane` (`:choose`: its `options` as `{"value" "text"}`, as the HTML menu offers
+  them, `none` for "—", and the `value` chosen) has `value-changed`
+  (`data-value-command`): it is run with the new value last, marked as a plain value where
+  `plain` says so (`data-value-plain`). A port draws each class once with its own control
+  ([[moldable-native]]).
   The designer's links stay in the HTML: they lead to the web's designer. When the first
   ten were done, two thirds of the panes over this knowledge base's 29 documents (186 of
   278) were native, and the islands were mostly `:region`, then `:choose`, `:graph`,
@@ -1870,4 +1878,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#108222c6]] (this documentation came with the tool)
+- [[facts#d5a26f64]] (this documentation came with the tool)

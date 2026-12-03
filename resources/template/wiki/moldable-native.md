@@ -59,11 +59,60 @@ output.
 |---|---|
 | application frame and its panes, abstract | the **pane tree**: the document expanded, its sources bound, as data |
 | output records with presentations | the rows and presentations inside a view's pane |
-| abstract gadgets (`push-button`, `text-field`) | control panes: `:button`, `:input`, `:choose`, `:value` … |
+| abstract gadgets (`push-button`, `text-field`) | a control pane's **gadget**: its class and callbacks, each a command (below) |
 | frame manager: abstract → concrete pane | each port's **frame manager**, a registry from tag to concrete drawing, with the HTML island as its fallback |
 | port, graft, medium | a **port**: HTML (`render` today), SwiftUI (iOS and macOS), AppKit (macOS) |
 | command loop, command tables, translators | `co.fwoar.moldable.interact` and `ui/table`, the same on every port |
 | input context, pointer documentation | the applicability test, run by the core whichever port asks |
+| a port's gestures (pointer buttons, modifiers) | each port's **table of events to gestures**; the core says them in the port's words |
+
+### Gadgets and gestures
+
+How native controls become CLIM gadgets and how a platform's events reach the translators
+(the author's instruction):
+
+- **A gadget is data.** A control pane carries `"gadget"`, made by
+  `co.fwoar.moldable.ui/gadget`: a class and callbacks, each a command, named as the browser's
+  markup names them. `push-button` has `activate`, run as it is (`data-command`).
+  `text-field`, `text-area` and `option-pane` have `value-changed`, run with the new value
+  last (`data-value-command`), marked as a plain value (`=…`) where `plain` says so. A gadget
+  also holds what it shows (`label`, `value`, `options`, `none`, `placeholder`, `lines`).
+  `:button` is a push-button, `:input` a text field or area, `:choose` an option pane. The
+  clear and close buttons of `:value`, `:inspector` and `:columns` are push-buttons. A port
+  draws each class once (`GadgetView`, `DismissGadget` in `MoldableSwiftUI/Gadget.swift`) and
+  runs its callbacks through the one command loop. No pane knows its command except through
+  its gadget, so choosing "—" now sends what the browser sends (the empty value), where the
+  Swift port used to send a `clear-slot` of its own.
+- **Events to gestures are one table per port**, in `PresentationView`:
+
+  | event | gesture |
+  |---|---|
+  | a click or a tap | `select` |
+  | ⌥-click (Mac) | `describe` |
+  | a right click or a long press | `menu`: the context menu |
+  | a click where `select` does nothing | `menu`, as a popover: a finger's route |
+  | hover (Mac) | the pointer's line, as the tooltip |
+
+  The menu's entries are also the presentation's accessibility actions.
+- **The core says the gestures in the port's words.** `menu` and `pointerDoc` take
+  `{gesture words}` (`interact`'s env `:labels`; without it, the browser's "click",
+  "alt-click", "right-click"). The Mac says click, ⌥-click and right-click. A touch screen
+  says tap and long press and has no word for describe, so the pointer's line leaves describe
+  out and its commands stay in the menu.
+- **The input context.** When `run` answers `"wanting"`, the session holds the argument
+  (`Session.wanted`):
+  - **An object is pointed at.** `accepting` names its type and the core's `gesture` and
+    `menu` are asked in that context, so only what answers the argument is sensitive. A
+    gesture answers with the translator's result and runs no command of its own. A banner
+    says the core's `acceptPrompt`, with Cancel (Escape).
+  - **A value is asked for in a sheet**, one field, accepted with Return.
+
+  Either way the command runs again with the argument given.
+  - *Not yet:* the view that `:accepts` a command, which the browser draws in its sheet
+    (`/api/ui-accept`), is not drawn natively. The sheet asks one argument at a time, where
+    the browser's asks for all of them at once.
+- **What the core answers is cached** per tree, input context and words (`Session.answers`):
+  drawing asks every presentation for its select, menu and pointer line on every redraw.
 
 ## 1. The pane tree: the frame's panes as data
 
@@ -337,8 +386,10 @@ order:
    \`WIKI_TOKEN\` is only for the wiki the app was started with.
 2. **The page's rail and panels natively**: contents (following the reading), backlinks,
    margin notes and the note index, the kicker, the page's actions.
-3. **Asking for what a command lacks**: sheets for values, the object menu reachable
-   without a right click.
+3. **Asking for what a command lacks** — *begun:* gadgets as data, the events-to-gestures
+   table, pointing for an object, a sheet for a value, and the menu reachable without a right
+   click (see [Gadgets and gestures](#gadgets-and-gestures)). Still to do: the accepting
+   view in the sheet, and a command's `confirm`.
 4. **Writing back**: annotate and highlight a selection, reply, refine and edit a page,
    share, upload (phase 6).
 5. **Ask** with the model picker; the graph panel and the graph explorer; link previews.
@@ -625,4 +676,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#108222c6]] (this documentation came with the tool)
+- [[facts#d5a26f64]] (this documentation came with the tool)
