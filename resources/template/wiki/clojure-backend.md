@@ -71,7 +71,9 @@ holder can hand on a narrower token without asking the server.
 | `model gemma4` | for Ask, the model is one of these |
 | `before 2026-12-31T00:00:00Z` | not after this time |
 | `ref a,b` | the page read is one of these (`cap mint --ref`; what a share link's token carries) |
-| `note …`, `mode …` | labels; always hold (`mode` is a share's `page` or `viewer`) |
+| `endpoint <id>` | the request came over Iroh from this endpoint, as the connection proved it: a paired device's token ([[moldable-native]]) |
+| `once` | the token is being spent: holds only on a route that revokes it as it uses it (`/api/pair`) |
+| `note …`, `mode …` | labels; always hold (`mode` is a share's `page` or `viewer`, or a pairing token's `device <ops>`) |
 
 An unknown caveat fails closed. The operations, and the routes that need them:
 
@@ -88,6 +90,7 @@ An unknown caveat fails closed. The operations, and the routes that need them:
 | `share` | `/api/share`, `/api/share-preview` |
 | `design` | `/api/ui-save`: writing a [[moldable-ui]] document (`ui/<name>.edn`) |
 | `ingest` | `/api/ingest-file`, `/api/ingest`: uploading sources into `raw/` for the [[ingest-queue]] |
+| `pair` | `/api/pair`: a device pairing over Iroh, with a pairing token that is spent (`once`) |
 
 **No ambient reads.** Reaching `/mcp` or `/api/ask` gives the engines behind them no
 authority of their own: they read on the caller's behalf, so every read is checked against
@@ -887,4 +890,4 @@ a forth library").
 ## Sources
 
 - the author's instruction (operator: shadow-cljs in the REPL's JVM; `(cljs!)` and `(cljs-stop!)` in dev/user.clj, described in [[plugins]])
-- [[facts#bf6f6dd1]] (this documentation came with the tool)
+- [[facts#52968595]] (this documentation came with the tool)

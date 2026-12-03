@@ -33,4 +33,5 @@ The iOS app's bundle identifier (`com.example.Wiki`) is a placeholder: set your 
 your team, to sign it.
 
 Not yet: reading a wiki offline (a wiki document drawn on the device needs the wiki's
-components and its pages' texts in the core) and the transport over Iroh.
+components and its pages' texts in the core) and the transport over Iroh — the server's
+side is built (`wiki serve --iroh`, `wiki pair`; see the wiki's page moldable-native).

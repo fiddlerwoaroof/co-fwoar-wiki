@@ -1,0 +1,178 @@
+(ns wiki.devices
+  "Native devices, reaching the server over Iroh (co.fwoar.moldable-native.iroh).
+
+  A device is known by its Iroh endpoint id, which the connection proves (the public
+  half of the device's secret key). The id grants nothing itself: it selects the
+  device's capability from the registry, `.wiki-devices` — {endpoint-id {\"token\"
+  \"name\" \"ops\" \"added\"}} — and the transport presents that token for every request
+  on the connection. Each device's token carries `endpoint <id>`, so it holds for that
+  device's connection and nowhere else, and `cap revoke` (or `device remove`) takes a
+  lost device away. The registry is a secret, like `.wiki-secret`: never committed,
+  never printed.
+
+  Pairing is the one step that needs a person. `wiki pair` shows the operator, on their
+  own screen, a QR code holding the server's ticket and a pairing token: it allows only
+  `pair`, once, for ten minutes, and names the operations the device will get
+  (`mode device <ops>`). The device connects and presents it to POST /api/pair; the
+  server records the endpoint, mints the device's own token into the registry, and
+  revokes the pairing token. The device never holds a bearer token.
+
+  The server's own key is `.wiki-iroh` (a secret too): with it, anyone could pose as
+  this server to the devices paired with it."
+  (:require [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [wiki.cap :as cap]
+            [wiki.namespaces :as nss])
+  (:import (java.nio.file Files LinkOption)
+           (java.nio.file.attribute PosixFilePermissions)
+           (java.time Instant)))
+
+(def default-ops
+  "What a paired device may do unless the operator says otherwise: read, and note or
+  reply (never edit or design unless asked)."
+  ["read" "annotate"])
+
+(defn- registry-file [] (nss/file ".wiki-devices"))
+
+(defn- owner-only! [f]
+  (try (Files/setPosixFilePermissions (.toPath (io/file f)) (PosixFilePermissions/fromString "rw-------"))
+       (catch UnsupportedOperationException _ nil)))
+
+(defn- write-secret! [f text]
+  (let [f (io/file f)]
+    (when-not (.exists f) (spit f "") (owner-only! f))
+    (spit f text)
+    (owner-only! f)))
+
+(defn all
+  "The registry: {endpoint-id {\"token\" \"name\" \"ops\" \"added\"}}."
+  []
+  (let [f (registry-file)]
+    (if (.exists f) (json/read-str (slurp f)) {})))
+
+(defn- save! [m] (write-secret! (registry-file) (json/write-str (into (sorted-map) m) :indent true)))
+
+(defn token
+  "The capability a paired endpoint's requests carry, or nil for one not paired."
+  [endpoint-id]
+  (get-in (all) [endpoint-id "token"]))
+
+(defn- endpoint-id? [s] (boolean (re-matches #"[0-9a-f]{64}" (str s))))
+
+(defn add!
+  "Pair an endpoint: mint its token (its operations, bound to the endpoint) into the
+  registry -> what is recorded of it, without the token."
+  [endpoint-id {:keys [ops name]}]
+  (when-not (endpoint-id? endpoint-id)
+    (throw (ex-info "an endpoint id is 64 hexadecimal characters" {:status 400})))
+  (let [ops   (vec (or (seq ops) default-ops))
+        unknown (remove (set cap/ops) ops)]
+    (when (seq unknown) (throw (ex-info (str "no such operation: " (str/join ", " unknown)) {:status 400})))
+    (when (some #{"pair"} ops) (throw (ex-info "a device is not given `pair`" {:status 400})))
+    (let [name  (or (not-empty (str name)) (subs endpoint-id 0 10))
+          t     (cap/mint [(str "allow " (str/join "," ops)) (str "endpoint " endpoint-id) (str "note device " name)])
+          entry {"token" t "name" name "ops" ops "added" (str (Instant/now))}]
+      ;; a device paired again replaces its old token, which is revoked
+      (when-let [old (token endpoint-id)] (some-> (cap/decode old) :id cap/revoke!))
+      (save! (assoc (all) endpoint-id entry))
+      (dissoc entry "token"))))
+
+(defn remove!
+  "Unpair an endpoint: revoke its token and forget it -> whether it was paired."
+  [endpoint-id]
+  (if-let [t (token endpoint-id)]
+    (do (some-> (cap/decode t) :id cap/revoke!)
+        (save! (dissoc (all) endpoint-id))
+        true)
+    false))
+
+(defn pairing-token
+  "A token that pairs one device, once, before `expires` (an Instant), with `ops`."
+  [{:keys [ops expires]}]
+  (cap/mint ["allow pair" "once" (str "before " (or expires (.plusSeconds (Instant/now) 600)))
+             (str "mode device " (str/join "," (or (seq ops) default-ops))) "note pairing"]))
+
+(defn pair!
+  "The device at `endpoint-id` presents a pairing token -> what is recorded of it.
+  The token must be this server's, unrevoked, allow `pair` and hold while spent; it
+  is revoked as it is used."
+  [token-text endpoint-id device-name]
+  (let [t (some-> token-text cap/decode)]
+    (cond
+      (not (endpoint-id? endpoint-id)) (throw (ex-info "pairing is over Iroh: the device's endpoint is not known" {:status 400}))
+      (not (and t (cap/authentic? t))) (throw (ex-info "invalid, used or revoked pairing token" {:status 401}))
+      (not (cap/permits? t {:op "pair" :spend true})) (throw (ex-info "this token does not pair a device" {:status 403}))
+      :else
+      (let [ops (some (fn [c] (when-let [[_ ops] (re-matches #"mode device (.*)" c)] (str/split ops #","))) (:caveats t))]
+        ;; spent before it is used: a second presentation finds it revoked
+        (cap/revoke! (:id t))
+        (add! endpoint-id {:ops ops :name device-name})))))
+
+;; ------------------------------------------------------------ the server's key
+
+(defn iroh-key
+  "The server's Iroh secret key (32 bytes), from .wiki-iroh, made with `generate`
+  (fn [] -> bytes) and kept (readable by its owner only) the first time."
+  ^bytes [generate]
+  (let [f (nss/file ".wiki-iroh")]
+    (when-not (Files/exists (.toPath f) (make-array LinkOption 0))
+      (write-secret! f (apply str (map #(format "%02x" %) (generate)))))
+    (let [hex (str/trim (slurp f))]
+      (byte-array (map #(unchecked-byte (Integer/parseInt (apply str %) 16)) (partition 2 hex))))))
+
+(defn- iroh [sym]
+  (or (requiring-resolve (symbol "co.fwoar.moldable-native.iroh" (name sym)))
+      (throw (ex-info "Iroh needs co.fwoar/moldable-native on the classpath" {}))))
+
+(defn server-id "This server's endpoint id." [] ((iroh 'endpoint-id) (iroh-key (iroh 'secret-key))))
+
+;; ------------------------------------------------------------ QR, in a terminal
+
+(defn qr-lines
+  "Text as a QR code drawn in a terminal: two rows of modules to a line, in half
+  blocks, with its quiet zone."
+  [text]
+  (let [writer (com.google.zxing.qrcode.QRCodeWriter.)
+        m      (.encode writer ^String text com.google.zxing.BarcodeFormat/QR_CODE 0 0
+                        {com.google.zxing.EncodeHintType/MARGIN (int 2)})
+        w (.getWidth m) h (.getHeight m)
+        dark? (fn [x y] (and (< y h) (.get m x y)))]
+    (for [y (range 0 h 2)]
+      (apply str (for [x (range w)]
+                   (case [(dark? x y) (dark? x (inc y))]
+                     [true true] " " [true false] "▄" [false true] "▀" [false false] "█"))))))
+
+;; ------------------------------------------------------------ the commands
+
+(defn- flag [args f] (second (drop-while #(not= f %) args)))
+
+(defn pair-command
+  "wiki pair [--allow OPS] [--expires WHEN]: a QR code, on the operator's own screen,
+  for a device to pair with this server."
+  [args]
+  (let [ops     (some-> (flag args "--allow") (str/split #","))
+        expires (some-> (flag args "--expires") cap/expiry)
+        id      (server-id)
+        ticket  ((iroh 'id-ticket) id)
+        payload (json/write-str {"ticket" ticket "pair" (pairing-token {:ops ops :expires expires})})]
+    (run! println (qr-lines payload))
+    (println)
+    (println "Scan this with the wiki's app to pair it with this server (endpoint" (subs id 0 10) "…).")
+    (println "It pairs one device, once, within" (if expires (str "until " expires) "ten minutes")
+             "— and only while `wiki serve --iroh` is running. Keep it off screens others can see.")
+    0))
+
+(defn run
+  "wiki device list | add ID [--allow OPS] [--name NAME] | remove ID"
+  [[sub id & more]]
+  (case sub
+    ("list" nil)
+    (do (doseq [[id {:strs [name ops added]}] (sort-by key (all))]
+          (println (subs id 0 16) "…" name (str "[" (str/join "," ops) "]") added))
+        (when (empty? (all)) (println "no paired devices"))
+        0)
+    "add" (do (println (pr-str (add! id {:ops (some-> (flag more "--allow") (str/split #",")) :name (flag more "--name")})))
+              0)
+    "remove" (if (remove! id) (do (println "removed, and its token revoked") 0) (do (println "no such device") 1))
+    (do (println "usage: wiki device list | add ID [--allow OPS] [--name NAME] | remove ID") 2)))

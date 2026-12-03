@@ -12,7 +12,9 @@ over HTTP. Then (the author's instruction) phase 3: the Mac app copies a server'
 UIs and reads them offline, and answers the documents' tested translators on the device.
 Then (the author's instruction) phase 4 was begun: the port on iOS, with phone layouts, and the generic
 iOS app; and finished (the author's instruction) with Markdown drawn natively and the wiki's own app,
-for the Mac and iOS. Iroh is next.** The plan covers a native iOS app for the wiki, and a
+for the Mac and iOS. Then (the author's instruction) phase 5 was begun: the server's side of Iroh —
+HTTP over an in-JVM endpoint, the `endpoint` and `once` caveats, the device registry and
+pairing; the app's Iroh transport is next.** The plan covers a native iOS app for the wiki, and a
 native macOS renderer, that draw [[moldable-ui]] documents with the platform's own controls
 instead of a web view. The app reaches the wiki's server over iroh, a peer-to-peer QUIC
 transport that dials a machine by its key. The renderers become a fifth library under `libs/`,
@@ -176,7 +178,8 @@ the device never holds a bearer token (the author's instruction, the author's in
   never committed. The registry maps each paired endpoint id to a macaroon that carries a new
   library caveat, `endpoint = <id>`. The in-process acceptor reads `remoteId()`, looks up the
   device's token and presents it for every request on that connection. An id that is not in
-  the registry has its connection closed. Access is therefore still granted by a capability
+  the registry reaches only `/api/pair`, with the token it brings; anything else is answered
+  403. Access is therefore still granted by a capability
   and nothing else: attenuation, expiry and `cap revoke` work unchanged, and a lost phone is
   one revocation. The registry plays the part the session cookie plays in the browser.
 - **The id travels inside the process, never as a header.** The acceptor passes it to the
@@ -316,6 +319,41 @@ the app.
    `iroh-docs` out (iroh-ffi-readme).
 
 ## What is built
+
+- **Iroh, the server's side** (phase 5, begun):
+  - `co.fwoar.moldable-native.iroh` (Clojure, in the library): `endpoint` (presets `:n0`,
+    relays and discovery, and `:local`, neither), `serve!` — an accept loop on virtual
+    threads, one HTTP/1.1 request per bidirectional stream on ALPN `moldable/http/1`, handed
+    to a Ring handler — and `request`, the client. A request is given the endpoint the
+    connection proved under `:co.fwoar.moldable/endpoint`, a key no header can set; whatever
+    `Authorization` and `Cookie` the client sent are dropped, and a paired device's token from
+    the registry put in their place. `id-ticket` makes a ticket from an id alone, with no
+    endpoint bound.
+  - The `suspend` bridge: a `reify` of `Continuation` completing a future. Its context must
+    be a dispatcher of its own (`Dispatchers/IO`): with the empty context the binding's
+    futures resume on the native library's callback thread, and a connection between two
+    endpoints never completes.
+  - **Every endpoint asks the local network for a port mapping**, whatever the preset: the
+    native library starts its port mapper (UPnP, NAT-PMP, PCP) and binds an IPv6 wildcard
+    socket beside the address given, and the binding has no switch for either. So the
+    loopback test that binds real endpoints runs only when asked (`MOLDABLE_IROH_LIVE=1`),
+    and only the operator starts an endpoint. What a request becomes, and who is given which
+    token, is tested without one.
+  - The library's caveats `endpoint <id>` (holds only where the context's `:endpoint`, given
+    by the transport, is that id) and `once` (holds only where the context says `:spend`: a
+    route that revokes the token as it uses it).
+  - The wiki ([[clojure-backend]], [[command-reference]]): `wiki serve --iroh` (capabilities
+    on; the key in `.wiki-iroh`; preset `:n0`); `wiki.devices`, the registry `.wiki-devices`
+    (owner-only, like the key); `wiki device list|add|remove`; `wiki pair`, a QR code in the
+    terminal holding the server's ticket and a pairing token (`allow pair`, `once`, ten
+    minutes, `mode device <ops>`); and `POST /api/pair`, operation `pair` spent, which revokes
+    the pairing token and mints the device's token (`allow <ops>`, `endpoint <id>`) into the
+    registry — the device is never sent it. A device is given `read,annotate` unless the
+    operator says otherwise, and never `pair`.
+  - Not yet: the app's transport (IrohLib on the device, its key in the Keychain, scanning
+    the code), and a run against the operator's own server.
+  - The dumbpipe prototype needs no code: `wiki serve --anonymous none`, a token, and
+    `dumbpipe listen-tcp --host localhost:8788`, which the operator starts.
 
 - **The pane tree** (phase 1): `co.fwoar.moldable.ui/panes` and `GET /api/ui/<name>?format=panes`,
   described in [[moldable-ui]].
@@ -473,4 +511,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#bf6f6dd1]] (this documentation came with the tool)
+- [[facts#52968595]] (this documentation came with the tool)

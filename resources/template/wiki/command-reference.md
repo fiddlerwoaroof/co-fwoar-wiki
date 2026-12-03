@@ -341,10 +341,22 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
   So mint MCP tokens as `cap mint --allow mcp,read,ask,embed` (narrow with `--ns`).
 - `bin/wiki cap mint|attenuate|inspect|revoke [TOKEN] [--allow OPS] [--ns NAMES] [--model
   IDS] [--ref REFS] [--expires WHEN] [--note TEXT]` — the macaroon tokens (caveats `allow`, `ns`,
-  `model`, `ref`, `before`; operations read, embed, fetch, ask, mcp, annotate, edit, file, share,
-  design, ingest); the root secret is the gitignored, never-served `.wiki-secret` — never
+  `model`, `ref`, `before`, `endpoint`, `once`; operations read, embed, fetch, ask, mcp, annotate,
+  edit, file, share, design, ingest, pair); the root secret is the gitignored, never-served `.wiki-secret` — never
   commit, print or log it or a token. Rewriting the secret signs every browser out (their
   cookies no longer verify). See [[clojure-backend]].
+- `bin/wiki serve --iroh` also serves the handler over Iroh ([[moldable-native]]): an endpoint
+  keyed by `.wiki-iroh` (made, owner-only, the first time), reachable through n0's relays and
+  discovery; capabilities must be on. A paired device's requests carry its own token; an
+  endpoint not paired reaches only `/api/pair`. Only the operator starts it, as any tunnel —
+  and its port mapper asks the local router for a mapping.
+- `bin/wiki pair [--allow OPS] [--expires WHEN]` — a QR code, drawn in the terminal on the
+  operator's own screen, holding the server's ticket and a pairing token (`allow pair`,
+  `once`, ten minutes by default): it pairs one device, while `serve --iroh` runs.
+- `bin/wiki device list | add ENDPOINT-ID [--allow OPS] [--name NAME] | remove ENDPOINT-ID` —
+  the paired devices (`.wiki-devices`, a secret: never commit or print it). `add` pairs a
+  device by the id it shows, without a code; `remove` revokes its token. A device is given
+  `read,annotate` unless `--allow` says otherwise, never `pair`.
 - `bin/wiki share REF [--mode page|viewer] [--depth N] [--without REFS] [--expires WHEN]
   [--note TEXT] [--base URL]`,
   `share --list`, `share --revoke NAME` — a share link `/s/<five-words>/` to a wiki,
@@ -469,4 +481,4 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 ## Sources
 
-- [[facts#bf6f6dd1]] (this documentation came with the tool)
+- [[facts#52968595]] (this documentation came with the tool)

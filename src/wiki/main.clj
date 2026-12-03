@@ -18,6 +18,7 @@
             [wiki.env :as env]
             [wiki.bulk-highlight :as bulk-highlight]
             [wiki.cap :as cap]
+            [wiki.devices :as devices]
             [wiki.edge :as edge]
             [wiki.connections :as connections]
             [wiki.embeddings :as embeddings]
@@ -126,11 +127,17 @@
                        :args "\"question\" [--model ID] [--list-models] [--draft REF|FILE] [--instruction T] [-n N] [--no-tools] [--no-schema] [--no-stream] [--hide-reasoning] ..."
                        :doc  "the Query operation: a model works through the wiki and streams a cited answer (read-only)"}
    "serve"            {:run  server/run
-                       :args "[port] [--viewer DIR] [--anonymous OPS|none] [--no-auth] [--nrepl-port N] [--no-nrepl] [--share-port N] [--share-base URL] [--share-tunnel tailscale|cloudflared]"
+                       :args "[port] [--viewer DIR] [--anonymous OPS|none] [--no-auth] [--nrepl-port N] [--no-nrepl] [--share-port N] [--share-base URL] [--share-tunnel tailscale|cloudflared] [--iroh]"
                        :doc  "serve the viewer and its APIs (default port 8788), with an nREPL server on localhost"}
    "cap"              {:run  cap/run
                        :args "mint|attenuate|inspect|revoke [TOKEN] [--allow OPS] [--ns NAMES] [--ref REFS] [--model IDS] [--expires WHEN] [--note TEXT]"
                        :doc  "capability tokens (macaroons) for the server: mint, narrow, inspect, revoke"}
+   "pair"             {:run  devices/pair-command
+                       :args "[--allow OPS] [--expires WHEN]"
+                       :doc  "a QR code, on your own screen, that pairs one device with this server over Iroh (needs `serve --iroh`)"}
+   "device"           {:run  devices/run
+                       :args "list | add ENDPOINT-ID [--allow OPS] [--name NAME] | remove ENDPOINT-ID"
+                       :doc  "the devices paired over Iroh: each endpoint's own capability, kept in .wiki-devices"}
    "summaries"        {:run  summaries/run
                        :args "list [--all] [--limit N] | show|approve|regen|delete REF | edit REF \"text\" | export|import FILE"
                        :doc  "review the lazily generated page summaries used in link previews"}

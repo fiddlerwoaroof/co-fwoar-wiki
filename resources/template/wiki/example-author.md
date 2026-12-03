@@ -11,4 +11,4 @@ A person's views — their works on a time axis, their circle — are shown with
 
 ## Sources
 
-- [[facts#bf6f6dd1]] (this documentation came with the tool)
+- [[facts#52968595]] (this documentation came with the tool)

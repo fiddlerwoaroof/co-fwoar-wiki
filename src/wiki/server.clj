@@ -100,6 +100,7 @@
             [nrepl.server :as nrepl]
             [wiki.ask :as ask]
             [wiki.cap :as cap]
+            [wiki.devices :as devices]
             [wiki.catalog :as catalog]
             [wiki.edge :as edge]
             [wiki.edit :as edit]
@@ -157,6 +158,14 @@
       (when-let [c (some->> (get-in request [:headers "cookie"]) (re-find #"(?:^|;\s*)wiki_cap=([^;\s]+)") second)]
         (when (some-> (cap/decode c) cap/authentic?) c))))
 
+(defn- request-endpoint
+  "The Iroh endpoint a request came from, as the transport proved it
+  (co.fwoar.moldable-native.iroh puts it in a key of the request map, which no
+  HTTP client can set), or nil for a request over HTTP: what a token's `endpoint`
+  caveat is checked against."
+  [request]
+  (:co.fwoar.moldable/endpoint request))
+
 (defn- refuse [status & msg]
   (throw (ex-info (apply str msg) {:status status})))
 
@@ -169,7 +178,7 @@
        (let [t (cap/decode token)]
          (cond
            (not (and t (cap/authentic? t))) (refuse 401 "invalid or revoked capability token")
-           (not (cap/permits? t (assoc ctx :op op)))
+           (not (cap/permits? t (assoc ctx :op op :endpoint (request-endpoint request))))
            (refuse 403 "this token does not allow '" op "'"
                    (when (:ns ctx) (str " on " (:ns ctx) " pages"))
                    (when (:model ctx) (str " with model " (:model ctx))))))
@@ -183,7 +192,7 @@
   (or (not (:enabled @auth))
       (if-let [token (presented-token request)]
         (let [t (cap/decode token)]
-          (boolean (and t (cap/authentic? t) (cap/permits? t (assoc ctx :op op)))))
+          (boolean (and t (cap/authentic? t) (cap/permits? t (assoc ctx :op op :endpoint (request-endpoint request))))))
         (contains? (:anonymous @auth) op))))
 
 (defn- page-text
@@ -1329,6 +1338,8 @@
     ("/api/ingest" "/api/ingest-file") ["ingest" nil]
     ("/api/share" "/api/share-preview") ["share" nil]
     "/api/ui-save" ["design" nil]
+    ;; a device pairing over Iroh, with a token that is spent as it is used
+    "/api/pair" ["pair" {:spend true}]
     nil))
 
 (defn- handle-post [path request]
@@ -1360,6 +1371,10 @@
                                  :note (get req "note")})]
           (reindex!)
           (respond-json 200 out))
+        ;; a device pairs: the pairing token (allowed above) is spent, and the device's
+        ;; own token, bound to its endpoint, goes into the registry — never to it
+        (= path "/api/pair")
+        (respond-json 200 (devices/pair! (presented-token request) (request-endpoint request) (get req "name")))
         (= path "/api/ask") (ask-sse request req)
         (= path "/mcp") (mcp request req)
         (= path "/api/embed-query") (respond-json 200 (embed-query req))
@@ -1549,6 +1564,26 @@
       (.start))
     proc)))
 
+(defn- start-iroh!
+  "Serve the handler over Iroh as well (`serve --iroh`, the operator's to start, as
+  any tunnel): an endpoint reachable through n0's relays and discovery, keyed by
+  .wiki-iroh. A paired device's requests carry its token from the registry
+  (wiki.devices); an endpoint not paired may only pair. -> {:id :ticket :stop}."
+  []
+  (when-not (:enabled @auth)
+    (throw (ex-info "--iroh needs capabilities on: a device is given exactly its own token" {:wiki/error true})))
+  (let [serve!  (or (requiring-resolve 'co.fwoar.moldable-native.iroh/serve!)
+                    (throw (ex-info "--iroh needs co.fwoar/moldable-native on the classpath" {:wiki/error true})))
+        new-key (requiring-resolve 'co.fwoar.moldable-native.iroh/secret-key)
+        server  (serve! {:handler    #'handler
+                         :preset     :n0
+                         :secret-key (devices/iroh-key new-key)
+                         :open       ["/api/pair"]
+                         :authorize  (fn [endpoint] (when-let [t (devices/token endpoint)] {:token t}))})]
+    (println (str "iroh endpoint " (:id server) " — paired devices: " (count (devices/all))
+                  "; `wiki pair` shows a code to pair another"))
+    server))
+
 (defn- parse-args
   "The serve command's arguments -> an options map for `start!`."
   [args]
@@ -1559,7 +1594,7 @@
                                (remove (set ["--viewer" dir "--nrepl-port" (value "--nrepl-port") "--no-nrepl"
                                              "--no-auth" "--anonymous" (value "--anonymous")
                                              "--share-port" (value "--share-port") "--share-tunnel" tunnel
-                                             "--share-base" (value "--share-base")]))
+                                             "--share-base" (value "--share-base") "--iroh"]))
                                first parse-long)
                       8788)
      :viewer      dir
@@ -1570,7 +1605,8 @@
      :share-port  (or (some-> (value "--share-port") parse-long)
                       (when (or tunnel (value "--share-base")) 8789))
      :share-base  (value "--share-base")
-     :share-tunnel tunnel}))
+     :share-tunnel tunnel
+     :iroh?       (boolean (some #{"--iroh"} args))}))
 
 (defn start!
   "Start the server -> a running system map, to hand to `stop!`. `opts` (all
@@ -1578,7 +1614,7 @@
   (\"read\"), :nrepl? (false), :nrepl-port N, :share-port N, :share-base URL,
   :share-tunnel \"tailscale\"|\"cloudflared\", :edge-notify? (true: tell the share edge
   mirror of every live share once started). From a REPL, see dev/user.clj."
-  [{:keys [port viewer auth? anonymous nrepl? nrepl-port share-port share-base share-tunnel edge-notify?]
+  [{:keys [port viewer auth? anonymous nrepl? nrepl-port share-port share-base share-tunnel edge-notify? iroh?]
     :or   {port 8788 auth? true edge-notify? true}}]
   (init-viewer! viewer)
   ;; the knowledge base's plugins (a model provider, a component): `wiki serve`
@@ -1615,16 +1651,18 @@
                        (println (str "share listener at http://127.0.0.1:" share-port "/ (share links only)"))
                        (when share-base (record-share-base! (str/replace share-base #"/+$" "")))
                        stop))
-        tunnel (when (and share-port share-tunnel) (start-tunnel! share-tunnel share-port))]
+        tunnel (when (and share-port share-tunnel) (start-tunnel! share-tunnel share-port))
+        iroh   (when iroh? (start-iroh!))]
     (println (str "serving " nss/*root* " at http://0.0.0.0:" port "/"
                   (when-not @viewer-dir "  (viewer: bundled)")))
-    {:port port :stop-main stop-main :stop-share stop-share :tunnel tunnel}))
+    {:port port :stop-main stop-main :stop-share stop-share :tunnel tunnel :iroh iroh}))
 
 (defn stop!
   "Stop a system that `start!` returned. (The nREPL server, if any, stays up: it
   is how a REPL session reaches this process.)"
-  [{:keys [stop-main stop-share ^Process tunnel]}]
+  [{:keys [stop-main stop-share ^Process tunnel iroh]}]
   (when tunnel (.destroy tunnel))
+  (when iroh ((:stop iroh)))
   (when stop-share (stop-share :timeout 1000))
   (when stop-main (stop-main :timeout 1000))
   (reset! summaries/on-change nil)
@@ -1633,7 +1671,7 @@
 (defn run
   "The serve command: [port] [--viewer DIR] [--anonymous OPS|none] [--no-auth]
   [--nrepl-port N] [--no-nrepl] [--share-port N] [--share-tunnel tailscale|cloudflared]
-  [--share-base URL]. Serves until interrupted."
+  [--share-base URL] [--iroh]. Serves until interrupted."
   [args]
   (start! (parse-args args))
   @(promise))

@@ -42,7 +42,10 @@ tooling works is documented in the wiki itself — read the page before working 
   it fetches or consults them only when the operator explicitly asks.**
 - Never commit, print or log a secret: `.wiki-secret` (the capability root), any capability
   token, `.wiki-edge` (the Worker's address and sync token), a share link's name
-  (`.wiki-shares`), `.env`. Only the operator starts a tunnel; never expose the nREPL port.
+  (`.wiki-shares`), `.env`, the server's Iroh key (`.wiki-iroh`) and the paired devices'
+  registry (`.wiki-devices`). Only the operator starts a tunnel or an Iroh endpoint (`serve --iroh`: its
+  port mapper asks the router for a mapping), and a test that binds one runs only when
+  asked; never expose the nREPL port.
 
 ## Facts and citations
 

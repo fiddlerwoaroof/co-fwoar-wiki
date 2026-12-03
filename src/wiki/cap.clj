@@ -57,7 +57,7 @@
 ;; are the framework's (co.fwoar.moldable.cap). Here is what makes them the wiki's:
 ;; its operations, its prefix, and where its secret and revocations are kept.
 
-(def ops ["read" "embed" "fetch" "ask" "mcp" "annotate" "edit" "file" "share" "design" "ingest"])
+(def ops ["read" "embed" "fetch" "ask" "mcp" "annotate" "edit" "file" "share" "design" "ingest" "pair"])
 (def ^:private prefix "wk1_")
 
 (defn secret
@@ -105,6 +105,11 @@
   ([^bytes root revoked-ids t] (cap/authentic? (keeper root revoked-ids) t)))
 
 (def ^{:doc "Do a decoded token's caveats all hold for this request context?"} permits? cap/permits?)
+
+(defn revoke!
+  "Revoke a token by its identifier (a token spent: a pairing token, used once)."
+  [id]
+  ((:revoke! (keeper)) id))
 
 (defn allowed-ops
   "The operations a list of caveats leaves open (ignoring ns, model and time)."
