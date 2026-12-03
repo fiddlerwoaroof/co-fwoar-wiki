@@ -26,13 +26,19 @@ let package = Package(
         .library(name: "WikiKit", targets: ["WikiKit"]),
         .executable(name: "wiki-app", targets: ["WikiApp"]),
     ],
-    dependencies: [.package(name: "MoldableKit", path: "../../moldable-native/swift"),
-                   // the server reached over Iroh (brings IrohLib)
-                   .package(name: "MoldableIroh", path: "../../moldable-native/swift-iroh")],
+    dependencies: [
+        .package(name: "MoldableKit", path: "../../moldable-native/swift"),
+        // the server reached over Iroh (brings IrohLib)
+        .package(name: "MoldableIroh", path: "../../moldable-native/swift-iroh"),
+    ],
     targets: [
-        .target(name: "WikiKit", dependencies: [.product(name: "MoldableCore", package: "MoldableKit"),
-                                                .product(name: "MoldableSwiftUI", package: "MoldableKit"),
-                                                .product(name: "MoldableIroh", package: "MoldableIroh")]),
+        .target(
+            name: "WikiKit",
+            dependencies: [
+                .product(name: "MoldableCore", package: "MoldableKit"),
+                .product(name: "MoldableSwiftUI", package: "MoldableKit"),
+                .product(name: "MoldableIroh", package: "MoldableIroh"),
+            ]),
         .executableTarget(name: "WikiApp", dependencies: ["WikiKit"]),
         .testTarget(name: "WikiKitTests", dependencies: ["WikiKit"], resources: [.copy("Fixtures")]),
     ]
