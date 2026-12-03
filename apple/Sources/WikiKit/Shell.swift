@@ -11,6 +11,16 @@ func registerShell(_ m: FrameManager) {
     m.register("wordmark") { p, c in AnyView(Wordmark(pane: p, ctx: c)) }
     m.register("search-box") { p, c in AnyView(SearchBox(pane: p, ctx: c)) }
     m.register("catalog-drawers") { p, c in AnyView(CatalogDrawers(pane: p, ctx: c)) }
+    // in the sidebar: a section for each drawer, a row for each page
+    m.registerSidebar("catalog-drawers") { p in
+        (p["drawers"]?.array ?? []).map { drawer in
+            SidebarSection(title: drawer["label"]?.string ?? "", items: (drawer["pages"]?.array ?? []).compactMap { page in
+                guard let href = page["href"]?.string else { return nil }
+                return SidebarItem(title: inlineMarkdown(page["title"]?.string ?? page["ref"]?.string ?? ""),
+                                   address: href, key: page["ref"]?.string)
+            })
+        }
+    }
     m.register("catalog-toggle") { _, _ in AnyView(EmptyView()) }
     m.register("doc-actions") { _, _ in AnyView(EmptyView()) }
     m.register("ui-gallery") { p, c in AnyView(UIGallery(pane: p, ctx: c)) }

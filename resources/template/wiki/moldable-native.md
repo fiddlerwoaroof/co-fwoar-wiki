@@ -389,6 +389,11 @@ the app.
     the window toolbar's height — under the transparent title bar. A catalog title's own
     Markdown is drawn, not shown. (Not yet seen on screen by the agent: the tests cannot
     draw a split view, and Accessibility was not granted for computer use.)
+  - Then (the author's instruction: drawn as one row of the list, the catalog's drawers did not
+    open): a pane can say what it is in a sidebar (`FrameManager.registerSidebar`:
+    sections of links, as data), and the frame draws those as the platform's own
+    collapsible sections, a row chosen for each page; the row of the page shown is
+    selected, however it was reached. The catalog's drawers are such sections.
   - Not yet: the rail beside the article (the heading index follows the article, below
     it), and the page's buttons (refine, share, edit).
 - **Iroh, the apps' side** (phase 5):
@@ -572,4 +577,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#bbf4c5a5]] (this documentation came with the tool)
+- [[facts#c41915fd]] (this documentation came with the tool)
