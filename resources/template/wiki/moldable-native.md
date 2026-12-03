@@ -394,6 +394,15 @@ the app.
     sections of links, as data), and the frame draws those as the platform's own
     collapsible sections, a row chosen for each page; the row of the page shown is
     selected, however it was reached. The catalog's drawers are such sections.
+  - The sections' own toggles then did nothing (commit 7d7eb90, the author's instruction): sections
+    and rows were identified by position, the same offsets repeated at every level, and the
+    list's outline toggled no section or the wrong one; they are identified by what they are
+    (a section by its title, a row by its address), and each section's open binding is
+    derived from the closed set's (one made by hand with `Binding(get:set:)` read the state
+    outside any body, so a toggle redrew nothing). The Mac app, `wiki-app`, targets macOS
+    27: SwiftPM records the deployment target as the SDK linked against, and AppKit draws
+    an app linked against an older one in the old design (an opaque sidebar, the old
+    toolbar).
   - Not yet: the rail beside the article (the heading index follows the article, below
     it), and the page's buttons (refine, share, edit).
 - **Iroh, the apps' side** (phase 5):
@@ -577,4 +586,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#c41915fd]] (this documentation came with the tool)
+- [[facts#5f69ace3]] (this documentation came with the tool)
