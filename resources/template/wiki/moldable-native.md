@@ -9,8 +9,9 @@ all of this knowledge base's. Then (the author's instruction) the framework's re
 inspector and columns were given native panes. Then (the author's instruction) phase 2 was built: the
 `MoldableKit` Swift package, with the SwiftUI port drawing the framework's UIs on the Mac
 over HTTP. Then (the author's instruction) phase 3: the Mac app copies a server's graph, components and
-UIs and reads them offline, and answers the documents' tested translators on the device;
-iOS is next.** The plan covers a native iOS app for the wiki, and a
+UIs and reads them offline, and answers the documents' tested translators on the device.
+Then (the author's instruction) phase 4 was begun: the port on iOS, with phone layouts, and the generic
+iOS app; the wiki's app target with native Markdown is next.** The plan covers a native iOS app for the wiki, and a
 native macOS renderer, that draw [[moldable-ui]] documents with the platform's own controls
 instead of a web view. The app reaches the wiki's server over iroh, a peer-to-peer QUIC
 transport that dials a machine by its key. The renderers become a fifth library under `libs/`,
@@ -384,6 +385,27 @@ the app.
     components needing capabilities only the server answers (`:import`, `:schema`).
     Offline reading is of the framework's components; a wiki document needs the wiki's,
     which come with the wiki's app (phase 4).
+- **iOS** (phase 4, first half):
+  - The libraries build for iOS unchanged (`swift.sh xcodebuild -scheme MoldableKit-Package
+    -destination 'generic/platform=iOS Simulator' build`); the Mac app is Mac-only.
+  - Phone layouts, each chosen by the pane's own box (`ViewThatFits`), never the screen: a
+    table that does not fit is a card per row; columns that do not fit side by side are a
+    stack, the last pane shown with a button back (the close command of that pane); a row's
+    children one under another. Targets are at least 44 points on a touch screen
+    (`fingerSized`), and a long press raises the menu a right click does. A narrow box on
+    the Mac draws what a phone draws, so the snapshot test draws the test document at 390
+    points too.
+  - The generic iOS app is an app package, `swift/Apps/Moldable.swiftpm` (SwiftPM makes no
+    iOS app bundle; Xcode builds an app package): a server's address, then its UIs, with
+    the offline copy. Its bundle identifier is a placeholder (`com.example.Moldable`), to be
+    set by whoever signs it. Its Info.plist allows plain HTTP on the local network and
+    says why it asks for local-network access.
+  - Not yet run on a simulator: this Xcode (iOS 27.2 SDK) offers no simulator device, those
+    installed being iOS 18.1. The app was built for the generic simulator, and its bundle
+    checked (the core's script inside it, iOS 17 the minimum).
+  - Found on the way: on macOS, writing the offline copy with complete file protection was
+    refused ("operation not permitted") where plain atomic writes succeed, so the
+    protection is asked for on iOS only, where it means something.
 - **The wiki's own documents** use the wiki's components, which the core does not have, so
   their conformance is checked in the browser: `wiki.ui.local/panes` (`uiLocalPanes`) makes
   each document's pane tree, and `test/ui/run.sh` requires it to equal the server's for
@@ -404,4 +426,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#25b3f2db]] (this documentation came with the tool)
+- [[facts#f5175f76]] (this documentation came with the tool)
