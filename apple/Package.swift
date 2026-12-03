@@ -10,6 +10,10 @@
 //
 // Built with Xcode's toolchain: ./swift.sh build | test | run wiki-app
 //
+// The Mac app targets macOS 27: SwiftPM records the deployment target as the SDK the
+// executable was linked against, and AppKit draws an app linked against an older SDK
+// in the old design (an opaque sidebar, the old toolbar) whatever SDK built it.
+//
 // It names MoldableKit by path, beside it in this repository. (Split out, a package
 // must name another by a repository whose root holds its Package.swift: to settle when
 // the libraries are split.)
@@ -17,7 +21,7 @@ import PackageDescription
 
 let package = Package(
     name: "WikiKit",
-    platforms: [.macOS("14.5"), .iOS("17.5")],
+    platforms: [.macOS("27.0"), .iOS("17.5")],
     products: [
         .library(name: "WikiKit", targets: ["WikiKit"]),
         .executable(name: "wiki-app", targets: ["WikiApp"]),
