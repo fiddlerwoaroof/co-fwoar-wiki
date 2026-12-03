@@ -139,21 +139,22 @@
                                        :mode mode))))))))
         (.catch (fn [_] (swap! searches assoc k :none))))))
 
-(defn render
-  "Draw a UI document (its EDN text) in a state ({slot value}) -> a promise of
-  {:title :html :problems :state}, as wiki.ui/render.
+(defn- drawn
+  "Draw a UI document (its EDN text) in a state ({slot value}) with `draw`
+  (co.fwoar.moldable.ui/render or /panes, which take the same arguments) -> a
+  promise of what it gives.
 
   Drawing is synchronous and a page's text is fetched, so a document that draws
   pages is drawn, the texts it asked for and did not have are fetched, and it is
   drawn again — until it asks for none it lacks."
-  ([source state] (render source state 0))
-  ([source state round]
+  ([draw source state] (drawn draw source state 0))
+  ([draw source state round]
    (js-await [{:keys [snapshot library namespaces] :as loaded} (load!)]
      (let [missing (volatile! #{})
            unlisted (volatile! #{})
            unsearched (volatile! #{})
            out (binding [views/*namespaces* namespaces]
-                 (ui/render snapshot (ui/parse source)
+                 (draw snapshot (ui/parse source)
                             {:library library
                              ;; the graph's attributes, as the server gives them
                              :schema (fn [] (views/schema-view snapshot))
@@ -177,7 +178,20 @@
          out
          (js-await [_ (js/Promise.all (clj->js (concat (map fetch-text! @missing) (map fetch-listing! @unlisted)
                                                          (map #(fetch-search! % loaded) @unsearched))))]
-           (render source state (inc round))))))))
+           (drawn draw source state (inc round))))))))
+
+(defn render
+  "Draw a UI document (its EDN text) in a state ({slot value}) -> a promise of
+  {:title :html :problems :state}, as co.fwoar.moldable.ui/render."
+  [source state]
+  (drawn ui/render source state))
+
+(defn panes
+  "A UI document (its EDN text) in a state as its pane tree -> a promise of what
+  co.fwoar.moldable.ui/panes gives: the same tree GET /api/ui/<name>?format=panes
+  answers, made here."
+  [source state]
+  (drawn ui/panes source state))
 
 (defn page
   "What GET /api/ui/<name>?state= answers — {\"name\" \"regions\" \"html\" \"state\"
@@ -213,6 +227,15 @@
     (:html out)))
 
 (set! (.-uiLocalRender js/window) render-js)
+
+(defn ^:export panes-js
+  "For JavaScript and the browser test: (source, state object) -> a promise of
+  the pane tree, as a JavaScript object."
+  [source state]
+  (js-await [out (panes source (js->clj (or state #js {})))]
+    (clj->js out)))
+
+(set! (.-uiLocalPanes js/window) panes-js)
 
 ;; A page's Markdown drawn for a link card (viewer/preview.js): the wiki's own
 ;; engine, a wikilink as the viewer's namespace table (NS) says — its address, a

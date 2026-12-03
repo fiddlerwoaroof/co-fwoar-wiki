@@ -61,9 +61,9 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 **Moldable UIs**
 
-- `bin/wiki ui [NAME [--state JSON | --prompt TEXT [--model ID] [--write]]] | --check |
+- `bin/wiki ui [NAME [--state JSON] [--panes] | NAME --prompt TEXT [--model ID] [--write]] | --check |
   --vocabulary` — the [[moldable-ui]] documents in `ui/`: list them, print one drawn as
-  HTML, ask a model for designer commands that carry out a request (`--prompt`: the
+  HTML (or its pane tree as JSON with `--panes`), ask a model for designer commands that carry out a request (`--prompt`: the
   commands and a summary on stderr, the resulting document on stdout, saved with
   `--write`; prompts in `libs/wiki/resources/wiki/ui.json`, logic in `wiki.ui-prompt`), check every document and
   composite component — each well-formed document is also **drawn over the graph as a
@@ -469,4 +469,4 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 ## Sources
 
-- [[facts#4b801bb0]] (this documentation came with the tool)
+- [[facts#21753005]] (this documentation came with the tool)

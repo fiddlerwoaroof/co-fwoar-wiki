@@ -84,7 +84,13 @@
    ;; stamp is the same when the library is a repository of its own)
    {:bundle "libs/moldable/resources/co/fwoar/moldable/public/moldable.js"
     :base "libs/moldable" :src ["src/co/fwoar/moldable"] :config ["deps.edn" "shadow-cljs.edn"]
-    :stamp "moldable-inputs" :script "scripts/build-moldable.sh"}])
+    :stamp "moldable-inputs" :script "scripts/build-moldable.sh"}
+   ;; the core a native port runs, built from its own sources and the framework's
+   ;; portable code beside it (only checked where the framework is beside it)
+   {:bundle "libs/moldable-native/resources/co/fwoar/moldable_native/moldable-core.js"
+    :base "libs/moldable-native" :src ["src/co/fwoar/moldable_native" "../moldable/src/co/fwoar/moldable"]
+    :config ["deps.edn" "shadow-cljs.edn"]
+    :stamp "moldable-native-inputs" :script "libs/moldable-native/build.sh"}])
 
 (def ^:private copied
   "The viewer's copies of the framework's stylesheets: [copy source]."

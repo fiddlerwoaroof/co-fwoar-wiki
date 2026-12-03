@@ -321,7 +321,9 @@ under `ui/` or a graph attribute they query.
   refuses to publish: add to it whenever something of the kind is met.
 - **What is not the wiki's own is a library under `libs/`** (`co.fwoar.*`, each with its own
   `deps.edn`, named from the wiki's by `:local/root`): the PEG, the Markdown engine, the
-  moldable UI framework. **Each must stay splittable with
+  moldable UI framework, and its native ports (`libs/moldable-native`: the core a port
+  runs in a JavaScript engine, and the SwiftUI and AppKit ports to come —
+  [[moldable-native]]). **Each must stay splittable with
   `git subtree split --prefix=libs/<name>`**: nothing a library builds or tests with lives
   outside its directory (the framework's stylesheets are its own —
   `libs/moldable/resources/co/fwoar/moldable/css/`; `libs/wiki/resources/viewer/ui.css` and `libs/wiki/resources/viewer/graph.css` are
@@ -344,8 +346,9 @@ under `ui/` or a graph attribute they query.
   `libs/wiki/src/wiki/markdown/`, `libs/wiki/src/wiki/graph/*.cljc`, the libraries under `libs/`), run
   `scripts/build-ui.sh` (`libs/wiki/resources/viewer/ui.js`); an edit under `libs/moldable` stales both, and the
   framework's own script and styles (`scripts/build-moldable.sh`, which runs the library's
-  `build.sh` and copies its stylesheets to the viewer). Editing `shadow-cljs.edn` or
-  `deps.edn` stales both. `check-links` reports a stale bundle. The builds are host-only
+  `build.sh` and copies its stylesheets to the viewer), and the native ports' core
+  (`libs/moldable-native/build.sh`; a release build of it needs datascript's externs, or
+  every query silently returns nils). Editing `shadow-cljs.edn` or `deps.edn` stales both. `check-links` reports a stale bundle. The builds are host-only
   and run themselves under `nix develop`.
 - **A new JavaScript library for the browser is an npm dependency (`pnpm add`) required from
   ClojureScript and compiled into the bundle by shadow-cljs** — not a script vendored under
@@ -445,7 +448,9 @@ under `ui/` or a graph attribute they query.
   a client-supplied ref goes through `wiki.namespaces/readable-file`.
 - **Before committing changes under `src/`, `libs/` or `plugins/`**: `nix develop -c clj-kondo --lint
   libs test dev build.clj plugins` at zero errors and warnings, and `clojure -M:test:run-tests`. After changing
-  the UIs' code or example documents: `test/ui/run.sh`. After changing the Worker or what
+  the UIs' code or example documents: `test/ui/run.sh`. After changing the framework's
+  portable code or `libs/moldable-native`: its conformance test (the pane tree the core
+  makes must equal the server's; its README says how to run it). After changing the Worker or what
   it shares with the server: `scripts/build-edge.sh --test`.
 
 ## Commands at a glance

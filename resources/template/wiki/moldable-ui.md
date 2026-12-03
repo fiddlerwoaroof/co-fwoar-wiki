@@ -281,7 +281,7 @@ has not been compiled or tested.
 `wiki.ui-store` is the JVM side: the files under `ui/`, and what answers the endpoints
 (routed in `wiki.server`)
 `GET /api/ui` (`{uis, components}`), `GET /api/ui/<name>[?state=…]` (`{name, title, html,
-problems, state, table, source}`), `POST /api/ui-applicable`, `POST /api/ui-explain`, and the designer's
+problems, state, table, source}`; with `&format=panes`, the pane tree instead of `html`), `POST /api/ui-applicable`, `POST /api/ui-explain`, and the designer's
 `POST /api/ui-draft`, `POST /api/ui-attributes`, `POST /api/ui-prompt` and `POST /api/ui-save`. They need read authority over every namespace, as `/api/graph`
 does, since a UI's queries see the whole graph (`ui-prompt` and `ui-explain` also need the
 `ask` operation, `ui-save` the `design` operation). Names are `[A-Za-z0-9_-]+`, so a request
@@ -300,7 +300,56 @@ its inputs alongside, so the [[viewer]] (`libs/wiki/resources/viewer/ui.js`, com
 hydrates it with the code it already has: a table re-sorts, a graph drags and zooms, and every view links to the
 `/graph` explorer with its query.
 
-`bin/wiki ui` lists the documents; `bin/wiki ui NAME [--state JSON]` prints one's HTML;
+### The pane tree: the same drawing as data
+
+`co.fwoar.moldable.ui/panes` takes what `render` takes and returns the document as a **pane
+tree**: data that a port other than the browser (the SwiftUI and AppKit ports of
+[[moldable-native]]) draws natively. In CLIM's terms it holds the frame's panes, still
+abstract: which concrete pane draws each one is up to the port's frame manager
+(the author's instruction, the author's instruction). It is made by the same expansion, checks, bound
+sources and state as `render`; only the last step differs.
+
+- **A pane** is `{"tag" "kind" "path" "of" "props"}`. `path` is the node's place in the
+  document's own layout, and `of` names the composite it was expanded from. A component's
+  `:pane` function (registered beside `:render`) adds what its abstract pane carries: a
+  row's `ratio` and `align`, a section's `title`, a view's rows, a button's `command`.
+  The framework adds a container's `children` and a text component's `text`.
+- **A view's pane** carries what `view-figure` frames in HTML (`ui/view-pane`): its
+  `source` (`name`, `query`, `inputs`), the `slots` that source reads with what each holds,
+  and then either `waiting` (the slots still empty), `error`, or its result. Rows come from
+  the source handle's `data-cells` (`co.fwoar.moldable.views/data-cells`). An entity is
+  `{"object" "type" "eid" "title" "ns" "also" "missing"}`: the presentation the browser's
+  command loop knows, plus what is needed to draw it. A plain value in a column given a
+  presentation type is `{"object" "type" "value" true "text"}`.
+- **A component with no `:pane` is an HTML island.** Its pane carries `html`, exactly what
+  `draw` draws for that node, so every document has a pane tree from the start and a port
+  draws natively only what it knows. The panes so far: `:stack`, `:row`, `:section`,
+  `:heading`, `:text`, `:table`, `:list`, `:stat`, `:value`, `:button`. Over this
+  knowledge base's 29 documents (2026-12-02), two thirds of the panes (186 of 278) were
+  native; the islands were mostly `:region`, then `:choose`, `:graph`, `:inspector`,
+  `:input` and `:timeline`.
+- **Handles carry it too.** A source handle has `:data` (read with `ui/data-cells`) and a
+  slot handle `:presentation`, beside `:cells` and `:present`. So a `:pane` function is
+  built on capabilities exactly as `:render` is, and reaches no other source or slot.
+- **The frame:** `panes` returns `{"title" "root" "state" "table" "problems" "regions"}`.
+  The `table` is the command table `render`'s callers already get, so a port runs the same
+  translators. A document with problems, or no graph, has no `root`.
+- **Served** at `GET /api/ui/<name>?format=panes`, by this server and by the framework's
+  own application (`co.fwoar.moldable.store/panes`, with the capabilities `page` gets), and
+  printed by `bin/wiki ui NAME --panes`.
+
+The tests check the shape and paths of a pane tree, entity presentations in view rows, a
+source still waiting for its slot, that an island equals what `render` draws for it, that
+it survives a round trip through JSON, and the route. **The pane tree is one drawing on both
+sides**, as the HTML is: `test/ui/run.sh` makes every UI document's pane tree in the browser
+(`wiki.ui.local/panes`, `window.uiLocalPanes`) and requires it to equal the server's, as data;
+and `libs/moldable-native`'s conformance test does the same for the core a native port runs,
+over the framework's own documents ([[moldable-native]]). The framework application's idea of
+an object is portable for it (`co.fwoar.moldable.objects`), so the server and the core
+describe objects alike.
+
+`bin/wiki ui` lists the documents; `bin/wiki ui NAME [--state JSON] [--panes]` prints one's
+HTML (or, with `--panes`, its pane tree as JSON);
 `bin/wiki ui --check` reports every document's and composite's problems and draws each
 document as a test (exit 1 if any); `bin/wiki ui
 --vocabulary` prints the components as JSON.
@@ -1792,4 +1841,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#4b801bb0]] (this documentation came with the tool)
+- [[facts#21753005]] (this documentation came with the tool)

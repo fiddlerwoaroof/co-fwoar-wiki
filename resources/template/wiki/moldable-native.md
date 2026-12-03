@@ -1,7 +1,11 @@
 # Moldable native
 
 **Status: plan, 2026-12-02; revised the same day to CLIM's vocabulary and to the captured
-Iroh documentation. Nothing built yet.** The plan covers a native iOS app for the wiki, and a
+Iroh documentation. Phase 1 begun the same day (the author's instruction): the pane tree is built
+and served (see [[moldable-ui]]). Then (the author's instruction) `libs/moldable-native` was made, with
+the core compiled for a JavaScript engine and the conformance tests: the core's pane trees
+equal the server's for the framework's documents, and the browser's equal the server's for
+all of this knowledge base's. Panes for the remaining components are next.** The plan covers a native iOS app for the wiki, and a
 native macOS renderer, that draw [[moldable-ui]] documents with the platform's own controls
 instead of a web view. The app reaches the wiki's server over iroh, a peer-to-peer QUIC
 transport that dials a machine by its key. The renderers become a fifth library under `libs/`,
@@ -299,6 +303,30 @@ the app.
    of HTTP caching would need Rust of our own, because iroh-ffi leaves `iroh-blobs` and
    `iroh-docs` out (iroh-ffi-readme).
 
+## What is built
+
+- **The pane tree** (phase 1): `co.fwoar.moldable.ui/panes` and `GET /api/ui/<name>?format=panes`,
+  described in [[moldable-ui]].
+- **`libs/moldable-native`**, the fifth library. So far it holds:
+  - **the core**, `co.fwoar.moldable-native.core`, compiled by its `build.sh` into
+    `resources/co/fwoar/moldable_native/moldable-core.js` (committed, stamped, reported by
+    `check-links` when stale). It is one plain script that leaves `moldableCore` on the
+    global: `load(snapshot)`, `setLibrary(sources)`, `panes(source, state)`,
+    `panesJSON(source, state)`. What an object is, is the framework application's
+    (`co.fwoar.moldable.objects`, now portable so that the server and the core share it).
+  - **the conformance test**: for the framework's 8 documents and a document using every
+    native pane in 3 states, the pane tree the core makes, evaluated by node as one plain
+    script (as JavaScriptCore evaluates it), must equal the server's. On its first run it
+    caught a release build without datascript's externs, in which every query returned
+    nils.
+  - its own `deps.edn`, naming the framework by its published commit, with `:dev` using
+    `../moldable`; a README; a place in `scripts/publish-libs.sh` (after the wiki, since
+    its repository is not made yet).
+- **The wiki's own documents** use the wiki's components, which the core does not have, so
+  their conformance is checked in the browser: `wiki.ui.local/panes` (`uiLocalPanes`) makes
+  each document's pane tree, and `test/ui/run.sh` requires it to equal the server's for
+  all 29.
+
 ## Open questions
 
 These are filed in the [[review-queue]]: where the wiki's app target lives
@@ -314,4 +342,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#4b801bb0]] (this documentation came with the tool)
+- [[facts#21753005]] (this documentation came with the tool)
