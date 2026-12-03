@@ -8,7 +8,9 @@ equal the server's for the framework's documents, and the browser's equal the se
 all of this knowledge base's. Then (the author's instruction) the framework's region, input, menu,
 inspector and columns were given native panes. Then (the author's instruction) phase 2 was built: the
 `MoldableKit` Swift package, with the SwiftUI port drawing the framework's UIs on the Mac
-over HTTP; the AppKit port and iOS are next.** The plan covers a native iOS app for the wiki, and a
+over HTTP. Then (the author's instruction) phase 3: the Mac app copies a server's graph, components and
+UIs and reads them offline, and answers the documents' tested translators on the device;
+iOS is next.** The plan covers a native iOS app for the wiki, and a
 native macOS renderer, that draw [[moldable-ui]] documents with the platform's own controls
 instead of a web view. The app reaches the wiki's server over iroh, a peer-to-peer QUIC
 transport that dials a machine by its key. The renderers become a fifth library under `libs/`,
@@ -359,6 +361,29 @@ the app.
   - Found on the way: an image renderer draws nothing inside a scroll view and leaves
     AppKit-backed controls as placeholders, so snapshots draw the content alone; a
     `GroupBox` drew only its title there, so a section is a panel like the views.
+- **Reading offline** (phase 3):
+  - The framework's application serves `GET /graph.json` under `read` (the wiki already
+    did, under the authority `/api/graph` needs), and every pane tree comes with its
+    document's `source`.
+  - The core answers a document's tested translators (`applicable(source, objects)`, as
+    `ui/applicable`); the conformance test checks it against the server's answer, over a
+    translator in its own document that only someone who knows someone passes.
+  - `OfflineCache` keeps, per server, under Application Support: the snapshot, the
+    components, the listing and each UI's source (a name is a file name, never a path;
+    files written with complete file protection). What it holds is what the server served
+    to the token that asked.
+  - `Session` takes a cache. `sync()` copies everything; each UI drawn online keeps its
+    source. When the server cannot be reached, the core draws the tree from the copy
+    (`offline`), and the loop goes on there: a tap, a new state, the tree made again
+    locally. A new session reads a copy kept before. Tested translators are answered by
+    the core over the copy, for every object a tree shows (`PaneTree.objects`).
+  - The Mac app keeps a cache per server and has a "Copy for offline" button and an
+    offline label.
+  - Against the framework's own application: all 8 UIs copied and drawn with the server
+    out of reach, 6 identical to the online trees; `import` and `schema` differ, their
+    components needing capabilities only the server answers (`:import`, `:schema`).
+    Offline reading is of the framework's components; a wiki document needs the wiki's,
+    which come with the wiki's app (phase 4).
 - **The wiki's own documents** use the wiki's components, which the core does not have, so
   their conformance is checked in the browser: `wiki.ui.local/panes` (`uiLocalPanes`) makes
   each document's pane tree, and `test/ui/run.sh` requires it to equal the server's for
@@ -379,4 +404,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#f406fc5a]] (this documentation came with the tool)
+- [[facts#25b3f2db]] (this documentation came with the tool)

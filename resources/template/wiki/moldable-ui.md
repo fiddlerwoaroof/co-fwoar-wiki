@@ -285,7 +285,10 @@ problems, state, table, source}`; with `&format=panes`, the pane tree instead of
 `POST /api/ui-draft`, `POST /api/ui-attributes`, `POST /api/ui-prompt` and `POST /api/ui-save`. They need read authority over every namespace, as `/api/graph`
 does, since a UI's queries see the whole graph (`ui-prompt` and `ui-explain` also need the
 `ask` operation, `ui-save` the `design` operation). Names are `[A-Za-z0-9_-]+`, so a request
-can only address files in `ui/` and `ui/components/`.
+can only address files in `ui/` and `ui/components/`. The graph snapshot itself is
+`GET /graph.json` (datascript's serializable form), under the same authority; the
+framework's own application serves it too, under `read` (the author's instruction), so a native port can
+copy a server's UIs and read them offline ([[moldable-native]]).
 
 Under each view its query can be opened, **laid out for reading** (`wiki.ui/format-query`:
 `:find`, `:in` and each `:where` clause on a line of their own; what is sent back to be
@@ -1854,4 +1857,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#f406fc5a]] (this documentation came with the tool)
+- [[facts#25b3f2db]] (this documentation came with the tool)
