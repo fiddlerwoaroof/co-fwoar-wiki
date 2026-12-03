@@ -11,6 +11,9 @@
   (:require #?(:clj [clojure.data.json :as json])
             [clojure.string :as str]
             [co.fwoar.moldable.ui :as m :refer [attr-json behaviour-mark command-attr esc live-name register! rows-of value-mark value? view-props]]
+            [clojure.walk :as walk]
+            [co.fwoar.markdown :as engine]
+            [co.fwoar.moldable.markdown-data :as markdown-data]
             [datascript.core :as d]
             [wiki.markdown.wiki :as markdown]
             [wiki.standoff :as standoff]
@@ -115,6 +118,36 @@
                    (str "<a class=\"wl" (when-not known? " missing") "\" href=\"" (esc (views/href target)) "\">"
                         (esc (if (seq label) label (views/label target))) "</a>")))}))
 
+(defn- page-doc
+  "A page's tree as data for a native port (co.fwoar.moldable.markdown-data), with
+  what only the wiki can say resolved as the HTML drawing resolves it: a wikilink
+  with its address, its label and whether the graph has the page; a query block as
+  its result, drawn (an island in the document); a heading with the id the HTML
+  gives it, so the heading index can scroll to it."
+  [tree opts]
+  (let [{:keys [languages]} (second tree)
+        draw-opts (assoc opts :languages (set languages))
+        ids       (volatile! (map :id (markdown/headings tree)))
+        tree      (walk/prewalk (fn [x]
+                                  (if (and (vector? x) (= :h (first x)) (map? (second x)))
+                                    (let [id (first @ids)] (vswap! ids rest) (assoc-in x [1 :id] id))
+                                    x))
+                                tree)]
+    (markdown-data/data
+     tree
+     {:node (fn [[tag attrs :as node]]
+              (case tag
+                :wikilink (let [{:keys [ref label]} attrs
+                                html ((:wikilink opts) ref label)]
+                            ["wikilink" {"ref" ref
+                                         "label" (if (seq label) label (views/label ref))
+                                         "href" (views/href ref)
+                                         "missing" (str/includes? html "class=\"wl missing\"")}])
+                :pre      (let [html (engine/draw draw-opts node)]
+                            (when-not (str/starts-with? html "<pre")
+                              ["island" {"html" html}]))
+                nil))})))
+
 (defn- grant-page
   "A Markdown document, read and drawn for the :page capability, or nil. (A
   source that is plain text is drawn too, preformatted.)"
@@ -161,7 +194,8 @@
        :text     (markdown/text-of tree)
        ;; as written, for a gadget that edits it (a note's text)
        :source   (markdown/strip-frontmatter text)
-       :html (markdown/html tree (markdown-opts snapshot ref))}))))
+       :html (markdown/html tree (markdown-opts snapshot ref))
+       :doc  (page-doc tree (markdown-opts snapshot ref))}))))
 
 ;; --------------------------------------------- the capabilities the wiki grants
 

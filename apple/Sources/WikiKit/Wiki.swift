@@ -1,0 +1,153 @@
+import SwiftUI
+import Security
+import MoldableCore
+import MoldableSwiftUI
+
+/// A reader of one wiki: a MoldableKit session over the wiki's server with what the
+/// wiki adds. A page is the `page` UI in the state {page: ref}; a link is followed
+/// through the shell's route table (ui/shell.edn), by the core, so an address shows
+/// here what it shows in the browser; the pages read are a history to go back in.
+@MainActor
+@Observable
+public final class WikiReader {
+    public let session: Session
+    public let manager: FrameManager
+    /// The pages read before this one, the last most recent.
+    public private(set) var history: [String] = []
+    /// The page shown, when a page is.
+    public private(set) var page: String?
+
+    public init(session: Session) {
+        self.session = session
+        self.manager = WikiReader.manager()
+        session.handle("show-page") { [weak self] s, arg in
+            let ref = arg?.string ?? arg?["object"]?.string ?? ""
+            await self?.open(ref.isEmpty ? "index" : ref, from: s)
+            return true
+        }
+        session.handle("show-home") { [weak self] s, _ in
+            await self?.open("index", from: s)
+            return true
+        }
+    }
+
+    /// A reader of the wiki served at `base`, with a token if the server grants an
+    /// anonymous reader less than it needs (or the Keychain's for that server), keeping
+    /// its copy to read offline per server -> nil if the core cannot be started.
+    public static func connect(to base: URL, token: String? = nil) -> WikiReader? {
+        guard let core = try? Core() else { return nil }
+        let transport = HTTPTransport(base: base, token: token ?? TokenStore.token(for: base))
+        return WikiReader(session: Session(transport: transport, core: core, cache: OfflineCache.forServer(base)))
+    }
+
+    /// The frame manager, with the wiki's own Markdown nodes drawn.
+    public static func manager() -> FrameManager {
+        let m = FrameManager.standard()
+        // a wiki link: its label, the viewer's address; a page the graph does not have, marked
+        m.markdown.inline("wikilink") { node, _ in
+            let a = node.markdownAttrs
+            var s = AttributedString(a["label"]?.string ?? a["ref"]?.string ?? "")
+            if let href = a["href"]?.string, let url = URL(string: href) { s.link = url }
+            if a["missing"]?.bool == true {
+                s.foregroundColor = .orange
+                s.underlineStyle = Text.LineStyle(pattern: .dot)
+            }
+            return s
+        }
+        // a note's mark: a marker that opens the note (its address, /ann:<id>); the span
+        // it marks is not set apart yet
+        m.markdown.inline("ann-open") { node, _ in
+            var s = AttributedString("✎")
+            s.font = .caption
+            s.baselineOffset = 4
+            if let id = node.markdownAttrs["id"]?.string, let url = URL(string: "/ann:" + id) { s.link = url }
+            return s
+        }
+        m.markdown.inline("ann-close") { _, _ in AttributedString() }
+        return m
+    }
+
+    /// Ready the reader: the shell's route table, then the first page.
+    public func start(at ref: String = "index") async {
+        if session.frame == nil {
+            session.frame = try? await session.transport.panes(name: "shell", state: [:]).source
+        }
+        await session.refreshListing()
+        await open(ref, from: session)
+    }
+
+    /// Show a page, keeping the one shown to go back to.
+    public func open(_ ref: String, from session: Session) async {
+        if let page, page != ref { history.append(page) }
+        page = ref
+        await session.show("page", state: ["page": .string(ref)])
+    }
+
+    /// Back to the page read before.
+    public func back() async {
+        guard let previous = history.popLast() else { return }
+        page = previous
+        await session.show("page", state: ["page": .string(previous)])
+    }
+}
+
+/// A wiki read natively: its pages, a way back, and its other UIs.
+public struct WikiBrowser: View {
+    let reader: WikiReader
+    @State private var started = false
+
+    public init(reader: WikiReader) { self.reader = reader }
+
+    public var body: some View {
+        NavigationStack {
+            MoldableView(session: reader.session, manager: reader.manager)
+                .navigationTitle(reader.page ?? reader.session.tree?.title ?? "Wiki")
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        Button { Task { await reader.back() } } label: { Label("Back", systemImage: "chevron.backward") }
+                            .disabled(reader.history.isEmpty)
+                    }
+                    ToolbarItem {
+                        Menu {
+                            Button("Index") { Task { await reader.open("index", from: reader.session) } }
+                            ForEach(reader.session.uis.filter { $0.name != "page" && $0.name != "shell" }) { ui in
+                                Button(ui.title) { Task { await reader.session.show(ui.name) } }
+                            }
+                        } label: { Label("Go to", systemImage: "list.bullet") }
+                    }
+                }
+        }
+        .task {
+            guard !started else { return }
+            started = true
+            await reader.start()
+        }
+    }
+}
+
+/// A server's capability token, kept in the Keychain (never in defaults or a file).
+public enum TokenStore {
+    static func query(_ server: URL) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "wiki-token",
+         kSecAttrAccount as String: server.absoluteString]
+    }
+
+    public static func token(for server: URL) -> String? {
+        var q = query(server)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    public static func save(_ token: String?, for server: URL) {
+        SecItemDelete(query(server) as CFDictionary)
+        guard let token, !token.isEmpty else { return }
+        var q = query(server)
+        q[kSecValueData as String] = Data(token.utf8)
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(q as CFDictionary, nil)
+    }
+}

@@ -11,7 +11,8 @@ inspector and columns were given native panes. Then (the author's instruction) p
 over HTTP. Then (the author's instruction) phase 3: the Mac app copies a server's graph, components and
 UIs and reads them offline, and answers the documents' tested translators on the device.
 Then (the author's instruction) phase 4 was begun: the port on iOS, with phone layouts, and the generic
-iOS app; the wiki's app target with native Markdown is next.** The plan covers a native iOS app for the wiki, and a
+iOS app; and finished (the author's instruction) with Markdown drawn natively and the wiki's own app,
+for the Mac and iOS. Iroh is next.** The plan covers a native iOS app for the wiki, and a
 native macOS renderer, that draw [[moldable-ui]] documents with the platform's own controls
 instead of a web view. The app reaches the wiki's server over iroh, a peer-to-peer QUIC
 transport that dials a machine by its key. The renderers become a fifth library under `libs/`,
@@ -248,6 +249,11 @@ The web's rules carry over to every port:
 
 ## What is the wiki's, not the library's
 
+*(The plan as written; what was built is under "The wiki's app" below. Markdown turned
+out to be the framework's — its `:markdown` component — so MoldableKit draws it, and the
+wiki adds only its own nodes; the wiki's capabilities stay on the server, which draws
+the pane trees.)*
+
 `libs/moldable-native` knows nothing of the wiki: no `:node/*`, no Markdown, no page. The
 **wiki's app** is a thin target that depends on `MoldableKit` and does three things.
 
@@ -406,6 +412,47 @@ the app.
   - Found on the way: on macOS, writing the offline copy with complete file protection was
     refused ("operation not permitted") where plain atomic writes succeed, so the
     protection is asked for on iOS only, where it means something.
+- **Markdown, natively** (phase 4, second half):
+  - The `:markdown` pane carries the page as a document: the parsed tree as plain data,
+    with what only the application can say already resolved — the wiki's links (`href`,
+    `label`, `missing`), its headings' ids, its query blocks as their drawn result (an
+    island) ([[moldable-ui]], "`:markdown` is a document").
+  - MoldableKit draws CommonMark's and GitHub's nodes with SwiftUI (`Markdown.swift`):
+    headings (with their ids, to scroll to), paragraphs as one run of styled text, lists,
+    task items, quotes, code, tables (scrolled sideways only where they do not fit), rules,
+    images, notes (numbered, a tap scrolls to the note). Math is drawn as its TeX, in a
+    code face, until there is a native drawing of it. A node of an application's dialect
+    is drawn by what the application registers (`FrameManager.markdown`: inline or block);
+    one nobody knows is drawn as its children, or its label.
+  - A link is followed through the application's route table: `Session.follow(href)` asks
+    the core (`address(table, frame, path)`, `co.fwoar.moldable-native.loop/address`) what
+    the address runs — the route's params as the command's arguments, as the browser's
+    router does — and runs it through the one loop; its fragment is pointed at, and the view
+    scrolls to it. An address outside the application is the system's to open.
+  - Effects of the application's own are done by the application (`Session.handle`).
+- **The wiki's app** (`libs/wiki/apple/`, as the plan placed it — still an open question,
+  review:189dd8c5):
+  - `WikiKit`: a `WikiReader` over a wiki's server. A page is the `page` UI in the state
+    `{page: ref}`; `show-page` and `show-home` are its effects; the shell's route table
+    (`ui/shell.edn`, fetched as the `shell` document's source) decides what a link shows;
+    the pages read are a history to go back in. It draws the wiki's own nodes: a wiki
+    link (a page the graph lacks marked), a note's mark (a ✎ that opens the note at
+    `/ann:<id>`; the span it marks is not yet set apart).
+  - A token, where the wiki grants an anonymous reader less than it needs, is kept in the
+    Keychain (`TokenStore`), never in defaults or a file.
+  - `wiki-app` (the Mac: `WIKI_SERVER`, `WIKI_TOKEN`) and `Apps/Wiki.swiftpm` (iOS: the
+    address and the token asked for, then the pages), both built; the iOS app for the
+    generic simulator.
+  - Tested over recorded pane trees of the example pages the program ships
+    (`example-concept`, `example-author`, drawn on the JVM) and the template's shell: a
+    page drawn natively, a link followed to the next page through the routes, back again,
+    a heading's address pointed at.
+  - Not yet: run against a live wiki (the wiki's server listens on every interface, so
+    this session did not start one), and offline — a wiki document drawn on the device
+    needs the wiki's components and pages' texts in the core.
+  - It names MoldableKit by path, beside it here; a package split out must name another by
+    a repository whose root holds its `Package.swift`, to be settled when the libraries
+    are split.
 - **The wiki's own documents** use the wiki's components, which the core does not have, so
   their conformance is checked in the browser: `wiki.ui.local/panes` (`uiLocalPanes`) makes
   each document's pane tree, and `test/ui/run.sh` requires it to equal the server's for
@@ -426,4 +473,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#f5175f76]] (this documentation came with the tool)
+- [[facts#bf6f6dd1]] (this documentation came with the tool)

@@ -1,0 +1,118 @@
+import XCTest
+import SwiftUI
+@testable import MoldableCore
+@testable import MoldableSwiftUI
+@testable import WikiKit
+
+/// A wiki server as recorded: the `page` UI's pane trees for the example pages the
+/// program ships (drawn on the JVM, `bin/wiki ui page --panes --state …`), and the
+/// shell of the template it ships (its route table).
+final class RecordedWiki: Transport, @unchecked Sendable {
+    let pages: [String: JSON]
+    let shell: String
+    var asked: [String] = []
+
+    init() throws {
+        let fixtures = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
+        var pages: [String: JSON] = [:]
+        for ref in ["example-concept", "example-author"] {
+            pages[ref] = try JSON.parse(Data(contentsOf: fixtures.appendingPathComponent("page-\(ref).json")))
+        }
+        self.pages = pages
+        // the template's shell, as `wiki init` writes it (libs/wiki/resources/template)
+        let template = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("resources/template/ui/shell.edn")
+        shell = try String(contentsOf: template, encoding: .utf8)
+    }
+
+    func listing() async throws -> [UIEntry] { [UIEntry(name: "page", title: "Page"), UIEntry(name: "browse", title: "Browse")] }
+
+    func panes(name: String, state: JSON) async throws -> PaneTree {
+        asked.append(name == "page" ? "page:\(state["page"]?.string ?? "")" : name)
+        if name == "shell" { return PaneTree(["title": "Shell", "source": .string(shell)]) }
+        guard name == "page", let ref = state["page"]?.string, let tree = pages[ref] else {
+            struct NotRecorded: Error {}
+            throw NotRecorded()
+        }
+        return PaneTree(tree)
+    }
+
+    func snapshot() async throws -> String { throw URLError(.unsupportedURL) }
+    func library() async throws -> [String: String] { [:] }
+}
+
+@MainActor
+final class WikiTests: XCTestCase {
+    func reader() throws -> (WikiReader, RecordedWiki) {
+        let wiki = try RecordedWiki()
+        return (WikiReader(session: Session(transport: wiki, core: try Core())), wiki)
+    }
+
+    func markdown(_ p: JSON?) -> JSON? {
+        guard let p else { return nil }
+        if p.tag == "markdown" { return p }
+        return p.children.lazy.compactMap { self.markdown($0) }.first
+    }
+
+    func testAPageIsReadAndALinkFollowedThroughTheShellsRoutes() async throws {
+        let (reader, wiki) = try reader()
+        await reader.start(at: "example-concept")
+        XCTAssertNotNil(reader.session.frame, "the shell's route table")
+        XCTAssertEqual(reader.page, "example-concept")
+        let pane = try XCTUnwrap(markdown(reader.session.tree?.root))
+        XCTAssertNil(pane.html, "a page's Markdown is drawn natively, not as an island")
+        XCTAssertEqual(pane["doc"]?.markdownTag, "doc")
+
+        // a wiki link, as the page has it: through the route table to show-page, to the page
+        await reader.session.follow("/example-author")
+        XCTAssertEqual(reader.page, "example-author")
+        XCTAssertEqual(reader.history, ["example-concept"])
+        XCTAssertEqual(markdown(reader.session.tree?.root)?["object"], "example-author")
+        await reader.back()
+        XCTAssertEqual(reader.page, "example-concept")
+        XCTAssertEqual(wiki.asked, ["shell", "page:example-concept", "page:example-author", "page:example-concept"])
+
+        // another UI is the session's own (show-ui); a heading's address is pointed at
+        await reader.session.follow("/example-concept#sources")
+        XCTAssertEqual(reader.session.fragment, "sources")
+    }
+
+    func testTheWikisNodesAreDrawn() async throws {
+        let (reader, _) = try reader()
+        await reader.start(at: "example-concept")
+        let ctx = PaneContext(session: reader.session, manager: reader.manager)
+        let mctx = MarkdownContext(pane: ctx, extensions: reader.manager.markdown, notes: [:])
+        let link: JSON = ["wikilink", ["ref": "example-work", "label": "Example work", "href": "/example-work", "missing": false]]
+        let drawn = mctx.inline(link)
+        XCTAssertEqual(String(drawn.characters), "Example work")
+        XCTAssertEqual(drawn.runs.first?.link?.relativeString, "/example-work")
+        let missing: JSON = ["wikilink", ["ref": "nowhere", "label": "nowhere", "href": "/nowhere", "missing": true]]
+        XCTAssertEqual(mctx.inline(missing).runs.first?.foregroundColor, .orange)
+        let mark: JSON = ["ann-open", ["id": "example-concept--a-note"]]
+        XCTAssertEqual(mctx.inline(mark).runs.first?.link?.relativeString, "/ann:example-concept--a-note")
+
+        let pane = try XCTUnwrap(markdown(reader.session.tree?.root))
+        for (width, name) in [(760.0, "wiki-page"), (390.0, "wiki-page-phone")] {
+            let view = reader.manager.view(for: pane, in: ctx).padding().frame(width: width)
+                .background(.white).environment(\.colorScheme, .light)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.nsImage)
+            XCTAssertGreaterThan(image.size.height, 200)
+            if let dir = ProcessInfo.processInfo.environment["MOLDABLE_SNAPSHOTS"],
+               let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+            }
+        }
+    }
+
+    func testTheTokenIsKeptInTheKeychain() {
+        let server = URL(string: "http://wiki-tests.invalid:1/\(UUID().uuidString)")!
+        XCTAssertNil(TokenStore.token(for: server))
+        TokenStore.save("wk1_test-not-a-real-token", for: server)
+        XCTAssertEqual(TokenStore.token(for: server), "wk1_test-not-a-real-token")
+        TokenStore.save(nil, for: server)
+        XCTAssertNil(TokenStore.token(for: server))
+    }
+}

@@ -452,9 +452,12 @@ under `ui/` or a graph attribute they query.
   portable code or `libs/moldable-native`: its conformance and loop tests (the pane tree
   the core makes must equal the server's; its README says how to run them), its fixtures
   written again if their test says so, and the Swift package's tests
-  (`libs/moldable-native/swift/swift.sh test`, Xcode's toolchain, host-only). A port draws
-  and asks; **what a gesture runs and what a command does is the core's
-  (`co.fwoar.moldable-native.loop`), never logic written again in Swift.** After changing the Worker or what
+  (`libs/moldable-native/swift/swift.sh test`, Xcode's toolchain, host-only), and the
+  wiki's app's (`libs/wiki/apple/swift.sh test`; its fixtures are the example pages' pane
+  trees, `bin/wiki ui page --panes`, written again when the page's pane changes). A port draws
+  and asks; **what a gesture runs, what a command does and what an address shows are the
+  core's (`co.fwoar.moldable-native.loop`), never logic written again in Swift.** A node of
+  the wiki's Markdown is drawn natively by what `WikiKit` registers, never by the library. After changing the Worker or what
   it shares with the server: `scripts/build-edge.sh --test`.
 
 ## Commands at a glance

@@ -342,6 +342,16 @@ sources and state as `render`; only the last step differs.
   (each inspector view's pane counted), 218 of 277 are native. The islands left are the
   wiki's own components (backlinks, contents, notes, the graph and timeline, Markdown)
   and the invisible behaviours, whose island is a mark no reader sees.
+- **`:markdown` is a document** (the author's instruction). The `:page` capability gives, beside a
+  page's `:html`, its `:doc`: the parsed tree as plain data
+  (`co.fwoar.moldable.markdown-data`: `["tag" {attrs} child ...]`, text as strings, keys
+  sorted, nothing keyword- or set-shaped), and the `:markdown` pane carries it with the
+  `object`. What only the application can say is resolved into the tree as its HTML
+  resolves it (`markdown-data`'s `:node` hook): the wiki gives a wiki link its `href`,
+  `label` and `missing`, a heading its id, and a query block its drawn result as
+  `["island" {"html" …}]`. A piece of text (`:text`), or a file that is not Markdown, is
+  still its island; a page whose text is not at hand is `waiting`. `test/ui/run.sh`
+  requires the browser's documents to equal the server's, as for every pane.
 - **Handles carry it too.** A source handle has `:data` (read with `ui/data-cells`) and a
   slot handle `:presentation`, beside `:cells` and `:present`. So a `:pane` function is
   built on capabilities exactly as `:render` is, and reaches no other source or slot.
@@ -1857,4 +1867,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#f5175f76]] (this documentation came with the tool)
+- [[facts#bf6f6dd1]] (this documentation came with the tool)
