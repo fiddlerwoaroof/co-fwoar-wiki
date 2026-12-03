@@ -148,8 +148,9 @@ struct CatalogLink: View {
         Button {
             if let href = page["href"]?.string { Task { _ = await ctx.session.follow(href) } }
         } label: {
-            // the whole row is the target, not only the strokes of its title
-            Text(page["title"]?.string ?? ref ?? "")
+            // the whole row is the target, not only the strokes of its title; a title's
+            // own Markdown (emphasis, code) drawn, not shown
+            Text(inlineMarkdown(page["title"]?.string ?? ref ?? ""))
                 .foregroundStyle(current ? Color.accentColor : Color.primary)
                 .fontWeight(current ? .semibold : .regular)
                 .padding(.vertical, 2)
@@ -159,4 +160,10 @@ struct CatalogLink: View {
         .buttonStyle(.plain)
         .fingerSized()
     }
+}
+
+/// A line of inline Markdown as attributed text (a title's emphasis); as it is where it
+/// does not read.
+func inlineMarkdown(_ text: String) -> AttributedString {
+    (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
 }

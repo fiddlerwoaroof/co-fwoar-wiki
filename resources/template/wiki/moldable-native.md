@@ -383,6 +383,12 @@ the app.
     pointer too. `/ui` shows the gallery of the wiki's UIs natively (`Session.present`, a
     tree the application makes); `/graph`, which a script draws, is opened in the
     browser at the server's address (over Iroh there is none, and the app says so).
+  - Then (the author's instruction: a click on one row of the catalog opened the row two below it):
+    the sidebar is the platform's own (a `List` in the sidebar style, a row for each part of
+    the aside). The scroll view of our own drew its rows lower than it hit them — by about
+    the window toolbar's height — under the transparent title bar. A catalog title's own
+    Markdown is drawn, not shown. (Not yet seen on screen by the agent: the tests cannot
+    draw a split view, and Accessibility was not granted for computer use.)
   - Not yet: the rail beside the article (the heading index follows the article, below
     it), and the page's buttons (refine, share, edit).
 - **Iroh, the apps' side** (phase 5):
@@ -566,4 +572,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#ff98da5e]] (this documentation came with the tool)
+- [[facts#bbf4c5a5]] (this documentation came with the tool)
