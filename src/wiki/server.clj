@@ -1,0 +1,1637 @@
+(ns wiki.server
+  "The HTTP server for the wiki viewer.
+
+  Clean URLs, no /viewer/ prefix; namespaces match wikilink namespaces:
+
+    /                          the index
+    /log, /facts               the operations log, facts.md
+    /<ref>                     a wiki page
+    /wp:<slug> &c.             a federated wiki page
+    /source:<name>, /raw:<path>  an extracted source, a raw document or directory
+    /graph                     the Datalog explorer
+
+    GET  /api/wiki/<wiki>/<slug>  {title, url, revision, fetched, wikitext} for a
+                               federated page; fetched and cached on first request
+                               (/api/wp/<slug> is the wp alias)
+    GET  /api/raw-ls/<path>    {path, entries: [{name, dir}]} for a raw/ directory
+    GET  /api/source-ls/<path> the same for a sources/ directory
+    GET  /api/models           the Ask model registry, for the picker
+    POST /api/embed-query      {q} -> {embedding, dim}: proxies the embedding server,
+                               so the viewer's semantic search needs no cross-origin access
+    POST /api/ask              {q, model?, top?, use_tools?, draft?, draft_ref?,
+                               prior_model?, instruction?} -> text/event-stream, one
+                               `data:` frame per wiki.ask event
+    POST /mcp                  MCP over Streamable HTTP (JSON-RPC): four read-only
+                               tools — ask_wiki, search, read_page, graph_query;
+                               `mcp` opens it, and each call reads only what the
+                               token's `read` (and ask/embed) allow
+
+  Static resolution: the viewer's own files are served from the root (/app.js,
+  /style.css, /fonts/...), then knowledge-base files (/wiki/x.md,
+  /search-index.json, /sources/...); namespaced or extensionless paths fall back
+  to the viewer SPA, which routes by pathname. The viewer's files come from
+  --viewer DIR, else <root>/viewer, else the copy inside the jar — so the jar alone
+  can serve any knowledge base. Caching is disabled, except that the large
+  generated blobs are cached but always revalidated.
+
+    GET  /api/page-src?ref=    {ref, namespace, text, mtime, materialized}: the raw
+                               source of an editable page (wiki/source/raw); the
+                               mtime guards a save against clobbering a concurrent change
+    POST /api/save-page        {ref, text, base_mtime?, materialized?}: writes the page
+                               and reindexes; enforces the annotation invariants (400),
+                               returns warnings; a base_mtime mismatch is a 409
+    POST /api/annotate         {page, text, note, occurrence, kind?}: wiki pages get
+                               [[<ann:id]] markers around the selection; stand-off
+                               pages get a frontmatter anchor and are left untouched
+    POST /api/edit-annotation  {id, note}: rewrites the note body only
+    POST /api/trash-annotation {id}: moves the note to trash/, removes its markers
+    POST /api/reply            {object, text}: what the operator says in reply to
+                               something a UI shows, recorded as a fact
+    POST /api/ingest-file?batch=&file=   the body is one uploaded file, staged
+    POST /api/ingest           {batch, name?, note?}: files the staged batch in raw/
+                               (never over anything), commits it, and queues a
+                               request for the LLM to ingest it (wiki.ingest)
+    POST /api/share-preview    {ref, depth} -> the pages a share would cover, and their links
+    POST /api/share            {ref, mode, depth, pages?, expires?, note?} -> the link
+    POST /api/file-answer      {ref, title?, question?, answer, model?, overwrite?}:
+                               writes a wiki page from a Query answer, with a
+                               provenance [[facts#id]]; refuses to overwrite unless
+                               overwrite=true, which checkpoints the page in git first
+
+    GET  /s/<name>/…           a share link (wiki.share). The name is the permission, and
+                               stays in the address of everything the share serves. For
+                               one page: that page, rendered standalone. For a sub-wiki:
+                               the viewer under /s/<name>/ (viewer/share-boot.js makes it
+                               run under the prefix), given only the covered pages, with
+                               the catalog, index, backlinks and graph cut down to them
+
+  --share-port N opens a second listener, on localhost, that serves share links and
+  the sessions they start and nothing else — no POST (so no Ask, MCP, embedding or
+  sign-in), no API but a share's own scoped search and graph, and nothing that starts
+  a model (a shared page never seeds its summary); --share-tunnel tailscale|cloudflared puts
+  it on the internet (Tailscale Funnel, or a Cloudflare quick tunnel) and records the
+  public address in the hidden .wiki-share-base for `wiki share` to print.
+
+  Access is by capability (see wiki.cap). A request presents a token in an
+  `Authorization: Bearer` header or the session cookie; a request with none gets
+  the anonymous capability, read-only by default (--anonymous OPS|none changes
+  it; --no-auth turns checking off). Each route needs one operation: read for
+  GETs (fetch for a federated page not yet cached), embed for /api/embed-query,
+  ask for /api/ask (the model caveat applies), mcp for /mcp, annotate for the
+  annotation endpoints, edit for /api/save-page (the ns caveat applies), file
+  for /api/file-answer and ingest for the uploads. The browser signs in by POSTing a token to /api/session,
+  which sets an HttpOnly, SameSite=Strict cookie; the viewer does that when opened
+  at /#cap=<token> (a fragment is never sent to a server or logged) and then
+  removes it from the address bar. GET /api/session reports what the caller may
+  do; DELETE signs out.
+
+  While it runs, the server also starts an nREPL server for live development:
+  bound to 127.0.0.1 only (an nREPL is remote code execution — never expose it), on
+  a free port written to .nrepl-port in the working directory. --nrepl-port N pins
+  the port; --no-nrepl turns it off.
+
+  Ported from scripts/serve.py (since removed). Routes added since — search,
+  graph, the UI endpoints, the share sitemap — are named with the operation each
+  needs in `operation`."
+  (:require [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [org.httpkit.server :as http]
+            [nrepl.server :as nrepl]
+            [wiki.ask :as ask]
+            [wiki.cap :as cap]
+            [wiki.catalog :as catalog]
+            [wiki.edge :as edge]
+            [wiki.edit :as edit]
+            [wiki.embed :as e]
+            [wiki.fetch :as fetch]
+            [wiki.graph.commands :as graph]
+            [wiki.graph.derived :as derived]
+            [wiki.graph.pipeline :as pipeline]
+            [wiki.index :as index]
+            [wiki.ingest :as ingest]
+            [wiki.models :as models]
+            [wiki.namespaces :as nss]
+            [wiki.markdown.wiki :as markdown]
+            [wiki.render :as render]
+            [wiki.search :as search]
+            [wiki.share :as share]
+            [wiki.review :as review]
+            [wiki.env :as env]
+            [wiki.plugin :as plugin]
+            [wiki.summaries :as summaries]
+            [wiki.text :as text]
+            [wiki.ui-store :as ui-store]
+            [wiki.web :as web])
+  (:import (java.io File InputStream)
+           (java.net JarURLConnection URLDecoder)
+           (java.nio.charset StandardCharsets)
+           (java.nio.file Files)
+           (java.security MessageDigest)
+           (java.time Instant ZoneOffset ZonedDateTime)
+           (java.time.format DateTimeFormatter)
+           (java.time.temporal ChronoUnit)))
+
+(def ^:private config
+  "MCP tool definitions and protocol constants, the site description (see
+  resources/wiki/server.json)."
+  (delay (json/read-str (slurp (io/resource "wiki/server.json")))))
+
+(def ^:private viewer-dir
+  "Directory holding the viewer's files, or nil to use the copy on the classpath."
+  (atom nil))
+
+;; --------------------------------------------------------------- capabilities
+
+(def ^:private auth
+  "Whether capabilities are checked, and what a request with no token may do."
+  (atom {:enabled true :anonymous #{"read"}}))
+
+(defn- presented-token
+  "The token a request carries: a Bearer authorization, else the session cookie.
+  A cookie that no longer holds a valid token (revoked, or from before the secret
+  changed) counts as no cookie: the browser is signed out, not locked out — it
+  must still be able to load the viewer and sign in again."
+  [request]
+  (or (some->> (get-in request [:headers "authorization"]) (re-matches #"(?i)bearer\s+(\S+)") second)
+      (when-let [c (some->> (get-in request [:headers "cookie"]) (re-find #"(?:^|;\s*)wiki_cap=([^;\s]+)") second)]
+        (when (some-> (cap/decode c) cap/authentic?) c))))
+
+(defn- refuse [status & msg]
+  (throw (ex-info (apply str msg) {:status status})))
+
+(defn- authorize!
+  "Allow the request to perform `op` (in context: {:ns :model}), or throw 401/403."
+  ([request op] (authorize! request op nil))
+  ([request op ctx]
+   (when (:enabled @auth)
+     (if-let [token (presented-token request)]
+       (let [t (cap/decode token)]
+         (cond
+           (not (and t (cap/authentic? t))) (refuse 401 "invalid or revoked capability token")
+           (not (cap/permits? t (assoc ctx :op op)))
+           (refuse 403 "this token does not allow '" op "'"
+                   (when (:ns ctx) (str " on " (:ns ctx) " pages"))
+                   (when (:model ctx) (str " with model " (:model ctx))))))
+       (when-not (contains? (:anonymous @auth) op)
+         (refuse 403 "this needs the '" op "' capability — sign in with a token (see `wiki cap mint`)"))))))
+
+(defn- permitted?
+  "Would the request's token allow `op` in context `ctx`? authorize!'s test, as a
+  boolean."
+  [request op ctx]
+  (or (not (:enabled @auth))
+      (if-let [token (presented-token request)]
+        (let [t (cap/decode token)]
+          (boolean (and t (cap/authentic? t) (cap/permits? t (assoc ctx :op op)))))
+        (contains? (:anonymous @auth) op))))
+
+(defn- page-text
+  "What a drawing may read of a Markdown document's text, under a reader's
+  authority: (fn [ref] -> text, or nil)."
+  [may-read?]
+  (fn [ref] (when (may-read? ref) (ui-store/file-text ref))))
+
+(defn- read-authority
+  "What the engines that read on a request's behalf (the MCP tools, Ask) may read.
+  Never ambient: reaching /mcp or /api/ask grants no reads of its own. Each page is
+  checked as a `read` of that page — its namespace and ref in the context, so `ns`
+  and `ref` caveats bind; the whole graph, which no query can be filtered down from,
+  only with read authority over every namespace (no ns caveat, or `ns *`) and no
+  ref caveat; semantic search only with `embed`."
+  [request]
+  {:may-read?  (fn [ref]
+                 (let [ref (text/strip (str ref))]
+                   (permitted? request "read" {:ns (:name (first (nss/split-ref ref))) :ref ref})))
+   :may-graph? (permitted? request "read" {:ns "*"})
+   :may-embed? (permitted? request "embed" nil)
+   :may-ask?   (fn [model] (permitted? request "ask" {:model model}))})
+
+(defn- reader-snapshot
+  "The graph a request's pages are drawn from: the whole snapshot for a reader
+  whose capability opens the whole graph, else the snapshot cut down to the
+  pages that capability lets it read (wiki.share/readable-db) — so a page is
+  drawn by its view for every reader, from what that reader may see and nothing
+  more."
+  [request]
+  (let [{:keys [may-graph? may-read?]} (read-authority request)
+        snapshot (web/load-snapshot)]
+    (if may-graph?
+      snapshot
+      (share/readable-db (or (presented-token request) [:anonymous (sort (:anonymous @auth))])
+                         may-read? snapshot))))
+
+(defn- session-info [request]
+  (let [t (some-> (presented-token request) cap/decode)
+        valid? (boolean (and t (cap/authentic? t)))]
+    {"auth" (:enabled @auth)
+     "signed_in" valid?
+     "ops" (cond (not (:enabled @auth)) cap/ops
+                 valid? (cap/allowed-ops (:caveats t))
+                 :else (filterv (:anonymous @auth) cap/ops))}))
+
+(defn- session-cookie [request token max-age]
+  (str "wiki_cap=" token "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" max-age
+       (when (= "https" (get-in request [:headers "x-forwarded-proto"])) "; Secure")))
+
+;; ------------------------------------------------------------------ responses
+
+(defn- respond-json [status obj]
+  {:status status
+   :headers {"Content-Type" "application/json; charset=utf-8"}
+   :body (json/write-str obj)})
+
+(defn- decode [^String s]
+  (URLDecoder/decode (str/replace s "+" "%2B") StandardCharsets/UTF_8))
+
+(def ^:private content-types
+  {"html" "text/html" "htm" "text/html" "js" "text/javascript" "mjs" "text/javascript"
+   "css" "text/css" "json" "application/json" "md" "text/markdown" "markdown" "text/markdown"
+   "txt" "text/plain" "text" "text/plain" "wikitext" "text/plain" "org" "text/plain"
+   "rst" "text/plain" "svg" "image/svg+xml" "png" "image/png" "jpg" "image/jpeg"
+   "jpeg" "image/jpeg" "gif" "image/gif" "webp" "image/webp" "ico" "image/vnd.microsoft.icon"
+   "pdf" "application/pdf" "woff2" "font/woff2" "woff" "font/woff" "ttf" "font/ttf"
+   "otf" "font/otf" "xml" "application/xml" "csv" "text/csv" "map" "application/json"})
+
+(defn- content-type [^String name]
+  (let [i   (.lastIndexOf name ".")
+        ext (if (neg? i) "" (str/lower-case (subs name (inc i))))
+        t   (get content-types ext "application/octet-stream")]
+    (if (or (str/starts-with? t "text/") (#{"application/json" "image/svg+xml" "application/xml"} t))
+      (str t "; charset=utf-8")
+      t)))
+
+(defn- revalidatable?
+  "The large generated blobs the viewer loads just-in-time: cached but always
+  revalidated, so a rebuild is picked up without a reload while an unchanged file
+  costs only a 304. Everything else is not stored."
+  [rel]
+  (or (#{"search-index.json" "graph/db.json" "embeddings/manifest.json"} rel)
+      (and (str/starts-with? rel "embeddings/") (str/ends-with? rel ".npy"))))
+
+(def ^:private http-date
+  (.withZone (DateTimeFormatter/ofPattern "EEE, dd MMM yyyy HH:mm:ss 'GMT'" java.util.Locale/US) ZoneOffset/UTC))
+
+(defn- serve-file
+  "A file from disk, honouring If-Modified-Since for the revalidatable blobs."
+  [^File f rel req]
+  (let [modified (.truncatedTo (Instant/ofEpochMilli (.lastModified f)) ChronoUnit/SECONDS)
+        since    (when (revalidatable? rel)
+                   (try (some-> (get-in req [:headers "if-modified-since"])
+                                (ZonedDateTime/parse http-date)
+                                .toInstant)
+                        (catch Exception _ nil)))
+        headers  {"Content-Type" (content-type (.getName f))
+                  "Last-Modified" (.format http-date modified)}]
+    (if (and since (not (.isAfter modified since)))
+      {:status 304 :headers headers}
+      {:status 200 :headers headers :body f})))
+
+(defn- ui-dev-dir
+  "Where a watching compiler writes the viewer's script while it is being worked
+  on ($WIKI_UI_DEV: `(user/cljs!)` at the REPL sets it), or nil: then the built
+  script (viewer/ui.js) is what is served."
+  ^java.io.File []
+  (when-let [dir (not-empty (env/get "WIKI_UI_DEV" ""))]
+    (let [f (io/file dir)] (when (.isFile (io/file f "ui.js")) f))))
+
+(defn- ui-dev-file
+  "The viewer's script from the watching compiler's output: ui.js itself, and
+  the files it loads (ui-dev/…) — nothing outside that directory."
+  [rel req]
+  (when-let [dir (ui-dev-dir)]
+    (when-let [sub (cond (= rel "ui.js") "ui.js"
+                         (str/starts-with? rel "ui-dev/") (subs rel (count "ui-dev/")))]
+      (let [f (.getCanonicalFile (io/file dir sub))]
+        (when (and (.isFile f)
+                   (str/starts-with? (.getPath f) (str (.getPath (.getCanonicalFile dir)) java.io.File/separator)))
+          (assoc-in (serve-file f rel req) [:headers "Cache-Control"] "no-store"))))))
+
+(defn- themed-file
+  "A file of a theme's (a directory a plugin registered: wiki.plugin/assets!) by
+  the path the viewer serves it at, or nil: the first of the directories that
+  has it, and only a file inside the directory."
+  ^File [rel]
+  (when (and (seq rel) (not (some #{".." ""} (str/split rel #"/" -1))))
+    (some (fn [^File dir]
+            (let [f (io/file dir rel)]
+              (when (and (.isFile f)
+                         (.startsWith (.toPath (.getCanonicalFile f)) (.toPath (.getCanonicalFile dir))))
+                f)))
+          (plugin/asset-dirs))))
+
+(defn- viewer-file
+  "A viewer asset by relative path -> response, or nil: a theme's, where a
+  knowledge base's plugin gives one, else the viewer's own."
+  [rel req]
+  (if-let [dev (ui-dev-file rel req)]
+    dev
+  (if-let [themed (themed-file rel)]
+    (serve-file themed rel req)
+  (if-let [dir @viewer-dir]
+    (let [f (io/file dir rel)]
+      (when (.isFile f) (serve-file f rel req)))
+    (when-let [url (and (re-find #"\.[A-Za-z0-9]+$" rel) (io/resource (str "viewer/" rel)))]
+      {:status 200
+       :headers {"Content-Type" (content-type rel)}
+       :body (.openStream url)})))))
+
+(defn- viewer-text [rel]
+  (if-let [themed (themed-file rel)]
+    (slurp themed)
+  (if-let [dir @viewer-dir]
+    (slurp (io/file dir rel))
+    (slurp (io/resource (str "viewer/" rel))))))
+
+;; ---------------------------------------------------------------------- shell
+
+(defn- escape-html [s]
+  (-> (or s "")
+      (str/replace "&" "&amp;") (str/replace "<" "&lt;") (str/replace ">" "&gt;")
+      (str/replace "\"" "&quot;") (str/replace "'" "&#x27;")))
+
+(defn- og-block [title desc url og-type]
+  (let [e escape-html]
+    (str "<!-- og:start -->\n"
+         (str/join "\n"
+                   [(str "<title>" (e title) " — llm·wiki</title>")
+                    "<meta property=\"og:site_name\" content=\"llm·wiki\">"
+                    (str "<meta property=\"og:type\" content=\"" (e og-type) "\">")
+                    (str "<meta property=\"og:title\" content=\"" (e title) "\">")
+                    (str "<meta property=\"og:description\" content=\"" (e desc) "\">")
+                    (str "<meta property=\"og:url\" content=\"" (e url) "\">")
+                    "<meta name=\"twitter:card\" content=\"summary\">"
+                    (str "<meta name=\"twitter:title\" content=\"" (e title) "\">")
+                    (str "<meta name=\"twitter:description\" content=\"" (e desc) "\">")
+                    (str "<meta name=\"description\" content=\"" (e desc) "\">")])
+         "\n<!-- og:end -->")))
+
+(defn- fill-shell
+  "The shell with a page's view drawn into it: each region's HTML in the element
+  of the shell that has its name as id (a region that drew something is no
+  longer hidden), and the article saying which page was drawn (data-drawn), so
+  the viewer adopts the drawing instead of asking for it."
+  [shell ref regions]
+  (reduce (fn [shell [id html]]
+            (str/replace-first
+             shell
+             (re-pattern (str "(?s)(<(\\w+)\\s[^>]*?\\bid=\"" (java.util.regex.Pattern/quote id) "\"[^>]*>)(</\\2>)"))
+             (fn [[_ open _ close]]
+               (str (cond-> open
+                      (seq html)       (str/replace #"\s+hidden(?=[\s>])" "")
+                      (= id "article") (str/replace #">$" (java.util.regex.Matcher/quoteReplacement
+                                                           (str " data-drawn=\"" (escape-html ref) "\">"))))
+                    html close))))
+          shell
+          ;; the frame first (ui/shell.edn's "shell": it holds the other places)
+          (sort-by (fn [[id _]] [(if (= id "shell") 0 1) id]) regions)))
+
+(def ^:private shell-parts-of
+  "The shell's own parts (the sidebar catalog) as drawn from a snapshot: the last
+  one asked for is kept, since they depend on nothing else — and a share's
+  sitemap draws every page of the share over one snapshot."
+  (let [kept (atom nil)]
+    (fn [snapshot]
+      (let [[for-snapshot parts] @kept]
+        (if (identical? for-snapshot snapshot)
+          parts
+          (let [ui    (ui-store/page snapshot "shell" {} nil)
+                ;; with its regions, the command table every page has (the route table's commands)
+                parts (assoc (get ui "regions") "shell-ui"
+                             (str/replace (json/write-str (select-keys ui ["table"])) "</" "<\\/"))]
+            (reset! kept [snapshot parts])
+            parts))))))
+
+(def ^:private no-graph
+  "A snapshot of nothing: what the frame is drawn over before any graph is built."
+  (delay {:db ((requiring-resolve 'datascript.core/empty-db)) :built "none" :stats {} :schema {}}))
+
+(defn- page-view
+  "What the shell arrives with for a page, drawn by the UI document that shows
+  its kind -> (fn [ref]) -> {region html}: the page's regions, what its commands
+  run on (\"page-ui\": the viewer then asks for nothing), and the shell's own
+  parts (the sidebar catalog). Everything is read through what is given — the
+  snapshot, `text` (fn [ref]) and `listing` (fn [ref]) — which carry the
+  reader's authority; nothing else is consulted."
+  [snapshot text listing]
+  (fn [ref]
+    (binding [ui-store/*text* text ui-store/*listing* listing]
+      (merge
+       (shell-parts-of snapshot)
+       (try
+         ;; which UI document shows this kind of page
+         (when-let [ui (some-> (cond
+                                 (summaries/wiki-ref? ref) "page"
+                                 (#{"index" "log"} ref) "document"
+                                 (= "facts" ref) "facts"
+                                 (:federated (first (nss/split-ref ref))) "federated"
+                                 (re-find #"(?i)^raw:.*\.(pdf|html?)$" ref) "frame"
+                                 (re-find #"^(source|raw):.*\.[A-Za-z0-9]+$" ref) "source"
+                                 ;; a folder: no extension on its last part
+                                 (re-find #"^(source|raw):" ref) "folder")
+                               (as-> doc (ui-store/page snapshot doc {"page" ref} nil)))]
+           (assoc (get ui "regions") "page-ui"
+                  (str/replace (json/write-str (select-keys ui ["table" "state"]))
+                               "</" "<\\/")))
+         (catch Exception _ nil))))))
+
+(defn render-shell
+  "The SPA shell (the viewer's index.html) with per-page Open Graph tags and, for a
+  wiki page, its rendered article, so crawlers, curl and no-JS readers see real
+  content (the viewer re-renders it on load). A wiki page's summary, once
+  generated, is the description; it is seeded in the background, so a first hit is
+  never blocked on the model — it gets the generic description, and the next one
+  the summary. With `seed?` false (a share) no summary is started. The article's ```datalog blocks are rendered against `snapshot`
+  (nil: the reader may not see the graph). `page-view`, where the page's view was
+  asked for (?view=page), is (fn [ref]) -> the regions ui/page.edn draws for it:
+  they are then what the shell arrives with, whole."
+  ([rel host] (render-shell rel host true (web/load-snapshot)))
+  ([rel host content?] (render-shell rel host content? nil))
+  ([rel host content? snapshot] (render-shell rel host content? snapshot true))
+  ([rel host content? snapshot seed?] (render-shell rel host content? snapshot seed? nil))
+  ;; seed?: may this request start a summary (a model call)? Never from a share.
+  ([rel host content? snapshot seed? page-view]
+  (let [;; what the address is for is the route table's to say (ui/shell.edn's :router,
+        ;; read as it is saved — the same table the browser routes by): a page — the
+        ;; one the route's pattern caught or its row fixes — or something a command
+        ;; of the browser's shows, of which the server draws the frame alone. Where
+        ;; there is no table, an address is a page's, as it always was.
+        route (try (ui-store/route (str "/" rel)) (catch Exception _ nil))
+        page? (or (nil? route) (contains? #{"show-home" "show-page"} (:command route)))
+        ref   (cond
+                (= "show-page" (:command route)) (or (not-empty (get-in route [:params "page"])) "index")
+                (= "show-home" (:command route)) "index"
+                (= rel "") "index"
+                :else rel)
+        site  (get @config "site_desc")
+        wiki? (and content? page? (summaries/wiki-ref? ref))
+        _     (when (and wiki? seed?) (summaries/ensure-async! ref))
+        row   (when wiki? (summaries/get-summary ref))
+        [title desc og-type]
+        (cond
+          (= ref "index") ["llm·wiki" site "website"]
+          (seq (get row "summary")) [(or (not-empty (get row "title")) ref) (get row "summary") "article"]
+          :else ; not a wiki page, or one not yet summarized
+          (let [pretty (text/strip (-> (last (str/split ref #":" -1)) (str/replace "-" " ") (str/replace "_" " ")))]
+            [(if (= pretty "") ref pretty) site "article"]))
+        url   (if (seq host) (str "http://" host "/" rel) (str "/" rel))
+        shell (str/replace (viewer-text "index.html") #"(?s)<!-- og:start -->.*?<!-- og:end -->"
+                           (java.util.regex.Matcher/quoteReplacement (og-block title desc url og-type)))
+        ;; a page's view: of a wiki page, or of whatever else has one (a source)
+        ;; (for what is not a page, the frame's own parts: no page is looked for by that name)
+        regions (when (and content? page-view) (try (page-view (if page? ref "")) (catch Exception _ nil)))
+        article (when (and wiki? (not (seq (get regions "article"))))
+                  (try (render/html-for-ref ref snapshot) (catch Exception _ nil)))]
+    (cond
+      ;; drawn, and its text was at hand (a file that is not text has no view)
+      (and (seq (get regions "article")) (not (str/includes? (get regions "article") "ui-waiting")))
+      (fill-shell shell ref regions)
+      ;; no view of this page, but the shell's own parts (the catalog) come drawn
+      (seq (dissoc regions "article" "page-ui"))
+      ;; (everything of the shell's own: whatever is not a page's)
+      (fill-shell shell ref (dissoc regions "article" "page-ui" "toc" "ann-index" "margin-notes" "backlinks"
+                                    "graph-panel" "page-behaviours"))
+      (seq article) (str/replace-first shell #"(?s)(<article id=\"article\"[^>]*>)(</article>)"
+                                       (fn [[_ open close]] (str open article close)))
+      :else shell))))
+
+;; ----------------------------------------------------------------------- APIs
+
+(def ^:private list-dir ui-store/list-dir)
+
+(defn- available-models
+  "The models that can be asked, for a drawing that offers them: [[id label role] ...]."
+  []
+  (vec (for [m (get (models/payload) "models") :when (get m "available")]
+         [(get m "id") (get m "label") (get m "role")])))
+
+(defn- page-listing
+  "What a drawing may list of a folder, under a reader's authority: (fn [ref])."
+  [may-read?]
+  (fn [ref] (when (may-read? ref) (ui-store/folder-listing ref))))
+
+(def ^:private graph-rebuild (atom nil))
+(def ^:private graph-pending (atom nil)) ; the latest background rebuild (a future)
+
+(defn reindex!
+  "Rebuild the graph store and then the search index (its document records come
+  from the graph) in the background, coalescing bursts into one pending rebuild.
+  The generated files the viewer refetches after a write wait for it (see
+  await-rebuild!), so the next request still sees the edit."
+  []
+  (let [mine (Object.)]
+    (reset! graph-rebuild mine)
+    (reset! graph-pending
+     (future
+      (locking graph-rebuild
+        (when (identical? mine @graph-rebuild) ; a later edit will rebuild instead
+          (try (let [build (fn [] (let [txs (pipeline/build)] (:db (pipeline/snapshot! txs (pipeline/write! txs)))))
+                     db    (build)
+                     ;; index.md is written from the graph; if that changed it, once more
+                     db    (if (catalog/sync! db) (build) db)]
+                 (index/build! db)
+                 ;; the share edge mirror pulls any share whose files changed
+                 (edge/notify-all-async!))
+               (catch Exception exc
+                 (binding [*out* *err*] (println "rebuild failed:" (ex-message exc)))))))))))
+
+(defn- await-rebuild!
+  "Wait (briefly) for a pending rebuild, so a generated file reflects the last write."
+  []
+  (when-let [p @graph-pending] (deref p 30000 nil)))
+
+(defn- serve-derived
+  "A file answered by a Datalog query over the graph (wiki.graph.derived), with the
+  snapshot's time as its Last-Modified. A pending rebuild is awaited first (it takes
+  a second or two), so the viewer's refetch right after a save sees the edit."
+  [rel req]
+  (when (derived/files rel)
+    (await-rebuild!)
+    (if-let [{:keys [body modified]} (derived/file rel)]
+      (let [modified (.truncatedTo (Instant/ofEpochMilli modified) ChronoUnit/SECONDS)
+            since    (try (some-> (get-in req [:headers "if-modified-since"])
+                                  (ZonedDateTime/parse http-date)
+                                  .toInstant)
+                          (catch Exception _ nil))
+            headers  {"Content-Type" "application/json; charset=utf-8"
+                      "Last-Modified" (.format http-date modified)}]
+        (if (and since (not (.isAfter modified since)))
+          {:status 304 :headers headers}
+          {:status 200 :headers headers :body body}))
+      {:status 404 :headers {"Content-Type" "text/plain; charset=utf-8"}
+       :body (str rel ": no graph snapshot yet — run: wiki build-index")})))
+
+(defn- wiki-api
+  "A federated MediaWiki page: cached, or fetched on first request."
+  [request ns rest]
+  (let [slug (str/replace (text/strip rest) " " "_")] ; a subpage "/" is preserved (lm)
+    (try
+      (let [rel  (or (nss/rel-path ns slug) (throw (ex-info "bad slug" {})))
+            f    (nss/file rel)
+            side (nss/file (str (subs rel 0 (- (count rel) (count (:suffix ns)))) ".json"))]
+        (respond-json 200
+                      (if (.exists f)
+                        (assoc (if (.exists side)
+                                 (json/read-str (slurp side))
+                                 {"slug" slug "title" (str/replace slug "_" " ")})
+                               "wikitext" (text/read-text f))
+                        (let [_    (authorize! request "fetch") ; reaching out to the origin
+                              info (fetch/cache-page! slug ns)]
+                          (reindex!) ; newly cached pages become searchable immediately
+                          info))))
+      (catch Exception exc ; surface fetch errors to the client
+        (respond-json (or (:status (ex-data exc)) 502) {"error" (ex-message exc)})))))
+
+(defn- embed-query [req]
+  (let [q (str (get req "q" ""))]
+    (if (= "" (text/strip q))
+      (throw (ex-info "empty query" {}))
+      (let [v (e/embed-query q)]
+        {"embedding" (mapv double v) "dim" (alength v)}))))
+
+(defn- ask-options
+  "wiki.ask options from an /api/ask request body."
+  [req]
+  (cond-> (if (seq (get req "model")) (models/ask-options (str (get req "model"))) {})
+    ;; an explicit request override wins over the model's tuning
+    (number? (get req "top"))       (assoc :top (max 1 (min (long (get req "top")) 20)))
+    (contains? req "use_tools")     (assoc :use-tools (boolean (get req "use_tools")))
+    ;; refine/handoff: ground and improve a prior draft
+    (seq (get req "draft"))         (assoc :draft (str (get req "draft"))
+                                           :prior-model (str (or (get req "prior_model") "")))
+    (seq (get req "draft_ref"))     (assoc :draft-ref (str (get req "draft_ref")))
+    (seq (get req "instruction"))   (assoc :instruction (str (get req "instruction")))))
+
+(defn- ask-sse
+  "Stream the Query operation as Server-Sent Events (read-only)."
+  [request req]
+  (let [q (text/strip (str (get req "q" "")))]
+    (if (= q "")
+      (respond-json 400 {"error" "empty question"})
+      (let [opts (try (ask-options req) (catch clojure.lang.ExceptionInfo exc exc))]
+        (if (instance? Throwable opts)
+          (respond-json 400 {"error" (ex-message opts)})
+          (http/as-channel
+           request
+           {:on-open
+            (fn [ch]
+              (http/send! ch {:status 200
+                              :headers {"Content-Type" "text/event-stream; charset=utf-8"
+                                        "Cache-Control" "no-store"
+                                        "X-Accel-Buffering" "no"}} ; don't let a proxy buffer the stream
+                          false)
+              (future
+                (let [frame! (fn [ev]
+                               (when-not (http/send! ch (str "data: " (json/write-str ev) "\n\n") false)
+                                 (throw (ex-info "client went away" {::gone true}))))]
+                  (try
+                    (ask/ask q (merge opts (select-keys (read-authority request)
+                                                        [:may-read? :may-graph? :may-embed?]))
+                             frame!)
+                    (catch Exception exc ; surface engine failures into the stream
+                      (when-not (::gone (ex-data exc))
+                        (try (frame! {"type" "error" "message" (or (ex-message exc) (str exc))})
+                             (catch Exception _ nil))))
+                    (finally (http/close ch))))))}))))))
+
+;; ------------------------------------------------------------------------ MCP
+
+(defn- mcp-result
+  ([s] (mcp-result s false))
+  ([s error?] (cond-> {"content" [{"type" "text" "text" s}]} error? (assoc "isError" true))))
+
+(defn- mcp-int [x default]
+  (cond (integer? x) x
+        (and (string? x) (re-matches #"\s*-?\d+\s*" x)) (parse-long (str/trim x))
+        :else default))
+
+(defn- lexical-note
+  "A first line saying why `search` hits are BM25 only (\"\" when hybrid), so the
+  client knows it may be missing hits that differ only in wording."
+  [hits may-embed?]
+  (if-let [why (:lexical-only (meta hits))]
+    (str "(lexical only — "
+         (if (and (= why "skipped") (not may-embed?))
+           "this capability does not allow 'embed'; mint the token with --allow mcp,read,ask,embed"
+           (str "semantic search unavailable: " why))
+         ")\n")
+    ""))
+
+(defn- mcp-tool
+  "Run an MCP tool call -> an MCP tool result. `authority` (read-authority) bounds
+  what the call may read: the `mcp` operation only opens the endpoint."
+  [name args {:keys [may-read? may-graph? may-embed? may-ask?] :as authority}]
+  (case name
+    "ask_wiki" ; the read-only Query, on the free local model only
+    (let [question (text/strip (str (get args "question" "")))]
+      (cond
+        (= question "")
+        (mcp-result "error: 'question' is required" true)
+        (not (may-ask? (str (get @config "mcp_model"))))
+        (mcp-result "error: this capability does not allow 'ask' (with the MCP model)" true)
+        :else
+        (let [parts (StringBuilder.) error (atom nil)]
+          (ask/ask question (merge (models/ask-options (get @config "mcp_model"))
+                                   (select-keys authority [:may-read? :may-graph? :may-embed?]))
+                   (fn [ev]
+                     (case (get ev "type")
+                       "answer" (when-not @error (.append parts ^String (get ev "text")))
+                       "error"  (reset! error (get ev "message" "unknown error"))
+                       nil)))
+          (if @error
+            (mcp-result (str "error: " @error) true)
+            (mcp-result (or (not-empty (text/strip (str parts))) "(no answer produced)"))))))
+
+    "search" ; hybrid retrieval: ranked refs + snippets
+    (let [query (text/strip (str (get args "query" "")))]
+      (if (= query "")
+        (mcp-result "error: 'query' is required" true)
+        (let [n    (mcp-int (get args "n") 8)
+              hits (ask/retrieve query (max 1 (min (if (zero? n) 8 n) 25)) :prefer-wiki true
+                                 :may-read? may-read? :semantic? may-embed?)]
+          (if (empty? hits)
+            (mcp-result (str (lexical-note hits may-embed?) "(no results)"))
+            (mcp-result
+             (str (lexical-note hits may-embed?)
+                  (str/join "\n"
+                            (mapcat (fn [h]
+                                      (cond-> [(str "[[" (get h "ref") "]] — " (get h "title")
+                                                    (when (seq (get h "heading")) (str " › " (get h "heading"))))]
+                                        (seq (get h "snippet")) (conj (str "    " (get h "snippet")))))
+                                    hits))))))))
+
+    "read_page" ; the full stored text of any namespaced ref
+    (let [ref (text/strip-chars (text/strip (str (get args "ref" ""))) "[]")]
+      (if (= ref "")
+        (mcp-result "error: 'ref' is required" true)
+        (let [f (nss/readable-file ref)] ; confined to its namespace (.wiki-secret, .env unnameable)
+          (cond
+            (not (may-read? ref))
+            (mcp-result (str "error: this capability does not allow reading '" ref "'") true)
+            (not (and f (.isFile f)))
+            (mcp-result (str "error: could not read '" ref "': [Errno 2] No such file or directory")
+                        true)
+            (= "" (text/strip (text/read-text f))) (mcp-result (str "error: page '" ref "' is empty") true)
+            :else (mcp-result (text/read-text f))))))
+
+    "graph_query" ; Datalog over the graph snapshot
+    (let [q (text/strip (str (get args "query" "")))]
+      (cond
+        (= q "")
+        (mcp-result "error: 'query' is required" true)
+        (not may-graph?)
+        (mcp-result "error: this capability does not allow querying the whole graph" true)
+        :else
+        (let [limit (max 1 (min (let [n (mcp-int (get args "limit") 100)] (if (zero? n) 100 n)) 1000))
+              out   (graph/query-text q (mapv str (or (get args "inputs") [])) limit may-read?)]
+          (mcp-result out (str/starts-with? out "error:")))))
+
+    (mcp-result (str "unknown tool: " name) true)))
+
+(defn- mcp-dispatch
+  "Handle one JSON-RPC message -> a response map, or nil to acknowledge only."
+  [authority msg]
+  (when (and (map? msg) (contains? msg "method"))
+    (let [request? (contains? msg "id")
+          id       (get msg "id")
+          method   (get msg "method")
+          ok       (fn [result] (when request? {"jsonrpc" "2.0" "id" id "result" result}))
+          err      (fn [code message] (when request? {"jsonrpc" "2.0" "id" id "error" {"code" code "message" message}}))]
+      (try
+        (cond
+          (= method "initialize")
+          (let [want (get-in msg ["params" "protocolVersion"])]
+            (ok {"protocolVersion" (if (some #{want} (get @config "mcp_supported_protocols"))
+                                     want
+                                     (get @config "mcp_default_protocol"))
+                 "capabilities" {"tools" {"listChanged" false}}
+                 "serverInfo" (get @config "mcp_server_info")}))
+          (= method "ping") (ok {})
+          (= method "tools/list") (ok {"tools" (get @config "mcp_tools")})
+          (= method "tools/call") (ok (mcp-tool (get-in msg ["params" "name"])
+                                                (or (get-in msg ["params" "arguments"]) {})
+                                                authority))
+          (str/starts-with? (str method) "notifications/") nil ; acknowledged with 202
+          :else (err -32601 (str "method not found: " method)))
+        (catch Exception exc ; never let one message take down the endpoint
+          (err -32603 (or (ex-message exc) (str exc))))))))
+
+(defn- mcp
+  "POST /mcp: dispatch a JSON-RPC message (or batch); 202 for notifications. Tool
+  calls read only what the request's capability allows (read-authority)."
+  [request req]
+  (let [dispatch (partial mcp-dispatch (read-authority request))
+        out      (if (sequential? req) (vec (keep dispatch req)) (dispatch req))]
+    (if (or (nil? out) (and (sequential? out) (empty? out)))
+      {:status 202}
+      (respond-json 200 out))))
+
+;; -------------------------------------------------------------------- routing
+
+(defn- query-param
+  "The first value of a query-string parameter, or \"\"."
+  [request name]
+  (or (some (fn [pair]
+              (let [[k v] (str/split pair #"=" 2)]
+                (when (= name (URLDecoder/decode k StandardCharsets/UTF_8))
+                  (URLDecoder/decode (or v "") StandardCharsets/UTF_8))))
+            (str/split (or (:query-string request) "") #"&"))
+      ""))
+
+(defn- as-int [x default]
+  (cond (integer? x) (if (zero? x) default x)
+        (and (string? x) (re-matches #"\s*-?\d+\s*" x)) (parse-long (str/trim x))
+        (and (float? x) (== x (Math/rint x))) (long x)
+        :else default))
+
+(defn- write-endpoint
+  "The write operations: run one, then reindex so search and the graph follow."
+  [path req]
+  (let [s (fn [k] (str (get req k "")))
+        out (case path
+              "/api/annotate" (edit/create-annotation! (s "page") (s "text") (s "note")
+                                                       (as-int (get req "occurrence") 1)
+                                                       (or (not-empty (s "kind")) "annotation"))
+              "/api/edit-annotation" (edit/edit-annotation! (s "id") (s "note"))
+              "/api/trash-annotation" (edit/trash-annotation! (s "id"))
+              "/api/save-page" (edit/save-page! (s "ref") (s "text") (get req "base_mtime") (get req "materialized"))
+              "/api/file-answer" (edit/file-answer! (s "ref") (s "title") (s "question") (s "answer") (s "model")
+                                                    (boolean (get req "overwrite")))
+              ;; the operator's reply to something a UI shows (a review item's
+              ;; answer): a fact in facts.md
+              "/api/reply" (review/reply-about! (s "object") (s "text")))]
+    (reindex!)
+    ;; a reply is read back at once (the queue is redrawn): wait for the graph
+    (when (= path "/api/reply") (await-rebuild!))
+    out))
+
+;; ------------------------------------------------- the viewer's queries (wiki.web)
+
+(defn- web-search
+  "GET /api/search?q=&mode=hybrid|semantic|lexical&n= — bounded by `authority`."
+  [request {:keys [may-read? may-embed? index]}]
+  (let [q (text/strip (query-param request "q"))]
+    (if (= q "")
+      (respond-json 400 {"error" "'q' is required"})
+      (respond-json 200 (web/search q {:index     index
+                                       :mode      (not-empty (query-param request "mode"))
+                                       :n         (or (parse-long (str/trim (query-param request "n"))) 12)
+                                       :may-read? may-read?
+                                       :semantic? may-embed?})))))
+
+(defn- web-graph
+  "GET /api/graph?fn=NAME&args=[JSON...] over `snapshot` (the whole graph, or a
+  share's cut-down one); `wiki/search` is granted within `may-read?`. `meta`
+  carries the snapshot file's Last-Modified, so the viewer can revalidate it with a
+  HEAD."
+  ([request snapshot may-read?] (web-graph request snapshot may-read? nil))
+  ([request snapshot may-read? index]
+  (if-not snapshot
+    (respond-json 404 {"error" "no graph snapshot yet — run: wiki build-index"})
+    (let [fname (query-param request "fn")
+          result (try (web/graph-call snapshot fname (web/parse-args (query-param request "args"))
+                                      (search/grant may-read? index))
+                      (catch clojure.lang.ExceptionInfo exc
+                        (if (:status (ex-data exc)) (throw exc) {::error (ex-message exc)}))
+                      (catch Exception exc {::error (or (ex-message exc) (str exc))}))]
+      (if-let [err (and (map? result) (::error result))]
+        (respond-json 400 {"error" err})
+        (cond-> (respond-json 200 {"built" (:built snapshot) "result" result})
+          (= fname "meta")
+          (assoc-in [:headers "Last-Modified"]
+                    (.format http-date (ZonedDateTime/ofInstant
+                                        (Instant/ofEpochMilli (.lastModified (nss/file "graph" "db.json")))
+                                        ZoneOffset/UTC)))))))))
+
+(def ^:private write-endpoints
+  #{"/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/save-page" "/api/file-answer"
+    "/api/reply"})
+
+(defn- handle-get* [path request]
+  (cond
+    (= path "/api/session") (respond-json 200 (session-info request))
+    (str/starts-with? path "/api/wp/")
+    (wiki-api request (nss/by-name "wp") (subs path (count "/api/wp/")))
+
+    (str/starts-with? path "/api/wiki/")
+    (let [[name slug] (str/split (subs path (count "/api/wiki/")) #"/" 2)
+          ns (nss/by-name name)]
+      (if (:federated ns)
+        (wiki-api request ns (or slug ""))
+        (respond-json 404 {"error" (str "unknown federated wiki: " name)})))
+
+    (str/starts-with? path "/api/raw-ls")
+    (try (respond-json 200 (list-dir "raw" (text/strip-chars (subs path (count "/api/raw-ls")) "/")))
+         (catch Exception exc (respond-json 404 {"error" (ex-message exc)})))
+
+    (str/starts-with? path "/api/source-ls")
+    (try (respond-json 200 (list-dir "sources" (text/strip-chars (subs path (count "/api/source-ls")) "/")))
+         (catch Exception exc (respond-json 404 {"error" (ex-message exc)})))
+
+    (= path "/api/page-src")
+    (try (respond-json 200 (edit/read-page-src (query-param request "ref")))
+         (catch Exception exc (respond-json 400 {"error" (or (ex-message exc) (str exc))})))
+    ;; a Markdown document as co.fwoar.markdown draws it, with the text it was drawn
+    ;; from: the same code runs in the browser, and must draw the same from it
+    (= path "/api/markdown")
+    ;; what a drawing may read of a ref (wiki.ui-store/file-text): a Markdown document, a
+    ;; text file, what the cache holds of a federated page — for the renderer in the browser
+    (let [ref  (query-param request "ref")
+          f    (nss/readable-file ref)
+          md?  (boolean (and f (.isFile f) (str/ends-with? (.getName f) ".md")))
+          text (when ((:may-read? (read-authority request)) ref) (ui-store/file-text ref))]
+      (cond
+        (not ((:may-read? (read-authority request)) ref))
+        (respond-json 403 {"error" "this capability does not allow reading it"})
+        (nil? text)
+        (respond-json 404 {"error" (str "no document " ref)})
+        :else (respond-json 200 (cond-> {"ref" ref "text" text}
+                                  md? (assoc "html" (markdown/html (markdown/parse text)))))))
+    (= path "/api/models") (respond-json 200 (models/payload))
+    ;; the knowledge base's plugins that run in the browser, as text: part of the
+    ;; viewer's own code, so anyone the viewer is served to is sent them
+    ;; (while the script is being worked on the plugins are compiled into it, and
+    ;; reloaded with it: there are no bundles to add)
+    (= path "/api/plugins") (respond-json 200 {"plugins" (if (ui-dev-dir) [] (plugin/browser-scripts))})
+    (re-matches #"/plugins/[A-Za-z0-9_-]+\.js" path)
+    (if-let [f (plugin/bundle (second (re-matches #"/plugins/(.+)\.js" path)))]
+      {:status 200 :headers {"Content-Type" "text/javascript; charset=utf-8" "Cache-Control" "no-cache"} :body f}
+      (respond-json 404 {"error" "no such plugin"}))
+    ;; the view that gathers a command's arguments, drawn for a sheet (wiki.ui: a
+    ;; composite that :accepts the command): a read of the graph, like any UI
+    (= path "/api/ui-accept")
+    (let [{:keys [may-graph? may-read?]} (read-authority request)
+          supplied (let [v (some-> (not-empty (query-param request "args")) json/read-str)] (if (map? v) v {}))]
+      (if-not may-graph?
+        (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
+        (if-let [out (binding [ui-store/*text* (page-text may-read?)
+                               ui-store/*models* available-models]
+                       (ui-store/accept (web/load-snapshot) (query-param request "command") supplied))]
+          (respond-json 200 out)
+          (respond-json 404 {"error" "no view accepts that command"}))))
+    ;; the view that edits a kind of value (wiki.ui: a composite that :edits it), drawn
+    ;; with the value as it stands: for wherever a property of that kind is edited
+    (= path "/api/ui-editor")
+    (if-not (:may-graph? (read-authority request))
+      (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
+      (if-let [out (ui-store/editor (or (web/load-snapshot) @no-graph) (query-param request "kind") (not-empty (query-param request "value")))]
+        (respond-json 200 out)
+        (respond-json 404 {"error" "no view edits that kind of value"})))
+    (= path "/api/search") (web-search request (read-authority request))
+    ;; the graph snapshot itself, for the renderer in the browser (wiki.ui.local):
+    ;; what /api/graph answers queries from, so the same authority
+    (= path "/graph.json")
+    (if-not (:may-graph? (read-authority request))
+      (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
+      (let [f (nss/file "graph" "db.json")]
+        (await-rebuild!)
+        (if (.isFile f)
+          {:status 200 :headers {"Content-Type" "application/json" "Cache-Control" "no-cache"} :body f}
+          (respond-json 404 {"error" "no graph snapshot"}))))
+    (= path "/api/graph")
+    (let [{:keys [may-graph? may-read?]} (read-authority request)]
+      ;; the graph can't be cut down per caller: it needs read over every namespace
+      (if-not may-graph?
+        (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
+        (do (await-rebuild!)
+            (web-graph request (web/load-snapshot) may-read?))))
+    ;; moldable UIs: their queries read the whole graph, so the same authority
+    (or (= path "/api/ui") (str/starts-with? path "/api/ui/"))
+    (let [{:keys [may-graph? may-read?]} (read-authority request)
+          name (subs path (min (count path) (count "/api/ui/")))
+          ;; a UI is drawn over the graph this reader may see: all of it, or its cut
+          snapshot (reader-snapshot request)]
+      (cond
+        ;; the listing — every UI's name, the components as written — is for a
+        ;; reader of the whole graph
+        (and (= name "") (not may-graph?))
+        (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
+        (= name "")      (respond-json 200 {"uis" (ui-store/listing)
+                                            "components" (web/->json (ui-store/vocabulary))
+                                            ;; for a renderer that is not this server (wiki.ui.local)
+                                            "library" (ui-store/library-sources)})
+        :else
+        (do (await-rebuild!)
+            (let [given (let [v (some-> (not-empty (query-param request "state")) json/read-str)]
+                          (if (map? v) v {}))]
+              (if-let [out (binding [ui-store/*text* (page-text may-read?) ui-store/*listing* (page-listing may-read?)
+                                     ui-store/*models* available-models
+                                     ;; the viewer's search, for the search view: what this reader may read
+                                     ui-store/*search* (let [snapshot snapshot]
+                                                         (fn [q mode]
+                                                           (web/search-view q {:mode mode :may-read? may-read?
+                                                                               :semantic? (:may-embed? (read-authority request))
+                                                                               :snapshot snapshot})))]
+                             (ui-store/page snapshot name given (search/grant may-read?)))]
+                (respond-json 200 out)
+                (respond-json 404 {"error" (str "no UI named " name)}))))))
+    ;; MCP Streamable HTTP: no server->client stream is offered, so clients POST
+    (= path "/mcp") {:status 405 :headers {"Allow" "POST"}}
+
+    :else
+    (let [rel   (str/replace path #"^/+" "")
+          parts (str/split rel #"/" -1)]
+      (or (when-not (or (= rel "") (some #{".."} parts))
+            (or (serve-derived rel request)
+                (viewer-file rel request)
+                ;; knowledge-base files. Hidden files and directories are never served
+                ;; (.env holds API keys; .git holds history).
+                (let [f (nss/file rel)]
+                  (when (and (.isFile f) (not-any? #(str/starts-with? % ".") parts))
+                    ;; the viewer fetched a page's markdown: seed its summary, so a
+                    ;; later direct hit has a description for its link preview
+                    (when (and (str/starts-with? rel "wiki/") (str/ends-with? rel ".md"))
+                      (summaries/ensure-async! (nss/ref-for-path rel)))
+                    ;; generated files: the rebuild after a write may still be running
+                    (when (#{"search-index.json" "graph/db.json"} rel) (await-rebuild!))
+                    (serve-file f rel request)))))
+          (if (nss/spa-path? rel)
+            {:status 200
+             :headers {"Content-Type" "text/html; charset=utf-8"}
+             :body (let [{:keys [may-read?]} (read-authority request)
+                         snapshot (reader-snapshot request)]
+                     (render-shell rel (get-in request [:headers "host"]) true snapshot true
+                                   ;; the frame and the page's view, drawn into the shell. The
+                                   ;; frame is drawn whatever there is to show: where there is no
+                                   ;; graph yet, over an empty one
+                                   (page-view (or snapshot @no-graph) (page-text may-read?) (page-listing may-read?))))}
+            {:status 404 :headers {"Content-Type" "text/plain; charset=utf-8"} :body "File not found"})))))
+
+(def ^:private not-found
+  {:status 404 :headers {"Content-Type" "text/plain; charset=utf-8"} :body "Not found\n"})
+
+(defn- rebase
+  "The viewer's shell, made to run under `base` (/s/<name>): its own root-relative
+  addresses moved under the prefix, and viewer/share-boot.js loaded first to do
+  the same for everything the viewer asks for afterwards."
+  [html base]
+  (-> html
+      (str/replace #"(href|src)=\"/(?!/)" (str "$1=\"" base "/"))
+      (str/replace "\": \"/vendor/" (str "\": \"" base "/vendor/")) ; the import map
+      (str/replace-first "<head>"
+                         (str "<head>\n    <script>window.WIKI_BASE = " (json/write-str base :escape-slash false) ";</script>"
+                              "\n    <script src=\"" base "/share-boot.js\"></script>"
+                              "\n    <meta name=\"robots\" content=\"noindex, nofollow\" />"
+                              "\n    <meta name=\"referrer\" content=\"no-referrer\" />"))))
+
+(def ^:private share-uis
+  "The UI documents a share's browser draws itself, since no server is there to
+  draw them once the share is read from its mirror: its search results."
+  ["search"])
+
+(defn- share-ui-json
+  "GET /s/<name>/ui.json: those documents as written, and the composite
+  components they use — and no others: a share is told nothing of the rest of
+  the UIs here -> the JSON text {\"documents\" {name EDN} \"library\" {tag EDN}}."
+  []
+  (let [documents (into (sorted-map) (for [n share-uis :let [text (ui-store/source n)] :when text] [n text]))
+        all       (ui-store/library-sources)
+        ;; the components a text names, and those they name in turn
+        used      (loop [found (sorted-map) texts (vals documents)]
+                    (let [more (into (sorted-map)
+                                     (for [text texts
+                                           [_ tag] (re-seq #"\[:([A-Za-z0-9*+!?<>=_-]+)" text)
+                                           :when (and (contains? all tag) (not (contains? found tag)))]
+                                       [tag (get all tag)]))]
+                      (if (empty? more) found (recur (merge found more) (vals more)))))]
+    (json/write-str {"documents" documents "library" used})))
+
+(defn- scoped-get
+  "A GET inside a shared sub-wiki (`path` is the part after /s/<name>): the
+  viewer, the covered pages, and the viewer's data files cut down to them.
+  Nothing else exists."
+  ([path request pages base] (scoped-get path request pages base (set pages)))
+  ([path request pages base may-read?]
+  (let [rel   (str/replace path #"^/+" "")
+        parts (str/split rel #"/" -1)
+        small (share/scoped-db pages (web/load-snapshot))
+        ;; what a drawing may read here: a page the share's token permits (`may-read?`
+        ;; asks the token, nothing else), and the share's own index — index.md cut
+        ;; down to those pages
+        text  (fn [ref]
+                (cond (= "index" ref) (:body (share/scoped-data pages "index.md"))
+                      (may-read? ref) (ui-store/file-text ref)))
+        ;; a visitor to a share never starts a model call: the page's summary is
+        ;; used if it exists, and is not generated (seed? false) if it does not.
+        ;; The page arrives drawn by its view, as everywhere (the mirror keeps it so)
+        shell (fn [content?]
+                {:status 200 :headers {"Content-Type" "text/html; charset=utf-8"}
+                 :body (rebase (render-shell rel (get-in request [:headers "host"]) content? small false
+                                             (when small (page-view small text (page-listing may-read?))))
+                               base)})]
+    (cond
+      (= path "/api/session")
+      (respond-json 200 {"auth" true "signed_in" false "ops" ["read"]
+                         "share" {"root" (first pages) "pages" (count pages)}})
+      (= path "/api/models") (respond-json 200 {"default" "" "models" []})
+      (= path "/api/plugins") (respond-json 200 {"plugins" []})
+      ;; the viewer's queries, over the shared pages only (lexical: a share can't embed)
+      ;; (in the share's own index: its statistics are the share's, as its mirror's are)
+      (= path "/api/search") (web-search request {:may-read? (set pages) :may-embed? false
+                                                  :index (share/scoped-search-index pages)})
+      (= path "/api/graph") (web-graph request (share/scoped-db pages (web/load-snapshot)) (set pages)
+                                       (share/scoped-search-index pages))
+      (str/starts-with? path "/api/") (respond-json 403 {"error" "not available in a shared view"})
+      (or (some #{".."} parts) (some #(str/starts-with? % ".") parts)) not-found
+
+      (share/scoped-data pages rel)
+      (let [{:keys [body type modified]} (share/scoped-data pages rel)]
+        {:status 200
+         :headers {"Content-Type" type
+                   "Last-Modified" (.format http-date (ZonedDateTime/ofInstant (Instant/ofEpochMilli modified) ZoneOffset/UTC))}
+         :body body})
+
+      (share/covers-file? pages rel) (serve-file (nss/file rel) rel request)
+      (= rel "namespaces.json") (serve-file (nss/file rel) rel request)
+      (= rel "ui.json") {:status 200 :headers {"Content-Type" "application/json; charset=utf-8"}
+                         :body (share-ui-json)}
+      ;; any other knowledge-base file is outside the share, whatever it is
+      (.exists (nss/file (first parts))) (if (and (nss/spa-path? rel) (not (.isFile (nss/file rel))))
+                                           (shell false)
+                                           not-found)
+      (and (not= rel "") (viewer-file rel request)) (viewer-file rel request)
+      (nss/spa-path? rel) (shell (boolean (or (= rel "index") (some #{rel} pages))))
+      :else not-found))))
+
+(defn- themed-rels
+  "The paths of every file the themes have (wiki.plugin/assets!), as the viewer serves them."
+  []
+  (for [^File dir (plugin/asset-dirs)
+        :when (.isDirectory dir)
+        :let [root (.toPath dir)]
+        ^File f (file-seq dir)
+        :when (.isFile f)
+        :let [rel (str/replace (str (.relativize root (.toPath f))) File/separator "/")]
+        :when (not (some (fn [part] (str/starts-with? part ".")) (str/split rel #"/")))]
+    rel))
+
+(declare own-viewer-rels)
+
+(defn- viewer-rels
+  "Every file the viewer is served with, by its path: the viewer's own and the
+  themes' (a share is given them all)."
+  []
+  (sort (distinct (concat (own-viewer-rels) (themed-rels)))))
+
+(defn- own-viewer-rels
+  "Every viewer file's path, relative to the viewer: from its directory, or from
+  the jar's viewer/ entries."
+  []
+  (if-let [dir @viewer-dir]
+    (let [root (.toPath (io/file dir))]
+      (->> (file-seq (io/file dir))
+           (filter #(.isFile ^File %))
+           (map #(str/replace (str (.relativize root (.toPath ^File %))) File/separator "/"))
+           (remove #(some (fn [part] (str/starts-with? part ".")) (str/split % #"/")))
+           sort))
+    (when-let [url (io/resource "viewer/index.html")]
+      (let [conn (.openConnection url)]
+        (when (instance? JarURLConnection conn)
+          (->> (enumeration-seq (.entries (.getJarFile ^JarURLConnection conn)))
+               (map #(.getName ^java.util.jar.JarEntry %))
+               (filter #(and (str/starts-with? % "viewer/") (not (str/ends-with? % "/"))))
+               (map #(subs % (count "viewer/")))
+               sort))))))
+
+(defn- body-bytes
+  "A response body's bytes (string, file or stream), or nil."
+  ^bytes [body]
+  (cond (string? body) (.getBytes ^String body StandardCharsets/UTF_8)
+        (instance? File body) (Files/readAllBytes (.toPath ^File body))
+        (instance? InputStream body) (with-open [in ^InputStream body] (.readAllBytes in))
+        :else nil))
+
+(defn- sha256-hex [^bytes bs]
+  (apply str (map #(format "%02x" %) (.digest (MessageDigest/getInstance "SHA-256") bs))))
+
+(defn- share-sitemap
+  "GET /s/<name>/api/sitemap: everything the share serves, for the share edge
+  mirror (wiki page share-edge-mirror) to pull -> {generation mode root before
+  pages entries: [{path sha256 type size}]}. Each entry is hashed from the very
+  response `get-path` gives for it, so what the Worker fetches matches. Each
+  covered page has an entry at its own address — the shell with the page drawn —
+  and `index`, the shell with the share's index, serves every other viewer route.
+  `generation` changes exactly when something the share serves does."
+  [token pages get-path]
+  (let [mode  (share/mode token pages)
+        paths (if (= mode "page")
+                [""]
+                ;; each covered page's own address: the viewer's shell with the page
+                ;; drawn in it, which the mirror serves as it is (a page nobody may
+                ;; draw falls back on `index`, the shell with the share's index)
+                (distinct (concat pages
+                                  (keep share/rel-of pages)
+                                  ["index" "namespaces.json" "catalog.json" "backlinks.json" "index.md"
+                                   "graph.json" "search.json" "ui.json"]
+                                  (viewer-rels))))
+        entries (vec (for [p paths
+                           :let [resp (get-path p)]
+                           :when (= 200 (:status resp))
+                           :let [bs (body-bytes (:body resp))]
+                           :when bs]
+                       {"path" p "sha256" (sha256-hex bs) "size" (alength bs)
+                        "type" (or (get-in resp [:headers "Content-Type"]) "application/octet-stream")}))
+        before (some #(second (re-matches #"before\s+(.*)" %)) (:caveats (cap/decode token)))
+        head   {"mode" mode "root" (first pages) "before" before "pages" (count pages)}]
+    (respond-json 200 (assoc head
+                             "generation" (sha256-hex (.getBytes (json/write-str [head entries]) StandardCharsets/UTF_8))
+                             "entries" entries))))
+
+(defn- share-state
+  "A fingerprint of everything a share's sitemap is made from, cheap to take
+  (file times and sizes; nothing is read or drawn): the token, the address the
+  share is asked at (a page's shell names it), the graph snapshot, the covered
+  pages' files and summaries, the viewer's files, the UIs that draw a page, and
+  the corpus-wide files a share is cut from. While it is the same the sitemap is
+  the same."
+  [token pages host]
+  (let [stat  (fn [^File f] [(.getPath f) (.lastModified f) (.length f)])
+        under (fn [& parts] (->> (file-seq (apply nss/file parts)) (filter #(.isFile ^File %)) (map stat) sort))]
+    (sha256-hex
+     (.getBytes
+      (pr-str [token host (:built (web/load-snapshot))
+               (for [rel (keep share/rel-of pages)] (stat (nss/file rel)))
+               (for [p pages :when (summaries/wiki-ref? p)] (stat (nss/file summaries/dir (str p ".json"))))
+               (for [rel ["namespaces.json" "index.md" "search-index.json" "graph/db.json"]] (stat (nss/file rel)))
+               (under "ui")
+               (if-let [dir @viewer-dir]
+                 (for [rel (viewer-rels)] (stat (or (themed-file rel) (io/file dir rel))))
+                 (str (io/resource "viewer/index.html")))])
+      StandardCharsets/UTF_8))))
+
+(def ^:private sitemaps
+  "The last sitemap made for each share: {name {:state fingerprint :response
+  :host (the address it was asked at)}}.
+  (Not kept across a reload of this code, which may draw a page differently.)"
+  (atom {}))
+
+(defn- cached-sitemap
+  "A share's sitemap, made once for each state of what it is made from, with its
+  generation as an ETag: a request that already has that generation (the edge
+  mirror's, If-None-Match) is answered 304, with nothing drawn or sent."
+  [name token pages request make]
+  (let [state (share-state token pages (get-in request [:headers "host"]))
+        resp  (or (let [kept (get @sitemaps name)] (when (= state (:state kept)) (:response kept)))
+                  (let [made (make)
+                        etag (str "\"" (get (json/read-str (:body made)) "generation") "\"")
+                        made (assoc-in made [:headers "ETag"] etag)]
+                    (swap! sitemaps assoc name {:state state :response made
+                                                :host (get-in request [:headers "host"])})
+                    made))
+        etag  (get-in resp [:headers "ETag"])]
+    (if (some #{etag "*"} (map str/trim (str/split (str (get-in request [:headers "if-none-match"])) #",")))
+      {:status 304 :headers {"ETag" etag}}
+      resp)))
+
+(declare share-get)
+
+(defn- share-generation
+  "The generation of a share's sitemap as the edge mirror would be answered it
+  now — what a notification carries, so the mirror can tell an unchanged share
+  without asking — or nil when that cannot be said. A sitemap names the address
+  it is asked at, so it is made for the address the mirror last asked at (else
+  the share listener's public one); made once per state of the share, like any."
+  [name]
+  (when-let [host (or (:host (get @sitemaps name))
+                      (let [f (nss/file ".wiki-share-base")]
+                        (when (.exists f)
+                          (some-> (re-find #"^https?://([^/]+)" (str/trim (slurp f))) second))))]
+    (let [resp (share-get name "api/sitemap" {:request-method :get :uri (str "/s/" name "/api/sitemap")
+                                              :headers {"host" host} :share-only true})]
+      (when (= 200 (:status resp))
+        (some-> (get-in resp [:headers "ETag"]) (str/replace "\"" ""))))))
+
+(defn- share-get
+  "GET /s/<name>[/<rest>]. The name is the permission, and stays in the address
+  of everything the share serves, so each share is a site of its own:
+    /s/<name>/         a share of one page: that page, as a plain document;
+                       a sub-wiki: on to its first page
+    /s/<name>/<rest>   a sub-wiki: its viewer, pages and cut-down data
+  An unknown, expired or revoked name is simply not found."
+  [name rest request]
+  (let [token (share/token-for name)
+        pages (some-> token share/scope)
+        base  (str "/s/" name)
+        sealed (fn [resp] (-> resp
+                              (assoc-in [:headers "Referrer-Policy"] "no-referrer")
+                              (assoc-in [:headers "X-Robots-Tag"] "noindex, nofollow")))]
+    (cond
+      (empty? pages) not-found
+      (nil? rest) {:status 302 :headers {"Location" (str base "/")}}
+      (= rest "api/sitemap")
+      ;; each path fetched as a plain visitor would (no conditional headers)
+      (let [plain (select-keys request [:request-method :uri :headers :share-only :remote-addr])
+            plain (update plain :headers select-keys ["host"])]
+        (cached-sitemap name token pages request
+                        #(share-sitemap token pages (fn [path] (share-get name path plain)))))
+      (= "page" (share/mode token pages))
+      (if (= rest "")
+        (sealed {:status 200 :headers {"Content-Type" "text/html; charset=utf-8"}
+                 :body (share/page-html (first pages))})
+        not-found)
+      (= rest "") {:status 302
+                   :headers {"Location" (str base "/" (str/join "/" (map #(java.net.URLEncoder/encode ^String % "UTF-8")
+                                                                         (str/split (first pages) #"/"))))}}
+      :else (sealed (scoped-get (str "/" rest) request pages base
+                                ;; the token is the only authority a share has
+                                (let [t (cap/decode token)]
+                                  (fn [ref]
+                                    (let [ref (text/strip (str ref))]
+                                      (cap/permits? t {:op "read" :ref ref
+                                                       :ns (:name (first (nss/split-ref ref)))})))))))))
+
+(defn- handle-get [path request]
+  (try
+    (if-let [[_ name rest] (re-matches #"/s/([^/]+)(?:/(.*))?" path)]
+      ;; a share link carries its own permission; nothing else is consulted
+      (share-get name rest request)
+      (cond
+        (:share-only request) not-found
+        (= path "/api/session") (handle-get* path request)
+        :else
+        (let [refusal (try (authorize! request "read") nil
+                           (catch clojure.lang.ExceptionInfo exc
+                             (if (:status (ex-data exc)) exc (throw exc))))]
+          (if-not refusal
+            (handle-get* path request)
+            ;; not allowed to read: the viewer itself — its files and an empty
+            ;; shell, never knowledge-base content — still loads, since signing in
+            ;; (/#cap=<token>) happens inside it
+            (let [rel   (str/replace path #"^/+" "")
+                  parts (str/split rel #"/" -1)]
+              (or (when-not (or (= rel "") (some #{".."} parts) (.exists (nss/file (first parts))))
+                    (viewer-file rel request))
+                  (when (nss/spa-path? rel)
+                    {:status 200 :headers {"Content-Type" "text/html; charset=utf-8"}
+                     :body (render-shell rel (get-in request [:headers "host"]) false)})
+                  (throw refusal)))))))
+    (catch clojure.lang.ExceptionInfo exc
+      (if-let [status (:status (ex-data exc))]
+        (respond-json status {"error" (ex-message exc)})
+        (throw exc)))))
+
+(defn- operation
+  "The operation a POST needs, with its context -> [op ctx]."
+  [path req]
+  (case path
+    ("/api/ask" "/api/ui-prompt" "/api/ui-explain")
+    ["ask" {:model (or (not-empty (str (get req "model" "")))
+                       (get (models/load-models) "default" ""))}]
+    "/mcp" ["mcp" nil]
+    "/api/embed-query" ["embed" nil]
+    ;; a reply is the operator's note on something shown, kept as a fact
+    ("/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/reply") ["annotate" nil]
+    "/api/save-page" ["edit" {:ns (:name (first (nss/split-ref (str (get req "ref" "")))))}]
+    "/api/file-answer" ["file" nil]
+    ;; the operator's uploads: the only way anything but the operator writes raw/
+    ("/api/ingest" "/api/ingest-file") ["ingest" nil]
+    ("/api/share" "/api/share-preview") ["share" nil]
+    "/api/ui-save" ["design" nil]
+    nil))
+
+(defn- handle-post [path request]
+  (try
+    (let [upload? (= path "/api/ingest-file") ; its body is a file, not JSON
+          body (when-not upload? (some-> (:body request) slurp))
+          req  (if (seq body) (json/read-str body) {})]
+      ;; the share listener and share sessions read; they never write, sign in or spend
+      (when (or (:share-only request) (str/starts-with? path "/s/"))
+        (refuse 403 "not available in a shared view"))
+      (when-let [[op ctx] (operation path req)]
+        (authorize! request op ctx))
+      (cond
+        ;; sign in: trade a token for a session cookie
+        (= path "/api/session")
+        (let [token (str (get req "token" ""))
+              t (cap/decode token)]
+          (if (and t (cap/authentic? t))
+            (assoc-in (respond-json 200 {"signed_in" true "ops" (cap/allowed-ops (:caveats t))})
+                      [:headers "Set-Cookie"] (session-cookie request token 31536000))
+            (respond-json 401 {"error" "invalid or revoked capability token"})))
+        ;; an upload for ingest: each file is staged, then the batch is filed in
+        ;; raw/, committed and queued
+        upload?
+        (respond-json 200 (ingest/stage! (query-param request "batch") (query-param request "file")
+                                         (:body request)))
+        (= path "/api/ingest")
+        (let [out (ingest/file! {:batch (str (get req "batch" "")) :name (get req "name")
+                                 :note (get req "note")})]
+          (reindex!)
+          (respond-json 200 out))
+        (= path "/api/ask") (ask-sse request req)
+        (= path "/mcp") (mcp request req)
+        (= path "/api/embed-query") (respond-json 200 (embed-query req))
+        ;; sharing from the viewer: what a link would cover, then the link itself
+        (= path "/api/share-preview")
+        (respond-json 200 (share/preview (str (get req "ref" "")) (as-int (get req "depth") 0)))
+        (= path "/api/share")
+        (let [made (share/create! {:ref (str (get req "ref" "")) :mode (get req "mode")
+                                   :depth (as-int (get req "depth") 0)
+                                   :pages (seq (filter string? (get req "pages")))
+                                   :expires (get req "expires") :note (get req "note")})]
+          (edge/notify-async! (get made "name") "sync")
+          (respond-json 200 made))
+        ;; which of a UI's tested translators apply to the objects on the page: a
+        ;; read (queries over the whole graph), posted because the list is long
+        (= path "/api/ui-applicable")
+        (let [{:keys [may-graph? may-read?]} (read-authority request)]
+          (if-not may-graph?
+            (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
+            (if-let [out (ui-store/applicable (web/load-snapshot) (str (get req "name" "")) (str (get req "source" ""))
+                                              (filter string? (get req "objects")) (search/grant may-read?))]
+              (respond-json 200 out)
+              (respond-json 404 {"error" "no such UI"}))))
+        ;; what the graph says of one entity, for the designer's digging toward a
+        ;; query: a read of the graph
+        (= path "/api/ui-attributes")
+        (let [{:keys [may-graph?]} (read-authority request)]
+          (if-not may-graph?
+            (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
+            (if-let [out (ui-store/attributes (web/load-snapshot) (str (get req "ref" "")))]
+              (respond-json 200 out)
+              (respond-json 404 {"error" (str "nothing called " (get req "ref" ""))}))))
+        ;; the designer's working copy: commands applied and the result drawn, nothing
+        ;; saved — a read of the graph, like drawing a UI
+        (= path "/api/ui-draft")
+        (let [{:keys [may-graph? may-read?]} (read-authority request)]
+          (if-not may-graph?
+            (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
+            (respond-json 200 (ui-store/draft (web/load-snapshot) (str (get req "source" ""))
+                                              (filter sequential? (get req "commands"))
+                                              (let [st (get req "state")] (if (map? st) st {}))
+                                              (search/grant may-read?)))))
+        ;; a model's proposal for the working copy: `ask` (checked above, for the model
+        ;; named) to spend on it, and a read of the graph to draw it
+        (= path "/api/ui-prompt")
+        (let [{:keys [may-graph? may-read?]} (read-authority request)]
+          (if-not may-graph?
+            (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
+            (respond-json 200 (ui-store/prompt (web/load-snapshot) (str (get req "source" ""))
+                                               {:request  (str (get req "prompt" ""))
+                                                :selected (let [p (get req "selected")] (when (sequential? p) (vec p)))
+                                                :model    (not-empty (str (get req "model" "")))
+                                                :state    (let [st (get req "state")] (if (map? st) st {}))}
+                                               (search/grant may-read?)))))
+        ;; a model's account of what a view's query finds (`ask`, checked above)
+        (= path "/api/ui-explain")
+        (respond-json 200 {"text" ((requiring-resolve 'wiki.ui-prompt/explain)
+                                   (str (get req "query" "")) (str (get req "inputs" ""))
+                                   (not-empty (str (get req "model" ""))))})
+        (= path "/api/ui-save")
+        (respond-json 200 (ui-store/save! (str (get req "name" "")) (str (get req "source" ""))))
+        (write-endpoints path) (respond-json 200 (write-endpoint path req))
+        :else (respond-json 404 {"error" "unknown endpoint"})))
+    (catch Exception exc ; a conflict (409) says so; everything else is a bad request
+      (respond-json (or (:status (ex-data exc)) 400) {"error" (or (ex-message exc) (str exc))}))))
+
+(defn- client-address
+  "Behind a local proxy or tunnel the socket peer is always loopback, so the real
+  client IP arrives in CF-Connecting-IP or X-Forwarded-For. Those are trusted only
+  when the peer is loopback, so a direct connection can't spoof its logged address."
+  [request]
+  (let [peer (:remote-addr request)]
+    (or (when (#{"127.0.0.1" "::1" "0:0:0:0:0:0:0:1"} peer)
+          (or (some-> (get-in request [:headers "cf-connecting-ip"]) text/strip not-empty)
+              (some-> (get-in request [:headers "x-forwarded-for"]) (str/split #",") first text/strip not-empty)))
+        peer)))
+
+(defn handler [request]
+  (let [path  (decode (:uri request))
+        rel   (-> path (str/replace #"^/+" "") (str/replace #"^s/[^/]+/" "")) ; a share's files cache as their own
+        resp  (case (:request-method request)
+                (:get :head) (handle-get path request)
+                :post (handle-post path request)
+                :delete (cond
+                          (:share-only request) not-found ; no sessions on the share listener
+                          (= path "/api/session") ; sign out
+                          (assoc-in (respond-json 200 {"signed_in" false})
+                                    [:headers "Set-Cookie"] (session-cookie request "" 0))
+                          :else {:status 405})
+                {:status 405})
+        resp  (if (and (map? resp) (:status resp))
+                (-> resp
+                    ;; no-transform: Cloudflare (the share tunnel) must deliver bytes
+                    ;; as sent, without injecting its analytics beacon into HTML; the
+                    ;; share edge mirror checks every file against its sitemap hash
+                    (assoc-in [:headers "Cache-Control"] (if (revalidatable? rel) "no-cache, no-transform" "no-store, no-transform"))
+                    (cond-> (= :head (:request-method request)) (assoc :body nil)))
+                resp)]
+    (binding [*out* *err*]
+      (println (str (client-address request) " - - ["
+                    (.format (DateTimeFormatter/ofPattern "dd/MMM/yyyy HH:mm:ss" java.util.Locale/US)
+                             (ZonedDateTime/now))
+                    "] \"" (str/upper-case (name (:request-method request))) " "
+                    ;; a share link's token is its permission: keep it out of the log
+                    (str/replace (:uri request) #"^/s/[^/]+" "/s/…") "\" "
+                    (if (map? resp) (:status resp "-") "stream"))))
+    resp))
+
+(defn- init-viewer!
+  "Choose where the viewer's files come from: `dir`, else <root>/viewer, else the
+  copy that comes with the program, on its classpath — a directory where the
+  program is run from its sources (the library's resources/viewer), which is
+  then used as one; inside the jar otherwise."
+  [dir]
+  (let [local (nss/file "viewer")
+        ;; the program's own copy, where the classpath has it as files
+        own   (when-let [url (io/resource "viewer/index.html")]
+                (when (= "file" (.getProtocol url))
+                  (.getParentFile (io/file (.toURI url)))))]
+    (reset! viewer-dir (cond dir (io/file dir)
+                             (.isDirectory local) local
+                             own own
+                             :else nil))
+    (when-not (or @viewer-dir (io/resource "viewer/index.html"))
+      (throw (ex-info "no viewer files: pass --viewer DIR (this build has none bundled)" {:wiki/error true})))))
+
+(defn- start-nrepl!
+  "Start an nREPL server on localhost and record its port in ./.nrepl-port (where
+  editors look), removed again on exit. -> the port."
+  [port]
+  (let [server (nrepl/start-server :bind "127.0.0.1" :port (or port 0))
+        file   (io/file ".nrepl-port")]
+    (spit file (str (:port server)))
+    (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (.delete file))))
+    (:port server)))
+
+(def ^:private tunnels
+  "How to put a local port on the internet, and how to spot the public address
+  in what the program prints."
+  {"tailscale"   {:command (fn [port]
+                             [(or (some #(when (.canExecute (io/file %)) %)
+                                        ["/Applications/Tailscale.app/Contents/MacOS/Tailscale"])
+                                  "tailscale")
+                              "funnel" (str port)])
+                  :address #"https://[A-Za-z0-9.-]+\.ts\.net"}
+   "cloudflared" {:command (fn [port] ["cloudflared" "tunnel" "--url" (str "http://127.0.0.1:" port)])
+                  :address #"https://[a-z0-9-]+\.trycloudflare\.com"}})
+
+(defn- record-share-base!
+  "Note the public address of the share listener where `wiki share` looks for it,
+  until this server exits."
+  [url]
+  (let [f (nss/file ".wiki-share-base")]
+    (spit f (str url "\n"))
+    (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (.delete f))))
+    (println (str "share links are public at " url "/s/<name>/"))))
+
+(defn- start-tunnel!
+  "Run the tunnel program for the share port, stop it when this server stops,
+  and record the public address once the program prints it. -> the Process, or nil."
+  [kind port]
+  (let [{:keys [command address]} (or (tunnels kind)
+                                      (throw (ex-info (str "--share-tunnel: unknown '" kind "' (use tailscale or cloudflared)")
+                                                      {:wiki/error true})))
+        proc (try (.start (doto (ProcessBuilder. ^java.util.List (command port)) (.redirectErrorStream true)))
+                  (catch java.io.IOException _
+                    ;; the listener is still useful behind a tunnel run some other way
+                    (binding [*out* *err*]
+                      (println (str "--share-tunnel: cannot run " (first (command port))
+                                    " — the share listener stays up on port " port
+                                    "; point your own tunnel at it (and see --share-base)")))
+                    nil))]
+    (when proc
+    (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (.destroy proc))))
+    (doto (Thread. ^Runnable
+           (fn []
+             (with-open [r (io/reader (.getInputStream proc))]
+               (loop [found? false]
+                 (if-let [line (.readLine ^java.io.BufferedReader r)]
+                   (let [url (when-not found? (re-find address line))]
+                     (when url (record-share-base! url))
+                     (recur (boolean (or found? url))))
+                   (binding [*out* *err*]
+                     (println (str "share tunnel (" kind ") stopped"
+                                   (when-not found? " before giving a public address — run it by hand to see why")))))))))
+      (.setDaemon true)
+      (.start))
+    proc)))
+
+(defn- parse-args
+  "The serve command's arguments -> an options map for `start!`."
+  [args]
+  (let [value  (fn [flag] (second (drop-while #(not= flag %) args)))
+        dir    (value "--viewer")
+        tunnel (value "--share-tunnel")]
+    {:port        (or (some->> args
+                               (remove (set ["--viewer" dir "--nrepl-port" (value "--nrepl-port") "--no-nrepl"
+                                             "--no-auth" "--anonymous" (value "--anonymous")
+                                             "--share-port" (value "--share-port") "--share-tunnel" tunnel
+                                             "--share-base" (value "--share-base")]))
+                               first parse-long)
+                      8788)
+     :viewer      dir
+     :auth?       (not (some #{"--no-auth"} args))
+     :anonymous   (value "--anonymous")
+     :nrepl?      (not (some #{"--no-nrepl"} args))
+     :nrepl-port  (some-> (value "--nrepl-port") parse-long)
+     :share-port  (or (some-> (value "--share-port") parse-long)
+                      (when (or tunnel (value "--share-base")) 8789))
+     :share-base  (value "--share-base")
+     :share-tunnel tunnel}))
+
+(defn start!
+  "Start the server -> a running system map, to hand to `stop!`. `opts` (all
+  optional): :port (8788), :viewer DIR, :auth? (true), :anonymous \"OPS\"|\"none\"
+  (\"read\"), :nrepl? (false), :nrepl-port N, :share-port N, :share-base URL,
+  :share-tunnel \"tailscale\"|\"cloudflared\", :edge-notify? (true: tell the share edge
+  mirror of every live share once started). From a REPL, see dev/user.clj."
+  [{:keys [port viewer auth? anonymous nrepl? nrepl-port share-port share-base share-tunnel edge-notify?]
+    :or   {port 8788 auth? true edge-notify? true}}]
+  (init-viewer! viewer)
+  ;; the knowledge base's plugins (a model provider, a component): `wiki serve`
+  ;; has loaded them already, a REPL's (go) has not
+  (plugin/ensure-loaded!)
+  (reset! auth {:enabled (boolean auth?)
+                :anonymous (let [a (or anonymous "read")]
+                             (if (= a "none") #{} (set (remove #(= "" %) (str/split a #",")))))})
+  (when-let [bad (seq (remove (set cap/ops) (:anonymous @auth)))]
+    (throw (ex-info (str "--anonymous: unknown operation(s) " (str/join ", " bad)) {:wiki/error true})))
+  (println (if (:enabled @auth)
+             (str "capabilities: anonymous requests may "
+                  (if (seq (:anonymous @auth)) (str/join ", " (filter (:anonymous @auth) cap/ops)) "do nothing")
+                  "; anything else needs a token (wiki cap mint)")
+             "capabilities: OFF (--no-auth) — every request may do everything"))
+  (when (:enabled @auth) (cap/secret)) ; create the secret now, not on the first request
+  (when nrepl?
+    (println (str "nREPL server on 127.0.0.1:" (start-nrepl! nrepl-port) " (port in .nrepl-port)")))
+  ;; a summary written or reviewed is a graph fact: rebuild, as after any write
+  (reset! summaries/on-change (fn [_] (reindex!)))
+  ;; a notification to the share edge mirror says which generation the share is at
+  (reset! edge/generation-of share-generation)
+  ;; the handler goes in as a var, so a re-evaluated `handler` takes effect at once
+  (let [stop-main (http/run-server #'handler {:ip "0.0.0.0" :port port :thread 16 :max-body (* 64 1024 1024)})
+        ;; the share edge mirror catches up on what changed while we were away (not
+        ;; from a REPL, which starts the server again at every change of the code:
+        ;; :edge-notify? false, and user/notify-edge! when it is wanted)
+        _ (when edge-notify? (edge/notify-all-async!))
+        stop-share (when share-port
+                     ;; share links and the sessions they start, and nothing else; local only,
+                     ;; for a tunnel to reach
+                     (let [stop (http/run-server (fn [request] (handler (assoc request :share-only true)))
+                                                 {:ip "127.0.0.1" :port share-port :thread 8 :max-body (* 64 1024)})]
+                       (println (str "share listener at http://127.0.0.1:" share-port "/ (share links only)"))
+                       (when share-base (record-share-base! (str/replace share-base #"/+$" "")))
+                       stop))
+        tunnel (when (and share-port share-tunnel) (start-tunnel! share-tunnel share-port))]
+    (println (str "serving " nss/*root* " at http://0.0.0.0:" port "/"
+                  (when-not @viewer-dir "  (viewer: bundled)")))
+    {:port port :stop-main stop-main :stop-share stop-share :tunnel tunnel}))
+
+(defn stop!
+  "Stop a system that `start!` returned. (The nREPL server, if any, stays up: it
+  is how a REPL session reaches this process.)"
+  [{:keys [stop-main stop-share ^Process tunnel]}]
+  (when tunnel (.destroy tunnel))
+  (when stop-share (stop-share :timeout 1000))
+  (when stop-main (stop-main :timeout 1000))
+  (reset! summaries/on-change nil)
+  nil)
+
+(defn run
+  "The serve command: [port] [--viewer DIR] [--anonymous OPS|none] [--no-auth]
+  [--nrepl-port N] [--no-nrepl] [--share-port N] [--share-tunnel tailscale|cloudflared]
+  [--share-base URL]. Serves until interrupted."
+  [args]
+  (start! (parse-args args))
+  @(promise))

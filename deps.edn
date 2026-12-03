@@ -1,0 +1,50 @@
+;; co.fwoar/wiki — the wiki program: a knowledge base an LLM maintains, as a command line
+;; (wiki.main), a server and a viewer. It works on any directory laid out as a knowledge
+;; base (ABOUT.md says what that is); nothing of one knowledge base's content is in it.
+;;
+;;   src/wiki/**            the backend (JVM), the graph store and the UIs' code (portable),
+;;                          the browser's ClojureScript (src/wiki/ui/)
+;;   resources/wiki/        prompts and tool definitions, as data
+;;   resources/plugins/     the program's own plugins (the `local` model provider)
+;;   resources/viewer/      the viewer's static files, served from the classpath
+;;
+;;   clojure -M:run <command>     run it (wiki.main); a knowledge base is --root DIR
+{:paths ["src" "resources"]
+ :deps {org.clojure/clojure {:mvn/version "1.12.0"}
+        ;; the libraries it is built on. (A repository that keeps them beside this one
+        ;; names them itself, by path: a dependency it names takes these ones' place.)
+        co.fwoar/peg {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-peg"
+                      :git/sha "13eef9060235b03ecc6c520311b9feca1c1074cf"}
+        co.fwoar/markdown {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-markdown"
+                           :git/sha "b9a7c08bbc008f39eb836b5aea2cc35f5a6bd4a4"}
+        co.fwoar/moldable {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-moldable"
+                           :git/sha "bd1881b74aab6c6f131a2aeb0df3eb55dfbcecb8"}
+        datascript/datascript {:mvn/version "1.8.1"}
+        org.clojure/data.json {:mvn/version "2.5.1"}
+        clj-commons/clj-yaml {:mvn/version "1.0.29"}
+        http-kit/http-kit {:mvn/version "2.8.0"}
+        nrepl/nrepl {:mvn/version "1.8.0"}
+        cider/cider-nrepl {:mvn/version "0.64.1"}
+        org.commonmark/commonmark {:mvn/version "0.24.0"}
+        org.commonmark/commonmark-ext-gfm-tables {:mvn/version "0.24.0"}
+        org.commonmark/commonmark-ext-autolink {:mvn/version "0.24.0"}
+        org.commonmark/commonmark-ext-footnotes {:mvn/version "0.24.0"}
+        ;; (Tika brings a newer commonmark than the one above, which the footnote and
+        ;; autolink extensions pinned beside it were not built for: left out of Tika's)
+        ;; document extraction (wiki.extract): PDF (PDFBox), HTML (jsoup), Word/RTF/ODT (POI)
+        org.apache.tika/tika-core {:mvn/version "4.2.0"
+                                   :exclusions [org.commonmark/commonmark org.commonmark/commonmark-ext-gfm-tables org.commonmark/commonmark-ext-gfm-strikethrough]}
+        org.apache.tika/tika-parser-pdf-module {:mvn/version "4.2.0"
+                                                :exclusions [org.commonmark/commonmark org.commonmark/commonmark-ext-gfm-tables org.commonmark/commonmark-ext-gfm-strikethrough]}
+        org.apache.tika/tika-parser-html-module {:mvn/version "4.2.0"
+                                                 :exclusions [org.commonmark/commonmark org.commonmark/commonmark-ext-gfm-tables org.commonmark/commonmark-ext-gfm-strikethrough]}
+        org.apache.tika/tika-parser-microsoft-module {:mvn/version "4.2.0"
+                                                      :exclusions [org.commonmark/commonmark org.commonmark/commonmark-ext-gfm-tables org.commonmark/commonmark-ext-gfm-strikethrough]}
+        org.apache.tika/tika-parser-miscoffice-module {:mvn/version "4.2.0"
+                                                       :exclusions [org.commonmark/commonmark org.commonmark/commonmark-ext-gfm-tables org.commonmark/commonmark-ext-gfm-strikethrough]}
+        org.apache.tika/tika-parser-text-module {:mvn/version "4.2.0"
+                                                 :exclusions [org.commonmark/commonmark org.commonmark/commonmark-ext-gfm-tables org.commonmark/commonmark-ext-gfm-strikethrough]}
+        ;; the parsers log through slf4j and log4j; nothing here wants their output
+        org.slf4j/slf4j-nop {:mvn/version "2.0.16"}
+        org.apache.logging.log4j/log4j-to-slf4j {:mvn/version "2.24.3"}}
+ :aliases {:run {:main-opts ["-m" "wiki.main"]}}}

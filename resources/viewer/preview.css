@@ -1,0 +1,99 @@
+/* link preview cards (viewer/preview.js) — an index card pulled from the drawer */
+
+.lp-card {
+  position: absolute;
+  z-index: 80; /* above the paper grain (50) and doc actions (60) */
+  overflow: hidden;
+  padding: 0.85rem 1.1rem 0.9rem;
+  background: var(--paper-card);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--oxblood);
+  box-shadow:
+    4px 4px 0 var(--rule-soft),
+    0 10px 28px rgba(34, 28, 18, 0.14);
+  font-size: 0.88rem;
+  line-height: 1.55;
+  opacity: 0;
+  transform: translateY(3px);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+.lp-card.lp-in {
+  opacity: 1;
+  transform: none;
+}
+.lp-card[hidden] {
+  display: none;
+}
+.lp-meta {
+  font-size: 0.62rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--brass);
+  min-height: 0.8rem;
+}
+.lp-title {
+  display: block;
+  font-family: var(--display);
+  font-size: 1.2rem;
+  line-height: 1.25;
+  color: var(--ink);
+  text-decoration: none;
+  margin: 0.15rem 0 0.35rem;
+}
+.lp-title:hover {
+  color: var(--oxblood-deep);
+}
+.lp-summary {
+  margin: 0 0 0.5rem;
+  font-style: italic;
+  color: var(--ink-soft);
+  border-bottom: 1px dashed var(--rule);
+  padding-bottom: 0.5rem;
+}
+.lp-body p,
+.lp-body ul,
+.lp-body ol {
+  margin: 0 0 0.5rem;
+}
+.lp-body ul,
+.lp-body ol {
+  padding-left: 1.1rem;
+}
+.lp-body a.wl {
+  color: var(--oxblood-deep);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(140, 47, 29, 0.35);
+}
+.lp-body table,
+.lp-body pre,
+.lp-body img,
+.lp-body blockquote {
+  display: none; /* keep the card a card */
+}
+/* fade the clipped bottom edge (the card is max-height-capped by preview.js) */
+.lp-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.2rem;
+  background: linear-gradient(transparent, var(--paper-card));
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-card {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* Footnote cards: the note's own paragraphs, no title or summary. */
+.lp-note > p:first-child {
+  margin-top: 0;
+}
+.lp-note > p:last-child {
+  margin-bottom: 0;
+}

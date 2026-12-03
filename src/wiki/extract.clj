@@ -1,0 +1,462 @@
+(ns wiki.extract
+  "Extract the documents in raw/ for sources/: Markdown (sources/<same
+  basename>.md) wherever the format carries structure, plain text for PDFs:
+
+    extract FILE [first [last]] [--all]
+      .pdf            one page at a time, each preceded by `--- page N ---`
+                      (pages are 1-based and inclusive); cite as
+                      [[source:<name>.txt]] (page N)
+      .html / .htm    Markdown of the page's main content (headings, emphasis,
+                      links, lists, quotes, tables; menus and footers left
+                      out; --all keeps the whole body); save as
+                      sources/<name>.md, cite by paragraph or line
+      anything else   whatever Apache Tika can read: Word (.doc, .docx), RTF,
+                      OpenDocument, EPUB, ...; Markdown too (Tika's XHTML through
+                      the HTML path, whole body); save as sources/<name>.md
+
+    pdf-render FILE OUTDIR [first [last]] [--scale N]
+      render pages to <OUTDIR>/<basename>-page-NNN.png, for scanned PDFs with no
+      text layer (to read them visually, or OCR them)
+
+  PDFs go through PDFBox, HTML through jsoup (both arrive with Tika), everything
+  else through Tika's auto-detecting parser. Unlike the scripts these replace,
+  nothing here depends on the host: the Word path no longer needs macOS's textutil.
+
+  The text is NOT the same, line for line, as what the Python extractors produced
+  (pypdf, BeautifulSoup, textutil). Existing sources/ files are cited by page and
+  line, so they must not be regenerated with this; use it for new documents.
+
+  Replaces scripts/pdf_text.py, html_text.py, pdf_render.py and doc_text.sh."
+  (:require [clojure.java.io :as io]
+            [clojure.string :as str]
+            [wiki.text :as text])
+  (:import (java.io File)
+           (javax.imageio ImageIO)
+           (org.apache.pdfbox Loader)
+           (org.apache.pdfbox.pdmodel PDDocument)
+           (org.apache.pdfbox.rendering PDFRenderer)
+           (org.apache.pdfbox.text PDFTextStripper)
+           (org.apache.tika.io TikaInputStream)
+           (org.apache.tika.metadata Metadata)
+           (org.apache.tika.parser AutoDetectParser ParseContext)
+           (org.apache.tika.sax ToXMLContentHandler)
+           (org.jsoup Jsoup)
+           (org.jsoup.nodes Element Node TextNode)))
+
+(defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
+
+(defn- existing ^File [path]
+  (let [f (io/file path)]
+    (when-not (.isFile f) (fail "no such file: " path))
+    ;; a checkout without its large files holds a small text pointer instead
+    (when (and (< (.length f) 1024) (str/starts-with? (slurp f) "version https://git-lfs"))
+      (fail path " is a Git LFS pointer, not the document — fetch it first (git lfs pull)"))
+    f))
+
+(defn- extension [^File f]
+  (let [n (.getName f) i (.lastIndexOf n ".")]
+    (if (pos? i) (str/lower-case (subs n (inc i))) "")))
+
+;; ------------------------------------------------------------------------ PDF
+
+(defn pdf-pages
+  "-> [[page-number text] ...] for pages first..last (1-based, inclusive)."
+  ([f] (pdf-pages f 1 nil))
+  ([^File f first-page last-page]
+   (with-open [^PDDocument doc (Loader/loadPDF f)]
+     (let [n (.getNumberOfPages doc)
+           stripper (PDFTextStripper.)]
+       (vec (for [p (range (max 1 first-page) (inc (min (or last-page n) n)))]
+              (do (.setStartPage stripper p)
+                  (.setEndPage stripper p)
+                  [p (str/replace (.getText stripper doc) #"(?U)\s+\z" "")])))))))
+
+(defn pdf-text [f first-page last-page]
+  (apply str (for [[p s] (pdf-pages f first-page last-page)]
+               (str "--- page " p " ---\n" s "\n"))))
+
+(defn pdf-render!
+  "Render pages to PNG files -> their paths. `scale` 1.0 is 72 dpi."
+  [^File f ^File outdir first-page last-page scale]
+  (.mkdirs outdir)
+  (with-open [^PDDocument doc (Loader/loadPDF f)]
+    (let [n (.getNumberOfPages doc)
+          renderer (PDFRenderer. doc)
+          stem (let [name (.getName f) i (.lastIndexOf name ".")] (if (pos? i) (subs name 0 i) name))]
+      (vec (for [p (range (max 1 first-page) (inc (min (or last-page n) n)))
+                 :let [out (io/file outdir (format "%s-page-%03d.png" stem p))]]
+             (do (ImageIO/write (.renderImage renderer (int (dec p)) (float scale)) "png" out)
+                 (str out)))))))
+
+;; ----------------------------------------------------------------------- HTML
+;;
+;; HTML becomes Markdown: headings, paragraphs, emphasis, links, lists, block
+;; quotes, preformatted text, tables and hard line breaks survive; site chrome
+;; (menus, footers) is left behind by taking only the document's main content.
+
+(def ^:private block-tags
+  #{"address" "article" "aside" "blockquote" "center" "dd" "details" "div" "dl" "dt"
+    "fieldset" "figcaption" "figure" "footer" "form" "h1" "h2" "h3" "h4" "h5" "h6"
+    "header" "hr" "li" "main" "nav" "ol" "p" "pre" "section" "table" "tbody" "td"
+    "tfoot" "th" "thead" "tr" "ul"})
+
+(def ^:private dropped-tags #{"script" "style" "noscript" "template" "head" "svg" "button" "select" "input"})
+
+(defn- block? [^Element el] (contains? block-tags (.normalName el)))
+
+(defn- has-block?
+  "Does an element contain a block element (an inline element, like the <font>
+  of old pages, that wraps paragraphs is then a container)?"
+  [^Element el]
+  (boolean (some #(and (not (identical? % el)) (block? %)) (.getAllElements el))))
+
+(defn- escape-inline [^String s]
+  (str/replace s #"[\\`*_<]" #(str "\\" %)))
+
+(def ^:private hard-break "\u0001")
+
+(defn- emphasize
+  "Wrap inline text in a marker, keeping its edge whitespace outside the marker."
+  [mark ^String s]
+  (if (str/blank? s)
+    s
+    (let [[_ lead core trail] (re-matches #"(?s)(\s*)(.*?)(\s*)" s)]
+      (str lead mark core mark trail))))
+
+(defn- absolute-url [^String href]
+  (when (re-find #"^(https?|mailto):" href) href))
+
+(defn- inline
+  "An inline node as Markdown (whitespace not yet squeezed)."
+  [^Node node]
+  (cond
+    (instance? TextNode node)
+    (escape-inline (str/replace (.getWholeText ^TextNode node) #"(?U)\s+" " "))
+    (not (instance? Element node)) "" ; comments, data
+    :else
+    (let [^Element el node
+          inner #(apply str (map inline (.childNodes el)))]
+      (case (.normalName el)
+        "br"                                hard-break
+        ("i" "em" "cite" "var" "dfn")       (emphasize "*" (inner))
+        ("b" "strong")                      (emphasize "**" (inner))
+        ("code" "kbd" "samp" "tt")          (let [t (.text el)] (if (str/blank? t) t (str "`" t "`")))
+        ("sup" "sub")                       (let [t (str/trim (inner))]
+                                              (if (= t "") "" (str "<" (.normalName el) ">" t "</" (.normalName el) ">")))
+        "a"                                 (let [t (inner) url (absolute-url (.attr el "href"))]
+                                              (if (and url (not (str/blank? t)))
+                                                (let [[_ lead core trail] (re-matches #"(?s)(\s*)(.*?)(\s*)" t)]
+                                                  (str lead "[" core "](" url ")" trail))
+                                                t))
+        "img"                               (let [url (absolute-url (.attr el "src"))]
+                                              (if url (str "![" (escape-inline (.attr el "alt")) "](" url ")") ""))
+        (if (contains? dropped-tags (.normalName el)) "" (inner))))))
+
+(defn- escape-line-start
+  "Escape what Markdown would read as block syntax at the start of a line: a
+  numbered paragraph (\"2. The …\") is not a list item."
+  [^String line]
+  (-> line
+      (str/replace #"^(\d+)([.)])(\s|$)" "$1\\\\$2$3")
+      (str/replace #"^([#>+\-=])(\s|$)" "\\\\$1$2")))
+
+(defn- paragraph
+  "Inline Markdown -> a paragraph's text (nil when empty): whitespace squeezed,
+  hard breaks kept inside it but not at its edges."
+  [^String s]
+  (let [s     (-> s
+                  (str/replace #" {2,}" " ")
+                  ;; adjacent runs of one style: `*a**b*` is not *a* *b*, so a marker
+                  ;; closed and at once reopened is dropped
+                  (str/replace #"(?<!\\)\*\*\*\*\*\*" "")
+                  (str/replace #"(?<!\\)\*\*\*\*" ""))
+        lines (->> (str/split s (re-pattern hard-break))
+                   (map str/trim)
+                   (drop-while str/blank?)
+                   reverse (drop-while str/blank?) reverse
+                   (remove str/blank?)
+                   (map escape-line-start))]
+    (when (seq lines) (str/join "\\\n" lines))))
+
+(declare blocks)
+
+(defn- prefix-lines [first-prefix rest-prefix ^String s]
+  (let [[l & ls] (str/split-lines s)]
+    (str/join "\n" (cons (str first-prefix l)
+                         (map #(if (str/blank? %) "" (str rest-prefix %)) ls)))))
+
+(defn- table [^Element el]
+  (let [rows (for [^Element tr (.select el "tr")
+                   :let [cells (mapv #(or (some-> (paragraph (inline %)) (str/replace "\\\n" " ") (str/replace "|" "\\|")) "")
+                                     (.select tr "> th, > td"))]
+                   :when (some seq cells)]
+               cells)
+        width (apply max 0 (map count rows))
+        row   (fn [cells] (str "| " (str/join " | " (take width (concat cells (repeat "")))) " |"))]
+    (when (seq rows)
+      (str/join "\n" (concat [(row (first rows)) (row (repeat width "---"))] (map row (rest rows)))))))
+
+(defn- block
+  "One block element -> its Markdown blocks."
+  [^Element el]
+  (let [tag (.normalName el)]
+    (cond
+      (contains? dropped-tags tag) []
+      (re-matches #"h[1-6]" tag)
+      (if-let [t (paragraph (inline el))]
+        [(str (apply str (repeat (parse-long (subs tag 1)) "#")) " " (str/replace t "\\\n" " "))]
+        [])
+      (and (= tag "p") (not (has-block? el))) (if-let [t (paragraph (inline el))] [t] [])
+      (= tag "blockquote") (let [inner (str/join "\n\n" (blocks el))]
+                             (if (str/blank? inner) [] [(prefix-lines "> " "> " (str/replace inner #"\n\n" "\n>\n"))]))
+      (#{"ul" "ol"} tag)   (let [items (for [[i ^Element li] (map-indexed vector (.select el "> li"))
+                                             :let [body (str/join "\n\n" (blocks li))]
+                                             :when (not (str/blank? body))]
+                                         (let [mark (if (= tag "ol") (str (inc i) ". ") "- ")]
+                                           (prefix-lines mark (apply str (repeat (count mark) " ")) body)))]
+                             (if (seq items) [(str/join "\n" items)] []))
+      (= tag "pre")        (let [t (str/replace (.wholeText el) #"\n+\z" "")]
+                             (if (str/blank? t) [] [(str "```\n" t "\n```")]))
+      (= tag "hr")         ["---"]
+      (= tag "table")      (if-let [t (table el)] [t] [])
+      :else                (blocks el))))
+
+(defn- blocks
+  "A container's children -> Markdown blocks: runs of inline content become
+  paragraphs, block elements (and inline ones wrapping blocks) recurse."
+  [^Element el]
+  (let [out (volatile! []) buf (StringBuilder.)
+        flush! (fn []
+                 (when-let [p (paragraph (str buf))] (vswap! out conj p))
+                 (.setLength buf 0))]
+    (doseq [^Node n (.childNodes el)]
+      (if (and (instance? Element n) (or (block? n) (has-block? n)))
+        (do (flush!) (vswap! out into (block n)))
+        (.append buf (inline n))))
+    (flush!)
+    @out))
+
+(defn- prose-length [^Element el]
+  (reduce + (map #(count (.text ^Element %)) (.select el "p, pre, blockquote, li"))))
+
+(defn main-content
+  "The element holding the document proper. Start from <main> (or a lone
+  <article>), else the body, and narrow one child at a time while a single child
+  holds 80% of the prose and no sibling before it carries a top-level heading
+  (a title above the article's own box is kept)."
+  [^org.jsoup.nodes.Document doc]
+  (let [body     (or (.body doc) doc)
+        articles (.select body "article")
+        start    (or (first (.select body "main, [role=main]"))
+                     (when (= 1 (count articles)) (first articles))
+                     body)]
+    (loop [^Element el start]
+      (let [total (prose-length el)
+            kids  (vec (.children el))
+            best  (when (seq kids) (apply max-key prose-length kids))]
+        (if (and best (pos? total)
+                 (>= (prose-length best) (* 0.8 total))
+                 (not-any? #(seq (.select ^Element % "h1, h2")) (take-while #(not (identical? % best)) kids)))
+          (recur best)
+          el)))))
+
+(def ^:private note-start
+  ;; how a note begins, once escaped: "1\\. text", "(1) text", "[1] text"
+  #"^(?:(\d+)\\\.|\((\d+)\)|\[(\d+)\])\s+(?s)(.*)")
+
+(defn- note-number [block]
+  (when-let [[_ a b c] (re-matches note-start block)] (parse-long (or a b c))))
+
+(def ^:private note-marker
+  ;; how the text refers to a note: a superscript N, [N] or (N)
+  #"<sup>\[?(\d+)\]?</sup>|\[(\d+)\]|\((\d+)\)")
+
+(defn footnotes
+  "Markdown blocks with their notes made into footnotes, for a page whose notes
+  are plain numbered text (one whose notes are linked is read by its anchors:
+  `anchor-notes!`). The notes are the last run of blocks numbered 1, 2, 3, ...
+  in order (\"1. Eph. iii, 9.\", \"(1) ...\", \"[1] ...\"; blocks between two
+  notes continue the first, and blocks after the run, a copyright line say,
+  stay as they are) — provided the text before the run refers to one of them
+  as [N], (N) or a superscript N: a document's own numbered paragraphs are such
+  a run too, and nothing refers to those. Each note becomes `[^N]: ...`, and
+  the text before it refers to it as `[^N]`. Blocks without such a run come
+  back unchanged."
+  [blocks]
+  (let [blocks (vec blocks)
+        start  (last (keep-indexed (fn [i b] (when (= 1 (note-number b)) i)) blocks))
+        refers? (fn [k] (some (fn [b] (some (fn [[_ a c d]] (<= 1 (parse-long (or a c d)) k))
+                                            (re-seq note-marker b)))
+                              (subvec blocks 0 start)))]
+    (if-not start
+      blocks
+      (let [;; the run: note k+1 follows note k, other blocks continue the note before
+            [notes end] (loop [i start, n 0, notes []]
+                          (let [b (get blocks i)]
+                            (cond
+                              (nil? b)                           [notes i]
+                              (= (inc n) (note-number b))        (recur (inc i) (inc n) (conj notes [(inc n) [b]]))
+                              (and (seq notes) (< (inc i) (count blocks))
+                                   (some #(= (+ n 1) (note-number %)) (subvec blocks (inc i))))
+                              (recur (inc i) n (update-in notes [(dec (count notes)) 1] conj b))
+                              :else                              [notes i])))
+            k (count notes)]
+        (if (or (< k 2) (not (refers? k)))
+          blocks
+          (let [refer   (fn [b] (str/replace b note-marker
+                                             (fn [[m a c d]]
+                                               (let [n (parse-long (or a c d))]
+                                                 (if (<= 1 n k) (str "[^" n "]") m)))))
+                defs    (for [[n [first-block & more]] notes
+                              :let [[_ _ _ _ body] (re-matches note-start first-block)]]
+                          (str/join "\n\n" (cons (str "[^" n "]: " body)
+                                                   (map #(prefix-lines "    " "    " %) more))))]
+            (vec (concat (map refer (subvec blocks 0 start)) defs (subvec blocks end)))))))))
+
+(def ^:private mark-open "\uE000")
+(def ^:private mark-close "\uE001")
+
+(defn- anchor-name [^Element a]
+  (let [n (.attr a "name")] (if (str/blank? n) (.attr a "id") n)))
+
+(defn- unescape-fragment [^String s]
+  (try (java.net.URLDecoder/decode s "UTF-8") (catch Exception _ s)))
+
+(defn- anchor-target
+  "The name an in-page link points at, or nil."
+  [^Element a]
+  (let [h (.attr a "href")]
+    (when (and (str/starts-with? h "#") (> (count h) 1)) (unescape-fragment (subs h 1)))))
+
+(defn- anchor-notes!
+  "Find a page's notes by its own links, and mark them in the DOM -> how many
+  (nil when there are fewer than two). A note is a pair of anchors that point at
+  each other: the reference in the text (`<a name=\"-3\" href=\"#$3\">3</a>`,
+  usually in a <sup>) and, after it, the note's number (`<a name=\"$3\"
+  href=\"#-3\">3</a>`). Notes are numbered in the order they are printed; any
+  other link to a note is a further reference to it. Each reference (with the
+  <sup> that holds nothing else) and each note's number is replaced by a
+  private marker, which `anchored-footnotes` turns into `[^N]` and `[^N]: `.
+  Nothing is guessed from numbering, so a document's own numbered paragraphs
+  are left alone."
+  [^Element root]
+  (let [anchors (vec (.select root "a"))
+        order   (java.util.IdentityHashMap.)
+        _       (doseq [[i a] (map-indexed vector anchors)] (.put order a i))
+        named   (into {} (for [^Element a anchors
+                               :let [n (unescape-fragment (anchor-name a))]
+                               :when (not (str/blank? n))]
+                           [n a]))
+        ;; the note anchors: each the later of two anchors naming each other
+        notes   (->> (for [[n ^Element a] named
+                           :let [b (get named (anchor-target a))]
+                           :when (and b (not (identical? a b))
+                                      (= n (anchor-target b))
+                                      (> (.get order a) (.get order b)))]
+                       a)
+                     (sort-by #(.get order %))
+                     vec)]
+    (when (>= (count notes) 2)
+      (let [number (into {} (map-indexed (fn [i ^Element a] [(unescape-fragment (anchor-name a)) (inc i)]) notes))
+            note?  (java.util.IdentityHashMap.)]
+        (doseq [a notes] (.put note? a true))
+        (doseq [^Element a anchors
+                :when (not (.containsKey note? a))
+                :let [n (number (anchor-target a))]
+                :when n]
+          (let [^Element sup (.parent a)
+                host (if (and sup (= "sup" (.normalName sup)) (= (str/trim (.text sup)) (str/trim (.text a)))) sup a)]
+            (.replaceWith host (TextNode. (str mark-open "r" n mark-close)))))
+        (doseq [^Element a notes]
+          (.replaceWith a (TextNode. (str mark-open "d" (number (unescape-fragment (anchor-name a))) mark-close))))
+        (count notes)))))
+
+(defn- anchored-footnotes
+  "Markdown blocks holding `anchor-notes!`'s markers -> blocks with footnotes: a
+  note's marker (with the emphasis and full stop around its number) begins
+  `[^N]: `, and its text runs to the next note — several notes may share a
+  block, separated by line breaks, and a block between two notes continues the
+  first. Blocks after the last note stay as they are."
+  [blocks]
+  (let [def-re  (re-pattern (str "(?:\\\\\n)?(?:\\*\\*)?" mark-open "d(\\d+)" mark-close "(?:\\*\\*)?(?:\\\\?[.)])?\\s*"))
+        ref-re  (re-pattern (str mark-open "r(\\d+)" mark-close))
+        def?    #(boolean (re-find def-re %))
+        last-def (last (keep-indexed (fn [i b] (when (def? b) i)) blocks))
+        note    (fn [n body] (prefix-lines (str "[^" n "]: ") "    " (str/trim body)))
+        split   (fn [b] ; a block with notes -> [text-before [n body]...]
+                  (let [m (re-matcher def-re b)]
+                    (loop [found [] ]
+                      (if (.find m)
+                        (recur (conj found [(.start m) (.end m) (.group m 1)]))
+                        [(subs b 0 (ffirst found))
+                         (map (fn [[_ e n] nxt] [n (subs b e (if nxt (first nxt) (count b)))])
+                              found (concat (rest found) [nil]))]))))]
+    (->> (loop [i 0, out []]
+           (if-let [b (get blocks i)]
+             (cond
+               (def? b)
+               (let [[before notes] (split b)]
+                 (recur (inc i) (into (cond-> out (not (str/blank? before)) (conj (str/trim before)))
+                                      (map (fn [[n body]] (note n body)) notes))))
+               ;; between two notes: more of the note before it
+               (and last-def (< i last-def) (some-> (peek out) (str/starts-with? "[^")))
+               (recur (inc i) (conj (pop out) (str (peek out) "\n\n" (prefix-lines "    " "    " b))))
+               :else (recur (inc i) (conj out b)))
+             out))
+         (mapv #(str/replace % ref-re "[^$1]")))))
+
+(defn html-markdown
+  "HTML -> Markdown of its main content (main-content), or of the whole body
+  when `all?`. Notes become Markdown footnotes: by the page's own links where
+  it has them (`anchor-notes!`), else by their numbering (`footnotes`)."
+  ([html] (html-markdown html false))
+  ([^String html all?]
+   (let [doc (Jsoup/parse html)]
+     (.remove (.select doc (str/join ", " dropped-tags)))
+     (let [^Element root (if all? (or (.body doc) doc) (main-content doc))
+           linked (anchor-notes! root)
+           bs     (vec (blocks root))]
+       (str/join "\n\n" (if linked (anchored-footnotes bs) (footnotes bs)))))))
+
+;; ----------------------------------------------------------------------- Tika
+
+(defn tika-markdown
+  "Markdown of any document Tika can parse (Word, RTF, OpenDocument, EPUB, ...):
+  Tika's XHTML, which keeps headings, emphasis, lists and tables, through
+  html-markdown."
+  [^File f]
+  (let [handler (ToXMLContentHandler.)]
+    (with-open [in (TikaInputStream/get (.toPath f))]
+      (.parse (AutoDetectParser.) in handler (Metadata.) (ParseContext.)))
+    (html-markdown (str handler) true)))
+
+;; ------------------------------------------------------------------- commands
+
+(defn run
+  "The extract command: FILE [first [last]] -> text on stdout. -> exit code."
+  [args]
+  (let [all? (some #{"--all"} args)
+        [path first-page last-page] (remove #{"--all"} args)]
+  (if-not path
+    (do (binding [*out* *err*] (println "usage: wiki extract FILE [first [last]] [--all]")) 2)
+    (let [f (existing path)]
+      (case (extension f)
+        "pdf" (print (pdf-text f (or (some-> first-page parse-long) 1) (some-> last-page parse-long)))
+        ("html" "htm") (println (html-markdown (text/read-text f) all?))
+        (println (tika-markdown f)))
+      (flush)
+      0))))
+
+(defn render
+  "The pdf-render command: FILE OUTDIR [first [last]] [--scale N]. -> exit code."
+  [args]
+  (let [scale (or (some->> args (keep #(second (re-matches #"--scale=(.+)" %))) first parse-double)
+                  (some-> (second (drop-while #(not= "--scale" %) args)) parse-double)
+                  2.0)
+        scale-value (second (drop-while #(not= "--scale" %) args))
+        [path outdir first-page last-page] (remove #(or (str/starts-with? % "--") (= % scale-value)) args)]
+    (if-not (and path outdir)
+      (do (binding [*out* *err*] (println "usage: wiki pdf-render FILE OUTDIR [first [last]] [--scale N]")) 2)
+      (do (run! println (pdf-render! (existing path) (io/file outdir)
+                                     (or (some-> first-page parse-long) 1) (some-> last-page parse-long) scale))
+          0))))

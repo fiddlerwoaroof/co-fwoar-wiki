@@ -1,0 +1,230 @@
+(ns wiki.ui.local
+  "The UI renderer in the browser.
+
+  wiki.ui draws a UI as a pure function of (document, library, state, graph
+  snapshot), and is portable; this gives it those four here, so the browser
+  draws what the server would have drawn — the same code, the same HTML. It is
+  the ground for the viewer being built from UIs: a first page load drawn by the
+  server and a later one drawn here cannot differ.
+
+    the snapshot    GET /graph.json (graph/db.json; in a share, the share's own
+                    cut-down graph.json), loaded into datascript once
+    the library     GET /api/ui's \"library\": the composite components as written
+    the namespaces  GET /namespaces.json, bound as wiki.views/*namespaces*
+
+  What a component cannot do here is what only the server has: a query that
+  calls a granted function (wiki/search over the search index). A document that
+  needs one draws its failure, as it would anywhere the grant is missing.
+
+  A capability a component is handed (wiki.ui's :needs) is answered here from
+  what any reader may ask for, a share link's reader included — the addresses
+  a share serves and its mirror keeps:
+
+    :text      a page's Markdown   GET /api/markdown
+    :listing   a folder's entries  GET /api/source-ls, /api/raw-ls
+    :search    a search's hits     GET /api/search, shaped by wiki.views/search-hits
+                                   with the catalog (/catalog.json), the graph, and
+                                   the text of a hit that came without a passage
+
+  Inside a share (WIKI_BASE) the documents and components to draw with come
+  from the share's own /ui.json, since /api/ui is not served there. `page` is
+  then what GET /api/ui/<name> answers, made here: it is how a share shows a
+  view the server is not there to draw (its search results).
+
+  `render` is exported as window.uiLocalRender for the browser test, which
+  compares it with the server's drawing of every UI."
+  (:require [clojure.string :as str]
+            [datascript.core :as d]
+            [shadow.cljs.modern :refer [js-await]]
+            [wiki.markdown.wiki :as markdown]
+            [co.fwoar.moldable.ui :as ui]
+            [wiki.views :as views]))
+
+(defonce ^:private loaded (atom nil)) ; a promise of {:snapshot :library :namespaces}
+
+(defn- fetch-json [url]
+  (-> (js/fetch url)
+      (.then (fn [^js r] (if (.-ok r) (.json r) (throw (js/Error. (str url " answered " (.-status r)))))))))
+
+(defn- prepare-snapshot [^js snap]
+  {:db     (d/from-serializable (.-db snap))
+   :built  (.-built snap)
+   :stats  (js->clj (.-stats snap))
+   :schema (js->clj (.-schema snap))})
+
+(defn- prepare-library
+  "{tag-name EDN-text} -> {tag definition}, leaving out what does not read or
+  check (as wiki.ui-store/library does)."
+  [^js sources]
+  (into {}
+        (for [[n text] (js->clj sources)
+              :let [tag (keyword n)
+                    d   (try (ui/parse text) (catch :default _ nil))]
+              :when (and d (empty? (ui/check-composite [:ui/components tag] tag d)))]
+          [tag d])))
+
+(defn- share? [] (boolean (seq (unchecked-get js/window "WIKI_BASE"))))
+
+(defn load!
+  "Fetch what drawing needs (once) -> a promise of it."
+  []
+  (or @loaded
+      (reset! loaded
+              (js-await [snap (fetch-json "/graph.json")]
+                ;; in a share: its own listing, the documents it may draw and their components
+                (js-await [listing (fetch-json (if (share?) "/ui.json" "/api/ui"))]
+                  (js-await [nss (fetch-json "/namespaces.json")]
+                    {:snapshot   (prepare-snapshot snap)
+                     :library    (prepare-library (.-library ^js listing))
+                     :documents  (js->clj (or (.-documents ^js listing) #js {}))
+                     :namespaces (js->clj nss :keywordize-keys true)}))))))
+
+(defonce ^:private texts (atom {})) ; ref -> a page's Markdown text, or :none
+
+(defn- fetch-text!
+  "A page's Markdown into `texts` -> a promise."
+  [ref]
+  (-> (js/fetch (str "/api/markdown?ref=" (js/encodeURIComponent ref)))
+      (.then (fn [^js r] (if (.-ok r) (.json r) nil)))
+      (.then (fn [^js out] (swap! texts assoc ref (if out (.-text out) :none))))
+      (.catch (fn [_] (swap! texts assoc ref :none)))))
+
+(defonce ^:private listings (atom {})) ; folder ref -> its entries, or :none
+
+(defn- fetch-listing!
+  "A folder's entries into `listings` -> a promise."
+  [ref]
+  (let [[_ ns path] (re-matches #"(source|raw):(.*)" ref)
+        url (str "/api/" (if (= "raw" ns) "raw-ls" "source-ls") "/"
+                 (str/join "/" (map js/encodeURIComponent (remove str/blank? (str/split (or path "") #"/")))))]
+    (-> (js/fetch url)
+        (.then (fn [^js r] (if (.-ok r) (.json r) nil)))
+        (.then (fn [^js out]
+                 (swap! listings assoc ref
+                        (if out
+                          (mapv (fn [^js e] {:name (.-name e) :dir (.-dir e)}) (array-seq (.-entries out)))
+                          :none))))
+        (.catch (fn [_] (swap! listings assoc ref :none))))))
+
+(defonce ^:private searches (atom {})) ; [q mode] -> what the cards show (wiki.views/search-hits), or :none
+(defonce ^:private catalog (atom nil)) ; a promise of the catalog's documents, by path
+
+(defn- file-text
+  "A file of the knowledge base by its path -> a promise of its text, or nil."
+  [path]
+  (-> (js/fetch (str "/" (str/join "/" (map js/encodeURIComponent (str/split path #"/")))))
+      (.then (fn [^js r] (when (.-ok r) (.text r))))
+      (.catch (fn [_] nil))))
+
+(defn- fetch-search!
+  "A search's hits, shaped as the cards show them, into `searches` -> a promise.
+  A hit that came without a passage is shown by a snippet of its text, which is
+  fetched with it."
+  [[q mode :as k] {:keys [snapshot namespaces]}]
+  (let [docs (or @catalog
+                 (reset! catalog (-> (fetch-json "/catalog.json")
+                                     (.then (fn [c] (get (js->clj c) "docs")))
+                                     (.catch (fn [_] {})))))]
+    (-> (js/fetch (str "/api/search?" (js/URLSearchParams. #js {:q q :mode mode :n "12"})))
+        (.then (fn [^js r] (if (.-ok r) (.json r) (throw (js/Error. "no search")))))
+        (.then (fn [out]
+                 (let [out   (js->clj out)
+                       bare  (for [h (get out "hits") :when (not (get h "chunk"))] (get h "path"))]
+                   (js-await [docs docs]
+                     (js-await [texts (js/Promise.all (clj->js (map file-text bare)))]
+                       (let [text (zipmap bare (array-seq texts))]
+                         (swap! searches assoc k
+                                (assoc (binding [views/*namespaces* namespaces]
+                                         (views/search-hits out {:docs docs :db (:db snapshot) :text text}))
+                                       :mode mode))))))))
+        (.catch (fn [_] (swap! searches assoc k :none))))))
+
+(defn render
+  "Draw a UI document (its EDN text) in a state ({slot value}) -> a promise of
+  {:title :html :problems :state}, as wiki.ui/render.
+
+  Drawing is synchronous and a page's text is fetched, so a document that draws
+  pages is drawn, the texts it asked for and did not have are fetched, and it is
+  drawn again — until it asks for none it lacks."
+  ([source state] (render source state 0))
+  ([source state round]
+   (js-await [{:keys [snapshot library namespaces] :as loaded} (load!)]
+     (let [missing (volatile! #{})
+           unlisted (volatile! #{})
+           unsearched (volatile! #{})
+           out (binding [views/*namespaces* namespaces]
+                 (ui/render snapshot (ui/parse source)
+                            {:library library
+                             ;; the graph's attributes, as the server gives them
+                             :schema (fn [] (views/schema-view snapshot))
+                             :state (into {} (for [[k v] state] [(keyword k) v]))
+                             :text (fn [ref]
+                                     (let [t (get @texts ref)]
+                                       (cond (string? t) t
+                                             (= :none t) nil
+                                             :else (do (vswap! missing conj ref) nil))))
+                             :listing (fn [ref]
+                                        (let [l (get @listings ref)]
+                                          (cond (vector? l) l
+                                                (= :none l) nil
+                                                :else (do (vswap! unlisted conj ref) nil))))
+                             :search (fn [q mode]
+                                       (let [found (get @searches [q mode])]
+                                         (cond (map? found) found
+                                               (= :none found) nil
+                                               :else (do (vswap! unsearched conj [q mode]) nil))))}))]
+       (if (or (and (empty? @missing) (empty? @unlisted) (empty? @unsearched)) (>= round 4))
+         out
+         (js-await [_ (js/Promise.all (clj->js (concat (map fetch-text! @missing) (map fetch-listing! @unlisted)
+                                                         (map #(fetch-search! % loaded) @unsearched))))]
+           (render source state (inc round))))))))
+
+(defn page
+  "What GET /api/ui/<name>?state= answers — {\"name\" \"regions\" \"html\" \"state\"
+  \"table\"} — made here: the document drawn in the browser, from what any reader
+  may ask for -> a promise of it. For a view the server is not there to draw: a
+  share link's, whose mirror keeps files and answers a search but draws nothing."
+  [name given]
+  (js-await [{:keys [snapshot documents]} (load!)]
+    (js-await [source (if-let [text (get documents name)]
+                        (js/Promise.resolve text)
+                        (-> (fetch-json (str "/api/ui/" (js/encodeURIComponent name)))
+                            (.then (fn [^js out] (.-source out)))))]
+      (js-await [{:keys [html state regions]} (render source given)]
+        {"name"    name
+         "html"    html
+         "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
+         "state"   (ui/plain (or state {}))
+         "table"   (ui/table (ui/parse source) (:db snapshot))}))))
+
+(defn ^:export page-js
+  "For JavaScript and the browser test: (name, state object) -> a promise of
+  what `page` gives, as a JavaScript object."
+  [name given]
+  (js-await [out (page name (js->clj (or given #js {})))]
+    (clj->js out)))
+
+(set! (.-uiLocalPage js/window) page-js)
+
+(defn ^:export render-js
+  "For JavaScript: (source, state object) -> a promise of the HTML."
+  [source state]
+  (js-await [out (render source (js->clj (or state #js {})))]
+    (:html out)))
+
+(set! (.-uiLocalRender js/window) render-js)
+
+;; A page's Markdown drawn for a link card (viewer/preview.js): the wiki's own
+;; engine, a wikilink as the viewer's namespace table (NS) says — its address, a
+;; page's title for its label, and whether the page exists.
+(set! (.-wikiExcerptHtml js/window)
+      (fn [text]
+        (markdown/html (markdown/parse text)
+                       {:wikilink (fn [ref label]
+                                    (str "<a class=\"wl" (when-not (.exists js/NS ref) " missing")
+                                         "\" href=\"" (.href js/NS ref) "\">"
+                                         (views/esc (if (seq label) label (.label js/NS ref))) "</a>"))})))
+
+;; co.fwoar.markdown in the browser: the text of a document -> the HTML the server
+;; draws from the same text (GET /api/markdown), for the browser test to compare
+(set! (.-wikiMarkdownHtml js/window) (fn [text] (markdown/html (markdown/parse text))))

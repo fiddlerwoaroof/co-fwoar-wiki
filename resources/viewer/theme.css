@@ -1,0 +1,8 @@
+/* The theme: what a knowledge base changes of the viewer's look. This one, the program's
+   own, changes nothing — the viewer is set in the typefaces a reader's machine has.
+
+   A knowledge base gives its own with a plugin that registers a directory of files
+   (wiki.plugin/assets!): a theme.css there is served in this one's place, and whatever
+   else is in the directory (fonts/, images) beside it. It is read after the viewer's
+   stylesheets, so it has the last word: name typefaces in --display, --body, --sans and
+   --mono, declare them with @font-face, change a colour. */

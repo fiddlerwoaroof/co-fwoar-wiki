@@ -1,0 +1,206 @@
+(ns wiki.ui-store
+  "Where a knowledge base keeps its moldable UIs (wiki.ui), and the `ui` command.
+
+    ui/<name>.edn             a UI document, shown by the viewer at /ui/<name>
+    ui/components/<tag>.edn   a composite component, available to every document
+
+  Names and tags are plain ([A-Za-z0-9_-]+), so a name from a request can only
+  ever address a file in those two directories."
+  (:require [clojure.data.json :as json]
+            [clojure.string :as str]
+            ;; (the wiki's graph: loaded for the host it gives the framework's)
+            [wiki.graph.core]
+            [wiki.namespaces :as nss]
+            [wiki.views :as views]
+            [co.fwoar.moldable.builtin :as builtin]
+            [co.fwoar.moldable.store :as store]
+            ;; the wiki's components, capabilities and commands: loaded for what it registers
+            [wiki.ui])
+  (:import (java.io File)))
+
+;; ------------------------------------------- the framework's store, by its names
+;;
+;; The files under ui/ and the drawing of them are the framework's
+;; (co.fwoar.moldable.store), told here where this knowledge base keeps them.
+
+(store/configure! {:dir (fn [] (nss/file "ui"))
+                   :declare-hint "add it to graph/types.json"
+                   ;; the screens and views the framework comes with (browse, query, facts,
+                   ;; schema, import …): the wiki has them too, except where it has a
+                   ;; document of that name, or a view that says the same of the same type
+                   :builtin (builtin/documents)
+                   :builtin-components (builtin/components)})
+
+(def library store/library)
+(def library-sources store/library-sources)
+(def names store/names)
+(def source store/source)
+(def applicable store/applicable)
+(def listing store/listing)
+(def vocabulary store/vocabulary)
+(def print-doc store/print-doc)
+(def print-composite store/print-composite)
+(def save! store/save!)
+
+(def ^:dynamic *text*
+  "What a drawing may read of a page's text: (fn [ref] -> its Markdown, or nil),
+  for the components that draw a page (wiki.ui's :page capability). The server
+  binds it to the reader's authority; unbound, no text is at hand."
+  nil)
+
+(def ^:dynamic *listing*
+  "What a drawing may list of a folder: (fn [ref] -> [{:name :dir} ...], or nil),
+  for wiki.ui's :listing capability. Bound like *text*."
+  nil)
+
+(def ^:dynamic *search*
+  "What a drawing may search: (fn [q mode] -> wiki.web/search-view's answer), for
+  wiki.ui's :search capability. The server binds it to the reader's authority."
+  nil)
+
+(def ^:dynamic *models*
+  "The models a drawing may offer: (fn [] -> [[id label role] ...]), for wiki.ui's
+  :models capability. The server binds it to its model registry."
+  nil)
+
+(defn parts
+  "The moldable UI itself as transaction data, for the graph's pipeline
+  (co.fwoar.moldable.meta/transaction): this knowledge base's documents and
+  views, the framework's, and every component, command and capability."
+  []
+  ((requiring-resolve 'co.fwoar.moldable.meta/transaction)))
+
+(defmacro ^:private drawing
+  "Run `body` with the framework's drawings handed what this request may read:
+  its text, listings, search and models, and — over `snapshot`, the graph it was
+  given — the schema, to read (wiki.views/schema-view)."
+  [snapshot & body]
+  `(let [snapshot# ~snapshot]
+     (binding [store/*given* {:text *text* :listing *listing* :search *search* :models *models*
+                              :schema (fn [] (views/schema-view snapshot#))}]
+       ~@body)))
+
+(defn page    "co.fwoar.moldable.store/page, with what this request may read."   [snapshot & args] (drawing snapshot (apply store/page snapshot args)))
+(defn accept  "co.fwoar.moldable.store/accept, with what this request may read." [snapshot & args] (drawing snapshot (apply store/accept snapshot args)))
+(defn editor  "co.fwoar.moldable.store/editor, with what this request may read." [snapshot & args] (drawing snapshot (apply store/editor snapshot args)))
+(defn draft   "co.fwoar.moldable.store/draft, with what this request may read."  [snapshot & args] (drawing snapshot (apply store/draft snapshot args)))
+
+(defn list-dir
+  "A directory under raw/ or sources/ -> {\"path\" \"entries\" [{\"name\" \"dir\"}]}:
+  subdirectories first, then files, dotfiles hidden; refuses a path that escapes
+  the base."
+  [base rel]
+  (let [base-dir (.getCanonicalFile (nss/file base))
+        target   (.getCanonicalFile (if (= rel "") base-dir (java.io.File. base-dir (str rel))))]
+    (cond
+      (not (or (= target base-dir)
+               (str/starts-with? (.getPath target) (str (.getPath base-dir) File/separator))))
+      (throw (ex-info (str "path escapes " base "/") {}))
+      (not (.isDirectory target))
+      (throw (ex-info (str base "/" rel " is not a directory") {}))
+      :else
+      {"path" rel
+       "entries" (->> (.listFiles target)
+                      (remove #(str/starts-with? (.getName ^File %) "."))
+                      (map (fn [^File f] {"name" (.getName f) "dir" (.isDirectory f)}))
+                      (sort-by (fn [en] [(not (get en "dir")) (str/lower-case (get en "name"))]))
+                      vec)})))
+
+(defn folder-listing
+  "A folder's entries by its ref (source:<path> or raw:<path>, the path empty for
+  the root) -> [{:name :dir} ...], or nil when it is not a folder there is."
+  [ref]
+  (when-let [[_ ns path] (re-matches #"(source|raw):(.*)" (str ref))]
+    (try
+      (mapv (fn [e] {:name (get e "name") :dir (get e "dir")})
+            (get (list-dir (if (= "raw" ns) "raw" "sources") (str/replace path #"^/+|/+$" "")) "entries"))
+      (catch Exception _ nil))))
+
+(defn file-text
+  "A Markdown document's text by its ref, or nil: anything a ref may designate
+  (wiki.namespaces/readable-file), with no further check — for the operator's
+  own command line; the server lays a reader's authority over it."
+  [ref]
+  (let [[ns rest] (nss/split-ref (str ref))]
+    (if (:federated ns)
+      ;; a federated page, if it is cached (nothing is fetched to draw a page): what the
+      ;; cache holds of it — its title, address, revision, when fetched — and its wikitext,
+      ;; as JSON
+      (when-let [rel (nss/rel-path ns rest)]
+        (let [f    (nss/file rel)
+              side (nss/file (str (subs rel 0 (- (count rel) (count (:suffix ns)))) ".json"))]
+          (when (.isFile f)
+            (json/write-str (assoc (if (.isFile side)
+                                     (json/read-str (slurp side :encoding "UTF-8"))
+                                     {"slug" rest "title" (str/replace rest "_" " ")})
+                                   "wikitext" (slurp f :encoding "UTF-8"))))))
+      (when-let [f (nss/readable-file ref)]
+        ;; Markdown, or text a page view shows preformatted (a source's .txt, a raw note)
+        (when (and (.isFile f) (re-find #"(?i)\.(md|txt|org|csv|tsv|json|edn|yaml|yml|tex)$" (.getName f)))
+          (slurp f :encoding "UTF-8"))))))
+
+(def attributes store/attributes)
+(def ^{:doc "What an address is for, by the frame's route table (co.fwoar.moldable.store/route)."} route store/route)
+
+(def look store/look)
+
+(defn prompt
+  "co.fwoar.moldable.store/prompt, with what this request may read and the wiki's
+  engine (wiki.ui-prompt/propose: its prompts, its account of the graph, the
+  model from models.json)."
+  [snapshot source opts grant]
+  (drawing snapshot (store/prompt snapshot source opts grant (requiring-resolve 'wiki.ui-prompt/propose))))
+
+(defn run
+  "The ui command: no arguments lists the documents; NAME prints one's HTML
+  (--state JSON draws it in that state); NAME --prompt TEXT [--model ID]
+  [--write] asks a model for designer commands that carry the request out and
+  prints the resulting document (commands and a summary on stderr); --check reports every document's and
+  component's problems, drawing each well-formed document over the graph as a
+  test (exit 1 if any); --vocabulary prints the components as JSON."
+  [args]
+  (binding [*text* file-text *listing* folder-listing ; the operator's own command line reads any page
+            ;; …and searches the whole knowledge base (resolved when asked: the search loads the indexes)
+            *search* (fn [q mode]
+                       ((requiring-resolve 'wiki.web/search-view) q
+                        {:mode mode :snapshot ((requiring-resolve 'wiki.web/load-snapshot))}))]
+  (let [snapshot (delay ((requiring-resolve 'wiki.web/load-snapshot)))
+        value    (fn [flag] (second (drop-while #(not= flag %) args)))]
+    (cond
+      (some #{"--vocabulary"} args)
+      (do (println (json/write-str (vocabulary) :key-fn #(subs (str %) 1) :value-fn (fn [_ v] (if (keyword? v) (subs (str v) 1) v))))
+          0)
+
+      (some #{"--check"} args)
+      (let [{:keys [components]} (library)
+            found (drawing @snapshot (doall (store/check @snapshot)))]
+        (doseq [{:keys [file path message]} found]
+          (println (str file ": " (str/join " " (map pr-str path)) " — " message)))
+        (println (str (count (names)) " UI document(s), " (count components) " composite component(s), "
+                      (count found) " problem(s)"))
+        (if (seq found) 1 0))
+
+      ;; NAME --prompt TEXT: a model's proposal, printed (and with --write, saved)
+      (and (seq args) (not (str/starts-with? (first args) "--")) (value "--prompt"))
+      (let [name (first args)
+            text (or (source name) (throw (ex-info (str "no UI named " name) {:wiki/error true})))
+            out  (prompt @snapshot text {:request (value "--prompt") :model (value "--model") :state {}} nil)]
+        (binding [*out* *err*]
+          (doseq [q (get out "looked")] (println "looked:" q))
+          (doseq [c (get out "commands")] (println (json/write-str c)))
+          (when-let [e (get out "error")] (println "could not be applied:" e) (println (get out "reply")))
+          (println (str (count (get out "commands")) " command(s), " (count (get out "problems")) " problem(s)")))
+        (println (get out "source"))
+        (when (and (some #{"--write"} args) (not (get out "error")))
+          (save! name (get out "source"))
+          (binding [*out* *err*] (println (str "wrote ui/" name ".edn"))))
+        (if (get out "error") 1 0))
+
+      (and (seq args) (not (str/starts-with? (first args) "--")))
+      (if-let [out (page @snapshot (first args) (some-> (value "--state") json/read-str) nil)]
+        (do (println (get out "html")) 0)
+        (throw (ex-info (str "no UI named " (first args) " (ui/" (first args) ".edn)") {:wiki/error true})))
+
+      :else
+      (do (doseq [{:strs [name title]} (listing)] (println (str name "\t" title)))
+          0)))))

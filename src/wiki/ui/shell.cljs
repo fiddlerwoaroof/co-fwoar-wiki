@@ -1,0 +1,467 @@
+;; (what co.fwoar.moldable.client knew of the wiki)
+(ns wiki.ui.shell
+  "The wiki in the browser, on the moldable UI framework's client: what its own
+  effects do (a note brought to attention, a search, a reply recorded, a file
+  uploaded, a page handed to a model), what an address shows (a page by its
+  views, a search's results, a note on its page), and what it adds to a drawn UI
+  (typeset formulas, the Ask view's stream, the upload gadget's drop target).
+
+  Loading it registers all of that with the client (`effect!`, `on-draw!`,
+  `on-attach!`) and the wiki's components, capabilities and commands (wiki.ui)."
+  (:require [clojure.string :as str]
+            [co.fwoar.moldable.ui :as ui]
+            [wiki.ui]
+            [wiki.ui.ask :as ask]
+            [co.fwoar.moldable.client :as client :refer [plain rt run-command! ui-path value-text]]
+            [co.fwoar.moldable.dom :as dom :refer [$ esc enc]]
+            [wiki.ui.local :as local]
+            [wiki.ui.math :as math]
+            [co.fwoar.moldable.live :as live]
+            [co.fwoar.moldable.plugins :as plugins]
+            [wiki.ui.page :as page]
+            [co.fwoar.moldable.route :as route]))
+
+(declare show-page show-annotation show-refine-setup show-search)
+
+;; ------------------------------------------------------------------- the host
+;;
+;; The framework's client runs in the hand-written viewer's page: everything
+;; that names a property of a viewer object goes through a string, so advanced
+;; compilation cannot rename it.
+
+(dom/host!
+ {:mount   "#article"
+  :api     "/api"
+  :href    (fn [ref] (js-invoke js/NS "href" ref))
+  :path    (fn [pathname] (js/wikiPath pathname))
+  :title!  (fn [title] (set! (.-title js/document) (str title " — llm-wiki")))
+  :set-content! (fn [html] (js/setArticle html))
+  ;; a UI, or the designer, has the article: the kicker says so, and the page's backlinks go
+  :showing! (fn [{:keys [label]}]
+              (dom/text! ($ "#kicker") label)
+              (dom/html! ($ "#backlinks") ""))
+  ;; the shell tidies before another view shows: an open editor, the search box
+  :leaving! (fn [] (.dispatchEvent js/window (js/CustomEvent. "wiki:navigate")))
+  :lost!    (fn [path] (js/showLost path))
+  :scroll-to-fragment! (fn [id] (js/scrollToFragment id))
+  :current  (fn [] (js->clj (unchecked-get js/state "current")))
+  :current! (fn [m] (unchecked-set js/state "current" (clj->js m)))
+  ;; graph.js: a server-drawn table or graph made interactive; a result drawn; an entity described
+  :hydrate-view! (fn [box {:keys [src inputs view opts]} on-node-click]
+                   (js/hydrateView box
+                                   #js {:src src :inputs inputs :view view :opts (clj->js (or opts {}))}
+                                   #js {:onNodeClick on-node-click}))
+  :render-into! (fn [box {:keys [src view]}]
+                  (js/renderInto box #js {:src src :inputs #js [] :view view :opts #js {}}))
+  :describe-entity! (fn [box eid]
+                      (-> (js/ensureGraph) (.then (fn [g] (js/renderEntityOverview box g eid)))))})
+
+;; the knowledge base's plugins that run here (plugins/*.cljs, *.cljc): each its own
+;; script, added once; a share has none
+(when-not (seq js/WIKI_BASE) (plugins/load!))
+
+;; what the rest of the viewer reaches by name
+(unchecked-set js/window "route" route/dispatch!)
+(unchecked-set js/window "markActive" route/current!)
+;; a gadget in the shell's places issues its command through the one command loop
+(reset! page/run-command (fn [command at] (run-command! command {} at)))
+
+;; ------------------------------------------------------- what is added to a drawing
+
+(client/on-draw! ::formulas (fn [root] (math/typeset! root))) ; a :markdown component's formulas
+;; a UI that asks the wiki a question does so once it is in place
+(client/on-draw! ::ask (fn [_] (js/setTimeout (fn [] (ask/attach! js/document)) 0)))
+
+;; ------------------------------------------------------------------ the upload
+
+(defn- show-upload!
+  "List the files an :upload gadget holds, under its drop target."
+  [box]
+  (dom/html! (some-> box ($ ".ui-drop-files"))
+             (apply str (for [file (:upload @rt)]
+                          (str "<li>" (esc (.-name file)) " <span class=\"dim\">"
+                               (.toLocaleString (js/Math.ceil (/ (.-size file) 1024))) " KB</span></li>")))))
+
+(defn- take-files!
+  "Add dropped or chosen files to those the :upload gadget holds."
+  [box file-list]
+  (when (and box file-list)
+    (swap! rt update :upload (fn [held]
+                               (let [fresh (vec (array-seq file-list))
+                                     names (set (map #(.-name %) fresh))]
+                                 (into (vec (remove #(names (.-name %)) held)) fresh))))
+    (show-upload! box)
+    (dom/text! ($ box ".ui-upload-status") "")))
+
+;; the :upload gadget's drop target: what is dropped or chosen is held until its
+;; upload command is issued
+(client/on-attach!
+ ::upload
+ (fn [root]
+   (dom/on! root "dragover"
+            (fn [ev]
+              (when-let [zone (dom/closest (.-target ev) ".ui-drop")]
+                (.preventDefault ev)
+                (dom/class! zone "ui-drop-over" true))))
+   (dom/on! root "dragleave"
+            (fn [ev] (dom/class! (dom/closest (.-target ev) ".ui-drop") "ui-drop-over" false)))
+   (dom/on! root "drop"
+            (fn [ev]
+              (when-let [zone (dom/closest (.-target ev) ".ui-drop")]
+                (.preventDefault ev)
+                (dom/class! zone "ui-drop-over" false)
+                (take-files! (dom/closest zone ".ui-upload") (some-> ev .-dataTransfer .-files)))))
+   (dom/on! root "change"
+            (fn [ev]
+              (when-let [picker (dom/closest (.-target ev) ".ui-drop input[type=file]")]
+                (take-files! (dom/closest picker ".ui-upload") (.-files picker))
+                (set! (.-value picker) ""))))))
+
+;; ----------------------------------------------------------------- the effects
+
+;; those that only move what is on the screen (wiki.ui.page)
+(client/effect! "focus-note"       (fn [[a] _] (page/focus-note! (plain a)) false))
+(client/effect! "show-mark"        (fn [[a] _] (page/show-mark! (plain a)) false))
+(client/effect! "edit-in-place"    (fn [[a] _] (page/edit-note! (plain a)) false))
+(client/effect! "trash-and-reload" (fn [[a] _] (page/trash-note! (plain a)) false))
+(client/effect! "facet"            (fn [[a] at] (page/facet! at (str (plain a))) false))
+;; of a streamed answer (wiki.ui.ask)
+(client/effect! "ask-refine"       (fn [_ _] (ask/refine!) false))
+(client/effect! "ask-file"         (fn [[a] _] (ask/file! (value-text a)) false))
+;; a page handed to a model: the model and the note are values (a sheet gave them)
+(client/effect! "refine"
+                (fn [[a b c] _]
+                  (js/runPageRefine (str (plain a)) #js {:model (value-text b) :instruction (str/trim (value-text c))})
+                  false))
+
+;; what an address shows (the route table's commands)
+(client/effect! "show-home"       (fn [_ _] (when-not (js/shareHome) (show-page "index")) false))
+(client/effect! "show-page"       (fn [[a] _] (show-page (str (plain a))) false))
+(client/effect! "show-graph"      (fn [_ _] (js/showGraph) false))
+(client/effect! "show-annotation" (fn [[a] _] (show-annotation (str (plain a))) false))
+
+;; the sidebar's search
+(client/effect! "search"
+                (fn [[a] _]
+                  (let [q (str/trim (str (plain a)))]
+                    (if (= q "") (route/dispatch!) (show-search q))
+                    false)))
+(client/effect! "ask-question"
+                (fn [[a] _]
+                  (let [q (str/trim (str (plain a)))]
+                    (when (and (seq q) (js/sessionMay "ask")) (js/askQuestion q))
+                    false)))
+(client/effect! "search-mode"
+                (fn [[a] _]
+                  (let [mode (str (plain a))
+                        box  ($ "#search")]
+                    (when (not= mode (unchecked-get js/state "searchMode"))
+                      (unchecked-set js/state "searchMode" mode)
+                      (live/publish! "search/mode" [[mode]])
+                      (when box
+                        (set! (.-placeholder box) (case mode "lexical" "consult the catalog…" "semantic" "ask in meaning…" "ask the whole memex…"))
+                        (if (seq (str/trim (.-value box))) (show-search (str/trim (.-value box))) (route/dispatch!))))
+                    false)))
+(client/effect! "toggle-catalog"
+                (fn [_ _] (js/setCatalogOpen (not (some-> ($ ".stacks") .-classList (.contains "catalog-open")))) false))
+;; the top bar's buttons: each acts on the page its button was shown for
+(client/effect! "edit-current"   (fn [_ _] (when-let [ref (some-> ($ "#edit-btn") (dom/data "ref"))] (js/enterEdit ref)) false))
+(client/effect! "refine-current" (fn [_ _] (when-let [ref (some-> ($ "#refine-btn") (dom/data "ref"))] (show-refine-setup ref)) false))
+(client/effect! "share-current"  (fn [_ _] (when-let [ref (some-> ($ "#share-btn") (dom/data "ref"))] (js/openShare ref)) false))
+
+;; what the reader typed in reply to an object, recorded as a fact by the
+;; server (it answers once the graph has it, so the redraw shows it)
+(client/effect! "reply"
+                (fn [[a b] at]
+                  (let [text (value-text b)
+                        box  (some-> at (dom/closest ".ui-reply"))
+                        note (some-> box ($ ".ui-reply-note"))
+                        say  (fn [s] (when note (dom/text! note s)))]
+                    (if (str/blank? text)
+                      (do (say "write a reply first") false)
+                      (do (say "recording…")
+                          (-> (dom/post-json "/api/reply" {:object (plain a) :text text})
+                              (.then (fn [out]
+                                       (when-let [area (some-> box ($ "textarea"))] (set! (.-value area) ""))
+                                       (say (str "recorded as " (get out "cite")))
+                                       true))
+                              (.catch (fn [e] (say (str "not recorded: " (.-message e))) false))))))))
+
+;; file what was dropped on the :upload gadget: each file is sent, then the
+;; batch is filed in raw/ under the name given and queued for ingest
+(client/effect! "upload"
+                (fn [_ at]
+                  (let [box   (some-> at (dom/closest ".ui-upload"))
+                        say   (fn [s] (dom/text! (some-> box ($ ".ui-upload-status")) s))
+                        files (:upload @rt)
+                        batch (apply str (repeatedly 16 #(.toString (rand-int 16) 16)))]
+                    (if (or (nil? box) (empty? files))
+                      (do (say "drop a file first") false)
+                      (-> (reduce (fn [sent file]
+                                    (.then sent
+                                           (fn [_]
+                                             (say (str "uploading " (.-name file) "…"))
+                                             (dom/fetch-json (str "/api/ingest-file?batch=" batch
+                                                                  "&file=" (enc (.-name file)))
+                                                             {:method "POST" :body file}))))
+                                  (js/Promise.resolve nil) files)
+                          (.then (fn [_]
+                                   (say "filing…")
+                                   (dom/post-json "/api/ingest" {:batch batch
+                                                                 :name  (.-value ($ box ".ui-upload-name"))
+                                                                 :note  (.-value ($ box ".ui-upload-note"))})))
+                          (.then (fn [out]
+                                   (swap! rt assoc :upload [])
+                                   (show-upload! box)
+                                   (set! (.-value ($ box ".ui-upload-name")) "")
+                                   (set! (.-value ($ box ".ui-upload-note")) "")
+                                   (say (str "filed " (str/join ", " (get out "paths")) " — queued for ingest"
+                                             (when-let [why (get out "uncommitted")] (str " (not committed: " why ")"))))
+                                   false))
+                          (.catch (fn [e] (say (str "not filed: " (.-message e))) false)))))))
+
+;; ------------------------------------------------------------ what an address shows
+
+(defn- shown-as
+  "How the viewer shows a ref by its view: the UI document that draws it, and
+  what the viewer is told is showing (app.js state.current, the kicker, the
+  title) — as the hand-written view of that namespace says it."
+  [ref]
+  (cond
+    ;; the index and the log: documents with no page of their own
+    (#{"index" "log"} ref)
+    (let [path (str ref ".md")]
+      {:ui "document" :path path :active [ref nil]
+       :title (or (some-> (unchecked-get js/state "idx") (unchecked-get "docs") (unchecked-get path)
+                          (unchecked-get "title"))
+                  path)
+       :current {:kind ref :path path :ns nil :rest nil :ref nil :view "page"}})
+
+    (= "facts" ref)
+    {:ui "facts" :path "facts.md" :title "Facts" :active ["facts" nil]
+     :current {:kind "facts" :view "page"}
+     ;; a fact named in the address (#<id>) is brought into view and flashed
+     :arrive (fn [] (js/scrollToLocationHash (fn [id] (str "fact-" id)) #js {:behavior "smooth" :block "center"} true))}
+
+    ;; a federated wiki's page: its title is known once it is drawn
+    (unchecked-get (unchecked-get (js-invoke js/NS "parse" ref) "ns") "federated")
+    (let [parsed (js-invoke js/NS "parse" ref)
+          ns     (unchecked-get parsed "ns")
+          slug   (unchecked-get parsed "rest")
+          path   (js-invoke ns "filePath" slug)]
+      {:ui "federated" :path path :title nil :active [nil nil]
+       :current {:kind "federated" :ns ns :rest slug :ref ref :path path :view "page"}})
+
+    (str/starts-with? ref "raw:")
+    (let [path  (subs ref 4)
+          ns    (js-invoke js/NS "byName" "raw")
+          file? (re-find #"\.[A-Za-z0-9]+$" (or (last (str/split path #"/")) ""))
+          ;; a PDF or a web page is shown in a frame: there is no text of it to reach
+          frame? (re-find #"(?i)\.(pdf|html?)$" path)]
+      {:ui (cond frame? "frame" file? "source" :else "folder")
+       :path (if (seq path) (str "raw/" path) "raw/") :title (str "raw/" path) :active [nil nil]
+       :current {:kind "raw" :ns ns :rest path :ref ref :path (str "raw/" path)
+                 ;; a file's text can be annotated; a folder's listing and a frame cannot
+                 :annotatable (boolean (and file? (not frame?))) :view "page"}})
+
+    (str/starts-with? ref "source:")
+    (let [name  (subs ref 7)
+          ns    (js-invoke js/NS "byName" "source")
+          file? (re-find #"\.[A-Za-z0-9]+$" (or (last (str/split name #"/")) ""))]
+      {:ui (if file? "source" "folder")
+       :path (cond file? (str "sources/" name) (seq name) (str "sources/" name "/") :else "sources/")
+       :title (if file? name (str "sources/" name)) :active [nil nil]
+       :current {:kind "source" :ns ns :rest name :ref ref :path (str "sources/" name) :view "page"}})
+
+    :else
+    (let [path (str "wiki/" ref ".md")]
+      {:ui "page" :path path :active ["page" ref]
+       :title (or (some-> (unchecked-get js/state "idx") (unchecked-get "docs") (unchecked-get path)
+                          (unchecked-get "title"))
+                  path)
+       :current {:kind "page" :path path :ns (js-invoke js/NS "byName" "wiki") :rest ref :ref ref :view "page"}})))
+
+(defn- adopt-page!
+  "A page drawn by its UI document (ui/page.edn, ui/source.edn), in the viewer's
+  shell: `ui` is nil where it arrived drawn (the shell carries its command
+  table), or the server's answer for it — its regions are then put in the
+  shell's places. Nothing is drawn here. The viewer is told what page is
+  showing, so what acts on the current page (edit, share, refine) does, and the
+  page's behaviour is attached to what its components drew (wiki.ui.page)."
+  [ref ui]
+  (let [{:keys [path title current active arrive] ui-name :ui} (shown-as ref)
+        art   ($ "#article")
+        ui    (or ui (some-> ($ "#page-ui") .-textContent not-empty js/JSON.parse js->clj))]
+    (dom/current! current)
+    (dom/text! ($ "#kicker") path)
+    (when title (set! (.-title js/document) (str title " — llm-wiki")))
+    (js/hidePreview)
+    (if-let [regions (get ui "regions")]
+      (do
+        (.remove (.-classList art) "reveal")
+        (.getBoundingClientRect art) ; the entrance animation starts again
+        (dom/html! art (get regions "article" ""))
+        (.add (.-classList art) "reveal")
+        (doseq [id ["toc" "ann-index" "margin-notes" "backlinks" "graph-panel" "page-behaviours"]]
+          (dom/html! ($ (str "#" id)) (get regions id "")))
+        ;; the rail's two indexes show only when there is something in them
+        (doseq [id ["toc" "ann-index"]]
+          (set! (.-hidden ($ (str "#" id))) (str/blank? (get regions id "")))))
+      ;; a page that arrived drawn: the browser would put a reloaded one back where it
+      ;; was scrolled to; a page opens at its top (or at what its address names)
+      (set! (.-scrollRestoration js/history) "manual"))
+    ;; a page whose title is its drawn heading (a federated page's)
+    (when-not title
+      (set! (.-title js/document) (str (some-> ($ art "h1") .-textContent) " — llm-wiki")))
+    (.scrollTo js/window #js {:top 0})
+    (swap! rt merge {:name ui-name :table (get ui "table") :state (get ui "state" {"page" ref})
+                     :context "command" :accepting nil :tested {} :draw nil :source nil})
+    (js/updateEditButton)
+    (js/updateRefineButton)
+    (js/updateShareButton)
+    ;; the server draws a formula as its TeX; it is typeset here (before the notes
+    ;; are placed: it changes heights)
+    (math/typeset! art)
+    (math/typeset! ($ "#margin-notes"))
+    (page/behave!)
+    (js/hydrateDatalogBlocks art (:ref current))
+    (js/markActive (first active) (second active))
+    (if arrive (arrive) (js/scrollToLocationHash))))
+
+(defn- drawn-page
+  "A page as its own address serves it — the shell with the page's view drawn in
+  it — read back as what GET /api/ui/<name> answers: {\"regions\" \"table\"
+  \"state\"}, or nil when the shell came without this page drawn. It is how a
+  share link follows a link: the page's address is all a share serves of it,
+  and all its mirror keeps, so nothing else is asked for."
+  [ref html]
+  (let [doc (.parseFromString (js/DOMParser.) html "text/html")
+        art (.querySelector doc "#article")]
+    (when (and art (= ref (.getAttribute art "data-drawn")))
+      (merge (some-> (.querySelector doc "#page-ui") .-textContent not-empty js/JSON.parse js->clj)
+             {"regions" (into {} (for [id ["article" "toc" "ann-index" "margin-notes" "backlinks" "graph-panel" "page-behaviours"]
+                                       :let [el (.querySelector doc (str "#" id))]
+                                       :when el]
+                                   [id (.-innerHTML el)]))}))))
+
+(defn show-annotation
+  "A note's own address (/ann:<id>): the page it is on, at the note. The address
+  becomes the page's, without a step in the history."
+  [id]
+  (let [page-ref (some-> (unchecked-get js/state "idx") (unchecked-get "docs")
+                         (unchecked-get (str "annotations/" id ".md")) (unchecked-get "pages") (aget 0))]
+    (if-not page-ref
+      (js/showLost (str "ann:" id))
+      (do (.replaceState js/history nil "" (js/annotationHref id))
+          (show-page page-ref)))))
+
+(defn- no-view!
+  "There is nothing to draw of this page: it is not there, this reader may not
+  read it, or it is a file with no text to show (an image, an archive) — which
+  is then offered as itself."
+  [ref]
+  (js/showLost ref)
+  (when-let [[_ path] (re-matches #"raw:(.*\.[A-Za-z0-9]+)" ref)]
+    (.insertAdjacentHTML ($ "#article .lost") "beforeend"
+                         (str " <a class=\"ext\" href=\"/raw/"
+                              (str/join "/" (map enc (remove str/blank? (str/split path #"/"))))
+                              "\" target=\"_blank\" rel=\"noopener\">Open the file itself</a>."))))
+
+(defn show-page
+  "The viewer's route for a page — a wiki page (ui/page.edn), a source
+  (ui/source.edn), every other kind — which app.js calls as showPage. The view
+  is drawn by the server. On a first load it arrived in the shell (the article
+  says which page was drawn): it is adopted as it is, and nothing is asked for.
+  When a link is followed the drawing is asked of the server (in a share, of the
+  page's own address) and put in the shell's places. A page there is nothing to
+  draw of is said to be missing."
+  [ref]
+  (let [;; a federated page's title is its slug with underscores; a file's path has no slash at its ends
+        ref (cond
+              (unchecked-get (unchecked-get (js-invoke js/NS "parse" ref) "ns") "federated") (str/replace ref " " "_")
+              (re-find #"^(raw|source):" ref) (str/replace ref #"^((?:raw|source):)/*(.*?)/*$" "$1$2")
+              :else ref)
+        art ($ "#article")
+        {ui-name :ui} (shown-as ref)]
+    (if (some #{".."} (str/split ref #"[:/]"))
+      (js/showLost ref) ; no path climbs out of its folder
+    (if (= ref (.getAttribute art "data-drawn"))
+      (do (.removeAttribute art "data-drawn")
+          (adopt-page! ref nil))
+      (do
+        (.removeAttribute art "data-drawn")
+        (-> (if (seq js/WIKI_BASE)
+              ;; in a share: the page's own address, drawn
+              (-> (js/fetch (str (.-pathname js/location) (.-search js/location)))
+                  (.then (fn [r] (if (.-ok r) (.text r) (throw (js/Error. "not found")))))
+                  (.then (fn [html] (drawn-page ref html))))
+              (dom/fetch-json (ui-path ui-name {"page" ref})))
+            (.then (fn [ui]
+                     ;; drawn, and its text was at hand (a file that is not text has no view)
+                     (let [article (get-in ui ["regions" "article"])]
+                       (if (and (seq article) (not (str/includes? article "ui-waiting")))
+                         (adopt-page! ref ui)
+                         (no-view! ref)))))
+            (.catch (fn [_] (no-view! ref)))))))))
+
+(defonce ^:private search-seq (atom 0)) ; the latest search asked for: an older answer is dropped
+
+(defn show-search
+  "The viewer's search results by their view, ui/search.edn (app.js calls it as
+  showSearchView, in the preview, as something is typed in the search box): the
+  server looks and draws the cards, which are put in the article. As the
+  hand-written view does, it says it is looking meanwhile, and drops an answer
+  that a later search or another page has overtaken."
+  [q]
+  (let [seq    (swap! search-seq inc)
+        mode   (let [m (unchecked-get js/state "searchMode")] (if (#{"hybrid" "semantic" "lexical"} m) m "hybrid"))
+        stale? (fn [] (or (not= seq @search-seq) (not= "search" (get (dom/current) "kind"))))]
+    (dom/current! {:kind "search" :view "page"})
+    (dom/text! ($ "#kicker") (get {"hybrid" "fused retrieval" "semantic" "semantic resonance" "lexical" "catalog lookup"} mode))
+    (set! (.-title js/document) (str "“" q "” — llm-wiki"))
+    (dom/html! ($ "#backlinks") "")
+    (js/markActive nil nil)
+    (js/setArticle (str "<div class=\"results-head\">divining for <em>" (esc q) "</em>…</div>"))
+    ;; in a share the view is drawn here, from the share's own search: its mirror
+    ;; answers a search but draws nothing
+    (-> (if (not-empty js/WIKI_BASE) ; (`seq` is this search's number here)
+          (local/page "search" {"q" (str "=" q) "mode" (str "=" mode)})
+          (dom/fetch-json (ui-path "search" {"q" (str "=" q) "mode" (str "=" mode)})))
+        (.then (fn [ui]
+                 (when-not (stale?)
+                   (js/setArticle (get-in ui ["regions" "article"] ""))
+                   (dom/html! ($ "#page-behaviours") (get-in ui ["regions" "page-behaviours"] ""))
+                   (swap! rt merge {:name "search" :table (get ui "table") :state (get ui "state" {})
+                                    :context "command" :accepting nil :tested {} :draw nil :source nil}))))
+        (.catch (fn [e]
+                  (when-not (stale?)
+                    (js/setArticle (str "<p class=\"no-results\">search unavailable: " (esc (.-message e)) "</p>"))))))))
+
+;; what the hand-written viewer and the end-to-end test reach by name
+(unchecked-set js/window "showPage" show-page)
+(unchecked-set js/window "showSearchView" show-search)
+
+
+(defn show-ask
+  "The viewer's Ask view by its components (app.js calls it as showAskView, in
+  the preview): the frame is drawn here by the :ask component, with no request,
+  and the answer streamed into it (wiki.ui.ask). Its gadgets run on the command
+  table every UI has."
+  [q opts]
+  (swap! rt merge {:name "ask" :table (ui/table {}) :state {"q" q}
+                   :context "command" :accepting nil :tested {} :draw nil :source nil})
+  (ask/ask! q (js->clj (or opts #js {}))))
+(unchecked-set js/window "showAskView" show-ask)
+
+(defn show-refine-setup
+  "Refining a page, in the preview (app.js calls it as showRefineSetupView from
+  the page's refine button): the command refine-page is issued with the page,
+  and asks for its model and note in a sheet over the page."
+  [ref]
+  (when-not (get-in @rt [:table "commands" "refine-page"])
+    (swap! rt assoc :table (ui/table {})))
+  (run-command! ["refine-page" ref]))
+(unchecked-set js/window "showRefineSetupView" show-refine-setup)
+(unchecked-set js/window "uiTestState"
+               (fn [] (clj->js (assoc (select-keys @rt [:state :context :tested])
+                                      :upload (mapv #(.-name %) (:upload @rt))))))

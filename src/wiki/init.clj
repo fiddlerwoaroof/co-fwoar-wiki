@@ -1,0 +1,306 @@
+(ns wiki.init
+  "wiki init — make a directory a knowledge base: the schema, the graph's
+  vocabulary, the namespaces, the UI documents, and the tool's own documentation
+  as wiki pages.
+
+  What a new knowledge base is given is a *template*: a set of files, taken from
+  a knowledge base that has them (the one this program was built in). It is
+
+    bundled   on the classpath under template/, with template/manifest.json
+              listing it: what `clojure -T:build` puts in the jar and the image
+              (`wiki init --export DIR` writes one);
+    or taken  from a knowledge base named with --from DIR, or $WIKI_TEMPLATE
+              (bin/wiki names the checkout it runs from, so a program run from
+              its sources has one too).
+
+  resources/wiki/init.json says what goes in it. The meta documentation is every
+  wiki page the index lists under Meta — among them a few invented example pages
+  (a person, a work, a concept, a recipe), kept so that the views have something
+  to show: a view's :example that names one of them comes with the view. Those
+  pages cite facts, link to pages
+  and cite sources that a new knowledge base does not have, so they are taken
+  with what they need and without what they cannot have: facts.md is not
+  shipped (a new knowledge base starts with one fact, saying where its
+  documentation came from, and the pages cite that), a link to a page outside the
+  template becomes its text, and a citation of a source, a raw file, a note or
+  a federated page becomes the plain reference.
+
+  `init!` never writes over a file that is there: run in a knowledge base, it
+  adds only what is missing."
+  (:require [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [wiki.env :as env]
+            [wiki.journal :as journal]
+            [wiki.namespaces :as nss])
+  (:import (java.io File)))
+
+(def ^:private config (delay (json/read-str (slurp (io/resource "wiki/init.json")))))
+
+(defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
+
+;; ------------------------------------------------------------ the meta pages
+
+(defn- meta-pages
+  "The pages the index lists under the meta category -> [{:ref :summary}], read
+  from index.md (which is written from the graph, and is there in a checkout)."
+  [^File root]
+  (let [f (io/file root "index.md")]
+    (when (.isFile f)
+      (->> (str/split-lines (slurp f :encoding "UTF-8"))
+           (drop-while #(not= (str "## " (get @config "meta_category")) (str/trim %)))
+           rest
+           (take-while #(not (str/starts-with? % "## ")))
+           (keep #(when-let [[_ ref summary] (re-matches #"^-\s+\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]\s*[—–-]+\s*(.*?)\s*(?:\(\d{4}-\d{2}-\d{2}\))?\s*$" %)]
+                    {:ref (str/trim ref) :summary summary}))
+           vec))))
+
+(defn- outside-code
+  "Apply `f` to the parts of Markdown text that are not code — not inside a
+  fenced block, not inside a code span — and leave the code as it is."
+  [text f]
+  (let [spans (fn [line]
+                ;; a line as its code spans and what lies between them
+                (loop [s line out []]
+                  (if-let [[_ before ticks] (re-find #"^([^`]*)(`+)" s)]
+                    (let [after (subs s (+ (count before) (count ticks)))
+                          close (str/index-of after ticks)]
+                      (if close
+                        (recur (subs after (+ close (count ticks)))
+                               (conj out (f before) (str ticks (subs after 0 close) ticks)))
+                        (conj out (f before) (str ticks after))))
+                    (conj out (f s)))))]
+    (loop [lines (str/split text #"\n" -1) fence nil out []]
+      (if-let [line (first lines)]
+        (let [mark (second (re-find #"^ {0,3}(`{3,}|~{3,})" line))]
+          (cond
+            (and fence mark (str/starts-with? mark fence)) (recur (rest lines) nil (conj out line))
+            fence (recur (rest lines) fence (conj out line))
+            mark  (recur (rest lines) mark (conj out line))
+            :else (recur (rest lines) nil (conj out (apply str (spans line))))))
+        (str/join "\n" out)))))
+
+(defn- portable-page
+  "A meta page as a new knowledge base can hold it -> {:text}. A link to a page
+  in `kept` stays; **a fact is not shipped** — facts.md is what the operator of
+  the knowledge base the template was made in said, and stays there — so a
+  fact's citation in the text becomes the words `the author's instruction`, an
+  entry of `## Sources` that cites only facts goes, and the page cites instead
+  the one fact a new knowledge base starts with (`shipped`: its id), which says
+  where this documentation came from; an annotation's markers go; a link to any other page becomes its label (or
+  the page's name), and a citation of a source, a raw file, a note or a
+  federated page the plain reference."
+  [text kept prefixes shipped]
+  (let [;; the Sources section: its entries (a line starting "- ", with the lines under it)
+        at      (str/last-index-of text "\n## Sources")
+        [body sources] (if at [(subs text 0 at) (subs text at)] [text "\n## Sources\n"])
+        entries (reduce (fn [acc line]
+                          (if (or (str/starts-with? line "- ") (empty? acc))
+                            (conj acc [line])
+                            (update acc (dec (count acc)) conj line)))
+                        [] (rest (str/split-lines (str/replace sources #"^\n## Sources[^\n]*\n?" "\n"))))
+        only-facts? (fn [entry]
+                      (let [t     (str/join "\n" entry)
+                            links (map second (re-seq #"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]" t))]
+                        (and (seq links)
+                             (every? #(str/starts-with? (str/trim %) "facts#") links))))
+        text    (str body "\n## Sources\n\n"
+                     (str/join "\n" (mapcat identity (remove #(or (only-facts? %) (every? str/blank? %)) entries)))
+                     (when (some #(not (or (only-facts? %) (every? str/blank? %))) entries) "\n")
+                     "- [[facts#" shipped "]] (this documentation came with the tool)\n")
+        link  (fn [[whole target label]]
+                (let [target (str/trim target)
+                      base   (first (str/split target #"#" 2))]
+                  (cond
+                    (re-matches #"[<>]ann:.*" target) ""
+                    (= "facts" base) (if (= target (str "facts#" shipped)) whole "the author's instruction")
+                    (contains? #{"index" "log"} base) whole
+                    (some #(str/starts-with? target %) prefixes) (or (not-empty (some-> label str/trim)) target)
+                    (contains? kept base) whole
+                    :else (or (not-empty (some-> label str/trim)) target))))]
+    {:text (outside-code text #(str/replace % #"\[\[([^\]|]+)(?:\|([^\]]*))?\]\]" link))}))
+
+;; --------------------------------------------------------------- the template
+
+(defn- edn-names [^File dir]
+  (sort (for [^File f (.listFiles dir) :when (and (.isFile f) (str/ends-with? (.getName f) ".edn"))]
+          (str/replace (.getName f) #"\.edn$" ""))))
+
+(defn template-from
+  "The template a knowledge base at `root` gives -> {relative-path text}, in a
+  sorted map."
+  [^File root]
+  (let [cfg      @config
+        text     (fn [rel] (let [f (io/file root rel)] (when (.isFile f) (slurp f :encoding "UTF-8"))))
+        prefixes (for [ns (json/read-str (or (text "namespaces.json") "[]")) :let [p (get ns "prefix")] :when (seq p)] p)
+        pages    (meta-pages root)
+        kept     (set (map :ref pages))
+        ;; the one fact a new knowledge base starts with: where its documentation came from
+        fact     (let [body (str (.format (java.time.format.DateTimeFormatter/ofPattern "yyyy-MM-dd'T'HH:mm:ssxxx")
+                                          (.truncatedTo (java.time.OffsetDateTime/now) java.time.temporal.ChronoUnit/SECONDS))
+                                 ": " (get cfg "shipped_fact"))]
+                   {:id (journal/fact-id body) :line (str (journal/fact-id body) " " body "\n")})
+        made     (for [{:keys [ref]} pages :let [t (text (str "wiki/" ref ".md"))] :when t]
+                   [ref (portable-page t kept prefixes (:id fact))])
+        ;; what the graph's LLM layer says of each page — what kind of thing it is
+        ;; about, how it relates to the others — as its transactions leave it: a later
+        ;; one's value for an attribute stands, the values of a list are gathered. A
+        ;; relation to a page outside the template is left out.
+        there?   (fn [v] (if (and (vector? v) (= ":node/ref" (first v))) (contains? kept (second v)) true))
+        said     (reduce (fn [acc ^File f]
+                           (reduce (fn [acc e]
+                                     (if-not (and (map? e) (contains? kept (get e ":node/ref")))
+                                       acc
+                                       (update acc (get e ":node/ref")
+                                               (fn [m]
+                                                 (reduce (fn [m [k v]]
+                                                           (cond
+                                                             (= k ":node/ref") m
+                                                             ;; a list of values (a lookup ref is a pair, not a list)
+                                                             (and (vector? v) (not= ":node/ref" (first v)))
+                                                             (assoc m k (vec (distinct (concat (get m k) (filter there? v)))))
+                                                             (there? v) (assoc m k v)
+                                                             :else m))
+                                                         (or m {}) e)))))
+                                   acc
+                                   (try (json/read-str (slurp f :encoding "UTF-8")) (catch Exception _ []))))
+                         {}
+                         (sort (filter #(str/ends-with? (.getName ^File %) ".json")
+                                       (or (seq (.listFiles (io/file root "graph" "llm"))) []))))
+        ;; the questions put to the operator about these pages alone (graph/review/):
+        ;; they come too, as records
+        reviews  (for [^File f (sort (or (seq (.listFiles (io/file root "graph" "review"))) []))
+                       :when (str/ends-with? (.getName f) ".json")
+                       :let [t (slurp f :encoding "UTF-8")
+                             e (try (json/read-str t) (catch Exception _ nil))
+                             about (map second (get e ":review/about"))]
+                       :when (and e (seq about) (every? kept about) (empty? (get e ":review/answer")))]
+                   [(str "graph/review/" (.getName f)) t (get e ":node/ref")])
+        objects  (into kept (map #(nth % 2)) reviews)
+        scratch? #(str/starts-with? % "zz-")]
+    (when (empty? pages)
+      (fail "no template here: " root " has no index.md listing pages under " (get cfg "meta_category")))
+    (into (sorted-map)
+          (concat
+           (for [rel (get cfg "files") :let [t (text rel)] :when t] [rel t])
+           (for [n (edn-names (io/file root "ui")) :when (not (or (scratch? n) (some #{n} (get cfg "ui_exclude"))))]
+             [(str "ui/" n ".edn") (text (str "ui/" n ".edn"))])
+           (for [n (edn-names (io/file root "ui" "components"))
+                 :when (not (or (scratch? n) (some #{n} (get cfg "components_exclude"))))]
+             ;; a view's example names an object: one that comes with the template (the
+             ;; invented example pages are for this) stays; one that does not would
+             ;; be an example of nothing in a new knowledge base, and is left out
+             [(str "ui/components/" n ".edn")
+              (str/replace (text (str "ui/components/" n ".edn"))
+                           #"(?m)^[ \t]*:example[ \t]+\{[ \t]*:object[ \t]+\"([^\"]*)\"[^}\n]*\}[ \t]*\n"
+                           (fn [[line object]] (if (contains? objects object) line "")))])
+           (for [[rel t _] reviews] [rel t])
+           (for [[ref {:keys [text]}] made] [(str "wiki/" ref ".md") text])
+           ;; facts.md holds that one fact and nothing of the knowledge base the template
+           ;; was made in: what its operator said is not the tool's to give away
+           [["facts.md" (:line fact)]
+            ;; each page's place in the index: what the graph is told of it, so that
+            ;; index.md is written with them (wiki.catalog)
+            ["graph/llm/0001-meta-documentation.json"
+             (str "[\n"
+                  (str/join (for [{:keys [ref summary]} pages :when (contains? (set (map first made)) ref)]
+                              (str (json/write-str (into (array-map ":node/ref" ref)
+                                                         (sort-by key (into {} (remove (fn [[_ v]] (and (vector? v) (empty? v))))
+                                                                            (assoc (get said ref)
+                                                                                   ":node/category" (get cfg "meta_category")
+                                                                                   ":node/summary" summary))))
+                                                   :escape-unicode false :escape-slash false)
+                                   ",\n")))
+                  (json/write-str {":db/id" "datomic.tx" ":tx/label" "the tool's own documentation"
+                                   ":tx/date" (str (java.time.LocalDate/now)) ":tx/cites" [(:id fact)] ":tx/basis" []}
+                                  :escape-slash false)
+                  "\n]\n")]]))))
+
+(defn- bundled
+  "The template on the classpath (template/manifest.json lists it), or nil."
+  []
+  (when-let [m (io/resource "template/manifest.json")]
+    (into (sorted-map)
+          (for [rel (json/read-str (slurp m :encoding "UTF-8"))]
+            [rel (slurp (io/resource (str "template/" rel)) :encoding "UTF-8")]))))
+
+(defn template
+  "The template to make a knowledge base from: the knowledge base `from` names
+  (or $WIKI_TEMPLATE), else the one bundled with the program."
+  [from]
+  (if-let [dir (or from (when-not (io/resource "template/manifest.json") (env/get "WIKI_TEMPLATE")))]
+    (template-from (.getCanonicalFile (io/file dir)))
+    (or (bundled)
+        (fail "no template to make a knowledge base from: this program has none bundled — name a knowledge base with --from DIR"))))
+
+(defn export!
+  "Write a template into `dir`, with the manifest that lists it: what a build
+  bundles."
+  [from dir]
+  (let [files (template from)]
+    (doseq [[rel text] files]
+      (let [f (io/file dir rel)]
+        (io/make-parents f)
+        (spit f text :encoding "UTF-8")))
+    (spit (io/file dir "manifest.json") (json/write-str (vec (keys files)) :escape-slash false))
+    (count files)))
+
+;; ----------------------------------------------------------------- init
+
+(defn initialized?
+  "Is the directory a knowledge base? It has the namespace registry, which every
+  command reads first."
+  [^File root]
+  (.isFile (io/file root "namespaces.json")))
+
+(defn init!
+  "Make `root` a knowledge base from a template: each file that is not there is
+  written, the folders made, the first log entry appended. -> {:wrote [path ...]
+  :kept [path ...]} (nothing that was there is touched). The graph and the index
+  are built by the caller (`wiki build-index`), once the files are in place."
+  [^File root files]
+  (let [cfg   @config
+        fresh (not (initialized? root))
+        extra {".gitattributes" (get cfg "gitattributes")
+               ".gitignore"     (get cfg "gitignore")
+               "log.md"         ""
+               "index.md"       ""}
+        result (reduce (fn [acc [rel text]]
+                         (let [f (io/file root rel)]
+                           (if (.exists f)
+                             (update acc :kept conj rel)
+                             (do (io/make-parents f)
+                                 (spit f text :encoding "UTF-8")
+                                 (update acc :wrote conj rel)))))
+                       {:wrote [] :kept []}
+                       (merge extra files))]
+    (doseq [dir (get cfg "directories")] (.mkdirs (io/file root dir)))
+    ;; a knowledge base is a git repository: made one, where it is not inside one
+    ;; already and git is at hand (nothing is committed: that is the operator's)
+    (when fresh
+      (let [git (fn [& args]
+                  (try (let [p (-> (ProcessBuilder. ^java.util.List (into ["git" "-C" (str root)] args))
+                                   (.redirectErrorStream true) .start)]
+                         (slurp (.getInputStream p))
+                         (.waitFor p))
+                       (catch Exception _ -1)))]
+        (when-not (zero? (git "rev-parse" "--is-inside-work-tree"))
+          (git "init" "-q"))))
+    (when fresh
+      (binding [nss/*root* root]
+        (journal/append-log! "init" (get cfg "log_title") (get cfg "log_text"))))
+    result))
+
+(defn run
+  "wiki init [--from DIR] | --export DIR [--from DIR] -> exit code."
+  [args]
+  (let [opt  (fn [k] (second (drop-while #(not= k %) args)))
+        from (opt "--from")]
+    (if-let [dir (opt "--export")]
+      (do (println (str "wrote a template of " (export! from (io/file dir)) " file(s) to " dir))
+          0)
+      (let [root nss/*root*
+            {:keys [wrote kept]} (init! root (template from))]
+        (println (str "initialized " root ": " (count wrote) " file(s) written"
+                      (when (seq kept) (str ", " (count kept) " already there and left as they were"))))
+        0))))

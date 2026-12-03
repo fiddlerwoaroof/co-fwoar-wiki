@@ -1,0 +1,100 @@
+{
+ "_comment": "The MCP endpoint's tool definitions and protocol constants, and the site description used in link previews (extracted verbatim from scripts/serve.py).",
+ "mcp_server_info": {
+  "name": "llm-wiki",
+  "version": "0.1.0"
+ },
+ "mcp_default_protocol": "2025-06-18",
+ "mcp_supported_protocols": [
+  "2024-11-05",
+  "2025-03-26",
+  "2025-06-18"
+ ],
+ "mcp_model": "gemma4",
+ "mcp_tools": [
+  {
+   "name": "ask_wiki",
+   "description": "Ask a natural-language question of the LLM Wiki and get a cited answer grounded in its pages. The wiki holds the concept/entity/source pages its operator has ingested (philosophy, theology, Lisp/CLIM, roguelike dev, and more). Answered by the local Gemma 4 model with hybrid retrieval and tool-use over the wiki; the reply cites pages as [[ref]] wikilinks. Read-only — it never edits the wiki.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "question": {
+      "type": "string",
+      "description": "the question to ask the wiki, in natural language"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "search",
+   "description": "Search the wiki with hybrid retrieval — BM25 lexical + dense-embedding semantic, fused by Reciprocal Rank Fusion — and get up to `n` ranked hits, each as `[[ref]] — title` with a snippet (wiki pages preferred). Covers wiki pages, extracted sources, raw text, the cached federated wikis (Wikipedia &c.), and annotations. Use it to find which refs to read_page. If the semantic half can't run, the hits are lexical (BM25) only and the result's first line says so: `(lexical only — <why>)`.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "the search query"
+     },
+     "n": {
+      "type": "integer",
+      "description": "max results, 1-25 (default 8)"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "read_page",
+   "description": "Read the full text of one page by its ref. `ref` is a wiki page basename (e.g. 'transubstantiation', 'logos') or a namespaced ref: wp:<slug> (cached Wikipedia), source:<name> (extracted source text), raw:<path> (an operator-owned raw source), or ann:<id> (an annotation). Returns the page as stored — markdown for wiki pages, wikitext for wp:, plain text for sources. Read-only; pair with search to find refs.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string",
+      "description": "page ref, e.g. 'logos' or 'wp:Transubstantiation'"
+     }
+    },
+    "required": [
+     "ref"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "graph_query",
+   "description": "Datalog (datascript) over the wiki's metadata graph. Every addressable thing is a node with :node/ref (wiki basename, 'wp:Slug', 'source:x.txt', 'facts#id', 'ann:id'), :node/ns, :node/title. Pipeline edges: :node/links-to, :node/cites, :ann/on, :log/mentions. LLM-layer facts: :entity/type (person|work|concept|doctrine|topic|...), :entity/role, :person/born, :person/died, :work/year, :work/author, :rel/about, :rel/broader, :rel/part-of, :rel/influenced-by, :rel/responds-to, :rel/critiques, :rel/defends, :rel/opposes, :rel/member-of, :rel/student-of. Entity columns print as their :node/ref. Example: [:find ?w ?y :where [?a :node/ref \"thomas-aquinas\"] [?w :work/author ?a] [(get-else $ ?w :work/year \"?\") ?y]] Optional `inputs` bind extra :in variables after $, in order.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "a Datalog query in EDN"
+     },
+     "inputs": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "values for :in ?vars after $"
+     },
+     "limit": {
+      "type": "integer",
+      "description": "max rows (default 100)"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "additionalProperties": false
+   }
+  }
+ ],
+ "site_desc": "a personal memex — a scholarly LLM wiki."
+}

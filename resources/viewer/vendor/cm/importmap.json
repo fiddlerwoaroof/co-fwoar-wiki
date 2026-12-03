@@ -1,0 +1,24 @@
+{
+  "imports": {
+    "@codemirror/autocomplete": "/vendor/cm/codemirror__autocomplete.js",
+    "@codemirror/commands": "/vendor/cm/codemirror__commands.js",
+    "@codemirror/lang-css": "/vendor/cm/codemirror__lang-css.js",
+    "@codemirror/lang-html": "/vendor/cm/codemirror__lang-html.js",
+    "@codemirror/lang-javascript": "/vendor/cm/codemirror__lang-javascript.js",
+    "@codemirror/lang-markdown": "/vendor/cm/codemirror__lang-markdown.js",
+    "@codemirror/language": "/vendor/cm/codemirror__language.js",
+    "@codemirror/state": "/vendor/cm/codemirror__state.js",
+    "@codemirror/view": "/vendor/cm/codemirror__view.js",
+    "@lezer/common": "/vendor/cm/lezer__common.js",
+    "@lezer/css": "/vendor/cm/lezer__css.js",
+    "@lezer/highlight": "/vendor/cm/lezer__highlight.js",
+    "@lezer/html": "/vendor/cm/lezer__html.js",
+    "@lezer/javascript": "/vendor/cm/lezer__javascript.js",
+    "@lezer/lr": "/vendor/cm/lezer__lr.js",
+    "@lezer/markdown": "/vendor/cm/lezer__markdown.js",
+    "@marijn/find-cluster-break": "/vendor/cm/marijn__find-cluster-break.js",
+    "crelt": "/vendor/cm/crelt.js",
+    "style-mod": "/vendor/cm/style-mod.js",
+    "w3c-keyname": "/vendor/cm/w3c-keyname.js"
+  }
+}

@@ -1,0 +1,343 @@
+(ns wiki.lint
+  "Lint the wiki: broken [[links]], orphan pages, missing citations, malformed
+  facts, annotation marker pairing and stand-off anchor validity, and the graph
+  store's errors and warnings. Also linkify-raw, which converts plain raw/ path
+  citations in wiki pages to [[raw:...]] links.
+
+  Ports of scripts/check_links.py and scripts/linkify_raw.py."
+  (:require [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [wiki.annotations :as ann]
+            [wiki.files :as files]
+            [wiki.graph.checks :as checks]
+            [wiki.graph.store :as store]
+            [wiki.namespaces :as nss]
+            [wiki.plugin :as plugin]
+            [wiki.text :as text]))
+
+(def ^:private link #"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
+(def ^:private code #"(?s)```.*?```|`[^`]*`")
+(def ^:private ann-start #"\[\[<ann:([^\]]+)\]\]")
+(def ^:private ann-end #"\[\[>ann:([^\]]+)\]\]")
+;; A fact must be exactly one line, `<id> <iso timestamp>: prompt`: that shape is
+;; what makes facts.md safe to merge line by line.
+(def ^:private fact-line #"(?U)^[0-9a-f]{6,} \d{4}-\d{2}-\d{2}T\d\d:\d\d:\d\d")
+
+(defn- citation-pattern
+  "Ground-truth citation forms: facts, raw/sources paths, annotations, and any
+  federated-wiki directory or [[ns:...]] prefix."
+  []
+  (re-pattern
+   (str "facts\\.md|\\[\\[facts|raw/|sources/|annotations/|\\[\\[source:|\\[\\[raw:|\\[\\[ann:"
+        (apply str (for [ns (nss/federated)]
+                     (str "|" (:directory ns) "/|\\[\\[" (:prefix ns)))))))
+
+(defn- py-repr [x]
+  (cond (nil? x) "None"
+        (string? x) (str "'" x "'")
+        (true? x) "True"
+        (false? x) "False"
+        :else (str x)))
+
+(defn- exists? [rel] (boolean (and rel (.exists (nss/file rel)))))
+
+(defn graph-report
+  "The graph store's errors and warnings as lint lines. -> [lines error-count]."
+  []
+  (if-let [db (store/load-db)]
+    (let [results (checks/run db)
+          lines   (for [r results
+                        :when (not= "info" (:level r))
+                        it (:items r)]
+                    (str "graph " (:level r) ": " (:title r) ": " (:ref it)
+                         (when (seq (:detail it)) (str " — " (:detail it)))))
+          info    (reduce + (for [r results :when (= "info" (:level r))] (count (:items r))))
+          errors  (reduce + (for [r results :when (= "error" (:level r))] (count (:items r))))]
+      [(cond-> (vec lines)
+         (pos? info) (conj (str "graph: " info " informational finding(s) — wiki graph-check")))
+       errors])
+    [["graph: skipped (needs graph/db.json — run build-index)"] 0]))
+
+;; ---------------------------------------------------------------- stale bundles
+
+;; ClojureScript compiles to committed bundles — the graph store's node CLI, the
+;; moldable UIs' browser code — each stamped by its build script with a hash of
+;; the inputs it was built from. A bundle whose stamp no longer matches has
+;; fallen behind its sources: under advanced compilation one rebuild renames
+;; identifiers across the whole file, so catching up late lands days of changes
+;; as one unreadable diff.
+(def ^:private bundles
+  "Each stamped bundle: where it is, the directory of its sources, the name in
+  its stamp line, and the script that rebuilds it."
+  [;; the node CLI: the graph store, and the framework's graph code it is built on
+   {:bundle "scripts/graph.cjs" :src ["libs/wiki/src/wiki/graph" "libs/moldable/src/co/fwoar/moldable"]
+    :stamp "wiki-graph-inputs" :script "scripts/build-cljs.sh"}
+   ;; the browser bundle is built from its own directory and from the portable code
+   ;; it shares with the server: the UI renderer, the views, Markdown, the graph store
+   {:bundle "libs/wiki/resources/viewer/ui.js" :src ["libs/wiki/src/wiki" "libs/wiki/src/wiki/graph" "libs/wiki/src/wiki/markdown" "libs/wiki/src/wiki/ui"
+                                 "libs/peg/src/co/fwoar" "libs/markdown/src/co/fwoar" "libs/markdown/src/co/fwoar/markdown"
+                                 "libs/moldable/src/co/fwoar" "libs/moldable/src/co/fwoar/moldable"]
+    :stamp "wiki-ui-inputs" :script "scripts/build-ui.sh"}
+   ;; the framework's own script and styles, for an application that is only its UIs
+   ;; (the library's own build: its inputs are named from its directory, :base, so the
+   ;; stamp is the same when the library is a repository of its own)
+   {:bundle "libs/moldable/resources/co/fwoar/moldable/public/moldable.js"
+    :base "libs/moldable" :src ["src/co/fwoar/moldable"] :config ["deps.edn" "shadow-cljs.edn"]
+    :stamp "moldable-inputs" :script "scripts/build-moldable.sh"}])
+
+(def ^:private copied
+  "The viewer's copies of the framework's stylesheets: [copy source]."
+  [["libs/wiki/resources/viewer/ui.css" "libs/moldable/resources/co/fwoar/moldable/css/ui.css"]
+   ["libs/wiki/resources/viewer/graph.css" "libs/moldable/resources/co/fwoar/moldable/css/graph.css"]])
+
+(defn- sha256-hex [^bytes bs]
+  (let [d (.digest (java.security.MessageDigest/getInstance "SHA-256") bs)]
+    (apply str (map #(format "%02x" (bit-and % 0xff)) d))))
+
+(defn bundle-inputs-hash
+  "The hash a build script stamps: sha256 over `sha256sum`'s lines (\"<hex>  <path>\")
+  for the inputs — the .cljc/.cljs files directly in `src` (a directory, or
+  several; default: the graph store's) and the build's own configuration —
+  sorted bytewise. nil when this root has no such sources."
+  ([] (bundle-inputs-hash "libs/wiki/src/wiki/graph"))
+  ([src] (bundle-inputs-hash src nil))
+  ([src {:keys [base config]}]
+   ;; `base`: the directory the inputs are named from (and hashed by their names in)
+   (let [at    (fn [p] (if base (str base "/" p) p))
+         srcs  (for [dir (if (string? src) [src] src)
+                     n   (files/children (at dir))
+                     :when (re-find #"\.clj[cs]$" n)]
+                 (str dir "/" n))
+         paths (sort (concat srcs (or config ["deps.edn" "shadow-cljs.edn" "package.json" "pnpm-lock.yaml"])))]
+     (when (and (seq srcs) (every? #(exists? (at %)) paths))
+       (sha256-hex
+        (.getBytes ^String
+         (apply str (for [p paths]
+                      (str (sha256-hex (java.nio.file.Files/readAllBytes (.toPath (nss/file (at p)))))
+                           "  " p "\n")))
+         "UTF-8"))))))
+
+(defn stale-bundles
+  "Problem lines for bundles missing a stamp or stamped from other inputs."
+  []
+  (concat
+   (for [[copy source] copied
+         :when (and (exists? copy) (exists? source)
+                    (not= (slurp (nss/file source))
+                          (second (str/split (slurp (nss/file copy)) #"\n" 2))))]
+     (str "stale copy (edit " source ", then scripts/build-moldable.sh): " copy))
+  (for [{:keys [bundle src stamp script] :as entry} bundles
+        :let [want (bundle-inputs-hash src entry)]
+        :when (and want (exists? bundle))
+        :let [head (with-open [r (io/reader (nss/file bundle))]
+                     (str/join "\n" (take 2 (line-seq r))))
+              have (second (re-find (re-pattern (str "// " stamp ": ([0-9a-f]{64})")) head))]
+        :when (not= want have)]
+    (str "stale bundle (rebuild with " script "): " bundle
+         (if have "" " (no inputs stamp)")))))
+
+(defn stale-plugins
+  "Problem lines for plugins that run in the browser whose bundle is missing, or
+  was compiled from other text than their source now holds."
+  []
+  (for [{:keys [name state]} (plugin/browser-plugins) :when (not= :current state)]
+    (str (if (= :missing state) "plugin not compiled" "stale plugin bundle")
+         " (compile with scripts/build-plugins.sh): plugins/" name ".js")))
+
+(defn check
+  "Run every check. -> {:lines [problem lines, then graph lines] :problems n
+  :graph-errors n}."
+  []
+  (let [pages       (vec (for [n (files/children "wiki") :when (str/ends-with? n ".md")] (str "wiki/" n)))
+        annotations (vec (for [n (files/children "annotations") :when (str/ends-with? n ".md")]
+                           (str "annotations/" n)))
+        out         (volatile! [])
+        problem!    (fn [& xs] (vswap! out conj (apply str xs)))
+
+        facts-file  (nss/file "facts.md")
+        fact-ids    (set
+                     (when (.exists facts-file)
+                       (keep-indexed
+                        (fn [i ln]
+                          (cond
+                            (= "" (text/strip ln)) nil
+                            (re-find fact-line ln) (first (re-seq #"(?U)\S+" ln))
+                            :else (do (problem! "malformed fact (must be one line `<id> <iso>: prompt`) at facts.md:" (inc i))
+                                      nil)))
+                        (text/splitlines (text/read-text facts-file)))))
+        index-file  (nss/file "search-index.json")
+        index-docs  (if (.exists index-file)
+                      (try (get (json/read-str (slurp index-file)) "docs" {})
+                           (catch Exception e
+                             (problem! "invalid search-index.json: " (ex-message e))
+                             {}))
+                      {})
+
+        ;; ---- links in pages, annotation notes, the index and the log
+        scan-links  (fn [linked rel s]
+                      (reduce
+                       (fn [linked [_ ref]]
+                         (let [i      (.indexOf ^String ref "#")
+                               base   (if (neg? i) ref (subs ref 0 i))
+                               anchor (if (neg? i) "" (subs ref (inc i)))
+                               target (nss/resolve-rel ref)]
+                           (cond
+                             (and (= "facts" (text/strip base)) (not= anchor ""))
+                             (when-not (fact-ids anchor)
+                               (problem! "broken fact citation in " rel ": [[" ref "]]"))
+
+                             ;; federated pages are fetched lazily — never "broken"
+                             (:federated (first (nss/split-ref base))) nil
+
+                             (not (exists? target))
+                             (problem! "broken link in " rel ": [[" ref "]]"))
+                           (conj linked target)))
+                       linked
+                       (re-seq link s)))
+        {:keys [linked wiki-text]}
+        (reduce
+         (fn [acc rel]
+           (let [s (if (str/starts-with? rel "annotations/")
+                     (let [{:keys [body kind]} (ann/read-annotation (nss/file rel))]
+                       (when-not (#{"annotation" "highlight"} kind)
+                         (problem! "bad annotation kind in " rel ": " (py-repr kind)))
+                       (str/replace body code "")) ; lint the note, not anchor quotes
+                     (str/replace (text/read-text (nss/file rel)) code ""))]
+             (cond-> (update acc :linked scan-links rel s)
+               (str/starts-with? rel "wiki/") (update :wiki-text conj [rel s]))))
+         {:linked #{} :wiki-text []}
+         (concat pages annotations ["index.md" "log.md"]))]
+
+    ;; ---- annotation markers come in pairs
+    (doseq [[rel s] wiki-text
+            :let [starts (frequencies (map second (re-seq ann-start s)))
+                  ends   (frequencies (map second (re-seq ann-end s)))]
+            id (sort (distinct (concat (keys starts) (keys ends))))
+            :when (or (not= 1 (get starts id)) (not= 1 (get ends id)))]
+      (problem! "unbalanced annotation markers in " rel ": " id))
+
+    ;; ---- every annotation is anchored, its anchors resolve, and it is indexed
+    (let [all-wiki (str/join "\n" (map second wiki-text))]
+      (doseq [rel annotations
+              :let [id (files/stem (files/base-name rel))
+                    anchors (:anchors (ann/read-annotation (nss/file rel)))]]
+        (when (and (empty? anchors) (not (str/includes? all-wiki (str "[[<ann:" id "]]"))))
+          (problem! "unanchored annotation (no marker or frontmatter anchor): " rel))
+        (doseq [a anchors
+                :let [page-ref (str (or (get a "page") ""))
+                      [ns rest] (nss/split-ref page-ref)
+                      target (nss/resolve-rel page-ref)
+                      occurrence (get a "occurrence" 1)]]
+          (cond
+            (or (contains? nss/specials page-ref) (not (and (:annotatable ns) (:standoff ns))))
+            (problem! "bad anchor page (not a stand-off namespace) in " rel ": " (py-repr page-ref))
+
+            (not (and target (.isFile (nss/file target))))
+            (problem! "anchor page missing in " rel ": " page-ref)
+
+            :else
+            (do
+              (when-not (and (integer? occurrence) (>= occurrence 1))
+                (problem! "bad anchor occurrence in " rel ": " (py-repr (get a "occurrence"))))
+              (when (zero? (ann/quote-findable (str (or (get a "quote") ""))
+                                               (text/read-text (nss/file target))
+                                               (nss/contiguous-quote-match? ns rest)))
+                (problem! "anchor quote not found in " target " (" rel ")")))))
+        (let [doc (get index-docs rel)]
+          (cond
+            (empty? doc) (problem! "unindexed annotation (run build_index.py): " rel)
+            (empty? (get doc "pages")) (problem! "unprocessed annotation (missing index page anchor): " rel)))))
+
+    ;; ---- every page is linked from somewhere and cites ground truth
+    (let [citation (citation-pattern)]
+      (doseq [rel pages]
+        (when-not (linked rel)
+          (problem! "orphan page (no inbound links): " rel))
+        (when-not (re-find citation (text/read-text (nss/file rel)))
+          (problem! "no ground-truth citation: " rel))))
+
+    (run! problem! (stale-bundles))
+    (run! problem! (stale-plugins))
+
+    (let [[graph-lines graph-errors] (graph-report)]
+      {:lines (into @out graph-lines) :problems (count @out) :graph-errors graph-errors})))
+
+(defn check-command
+  "check-links [--graph-strict]. -> exit code (non-zero on problems)."
+  [args]
+  (let [{:keys [lines problems graph-errors]} (check)
+        problems (+ problems (if (some #{"--graph-strict"} args) graph-errors 0))]
+    (run! println lines)
+    (println (if (pos? problems) (str problems " problem(s)") "ok"))
+    (if (pos? problems) 1 0)))
+
+;; ---------------------------------------------------------------- linkify-raw
+
+(def ^:private protected #"(?s)```.*?```|`[^`]*`|\[\[[^\]]*\]\]")
+(def ^:private linespec ":\\d(?:[\\d,\\s-]*\\d)?")
+(def ^:private raw-target
+  (re-pattern (str "(?U)raw/([A-Za-z0-9._/-]+)(" linespec ")?|\\b(tr\\d{2}-cap\\d{2}\\.md)\\b")))
+(def ^:private existing-link
+  (re-pattern (str "(?U)\\[\\[raw:([^\\]|]+)\\]\\](" linespec ")")))
+
+(defn- outside
+  "Apply f to the parts of s that do not match `pattern`; matches pass through."
+  [pattern f s]
+  (let [m  (re-matcher pattern s)
+        sb (StringBuilder.)]
+    (loop [pos 0]
+      (if (.find m)
+        (do (.append sb ^String (f (subs s pos (.start m))))
+            (.append sb (.group m))
+            (recur (.end m)))
+        (str (.append sb ^String (f (subs s pos))))))))
+
+(defn linkify
+  "-> [new-text changes], changes being [[old new] ...] in the order applied."
+  [s]
+  (let [changes (volatile! [])
+        note!   (fn [old new] (vswap! changes conj [old new]) new)
+        ;; fold a line spec trailing an existing [[raw:...]] link into its title
+        migrate (fn [seg]
+                  (str/replace seg existing-link
+                               (fn [[whole rest spec]]
+                                 (note! whole (str "[[raw:" rest "|" rest spec "]]")))))
+        convert (fn [seg]
+                  (str/replace seg raw-target
+                               (fn [[whole path spec chapter]]
+                                 (if chapter ; a bare chapter file of the De praedicamentis corpus
+                                   (let [p (str "alb-de-predicamentis/" chapter)]
+                                     (if (.isFile (nss/file "raw" p))
+                                       (note! whole (str "[[raw:" p "|" chapter "]]"))
+                                       whole))
+                                   (let [p    (text/rstrip-chars path "./")
+                                         tail (subs path (count p))]
+                                     (cond
+                                       (or (= p "") (not (.exists (nss/file "raw" p)))) whole
+                                       spec  (note! whole (str "[[raw:" p "|" p spec "]]"))
+                                       :else (note! whole (str "[[raw:" p "]]" (str/replace tail #"^/+" "")))))))))
+        s (outside code migrate s)
+        s (outside protected convert s)]
+    [s @changes]))
+
+(defn linkify-command
+  "linkify-raw [--write]: dry-run by default, exiting non-zero if conversions are
+  pending (so it doubles as a check). -> exit code."
+  [args]
+  (let [write? (boolean (some #{"--write"} args))
+        pending (reduce
+                 (fn [pending name]
+                   (let [f (nss/file "wiki" name)
+                         [new changes] (linkify (text/read-text f))]
+                     (when (seq changes)
+                       (println (str "wiki/" name ": " (count changes) " conversion(s)"))
+                       (doseq [[old link] changes] (println (str "  " old "  ->  " link)))
+                       (when write? (spit f new)))
+                     (+ pending (count changes))))
+                 0
+                 (filter #(str/ends-with? % ".md") (files/children "wiki")))]
+    (println (if (pos? pending)
+               (str (if write? "wrote" "would write") " " pending " conversion(s)")
+               "nothing to convert"))
+    (if (or write? (zero? pending)) 0 1)))

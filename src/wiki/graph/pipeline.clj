@@ -1,0 +1,650 @@
+(ns wiki.graph.pipeline
+  "Deterministic metadata pipeline for the graph store.
+
+  Extracts every fact about the corpus that a program can determine without
+  judgment — titles, [[links]], ## Sources citations, git dates, annotation anchors, log.md entries, facts.md entries,
+  federated-wiki sidecars, source<->raw extraction pairs, embedding coverage
+  (embeddings/manifest.json), page summaries (graph/summaries/) — and writes them to
+  graph/transactions.json: a JSON array of transactions, one per extractor, each
+  an array of entity maps keyed by \":node/ref\" and ending in a tx-metadata entity
+  {\":db/id\" \"datomic.tx\" \":tx/source\" \"pipeline\" \":tx/label\" ...}, so
+  provenance stays queryable.
+
+  The judgment-requiring layer (entity types, authorship, typed relations) is not
+  extracted here: the LLM writes one transaction per ingest to graph/llm/*.json.
+  `snapshot!` then applies schema + pipeline + LLM transactions in-process
+  (wiki.graph.core/build-db) and writes the queryable cache graph/db.json.
+
+  Port of scripts/build_graph.py; its transactions.json is byte-identical. Entities
+  are array-maps with string keys, in the order the keys are written to JSON."
+  (:require [clojure.data.json :as json]
+            [clojure.java.shell :as sh]
+            [clojure.string :as str]
+            [datascript.core :as d]
+            [wiki.annotations :as ann]
+            [wiki.embed :as embed]
+            [wiki.embeddings :as embeddings]
+            [wiki.files :refer [children stem suffix walk]]
+            [wiki.graph.core :as g]
+            [wiki.index :as index]
+            [wiki.namespaces :as nss]
+            [wiki.pyjson :as pyjson]
+            [wiki.graph.records :as records]
+            [wiki.review :as review]
+            [wiki.summaries :as summaries]
+            [wiki.text :as text])
+  (:import (java.io File)
+           (java.time Instant OffsetDateTime ZoneOffset)
+           (java.time.format DateTimeFormatter)
+           (java.time.temporal ChronoUnit)))
+
+;; ------------------------------------------------------------------- patterns
+;; Flags: d = only \n is a line break (Python's rule), U = Unicode \s \d \b.
+
+(def ^:private link #"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
+(def ^:private code #"(?s)```.*?```|`[^`]*`")
+(def ^:private ann-marker #"\[\[[<>]ann:[^\]]+\]\]")
+(def ^:private ann-span #"(?s)\[\[<ann:([^\]]+)\]\](.*?)\[\[>ann:\1\]\]")
+(def ^:private plain-raw
+  (re-pattern (str "(?U)(?<![\\p{L}\\p{N}_:/\\[])raw/([^\\s)\\]`,;|]+)")))
+(def ^:private heading #"(?mdU)^(#{2,3})\s+(.+?)\s*$")
+(def ^:private sources-heading #"(?mdU)^##\s+Sources\b.*$")
+(def ^:private next-h2 #"(?md)^## ")
+(def ^:private log-head
+  (re-pattern (str "(?U)^## \\[(\\d{4}-\\d{2}-\\d{2})\\] (" text/word-class "+) \\| (.*)$")))
+(def ^:private fact-line #"(?U)^([0-9a-f]{6,}) (\S+): (.*)$")
+(def ^:private org-id-raw #"(?mdiU)^\s*:ID:\s*(\S+)")
+(def ^:private org-id-md #"(?i)org-id:\s*`?([0-9A-Fa-f][0-9A-Fa-f-]{7,})")
+
+;; ----------------------------------------------------------------------- refs
+
+(defn- lookup [ref] [":node/ref" ref])
+
+(defn- tx-meta [label]
+  (array-map ":db/id" "datomic.tx" ":tx/source" "pipeline" ":tx/label" label))
+
+(defn canon
+  "Canonical node ref for a [[link]] target, or nil for markers/empties. Section
+  anchors are dropped (page#heading -> page) except on facts#<id>, whose anchor
+  is the identity of a fact."
+  [ref]
+  (let [ref (text/strip ref)]
+    (when-not (or (= ref "") (str/starts-with? ref "<ann:") (str/starts-with? ref ">ann:"))
+      (let [i      (.indexOf ^String ref "#")
+            base   (text/strip (if (neg? i) ref (subs ref 0 i)))
+            anchor (text/strip (if (neg? i) "" (subs ref (inc i))))]
+        (cond
+          (= base "facts")               (if (= anchor "") "facts" (str "facts#" anchor))
+          (contains? nss/specials base)  base
+          (= base "")                    nil
+          :else
+          (let [[ns rest] (nss/split-ref base)
+                rest (cond
+                       (:federated ns) ; MediaWiki: underscores, first-letter case
+                       (let [r (str/replace rest " " "_")
+                             n (if (= r "") 0 (Character/charCount (.codePointAt ^String r 0)))]
+                         (str (str/upper-case (subs r 0 n)) (subs r n)))
+                       (= "raw" (:name ns)) (text/strip-chars rest "/")
+                       :else rest)]
+            (when (not= rest "")
+              (str (:prefix ns) rest))))))))
+
+(defn- fact-ref? [ref] (str/starts-with? ref "facts#"))
+
+(defn- ns-of [ref]
+  (cond
+    (fact-ref? ref)                "fact"
+    (contains? nss/specials ref)   "special"
+    :else                          (:name (first (nss/split-ref ref)))))
+
+(defn links-in
+  "Canonical refs of the [[links]] in a text, outside code and annotation markers."
+  [s]
+  (->> (re-seq link (-> s (str/replace code "") (str/replace ann-marker "")))
+       (keep #(canon (second %)))
+       vec))
+
+(defn split-sources
+  "-> [body sources-section]. The ## Sources section runs to the next ## heading
+  or EOF."
+  [^String s]
+  (let [m (re-matcher sources-heading s)]
+    (if-not (.find m)
+      [s ""]
+      (let [rest (subs s (.end m))
+            n    (re-matcher next-h2 rest)
+            end  (+ (.end m) (if (.find n) (.start n) (count rest)))]
+        [(str (subs s 0 (.start m)) (subs s end)) (subs s (.start m) end)]))))
+
+(defn org-ids
+  "org-roam IDs in a raw .org note (:ID: properties) or its sources/ .md export
+  (org-id: lines written by org_to_md.sh). Document ID first."
+  [rel]
+  (let [f (nss/file rel)]
+    (if-not (.isFile f)
+      []
+      (->> (re-seq (if (= ".org" (suffix (.getName f))) org-id-raw org-id-md)
+                   (text/read-text f))
+           (map #(str/upper-case (second %)))
+           distinct
+           vec))))
+
+;; ------------------------------------------------------------------------ git
+
+(defn- git [& args]
+  (try
+    (let [r (apply sh/sh "git" (concat args [:dir nss/*root*]))]
+      (when (zero? (:exit r)) (:out r)))
+    (catch java.io.IOException _ nil)))
+
+(def ^:private iso-seconds (DateTimeFormatter/ofPattern "yyyy-MM-dd'T'HH:mm:ss'+00:00'"))
+
+(defn- utc ^Instant [^String stamp]
+  (.toInstant (OffsetDateTime/parse stamp)))
+
+(defn- utc-iso [^Instant t]
+  (.format iso-seconds (.atOffset (.truncatedTo t ChronoUnit/SECONDS) ZoneOffset/UTC)))
+
+(defn- mtime-iso [^File f]
+  (utc-iso (Instant/ofEpochMilli (.lastModified f))))
+
+(defn- mtime-local
+  "A file's mtime as a timestamp in this machine's own offset — as a commit made
+  now would be dated — so that a page edited today is dated today before it is
+  committed and after (index.md carries the date)."
+  [^File f]
+  (str (.truncatedTo (.toOffsetDateTime (.atZone (Instant/ofEpochMilli (.lastModified f)) (java.time.ZoneId/systemDefault)))
+                     ChronoUnit/SECONDS)))
+
+(defn- dirty-paths
+  "Repo-relative paths with uncommitted changes (modified, added, untracked)."
+  []
+  (set (for [line (text/splitlines (or (git "status" "--porcelain" "--untracked-files=all") ""))
+             :when (> (count line) 3)]
+         (text/strip-chars (last (str/split (subs line 3) #" -> ")) "\""))))
+
+(defn git-history
+  "{repo-relative path [created modified commits modified-at]} from one git log
+  pass. Dates are YYYY-MM-DD in the commit's own offset; modified-at is the latest
+  commit's timestamp in UTC — or, for a file with uncommitted changes, its mtime —
+  so staleness checks can compare within a day."
+  [dirs]
+  (if-let [out (apply git "log" "--format=%x01%aI" "--name-only" "--no-renames" "--" dirs)]
+    (let [older? (fn [a b] (neg? (compare (utc a) (utc b))))
+          hist (loop [lines (text/splitlines out), stamp nil, hist {}]
+                 (if-let [line (first lines)]
+                   (cond
+                     (str/starts-with? line "\u0001")
+                     (recur (rest lines) (text/strip (subs line 1)) hist)
+
+                     (and (not= "" (text/strip line)) stamp)
+                     (let [[a b n] (get hist (text/strip line) [stamp stamp 0])]
+                       (recur (rest lines) stamp
+                              (assoc hist (text/strip line)
+                                     [(if (older? stamp a) stamp a)
+                                      (if (older? b stamp) stamp b)
+                                      (inc n)])))
+
+                     :else (recur (rest lines) stamp hist))
+                   hist))
+          hist (reduce
+                (fn [hist path]
+                  (let [f (nss/file path)]
+                    (if (and (some #(str/starts-with? path (str (text/rstrip-chars % "/") "/")) dirs)
+                             (.isFile f))
+                      (let [m (mtime-local f)
+                            [a b n] (get hist path [m m 0])]
+                        (assoc hist path [a (if (older? b m) m b) n]))
+                      hist)))
+                hist
+                (dirty-paths))]
+      (into {}
+            (for [[p [a b n]] hist]
+              [p [(subs a 0 10) (subs b 0 10) n (utc-iso (utc b))]])))
+    {}))
+
+;; ---------------------------------------------------------------------- build
+
+(defn- truthy [x]
+  (not (or (nil? x) (false? x) (= x "") (= x 0))))
+
+(defn build
+  "-> the pipeline's transactions (JSON-shaped), one per extractor."
+  []
+  (let [nodes (volatile! {})
+        node! (fn [ref & kvs]
+                (when-not (contains? @nodes ref)
+                  (let [rel (when-not (fact-ref? ref) (nss/resolve-rel ref))
+                        n   (array-map ":node/ref" ref ":node/ns" (ns-of ref))
+                        n   (cond
+                              (fact-ref? ref) (assoc n ":node/exists" true) ; verified below
+                              (nil? rel)      (assoc n ":node/exists" false)
+                              (.exists (nss/file rel))
+                              (assoc n ":node/exists" true ":node/path" rel)
+                              :else           (assoc n ":node/exists" false))]
+                    (vswap! nodes assoc ref n)))
+                (when kvs
+                  (vswap! nodes update ref #(apply assoc % kvs))))
+
+        ;; ---- wiki pages
+        wiki-texts (vec (for [name (children "wiki") :when (str/ends-with? name ".md")]
+                          [(stem name) (text/read-text (nss/file "wiki" name))]))
+        ann-spans  (volatile! {})
+        links-tx
+        (vec
+         (keep
+          (fn [[ref s]]
+            (let [[body sources] (split-sources s)
+                  sections (vec (for [[_ _ h] (re-seq heading s)
+                                      :when (not= "Sources" (text/strip h))]
+                                  h))]
+              (apply node! ref
+                     ":node/title" (text/title-of s ref)
+                     ":node/words" (text/word-count s)
+                     (when (seq sections) [":node/section" sections]))
+              (let [body-links (vec (sort (disj (set (links-in body)) ref)))
+                    cites (-> (set (links-in sources))
+                              (into (for [[_ p] (re-seq plain-raw (str/replace sources code ""))
+                                          :let [p (text/rstrip-chars p ".")]
+                                          :when (.exists (nss/file "raw" p))]
+                                      (str "raw:" p)))
+                              (disj ref)
+                              sort
+                              vec)]
+                (run! node! (concat body-links cites))
+                (doseq [[_ id span] (re-seq ann-span s)]
+                  (vswap! ann-spans update id (fnil conj [])
+                          [ref (text/strip (text/squeeze (str/replace span ann-marker "")))]))
+                (when (or (seq body-links) (seq cites))
+                  (cond-> (array-map ":node/ref" ref)
+                    (seq body-links) (assoc ":node/links-to" (mapv lookup body-links))
+                    (seq cites)      (assoc ":node/cites" (mapv lookup cites)))))))
+          wiki-texts))
+
+        ;; ---- raw/ and sources/
+        ;; files under a directory, recursively, skipping hidden paths and editor backups
+        ;; names are NFC, as git stores them and as pages cite them: a macOS working
+        ;; tree may hold a decomposed (NFD) name, which would otherwise mint a second
+        ;; node for the same file (the filesystem opens either form)
+        files-in  (fn [dir]
+                    (vec (for [r (walk dir)
+                               :when (and (.isFile (nss/file dir r))
+                                          (not-any? #(str/starts-with? % ".") (str/split r #"/"))
+                                          (not (str/ends-with? r "~")))]
+                           (java.text.Normalizer/normalize r java.text.Normalizer$Form/NFC))))
+        raw-files (files-in "raw")
+        raw-name    (fn [r] (last (str/split r #"/")))
+        raw-by-stem (reduce (fn [m r] (update m (stem (raw-name r)) (fnil conj []) r)) {} raw-files)
+        raw-org-tx  (vec (keep (fn [r]
+                                 ;; the path, as in the search index (names repeat across folders)
+                                 (node! (str "raw:" r) ":node/title" r)
+                                 (when (= ".org" (suffix (raw-name r)))
+                                   (when-let [ids (seq (org-ids (str "raw/" r)))]
+                                     (array-map ":node/ref" (str "raw:" r) ":node/org-id" (vec ids)))))
+                               raw-files))
+        ;; sources/ nests (sources/De_Anima/, sources/recipes/), like raw/
+        source-names (files-in "sources")
+        src-org-tx  (vec (keep (fn [name]
+                                 (let [ref (str "source:" name)]
+                                   (node! ref
+                                          ":node/title" name
+                                          ":node/words" (text/word-count (text/read-text (nss/file "sources" name))))
+                                   (when (= ".md" (suffix name))
+                                     (when-let [ids (seq (org-ids (str "sources/" name)))]
+                                       (array-map ":node/ref" ref ":node/org-id" (vec ids))))))
+                               source-names))
+        extracted-tx (vec (keep (fn [name]
+                                  (let [cands (get raw-by-stem (stem (raw-name name)) [])]
+                                    (when (= 1 (count cands))
+                                      (array-map ":node/ref" (str "source:" name)
+                                                 ":source/extracted-from" (lookup (str "raw:" (first cands)))))))
+                                source-names))
+
+        ;; ---- federated caches
+        fed-tx
+        (vec
+         (for [ns (nss/federated)
+               :let [dir (:directory ns)]
+               side (walk dir)
+               :when (str/ends-with? side ".json")
+               :let [slug (subs side 0 (- (count side) (count ".json")))]
+               :when (.exists (nss/file dir (str slug (:suffix ns))))
+               :let [meta (try (let [m (json/read-str (slurp (nss/file dir side)))]
+                                 (if (map? m) m {}))
+                               (catch Exception _ {}))
+                     ref  (str (:prefix ns) slug)
+                     _    (node! ref ":node/title" (if (truthy (get meta "title"))
+                                                     (get meta "title")
+                                                     (str/replace slug "_" " ")))
+                     e    (reduce (fn [e k]
+                                    (if (some? (get meta k))
+                                      (assoc e (str ":fed/" k) (get meta k))
+                                      e))
+                                  (array-map ":node/ref" ref)
+                                  ["url" "revision" "fetched"])]
+               :when (> (count e) 1)]
+           e))
+
+        ;; ---- annotations
+        ann-tx
+        (vec
+         (mapcat
+          identity
+          (for [name (children "annotations")
+               :when (str/ends-with? name ".md")
+               :let [id  (stem name)
+                     ref (str "ann:" id)
+                     {:keys [anchors body kind]} (ann/read-annotation (nss/file "annotations" name))
+                     paged  (filter #(and (map? %) (truthy (get % "page"))) anchors)
+                     spans  (get @ann-spans id [])
+                     on     (-> (set (keep #(canon (str (get % "page"))) paged))
+                                (into (map first spans))
+                                sort
+                                vec)
+                     quotes (-> (vec (for [a paged :when (truthy (get a "quote"))] (str (get a "quote"))))
+                                (into (remove #(= "" %) (map second spans))))
+                     note-links (vec (sort (set (links-in body))))
+                     ;; titled as the search index titles it: the note, else the highlighted text
+                     _ (node! ref ":node/title"
+                              (text/title-of (ann/embeddable-text anchors body id (map second wiki-texts)) id))
+                     _ (run! node! (concat on note-links))]]
+           (cons
+            (cond-> (array-map ":node/ref" ref ":ann/kind" kind ":ann/note" (text/strip body))
+              (seq on)         (assoc ":ann/on" (mapv lookup on))
+              (seq quotes)     (assoc ":ann/quote" (vec (sort (set quotes))))
+              (seq note-links) (assoc ":node/links-to" (mapv lookup note-links)))
+            ;; each stand-off anchor, in frontmatter order, as its own entity: the
+            ;; catalog (wiki.graph.derived) gives the viewer page/quote/occurrence
+            (for [[i a] (map-indexed vector anchors) :when (map? a)]
+              (cond-> (array-map ":anchor/id" (str id "#" (inc i))
+                                 ":anchor/of" (lookup ref)
+                                 ":anchor/seq" (inc i))
+                (contains? a "page")       (assoc ":anchor/page" (str (get a "page")))
+                (contains? a "quote")      (assoc ":anchor/quote" (str (get a "quote")))
+                (some? (get a "occurrence")) (assoc ":anchor/occurrence" (get a "occurrence"))))))))
+
+        ;; ---- facts.md
+        facts-tx
+        (vec
+         (when (.exists (nss/file "facts.md"))
+           (for [line (text/splitlines (text/read-text (nss/file "facts.md")))
+                 :let [[_ id time fact] (re-find fact-line line)]
+                 :when id
+                 :let [ref (str "facts#" id)
+                       _   (node! ref ":node/title" (text/truncate fact 80))]]
+             (array-map ":node/ref" ref ":fact/time" time ":fact/text" fact))))
+        known-facts (set (map #(get % ":node/ref") facts-tx))
+        _ (doseq [ref (keys @nodes) :when (fact-ref? ref)]
+            (vswap! nodes assoc-in [ref ":node/exists"] (contains? known-facts ref)))
+
+        ;; ---- log.md
+        entries
+        (loop [lines (text/splitlines (text/read-text (nss/file "log.md"))), out []]
+          (if-let [line (first lines)]
+            (if-let [[_ date op title] (re-find log-head line)]
+              (recur (rest lines) (conj out [date op (text/strip title) []]))
+              (recur (rest lines)
+                     (if (seq out) (update-in out [(dec (count out)) 3] conj line) out)))
+            out))
+        log-tx
+        (first
+         (reduce
+          (fn [[out seen] [i [date op title body]]]
+            (let [k    (str date "|" op "|" title)
+                  n    (inc (get seen k 0))
+                  key  (if (> n 1) (str k "|" n) k)
+                  mentions (->> (links-in (str title "\n" (str/join "\n" body)))
+                                (filter #(truthy (get-in @nodes [% ":node/exists"])))
+                                set sort vec)]
+              [(conj out (cond-> (array-map ":log/key" key ":log/date" date ":log/op" op
+                                            ":log/title" title ":log/seq" (inc i))
+                           (seq mentions) (assoc ":log/mentions" (mapv lookup mentions))))
+               (assoc seen k n)]))
+          [[] {}]
+          (map-indexed vector entries)))
+
+        ;; ---- the corpus search covers (wiki.index/corpus, the one definition)
+        _ (doseq [{:keys [rel]} (index/corpus)
+                  :let [ref (nss/ref-for-path rel)]
+                  :when ref]
+            (node! ref ":node/indexed" true))
+
+        ;; ---- embeddings: what each document was embedded from, and whether its
+        ;; text has changed since (the hash build-embeddings compares)
+        embed-tx
+        (let [f (nss/file "embeddings" "manifest.json")]
+          (if-not (.exists f)
+            []
+            (let [current (into {} (for [d (embeddings/gather)]
+                                     [(:path d) (embed/content-hash (:text d))]))]
+              (vec (for [d (get (json/read-str (slurp f)) "docs")
+                         :let [path (get d "path")
+                               cur  (current path)
+                               ref  (when cur (nss/ref-for-path path))]
+                         :when ref ; gone from the corpus: nothing to say
+                         :let [_ (node! ref)]]
+                     (cond-> (array-map ":node/ref" ref
+                                        ":embed/hash" (get d "hash")
+                                        ":embed/chunks" (get d "n_chunks")
+                                        ":embed/tokens" (get d "n_tokens"))
+                       (not= cur (get d "hash")) (assoc ":embed/stale" true)))))))
+
+        ;; ---- page summaries: one committed entity map per page (wiki.summaries)
+        summary-tx
+        (vec (for [name (children summaries/dir)
+                   :when (str/ends-with? name ".json")
+                   :let [e   (try (json/read-str (slurp (nss/file summaries/dir name)))
+                                  (catch Exception _ nil))
+                         ref (when (map? e) (get e ":node/ref"))]
+                   :when (string? ref)
+                   :let [_    (node! ref)
+                         page (some-> (nss/resolve-rel ref) nss/file)
+                         stale? (and (not (get e ":summary/edited"))
+                                     page (.isFile ^File page)
+                                     (not= (get e ":summary/hash")
+                                           (embed/content-hash (text/read-text page))))]]
+               ;; built whole: assoc past 8 keys would turn it into an (unordered) hash-map
+               (apply array-map ":node/ref" ref
+                      (concat (mapcat (fn [a] (when (some? (get e a)) [a (get e a)]))
+                                      summaries/graph-attrs)
+                              (when stale? [":summary/stale" true])))))
+
+        ;; ---- records: rows of tabular raw data, by the mappings in graph/records/
+        ;; (a reference to something that is no node is left out; a mapping that
+        ;; cannot be run is reported and contributes nothing, rather than failing
+        ;; the whole build)
+        records-tx
+        (let [es    (try (records/entities)
+                         (catch Exception e
+                           (binding [*out* *err*]
+                             (println (str "graph: records skipped — " (or (ex-message e) (str e)))))
+                           []))
+              known (into (set (keys @nodes)) (map #(get % ":node/ref") es))
+              ref?  (fn [v] (and (vector? v) (= ":node/ref" (first v))))
+              refs? (fn [v] (or (ref? v) (and (vector? v) (seq v) (every? ref? v))))
+              part  (fn [e keep?]
+                      (apply array-map ":node/ref" (get e ":node/ref")
+                             (mapcat (fn [[k v]]
+                                       (cond
+                                         (= k ":node/ref") nil
+                                         (not (keep? v))   nil
+                                         (ref? v)          (when (known (second v)) [k v])
+                                         (refs? v)         (when-let [vs (seq (filter #(known (second %)) v))] [k (vec vs)])
+                                         :else             [k v]))
+                                     e)))]
+          ;; every record first, then what they refer to: a reference resolves only
+          ;; to an entity already there, and records refer to each other in any order
+          (vec (concat (for [e es] (part e (complement refs?)))
+                       (for [e es :let [m (part e refs?)] :when (> (count m) 1)] m))))
+
+        ;; ---- the review queue: questions for the operator, one committed entity
+        ;; map per item (wiki.review). An item is a record of its own kind: no
+        ;; page, its namespace its type. What it is about and what answers it are
+        ;; references, kept only where the thing is a node
+        review-tx
+        (let [es    (review/items)
+              known (into (set (keys @nodes))
+                          (concat (keep #(get % ":node/ref") records-tx)
+                                  (map #(get % ":node/ref") es)))
+              ref?  (fn [v] (and (vector? v) (seq v) (every? #(and (vector? %) (= ":node/ref" (first %))) v)))]
+          (vec (concat
+                (for [e es]
+                  (apply array-map ":node/ref" (get e ":node/ref") ":node/ns" "review" ":node/exists" true
+                         (mapcat (fn [a] (let [v (get e a)] (when (and (some? v) (not (ref? v))) [a v])))
+                                 review/graph-attrs)))
+                (for [e es
+                      :let [m (apply array-map ":node/ref" (get e ":node/ref")
+                                     (mapcat (fn [a] (let [v (get e a)]
+                                                       (when (ref? v)
+                                                         (when-let [vs (seq (filter #(known (second %)) v))]
+                                                           [a (vec vs)]))))
+                                             review/graph-attrs))]
+                      :when (> (count m) 1)]
+                  m))))
+
+        ;; ---- the type hierarchy: graph/types.json, one entity per type
+        types-tx
+        (let [f (nss/file "graph" "types.json")
+              types (when (.isFile ^File f)
+                      (try (get (json/read-str (slurp f)) "types") (catch Exception _ nil)))]
+          (vec (for [[n d] (sort-by key (when (map? types) types)) :when (map? d)]
+                 (cond-> (array-map ":type/name" n)
+                   (seq (get d "isa"))    (assoc ":type/isa" (vec (get d "isa")))
+                   (string? (get d "doc")) (assoc ":type/doc" (get d "doc"))
+                   (string? (get d "when")) (assoc ":type/when" (get d "when"))))))
+
+        ;; ---- git history (wiki/ sources/ annotations/)
+        hist   (git-history ["wiki" "sources" "annotations"])
+        sorted-nodes (mapv @nodes (sort (keys @nodes)))
+        git-tx (vec (for [n sorted-nodes
+                          :let [[created modified commits modified-at]
+                                (get hist (get n ":node/path" ""))]
+                          :when created]
+                      (array-map ":node/ref" (get n ":node/ref")
+                                 ":node/created" created
+                                 ":node/modified" modified
+                                 ":node/commits" commits
+                                 ":node/modified-at" modified-at)))]
+    (vec (for [[label tx] [["nodes" sorted-nodes]
+                           ["wiki links & citations" links-tx]
+                           ["git history" git-tx]
+                           ["source extractions" extracted-tx]
+                           ["org-roam ids" (into raw-org-tx src-org-tx)]
+                           ["federated sidecars" fed-tx]
+                           ["annotations" ann-tx]
+                           ["facts.md" facts-tx]
+                           ["log.md" log-tx]
+                           ["embeddings" embed-tx]
+                           ["page summaries" summary-tx]
+                           ["records" records-tx]
+                           ;; the moldable UI itself: its documents, views, components,
+                           ;; commands and capabilities (co.fwoar.moldable.meta)
+                           ["moldable UIs" (try ((requiring-resolve 'wiki.ui-store/parts))
+                                                (catch Exception e
+                                                  (binding [*out* *err*]
+                                                    (println (str "graph: the UIs skipped — " (or (ex-message e) (str e)))))
+                                                  []))]
+                           ["review queue" review-tx]
+                           ["types" types-tx]]
+               :when (seq tx)]
+           (conj (vec tx) (tx-meta label))))))
+
+;; -------------------------------------------------------------------- writing
+
+(def py-json
+  "Entities are written with their keys in their own order (array-maps)."
+  pyjson/ordered)
+
+(defn transactions-json
+  "One entity per line: greppable and diff-friendly while staying valid JSON."
+  [txs]
+  (str "[\n"
+       (str/join ",\n" (for [tx txs] (str "[\n" (str/join ",\n" (map py-json tx)) "\n]")))
+       "\n]\n"))
+
+(defn llm-files
+  "Sorted repo-relative paths of the LLM transaction files."
+  []
+  (for [name (children "graph/llm") :when (str/ends-with? name ".json")]
+    (str "graph/llm/" name)))
+
+(defn llm-times
+  "{graph/llm/<file> iso-time it was last written}: the latest commit touching it,
+  or its mtime when uncommitted. Staleness compares these with :node/modified-at."
+  []
+  (let [hist (git-history ["graph/llm"])]
+    (vec (for [rel (llm-files)]
+           [rel (if-let [h (get hist rel)] (nth h 3) (mtime-iso (nss/file rel)))]))))
+
+(defn meta-json
+  "graph/meta.json, formatted as json.dumps(..., indent=1)."
+  [times]
+  (str "{\n \"llm_committed\": {"
+       (when (seq times)
+         (str "\n" (str/join ",\n" (for [[k v] times] (str "  " (pyjson/ordered k) ": " (pyjson/ordered v)))) "\n "))
+       "}\n}\n"))
+
+(defn write!
+  "Write graph/transactions.json and graph/meta.json; -> the LLM file times."
+  [txs]
+  (.mkdirs (nss/file "graph"))
+  (let [times (llm-times)]
+    (spit (nss/file "graph" "transactions.json") (transactions-json txs))
+    (spit (nss/file "graph" "meta.json") (meta-json times))
+    times))
+
+(defn snapshot!
+  "Apply schema + pipeline + LLM transactions and write graph/db.json:
+  {built, schema, stats, llm, db}. -> {:stats :warnings}."
+  [txs times]
+  (let [schema    (json/read-str (slurp (nss/file "graph" "schema.json")))
+        committed (into {} times)
+        files     (for [rel (llm-files)]
+                    (try
+                      {:file rel :data (json/read-str (slurp (nss/file rel))) :committed (committed rel)}
+                      (catch Exception e
+                        {:warning (str rel ": invalid JSON (" (ex-message e) ") — skipped")})))
+        {:keys [db warnings llm-report]}
+        (g/build-db {:schema     schema
+                     :namespaces (json/read-str (slurp (nss/file "namespaces.json")))
+                     :pipeline   txs
+                     :llm-files  (remove :warning files)})
+        warnings  (into (vec (keep :warning files)) warnings)
+        s         (g/stats db)
+        stats     {"datoms"       (:datoms s)
+                   "nodes"        (:nodes s)
+                   "wiki_pages"   (:wiki-pages s)
+                   "typed_pages"  (:typed-pages s)
+                   "pipeline_txs" (count txs)
+                   "llm_txs"      (count llm-report)
+                   "warnings"     (count warnings)}]
+    (spit (nss/file "graph" "db.json")
+          (json/write-str {"built"  (str (.truncatedTo (Instant/now) ChronoUnit/MILLIS))
+                           "schema" schema
+                           "stats"  stats
+                           "llm"    (for [r llm-report]
+                                      {"file" (:file r) "datoms" (:datoms r) "minted" (:minted r)})
+                           "db"     (d/serializable db)}
+                          :escape-unicode false
+                          :escape-slash false))
+    {:stats stats :warnings warnings :db db}))
+
+(defn run
+  "The build-graph command. -> exit code."
+  [args]
+  (let [txs   (build)
+        times (write! txs)]
+    (println (str "wrote graph/transactions.json: " (count txs) " transactions, "
+                  (reduce + (map #(dec (count %)) txs)) " entities"))
+    (if (some #{"--no-snapshot"} args)
+      0
+      (let [{:keys [stats warnings]} (snapshot! txs times)]
+        (when-not (some #{"--quiet"} args)
+          (binding [*out* *err*]
+            (doseq [w warnings] (println (str "warning: " w)))))
+        (println (str "wrote graph/db.json: " (stats "datoms") " datoms, " (stats "nodes")
+                      " nodes; " (stats "typed_pages") "/" (stats "wiki_pages")
+                      " wiki pages typed by the LLM layer (" (stats "llm_txs") " LLM tx"
+                      (when (not= 1 (stats "llm_txs")) "s") ", " (count warnings) " warning"
+                      (when (not= 1 (count warnings)) "s") ")"))
+        (if (and (some #{"--strict"} args) (seq warnings)) 1 0)))))

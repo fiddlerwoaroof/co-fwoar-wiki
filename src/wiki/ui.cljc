@@ -1,0 +1,774 @@
+(ns wiki.ui
+  "What the wiki adds to the moldable UI framework (co.fwoar.moldable.ui): the
+  capabilities a component here may need (a page read and drawn, a piece of
+  Markdown, what the graph says of a page, a folder's listing, a search, the
+  models), its own commands and effects, and the components that draw a wiki —
+  a page's Markdown, its notes, backlinks and place in the graph, sources,
+  search results, Ask, and the frame's own parts.
+
+  Loading this namespace registers them; a document is read, checked and drawn
+  by the framework. Portable, as the framework is."
+  (:require #?(:clj [clojure.data.json :as json])
+            [clojure.string :as str]
+            [co.fwoar.moldable.ui :as m :refer [attr-json behaviour-mark command-attr esc live-name register! rows-of value-mark value? view-props]]
+            [datascript.core :as d]
+            [wiki.markdown.wiki :as markdown]
+            [wiki.standoff :as standoff]
+            [wiki.views :as views]))
+
+;; ------------------------------------------------- the wiki's commands and effects
+
+(m/extend-table!
+ {:effects
+  {   :reply    "record a reply to it as a fact"
+      :focus-note "bring the note to attention"
+      :show-mark "show the text it marks"
+      :edit-in-place "edit the note where it is"
+      :trash-and-reload "move the note to the trash"
+      :facet    "show only results of this kind"
+      :ask-refine "hand the answer to another model"
+      :ask-file "file the answer as a wiki page"
+      :refine   "refine the page with a model"
+      :upload   "file what was dropped, to be ingested"}
+  :commands
+  {:show-annotation {:doc "Show a note on its page" :args [[:id :any]] :do [[:show-annotation :id]]}
+    ;; the sidebar's search: what is typed is looked for; Enter puts it to a model
+    :search          {:doc "Look for what is typed" :args [[:text :any]] :do [[:search :text]]}
+    :ask             {:doc "Ask the wiki" :args [[:question :any]] :do [[:ask-question :question]]}
+    :search-mode     {:doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
+    :toggle-catalog  {:doc "Open or close the catalog" :args [] :do [[:toggle-catalog]]}
+    ;; what the top bar's buttons do with the page being shown
+    :edit-current    {:doc "Edit this page" :args [] :do [[:edit-current]]}
+    :refine-current  {:doc "Refine this page" :args [] :do [[:refine-current]]}
+    :share-current   {:doc "Share this page" :args [] :do [[:share-current]]}
+    :reply    {:doc "Reply: what you say is recorded as a fact" :args [[:object :entity] [:text :any]]
+               :do [[:reply :object :text]]}
+    :focus-note {:doc "Bring a note to attention" :args [[:note :any]] :do [[:focus-note :note]]}
+    :note-mark  {:doc "Show the text a note marks" :args [[:note :any]] :do [[:show-mark :note]]}
+    :note-edit  {:doc "Edit a note where it is" :args [[:note :any]] :do [[:edit-in-place :note]]}
+    ;; a command that destroys asks first: :confirm is put to the reader in a sheet
+    :note-trash {:doc "Move a note to the trash" :args [[:note :any]] :confirm "Move this annotation to trash/?"
+                 :do [[:trash-and-reload :note]]}
+    :facet      {:doc "Show only the results of one kind" :args [[:kind :any]] :do [[:facet :kind]]}
+    :ask-refine {:doc "Refine the answer with another model" :args [] :do [[:ask-refine]]}
+    ;; the name is a value: asked for in a sheet (a view :accepts it), a suggestion offered
+    ;; always asked in a sheet: the name it arrives with is only proposed
+    :ask-file   {:doc "Save to the wiki" :args [[:page :any]] :sheet true :do [[:ask-file :page]]}
+    ;; its model and note are values: asked for in a sheet (a view :accepts it)
+    :refine-page   {:doc "Refine the page" :args [[:page :entity] [:model :any] [:note :any]]
+                    :do [[:refine :page :model :note]]}
+    :upload   {:doc "Upload what was dropped, and ask for it to be ingested" :args [] :do [[:upload]]}}})
+
+;; ------------------------------------------------------- a page, read and drawn
+
+(defn- source-ref? [ref] (str/starts-with? (str ref) "source:"))
+
+(defn- file-ref? "A source or a raw file: shown as it stands." [ref]
+  (or (source-ref? ref) (str/starts-with? (str ref) "raw:")))
+
+(def ^:private edge-space
+  "Whitespace at a text's ends, as JavaScript's trim() takes it off."
+  "[ \\t\\n\\r\\f\\u000b\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+")
+
+(defn- edge-trim
+  "A text with the whitespace at its ends off, as JavaScript's trim() does it."
+  [s]
+  (-> (str s)
+      (str/replace (re-pattern (str "^" edge-space)) "")
+      (str/replace (re-pattern (str edge-space "$")) "")))
+
+(defn- plain-pages
+  "A plain-text extraction drawn: preformatted, split at its `--- page N ---`
+  markers into pages under dividers (what is before the first marker is not
+  shown); without markers, the text as it is."
+  [text]
+  (let [lines  (str/split (str text) #"\n" -1)
+        marker (fn [line] (second (re-matches #"--- page ([0-9]+) ---" line)))]
+    (if-not (some marker lines)
+      (str "<pre class=\"source-text\">" (esc text) "</pre>")
+      (let [pages (reduce (fn [pages line]
+                            (if-let [n (marker line)]
+                              (conj pages [n []])
+                              (if (empty? pages)
+                                pages
+                                (update-in pages [(dec (count pages)) 1] conj line))))
+                          [] lines)
+            trim  edge-trim]
+        (apply str
+               (for [[n body] pages]
+                 ;; the text after a marker starts on the line under it
+                 (str "<div class=\"source-page mono\">page " n "</div>\n                 "
+                      "<pre class=\"source-text\">" (esc (trim (str/join "\n" (cons "" body)))) "</pre>")))))))
+
+(defn- markdown-opts
+  "How Markdown is drawn in a UI over a graph: a query block as its result (the
+  page `ref` its input), a wikilink as the viewer's link, marked missing where
+  the graph has no such page."
+  [snapshot ref]
+  (let [db (:db snapshot)]
+    {:query-block (fn [info query] (views/block snapshot query info ref))
+     :wikilink (fn [target label]
+                 (let [base   (first (str/split target #"#" 2))
+                       eid    (d/entid db [:node/ref base])
+                       known? (or (#{"index" "log" "facts"} base)
+                                  (boolean (and eid (:node/exists (d/entity db eid)))))]
+                   (str "<a class=\"wl" (when-not known? " missing") "\" href=\"" (esc (views/href target)) "\">"
+                        (esc (if (seq label) label (views/label target))) "</a>")))}))
+
+(defn- grant-page
+  "A Markdown document, read and drawn for the :page capability, or nil. (A
+  source that is plain text is drawn too, preformatted.)"
+  [{:keys [snapshot] :as env} ref]
+  (when-let [text (when-let [text-of (:text (:given env))] (text-of ref))]
+    (cond
+      ;; a federated page: what the cache holds of it; its wikitext is drawn in the browser
+      (views/federated ref)
+      (let [held #?(:clj (json/read-str text) :cljs (js->clj (js/JSON.parse text)))
+            [ns slug] (views/federated ref)]
+        {:headings [] :marks [] :mark-texts [] :kind nil :text "" :source (get held "wikitext")
+         :federated {:ns ns :slug slug :title (get held "title") :url (get held "url")
+                     :revision (get held "revision") :fetched (get held "fetched")}})
+
+      (and (file-ref? ref) (not (re-find #"\.[mM][dD]$" ref)))
+      ;; plain text: preformatted — an extraction a page at a time, a raw file whole
+      {:headings [] :marks [] :mark-texts [] :kind nil :text text :source text
+       :html (if (source-ref? ref)
+               (plain-pages text)
+               (str "<pre class=\"source-text\">" (esc text) "</pre>"))}
+
+      :else
+    (let [;; a source is drawn as it stands, its page markers as dividers (one parse of
+          ;; the whole, so a footnote resolves across a page break)
+          tree (markdown/parse (cond
+                                 (source-ref? ref)
+                                 (str/replace text #"(?m)^--- page (\d+) ---$"
+                                              "\n\n<div class=\"source-page mono\">page $1</div>\n\n")
+                                 ;; a raw file is drawn as it stands
+                                 (file-ref? ref) text
+                                 :else (markdown/strip-frontmatter text)))]
+      {:headings (markdown/headings tree)
+       :marks    (markdown/marks tree)
+       ;; each mark with what its note is: a highlight where the note's own
+       ;; frontmatter says so (the note is a page too, read as this one is)
+       :mark-texts (mapv (fn [{:keys [id] :as mark}]
+                           (assoc mark :kind (if (= "highlight"
+                                                    (:kind (m/page-of env :page (str "ann:" id) #(grant-page env %))))
+                                               "highlight"
+                                               "annotation")))
+                         (markdown/mark-texts tree))
+       ;; what its frontmatter says it is (a highlight), for a note
+       :kind     (markdown/frontmatter-value text "kind")
+       :text     (markdown/text-of tree)
+       ;; as written, for a gadget that edits it (a note's text)
+       :source   (markdown/strip-frontmatter text)
+       :html (markdown/html tree (markdown-opts snapshot ref))}))))
+
+;; --------------------------------------------- the capabilities the wiki grants
+
+(m/capability! :models
+  "(fn []) -> the models that can be asked, each [id label role], or nil where that is not known (the server knows; a UI drawn in the browser does not)."
+  (fn [env] (fn [] (when-let [models (:models (:given env))] (models)))))
+
+(m/capability! :search
+  "(fn [q mode]) -> a search of the whole knowledge base — \"hybrid\", \"semantic\" or \"lexical\" — with what a result card shows of each hit (wiki.web/search-view), or nil where there is no search to ask."
+  (fn [env] (fn [q mode] (when-let [search (:search (:given env))] (search q mode)))))
+
+(m/capability! :listing
+  "(fn [ref]) -> what a folder of sources or raw files holds: [{:name :dir} ...], its folders first, or nil when it is not at hand. It comes from whoever is drawing (`render`'s :listing), under the reader's authority."
+  (fn [env] (fn [ref] (when-let [listing (:listing (:given env))] (listing ref)))))
+
+(m/capability! :markdown
+  "(fn [text]) -> a piece of Markdown drawn, as a page's is (its wikilinks the viewer's links, marked missing where the graph has no such page): for a component that holds text and not a page — a fact's line of facts.md."
+  ;; a piece of text is not a page: a query written in it stays the code it is
+  (fn [{:keys [snapshot]}]
+    (fn [text] (markdown/html (markdown/parse (str text)) (dissoc (markdown-opts snapshot nil) :query-block)))))
+
+(m/capability! :describe
+  "(fn [ref]) -> what the graph says of a page, as data and drawn presentations (wiki.views/page-panel): its facts, its typed relations by label, its statistics, its history, its neighbourhood drawn — or nil where the graph has no such node."
+  (fn [{:keys [snapshot]}] (fn [ref] (views/page-panel snapshot ref))))
+
+(m/capability! :page
+  "(fn [ref]) -> the Markdown document a ref names, read and drawn: {:html (its wikilinks as the viewer's links, marked missing where the graph has no such page; its query blocks as their results; its annotation marks with their kind) :headings [{:level :id :text} ...] :marks [annotation id ...] :mark-texts [{:id :text} ...] :kind (a note's) :text (as a reader would read it out) :source (its Markdown, for a gadget that edits it)}, or nil when its text is not at hand. The text comes from whoever is drawing (`render`'s :text): the server reads the file, under the reader's authority; the browser has fetched it."
+  ;; read once per drawing, however many components show the page
+  (fn [env] (fn [ref] (m/page-of env :page ref #(grant-page env %)))))
+
+;; ------------------------------------------------------------ the components
+
+(register! :link-cards
+  {:kind :behaviour
+   :doc "invisible: links to pages in this UI show a preview card when a mouse rests on them (off by default in a UI, where links are usually the data)"
+   :props {}
+   :render (fn [_ _ _] (behaviour-mark "link-cards"))})
+
+(register! :contents
+  {:kind :view
+   :doc "a heading index, as the viewer's rail shows it: a row per heading of the source (level, id, text), each a link that scrolls to it, under a label that folds the list away (nothing for fewer than two). Given a live source to follow — the id being read — the script marks that row"
+   :props {:source  {:type :source :required true :doc "the headings: level, id, text — a Markdown block's :sections"}
+           :follows {:type :source :doc "a live source of the ids to mark as active: a :scroll-observer's :reading"}}
+   :render (fn [_ {:keys [source follows]} _]
+             (let [headings (rows-of source)]
+               (if (< (count headings) 2)
+                 ""
+                 (str "<div class=\"rail-label\">On this page<button class=\"rail-collapse\" type=\"button\""
+                      (command-attr ["fold" "toc"]) ">▾</button></div>"
+                      "<div class=\"rail-scroll\"><ul" (when-let [live (:live follows)] (str " data-follows=\"" (esc live) "\"")) ">"
+                      (apply str (for [[level id text] headings]
+                                   (str "<li class=\"toc-l" level "\"><a href=\"#" (esc id) "\" data-key=\"" (esc id) "\""
+                                        (command-attr ["scroll-to" id]) ">" (esc text) "</a></li>")))
+                      "</ul></div>"))))})
+
+(register! :wordmark
+  {:kind :control
+   :doc "the viewer's wordmark, a link home, over a line saying what this is"
+   :props {:sub {:type :string :doc "the line under it (default: a personal memex)"}}
+   :render (fn [_ {:keys [sub]} _]
+             (str "<a href=\"/\"><span class=\"wm-llm\">llm</span><span class=\"wm-dot\">·</span>"
+                  "<span class=\"wm-wiki\">wiki</span></a>"
+                  "<div class=\"wm-sub\">" (esc (or sub "a personal memex")) "</div>"))})
+
+(register! :search-box
+  {:kind :control
+   :doc "the viewer's search: a box whose text is looked for as it is typed (the command search) and put to a model on Enter (the command ask), the ways to look — each a button naming search-mode, the one in use marked — and the model to ask with, which the script fills. It provides, live, the way in use as :mode"
+   :props {}
+   :provides {:mode {:doc "the way of looking in use (made in the browser)" :columns ["mode"] :live true :rows (fn [_ _ _] [])}}
+   :render (fn [_ {:keys [as]} _]
+             (let [live (when as (live-name as :mode))
+                   mode (fn [id k label active?]
+                          (str "<button id=\"" id "\" data-mode=\"" k "\"" (when active? " class=\"active\"") " role=\"tab\""
+                               (when live (str " data-follows=\"" (esc live) "\""))
+                               " data-key=\"" k "\"" (command-attr ["search-mode" k]) ">" label "</button>"))]
+               (str "<div class=\"searchbox\"><span class=\"search-glyph\" aria-hidden=\"true\">⌕</span>"
+                    "<input id=\"search\" type=\"search\" placeholder=\"consult the catalog…\" autocomplete=\"off\""
+                    " spellcheck=\"false\" aria-label=\"Search the wiki\""
+                    " data-typing-command=\"" (attr-json ["search"]) "\" data-enter-command=\"" (attr-json ["ask"]) "\"></div>"
+                    "<div class=\"search-modes\" role=\"tablist\" aria-label=\"Search mode\">"
+                    (mode "mode-hybrid" "hybrid" "hybrid" true)
+                    (mode "mode-semantic" "semantic" "semantic" false)
+                    (mode "mode-lexical" "lexical" "catalog" false)
+                    "</div>"
+                    "<div class=\"search-hint mono\">type to search<span class=\"ask-only\" hidden> · <kbd>↵</kbd> to ask</span></div>"
+                    "<div class=\"ask-model-row ask-only mono\" hidden><label for=\"ask-model\">ask with</label>"
+                    "<select id=\"ask-model\" class=\"ask-model\" aria-label=\"Ask model\"></select></div>")))})
+
+(register! :catalog-toggle
+  {:kind :control
+   :doc "the button that opens and closes the sidebar's catalog where the window is narrow"
+   :props {}
+   :render (fn [_ _ _]
+             (str "<button id=\"catalog-toggle\" class=\"catalog-toggle\" aria-expanded=\"false\" aria-controls=\"catalog\""
+                  (command-attr ["toggle-catalog"]) ">▸ browse catalog</button>"))})
+
+(register! :doc-actions
+  {:kind :control
+   :doc "the buttons that act on the page being shown — refine, share, edit — as the viewer's top bar has them: each names a command, and each shows only where it applies (the script says so, by what is being shown and what this reader may do)"
+   :props {}
+   :render (fn [_ _ _]
+             (str "<button id=\"refine-btn\" class=\"doc-btn\" hidden"
+                  " title=\"Hand this page to a deeper model to ground &amp; improve against the wiki\""
+                  (command-attr ["refine-current"]) ">⟳ refine</button>"
+                  "<button id=\"share-btn\" class=\"doc-btn\" hidden"
+                  " title=\"Make a link to this page, or to it and the pages it links to, that needs no sign-in\""
+                  (command-attr ["share-current"]) ">⤴ share</button>"
+                  "<button id=\"edit-btn\" class=\"doc-btn\" hidden" (command-attr ["edit-current"]) ">✎ edit</button>"))})
+
+(def ^:private chips-shown "How many of a relation's entities show before the rest fold away." 10)
+
+(register! :graph-panel
+  {:kind :control
+   :doc "a page's place in the graph, as the viewer shows it under the page: what kind of thing it is, its typed relations by label (a long group folds its rest away), its statistics, its last log entries, and its neighbourhood as a graph with a link to explore it (nothing where the graph has no such node)"
+   :props {:object {:type :object :required true :doc "the page: a ref, or [:state slot] for the one a slot holds"}}
+   :needs #{:describe}
+   :render (fn [{:keys [describe]} {:keys [object]} _]
+             (if-let [{:keys [facts groups stats history ego]} (when object (describe object))]
+               (str "<div class=\"bl-label\">in the graph</div>"
+                    (when (seq facts) (str "<div class=\"gp-facts\">" (str/join " · " facts) "</div>"))
+                    (if (seq groups)
+                      (str "<dl class=\"gp-rels\">"
+                           (apply str
+                                  (for [[label links] groups]
+                                    (str "<dt>" (esc label) "</dt><dd>"
+                                         (if (<= (count links) (+ chips-shown 2))
+                                           (apply str links)
+                                           (str (apply str (take chips-shown links))
+                                                "<details class=\"gp-more\"><summary class=\"mono\">+" (- (count links) chips-shown)
+                                                " more</summary>" (apply str (drop chips-shown links)) "</details>"))
+                                         "</dd>")))
+                           "</dl>")
+                      "<p class=\"gp-none\">No typed relations yet — the LLM layer hasn't described this page (<code>graph/llm/</code>).</p>")
+                    "<div class=\"gp-stats mono\">" (str/join " · " (map esc stats)) "</div>"
+                    (when (seq history)
+                      (str "<div class=\"gp-history mono\">"
+                           (apply str (for [[date op title] history]
+                                        (str "<div><span class=\"gp-date\">" (esc date) "</span> " (esc op) " · " (esc title) "</div>")))
+                           "</div>"))
+                    ;; the graph comes drawn; the script makes it one that can be dragged
+                    "<div class=\"gp-ego\"" (when (:html ego) " data-hydrate=\"graph\"") ">" (:html ego) "</div>"
+                    "<a class=\"dl-open mono\" href=\"" (esc (:href ego)) "\">explore neighbourhood →</a>")
+               ""))})
+
+(defn- anchored
+  "A :standoff's children drawn and its anchors marked in them, once per drawing
+  -> wiki.standoff/anchor's answer, with :kinds {id kind}."
+  [{:keys [draw once]} {:keys [source]} children]
+  (once [:standoff (:name source)]
+        (fn []
+          (let [rows (for [[ann quote occurrence kind] (rows-of source) :when (map? ann)]
+                       {:id (str/replace (str (:ref ann)) #"^ann:" "") :quote (str quote)
+                        :occurrence occurrence :kind (str kind)})]
+            (assoc (standoff/anchor (apply str (map draw children)) rows)
+                   :kinds (into {} (map (juxt :id :kind) rows)))))))
+
+(register! :standoff
+  {:kind :container
+   :doc "its children, with the notes that are anchored to the page by quotation marked in what they drew: each anchor's quote, found in the text as it reads, wrapped in marks (the page's file is never touched). It provides the notes it marked, and those whose quote is no longer there"
+   :props {:source {:type :source :required true
+                    :doc "the anchors, one per row: the annotation, the quote, which occurrence of it, the annotation's kind"}}
+   :provides
+   {:notes {:doc "the notes anchored here: first those whose quote was not found, then the rest in the order of their marks — id, kind, the text marked, and whether it was not found"
+            :columns ["id" "kind" "text" "orphan"]
+            :rows (fn [ctx props children]
+                    (let [{:keys [marks orphans kinds]} (anchored ctx props children)
+                          kind (fn [id] (if (= "highlight" (kinds id)) "highlight" "annotation"))]
+                      (concat (for [id orphans] [id (kind id) "" true])
+                              (for [{:keys [id text]} marks] [id (kind id) text false]))))}}
+   :render (fn [ctx props children] (:html (anchored ctx props children)))})
+
+(defn- crumbs
+  "The path back through a file's or a folder's folders, as the viewer draws it:
+  the namespace's root, then each part — the last as text."
+  [prefix root segs]
+  (str "<nav class=\"raw-crumbs mono\">"
+       (str/join "<span class=\"sep\">/</span>"
+                 (cons (str "<a class=\"wl\" href=\"/" prefix "\">" root "</a>")
+                       (map-indexed
+                        (fn [i seg]
+                          (if (= i (dec (count segs)))
+                            (str "<span>" (esc seg) "</span>")
+                            (str "<a class=\"wl\" href=\""
+                                 (esc (views/href (str prefix (str/join "/" (take (inc i) segs)))))
+                                 "\">" (esc seg) "</a>")))
+                        segs)))
+       "</nav>"))
+
+(register! :folder
+  {:kind :control
+   :doc "a folder of sources or of raw files, as the viewer lists it: the path back, its name as the title, and a link to each thing in it, folders first"
+   :props {:object {:type :object :required true :doc "the folder: a source: or raw: ref, or [:state slot] for the one a slot holds"}}
+   :needs #{:listing}
+   :render (fn [{:keys [listing]} {:keys [object]} _]
+             (let [raw?   (str/starts-with? (str object) "raw:")
+                   prefix (if raw? "raw:" "source:")
+                   root   (if raw? "raw" "sources")
+                   path   (subs (str object) (count prefix))
+                   segs   (vec (remove str/blank? (str/split path #"/")))
+                   held   (when object (listing object))]
+               (if (nil? held)
+                 "<div class=\"ui-markdown ui-waiting\"></div>"
+                 (str (crumbs prefix root segs)
+                      "<h1>" (esc (or (last segs) root)) "/</h1>\n    <div class=\"raw-listing\">"
+                      (if (empty? held)
+                        "<p class=\"no-results\">empty directory</p>"
+                        (apply str
+                               (for [{:keys [name dir]} held]
+                                 (str "<a class=\"raw-entry" (when dir " dir") "\" href=\""
+                                      (esc (views/href (str prefix (str/join "/" (conj segs name)))))
+                                      "\">\n              " (esc name) (when dir "/") "</a>"))))
+                      "</div>"))))})
+
+(register! :wikitext
+  {:kind :control
+   :doc "a federated wiki's page, as the viewer shows it: its title, where it came from and when, and its wikitext — which the viewer's script draws in the browser (the page says it is being consulted until then), marking the notes anchored to it. It provides those notes for the rail and the margin"
+   :props {:object  {:type :object :required true :doc "the page: a wp: (or other federated) ref, or [:state slot] for the one a slot holds"}
+           :anchors {:type :source :doc "the anchors on the page, one per row: the annotation, the quote, which occurrence, the annotation's kind"}}
+   :needs #{:page}
+   :provides
+   {:notes    {:doc "the notes anchored to the page, as the graph lists them (the script puts them in the order of their marks once the text is drawn)"
+               :columns ["id" "kind" "text" "orphan"]
+               :rows (fn [_ {:keys [anchors]} _]
+                       (distinct (for [[ann _ _ kind] (when anchors (rows-of anchors)) :when (map? ann)]
+                                   [(str/replace (str (:ref ann)) #"^ann:" "")
+                                    (if (= "highlight" (str kind)) "highlight" "annotation") "" false])))}
+    :sections {:doc "its headings: none where it is drawn — they are known once the script has drawn the text"
+               :columns ["level" "id" "text"]
+               :rows (fn [_ _ _] [])}}
+   :render (fn [{:keys [page]} {:keys [object anchors]} _]
+             (if-let [{:keys [federated source]} (when object (page object))]
+               (let [{:keys [ns slug title url revision fetched]} federated
+                     shown (fn [x] (if (or (nil? x) (= "" x) (false? x)) "?" (str x)))]
+                 (str "<h1>" (esc (if (seq title) title slug)) "</h1>\n     <div class=\"meta-card\">\n"
+                      "       <div><span class=\"k\">source</span><a class=\"ext\" href=\"" (esc (if (seq url) url "#"))
+                      "\" target=\"_blank\" rel=\"noopener\">" (esc (str url)) "</a></div>\n"
+                      "       <div><span class=\"k\">revision</span>" (esc (shown revision)) "\n"
+                      "            <span class=\"k\" style=\"margin-left:1.2rem\">fetched</span>" (esc (shown fetched)) "</div>\n"
+                      "     </div>"
+                      ;; what the script draws from: the wikitext, and each anchor to mark in it
+                      "<div class=\"wikitext\" data-hydrate=\"wikitext\" data-ns=\"" (esc ns) "\" data-slug=\"" (esc slug) "\">"
+                      "<p class=\"no-results\">consulting " (esc ns) "…</p>"
+                      "<pre class=\"wikitext-source\" hidden>" (esc (str source)) "</pre>"
+                      (apply str (for [[ann quote occurrence] (when anchors (rows-of anchors)) :when (map? ann)]
+                                   (str "<span class=\"standoff-anchor\" hidden data-ann=\""
+                                        (esc (str/replace (str (:ref ann)) #"^ann:" ""))
+                                        "\" data-occurrence=\"" (esc (str occurrence)) "\">" (esc (str quote)) "</span>")))
+                      "</div>"))
+               "<div class=\"ui-markdown ui-waiting\"></div>"))})
+
+(def ^:private search-heads
+  "A search's words, by mode: what leads the results, and what is said of none."
+  {"hybrid"   ["fused findings for" "Nothing surfaced, lexical or semantic."]
+   "semantic" ["resonances for" "No semantic echoes found."]
+   "lexical"  ["findings for" "The catalog holds no card for that. Try other terms."]})
+
+(defn- fixed
+  "A number with `n` decimals, as JavaScript's toFixed writes it."
+  [x n]
+  #?(:clj (String/format java.util.Locale/ROOT (str "%." n "f") (into-array Object [(double x)]))
+     :cljs (.toFixed x n)))
+
+(defn- esc4
+  "The viewer's own escapeHtml: & < > \" (an apostrophe is left)."
+  [s]
+  (-> (str s) (str/replace "&" "&amp;") (str/replace "<" "&lt;") (str/replace ">" "&gt;")
+      (str/replace "\"" "&quot;")))
+
+(defn- snippet
+  "A stretch of a document around the first of the terms found in it, the terms
+  marked: 90 characters before, 170 from it."
+  [text terms]
+  (let [raw   (str/replace (str text) (re-pattern edge-space) " ")
+        lower (str/lower-case raw)
+        found (keep #(str/index-of lower %) terms)
+        pos   (if (seq found) (apply min found) 0)
+        start (max 0 (- pos 90))
+        snip  (esc4 (str (when (pos? start) "…") (subs raw start (min (count raw) (+ pos 170))) "…"))]
+    (reduce (fn [snip t]
+              (str/replace snip (re-pattern (str "(?i)([a-z0-9]*" t "[a-z0-9]*)")) "<mark>$1</mark>"))
+            snip terms)))
+
+(register! :search-results
+  {:kind :control
+   :doc "what a search of the knowledge base finds, as the viewer shows it: a line saying what was looked for, a card for each hit — score, title, where it is, how it ranked, a passage or a snippet with the terms marked — and, where the hits are of several kinds, buttons to show one kind (nothing while there is nothing to look for)"
+   :props {:query {:type :slot :required true :doc "the slot holding what to look for"}
+           :mode  {:type :slot :doc "the slot holding how: \"hybrid\" (the default), \"semantic\" or \"lexical\""}}
+   :needs #{:search}
+   :render (fn [{:keys [search]} {:keys [query mode]} _]
+             (let [strip (fn [v] (let [v (str v)] (if (value? v) (subs v (count value-mark)) v)))
+                   q     (strip (:value query))
+                   mode  (let [m (strip (:value mode))] (if (search-heads m) m "hybrid"))
+                   [head none] (search-heads mode)]
+               (if-not (re-find #"[^ \t\n\r]" q)
+                 ""
+                 (let [{:keys [hits error lexical-only] :as found} (search q mode)
+                       terms (re-seq #"[a-z0-9]+" (str/lower-case q))]
+                   (cond
+                     (nil? found) "<p class=\"no-results\">search unavailable: there is no search to ask here</p>"
+                     error (str "<p class=\"no-results\">semantic search unavailable: " (esc4 error) ".</p>")
+                     :else
+                     (let [kinds   (when (>= (count hits) 3) (map :facet hits))
+                           ;; the kinds, the most frequent first (as they first appear, among equals)
+                           groups  (sort-by (comp - second)
+                                            (reduce (fn [acc k]
+                                                      (if (some #(= k (first %)) acc)
+                                                        (mapv (fn [[g n]] (if (= g k) [g (inc n)] [g n])) acc)
+                                                        (conj acc [k 1])))
+                                                    [] kinds))]
+                       (str "<div class=\"results-head\">" head " <em>" (esc4 q) "</em></div>"
+                            (when (>= (count groups) 2)
+                              (str "<div class=\"g-facets mono\"><button class=\"active\" data-facet=\"\"" (command-attr ["facet" ""]) ">all "
+                                   (count hits) "</button>"
+                                   (apply str (for [[k n] groups]
+                                                (str "<button data-facet=\"" (esc4 k) "\"" (command-attr ["facet" k]) ">" (esc4 k) " " n "</button>")))
+                                   "</div>"))
+                            (when lexical-only (str "<p class=\"g-more mono\">lexical only — " (esc4 lexical-only) "</p>"))
+                            (if (empty? hits)
+                              (str "<p class=\"no-results\">" none "</p>")
+                              (apply str
+                                     (for [{:keys [ref ann on title heading preview text score ranks facet]} hits
+                                           :let [prov (str/join " · " (remove nil? [(when-let [r (get ranks "bm25")] (str "bm25 #" (inc r)))
+                                                                                    (when-let [r (get ranks "vec")] (str "vec #" (inc r)))]))]]
+                                       (str "<div class=\"result-card" (when ann " ann-result") "\""
+                                            (when kinds (str " data-facet=\"" (esc4 facet) "\"")) ">\n"
+                                            "      <span class=\"score\">" (fixed score (if (= "hybrid" mode) 4 3)) "</span>\n"
+                                            "      <div class=\"r-title\"><a href=\""
+                                            ;; a note is seen where it is: on its page
+                                            (cond (and ann ref) (str (views/href ref) "#ann:" (views/url-encode ann))
+                                                  ann "/"
+                                                  :else (views/href ref))
+                                            "\">" (esc4 title) "</a>" (when heading (str " › " (esc4 heading))) "</div>\n"
+                                            "      <div class=\"r-path\">"
+                                            (esc4 (if ann (str "annotation · on " (or on "unanchored")) ref))
+                                            (when (and (= "hybrid" mode) (seq prov)) (str " <span class=\"prov\">" prov "</span>"))
+                                            "</div>\n"
+                                            "      <p class=\"r-snippet\">" (if (some? preview) (esc4 preview) (snippet text terms)) "</p>\n"
+                                            "    </div>")))))))))))})
+
+(register! :ask
+  {:kind :control
+   :doc "the frame of an answer to a question put to the wiki, as the viewer shows it: the question, and the places the script fills as the answer streams — the pages it was seeded from, the model's thinking, the pages it read, a reviewer's notes, the answer, its cost, and what can be done with it"
+   :props {:query {:type :slot :required true :doc "the slot holding the question"}}
+   :render (fn [_ {:keys [query]} _]
+             (let [q (let [v (str (:value query))] (if (value? v) (subs v (count value-mark)) v))]
+               (str "<div class=\"ask\">\n"
+                    "    <div class=\"results-head\">query · <em>" (esc4 q) "</em></div>\n"
+                    "    <div id=\"ask-chain\" class=\"ask-chain mono\" hidden></div>\n"
+                    "    <div id=\"ask-cands\" class=\"ask-cands\"></div>\n"
+                    "    <details id=\"ask-reasoning\" class=\"ask-reasoning\" hidden>\n"
+                    "      <summary>thinking…</summary>\n"
+                    "      <pre id=\"ask-reasoning-body\" class=\"ask-reasoning-body\"></pre>\n"
+                    "    </details>\n"
+                    "    <ul id=\"ask-tools\" class=\"ask-tools\" hidden></ul>\n"
+                    "    <details id=\"ask-commentary\" class=\"ask-reasoning ask-commentary\" hidden>\n"
+                    "      <summary>reviewer notes</summary>\n"
+                    "      <div id=\"ask-commentary-body\" class=\"ask-commentary-body\"></div>\n"
+                    "    </details>\n"
+                    "    <div id=\"ask-answer\" class=\"ask-answer\"></div>\n"
+                    "    <div id=\"ask-status\" class=\"ask-status mono\"></div>\n"
+                    "    <div id=\"ask-metrics\" class=\"ask-metrics mono\" hidden></div>\n"
+                    "    <div id=\"ask-actions\" class=\"ask-actions\" hidden></div>\n"
+                    "  </div>")))})
+
+(register! :ask-stream
+  {:kind :behaviour
+   :doc "invisible: the question in its slot is put to the wiki and the answer streamed into the :ask frame of this UI (the viewer's script, with the model chosen in the viewer)"
+   :props {:query {:type :slot :required true :doc "the slot holding the question"}}
+   :render (fn [_ {:keys [query]} _]
+             (let [q (let [v (str (:value query))] (if (value? v) (subs v (count value-mark)) v))]
+               (behaviour-mark "ask" {:q q})))})
+
+(defn- model-options
+  "The <option>s of a menu of models (rows: id, label, role), one preselected: a
+  deeper \"review\" model other than `current`, else any other, else the first."
+  [models current]
+  (let [pick (or (some (fn [[id _ role]] (when (and (= "review" role) (not= id current)) id)) models)
+                 (some (fn [[id]] (when (not= id current) id)) models)
+                 (ffirst models)
+                 "")]
+    (apply str (for [[id label] models]
+                 (str "<option value=\"" (esc4 id) "\"" (when (= id pick) " selected") ">" (esc4 label) "</option>")))))
+
+(register! :ask-actions
+  {:kind :view
+   :doc "what can be done with a streamed answer, as the viewer offers it: hand it to another model — a menu of those available, a note of what the pass should attend to — or file it as a page. One model per row of the source: its id, its label, its role"
+   :props {:source  {:type :source :required true :doc "the models that can take the answer: id, label, role"}
+           :current {:type :value :doc "the id of the model that wrote the answer: another is offered first"}
+           :suggest {:type :value :doc "the page name to propose when the answer is filed"}}
+   :render (fn [_ {:keys [source current suggest]} _]
+             (let [models (rows-of source)]
+               (str "\n    <div class=\"ask-refine\">\n      <span class=\"ask-label\">refine with</span>\n"
+                    "      <select id=\"ask-refine-model\" class=\"ask-model\">"
+                    ;; a model that did not write it is offered first
+                    (model-options models current)
+                    "</select>\n"
+                    "      <input id=\"ask-refine-note\" class=\"ask-refine-note\" type=\"text\"\n"
+                    "             placeholder=\"optional: what should this pass focus on?\">\n"
+                    "      <button id=\"ask-refine-go\" class=\"ask-btn\"" (command-attr ["ask-refine"]) ">refine →</button>\n"
+                    "    </div>\n    <div class=\"ask-file\">\n"
+                    "      <button id=\"ask-file-go\" class=\"ask-btn ask-btn-file\"" (command-attr ["ask-file" (str value-mark suggest)]) ">save to wiki ↓</button>\n"
+                    "    </div>")))})
+
+(register! :catalog-drawers
+  {:kind :view
+   :doc "the viewer's sidebar catalog: a drawer for each category, in the order given, and in it a link to each page of that category by its title, in the order of their refs. One page per row of the source: its category, the page"
+   :props {:source {:type :source :required true :doc "the catalogued pages: category, page"}
+           :order  {:type :value :doc "the categories, in the order of their drawers (any other follows, by name)"}
+           :follows {:type :source :doc "a live source of what is being shown, keyed by a page's ref: the :router's :current — the page's link is then marked"}}
+   :render (fn [_ {:keys [source order follows]} _]
+             (let [rows   (for [[category page] (rows-of source) :when (map? page)] [(str category) page])
+                   known  (vec order)
+                   groups (group-by first rows)
+                   labels (concat (filter groups known) (sort (remove (set known) (keys groups))))]
+               (apply str
+                      (for [label labels]
+                        (str "\n      <div class=\"drawer\""
+                             (when-let [live (:live follows)] (str " data-follows=\"" (esc4 live) "\"")) ">\n        <div class=\"drawer-label\">" (esc4 label) "</div>\n        "
+                             (apply str (for [{:keys [ref title]} (sort-by (comp str :ref) (distinct (map second (groups label))))]
+                                          (str "<a href=\"" (esc4 (views/href ref)) "\" data-ref=\"" (esc4 ref) "\" data-key=\"" (esc4 ref) "\">"
+                                               (esc4 (if (seq title) title ref)) "</a>")))
+                             "\n      </div>")))))})
+
+(register! :model-registry
+  {:kind :behaviour
+   :doc "invisible: it provides the models that can be asked — id, label, role, those that review first — for a menu to choose among"
+   :props {}
+   :needs #{:models}
+   :provides {:models {:doc "the models available: id, label, role" :columns ["id" "label" "role"]
+                       :rows (fn [{:keys [models]} _ _]
+                               (sort-by (fn [[_ _ role]] (if (= "review" role) 0 1)) (or (models) [])))}}
+   :render (fn [_ _ _] "")})
+
+(register! :raw-frame
+  {:kind :control
+   :doc "a raw file that is not text, as the viewer shows it: the path back, and the file itself in a frame — a PDF in the browser's own viewer, a web page sandboxed"
+   :props {:object {:type :object :required true :doc "the raw file: a raw: ref, or [:state slot] for the one a slot holds"}}
+   :render (fn [_ {:keys [object]} _]
+             (let [path (str/replace (str object) #"^raw:" "")
+                   segs (vec (remove str/blank? (str/split path #"/")))
+                   page? (re-find #"(?i)\.html?$" path)]
+               ;; a PDF's frame has no sandbox: sandboxing disables the browser's PDF viewer
+               (str (crumbs "raw:" "raw" segs)
+                    "\n        <iframe class=\"raw-frame\" src=\"/raw/"
+                    (esc (str/join "/" (map views/url-encode segs)))
+                    "\" title=\"" (esc (str (last segs))) "\"" (when page? " sandbox") "></iframe>")))})
+
+(register! :source-title
+  {:kind :control
+   :doc "the head of a source's or a raw file's page, as the viewer shows it: the path back through its folders, and its name as the title (a source: its whole name, and the path only for one in a folder; a raw file: its last part)"
+   :props {:object {:type :object :required true :doc "the source or raw file: a ref, or [:state slot] for the one a slot holds"}}
+   :render (fn [_ {:keys [object]} _]
+             (let [raw?   (str/starts-with? (str object) "raw:")
+                   prefix (if raw? "raw:" "source:")
+                   name   (subs (str object) (count prefix))
+                   segs   (vec (remove str/blank? (str/split name #"/")))]
+               (str (when (or raw? (str/includes? name "/"))
+                      (crumbs prefix (if raw? "raw" "sources") segs))
+                    "<h1>" (esc (if raw? (last segs) name)) "</h1>")))})
+
+(register! :facts
+  {:kind :control
+   :doc "the facts file as the viewer shows it: a row for each line — its id and timestamp, and the prompt drawn as Markdown — under the title and a note of what the file is"
+   :props {:object {:type :object :required true :doc "the facts file: the ref facts"}}
+   :needs #{:page :markdown}
+   :render (fn [{:keys [page markdown]} {:keys [object]} _]
+             (if-let [{:keys [source]} (when object (page object))]
+               (str "<h1>Facts</h1>\n    <p class=\"facts-note\">Append-only ground truth: operator prompts incorporated into the wiki,\n"
+                    "    cited from pages as <code>[[facts#&lt;id&gt;]]</code>.</p>"
+                    (apply str
+                           (for [line (str/split (str source) #"\n")
+                                 :when (re-find #"[^ \t\n\r]" line)
+                                 ;; <id> <timestamp>: <the prompt>
+                                 :let [[_ id stamp body] (re-matches #"([^ \t\r\f]+)[ \t]+([0-9T:.+-]+):[ \t]+([\s\S]*)" line)]]
+                             (str "<div class=\"fact-row\" id=\"fact-" (esc (str id)) "\">\n"
+                                  "      <div class=\"fact-meta mono\"><span class=\"fact-line\">facts#" (esc (str id)) "</span>" (esc (str stamp)) "</div>\n"
+                                  "      <div class=\"fact-body\">" (markdown (if id body line)) "</div>\n"
+                                  "    </div>"))))
+               "<div class=\"ui-markdown ui-waiting\"></div>"))})
+
+(register! :note-placement
+  {:kind :behaviour
+   :doc "invisible: the margin's cards are set level with their marks (and again when the window or the article changes), a click on a mark brings its card to attention, and a note named in the address (#ann:<id>) is brought to attention when the page opens"
+   :props {}
+   :render (fn [_ _ _] (behaviour-mark "note-placement"))})
+
+(register! :annotate-selection
+  {:kind :behaviour
+   :doc "invisible: text selected in the page raises the viewer's toolbar — annotate, highlight — and what is filed from it appears in place: its mark, its card, its row"
+   :props {:object {:type :object :required true :doc "the page annotated: a ref, or [:state slot] for the one a slot holds"}}
+   :render (fn [_ {:keys [object]} _] (behaviour-mark "annotate-selection" {:page object}))})
+
+(def ^:private note-props
+  {:source {:type :source :required true
+            :doc "the notes: id, kind, the text marked, and whether its quote was not found — a Markdown block's :notes, or a :standoff's"}})
+
+(defn- blank? [s] (not (re-find #"[^ \t\n\r]" (str s))))
+
+(register! :note-index
+  {:kind :view
+   :doc "the index of a page's notes and highlights, as the viewer's rail shows it: how many, and a row for each — a glyph by kind, the text it marks, a link that brings the note to attention (nothing where there are none)"
+   :props note-props
+   :needs #{:page}
+   :render (fn [{:keys [page]} {:keys [source]} _]
+             (let [notes (rows-of source)]
+               (if (empty? notes)
+                 ""
+                 (str "<div class=\"rail-label\"><span>Notes<span class=\"rail-count\">" (count notes) "</span></span>"
+                      "<button class=\"rail-collapse\" type=\"button\"" (command-attr ["fold" "notes"]) ">▾</button></div>"
+                      "<div class=\"rail-scroll\"><ul>"
+                      (apply str
+                             (for [[id kind text orphan?] notes
+                                   :let [highlight? (= "highlight" kind)
+                                         text (edge-trim text)
+                                         ;; a highlight's note is usually blank: the marked text, then the note, then the id
+                                         text (cond (not (blank? text)) text
+                                                    :else (let [note (:text (page (str "ann:" id)))] (if (blank? note) id note)))]]
+                               (str "<li class=\"" (if highlight? "highlight" "annotation") (when orphan? " orphan") "\">"
+                                    "<a href=\"#ann:" (esc (views/url-encode id)) "\" data-ann=\"" (esc id) "\""
+                                    (command-attr ["focus-note" id]) ">"
+                                    "<span class=\"ann-index-glyph\" aria-hidden=\"true\">" (cond orphan? "⚠" highlight? "🖌" :else "✎") "</span>"
+                                    "<span class=\"ann-index-text\">" (esc text) "</span></a></li>")))
+                      "</ul></div>"))))})
+
+(register! :margin-notes
+  {:kind :view
+   :doc "a page's notes and highlights as the cards of the viewer's margin, one for each row of the source: its kind, the two tools (edit, trash), and the note drawn from its Markdown. The script the :note-placement component asks for sets each level with its mark"
+   :props note-props
+   :needs #{:page}
+   :render (fn [{:keys [page]} {:keys [source]} _]
+             (apply str
+                    (for [[id kind _ orphan?] (rows-of source)
+                          :let [{:keys [html source]} (page (str "ann:" id))]]
+                      ;; the note as written travels with its card, for the tool that edits it
+                      ;; gadgets: a click on the card shows its mark, a double click or ✎
+                      ;; edits it where it is, ✕ trashes it
+                      (str "<aside class=\"ann-card" (when (= "highlight" kind) " highlight") "\" data-ann=\"" (esc id) "\""
+                           " data-source=\"" (esc (str/replace (str source) #"\n$" "")) "\""
+                           (command-attr ["note-mark" id])
+                           " data-double-command=\"" (attr-json ["note-edit" id]) "\">"
+                           "<div class=\"ann-label\"><span>" (if orphan? "⚠ quote not found on this page" (esc kind))
+                           "</span><span class=\"ann-tools\">"
+                           "<button class=\"ann-edit\" title=\"edit this note\" aria-label=\"edit this note\""
+                           (command-attr ["note-edit" id]) ">✎</button>"
+                           "<button class=\"ann-trash\" title=\"move to trash/\" aria-label=\"move to trash\""
+                           (command-attr ["note-trash" id]) ">✕</button></span></div>"
+                           "<div class=\"ann-note\">"
+                           (cond (nil? source) "<p><em>annotation file missing</em></p>"
+                                 (blank? source) ""
+                                 :else html)
+                           "</div></aside>"))))})
+
+(register! :backlinks
+  {:kind :view
+   :doc "the pages that cite a page, as the viewer shows them under it: a label and a link to each by its title, in the order of their refs (nothing where there are none). One page per row of the source"
+   :props view-props
+   :render (fn [_ {:keys [source]} _]
+             (let [pages (->> (rows-of source)
+                              (keep (fn [[p]] (when (map? p) p)))
+                              (sort-by (comp str :ref))
+                              dedupe)]
+               (if (empty? pages)
+                 ""
+                 (str "<div class=\"bl-label\">cited by</div>"
+                      (apply str (for [{:keys [ref title]} pages]
+                                   (str "<a href=\"" (esc (views/href ref)) "\">" (esc (if (seq title) title ref)) "</a>")))))))})
+
+(register! :reply
+  {:kind :control
+   :doc "a box to answer in: what is typed is recorded as a fact about an object (of a review item, its answer) when the button is pressed"
+   :props {:object      {:type :object :required true :doc "what the reply is about"}
+           :label       {:type :string :doc "a label above the box"}
+           :placeholder {:type :string :doc "what to show while it is empty"}
+           :button      {:type :string :doc "the button's text (default: Reply)"}}
+   :render (fn [_ {:keys [object label placeholder button]} _]
+             ;; a gadget: the button names the command; the command loop adds the
+             ;; box's text as its last argument (a plain value)
+             (str "<div class=\"ui-reply\"" (when-not object " hidden") ">"
+                  (when label (str "<span class=\"ui-label\">" (esc label) "</span>"))
+                  "<textarea rows=\"3\""
+                  (when placeholder (str " placeholder=\"" (esc placeholder) "\""))
+                  "></textarea>"
+                  "<button class=\"ui-button\" data-submit-command=\""
+                  (attr-json ["reply" (str object)]) "\">"
+                  (esc (or button "Reply")) "</button>"
+                  "<span class=\"ui-reply-note mono\"></span>"
+                  "</div>"))})
+
+(register! :upload
+  {:kind :control
+   :doc "a drop target for source files: what is dropped (or chosen) is uploaded under a name, filed in raw/ and queued for the LLM to ingest when the button is pressed"
+   :props {:label  {:type :string :doc "what the drop target says (default: Drop files here, or click to choose)"}
+           :button {:type :string :doc "the button's text (default: Upload and ingest)"}}
+   :render (fn [_ {:keys [label button]} _]
+             ;; a gadget: the button names the upload command; the command loop
+             ;; holds the dropped files and reads the name and note beside it
+             (str "<div class=\"ui-upload\">"
+                  "<label class=\"ui-drop\"><input type=\"file\" multiple hidden />"
+                  "<span class=\"ui-drop-hint\">" (esc (or label "Drop files here, or click to choose")) "</span></label>"
+                  "<ul class=\"ui-drop-files mono\"></ul>"
+                  "<label class=\"ui-input\"><span class=\"ui-label\">Name</span>"
+                  "<input type=\"text\" class=\"ui-upload-name\" spellcheck=\"false\" autocomplete=\"off\""
+                  " placeholder=\"one file: its name in raw/ (default: the file's own); several: their folder\" /></label>"
+                  "<label class=\"ui-input\"><span class=\"ui-label\">Note</span>"
+                  "<textarea class=\"ui-upload-note\" rows=\"2\""
+                  " placeholder=\"optional: what it is, or how to ingest it\"></textarea></label>"
+                  "<button class=\"ui-button\" data-command=\"" (attr-json ["upload"]) "\">"
+                  (esc (or button "Upload and ingest")) "</button>"
+                  "<span class=\"ui-upload-status mono\"></span>"
+                  "</div>"))})
