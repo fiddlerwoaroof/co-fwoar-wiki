@@ -5,7 +5,8 @@ Iroh documentation. Phase 1 begun the same day (the author's instruction): the p
 and served (see [[moldable-ui]]). Then (the author's instruction) `libs/moldable-native` was made, with
 the core compiled for a JavaScript engine and the conformance tests: the core's pane trees
 equal the server's for the framework's documents, and the browser's equal the server's for
-all of this knowledge base's. Panes for the remaining components are next.** The plan covers a native iOS app for the wiki, and a
+all of this knowledge base's. Then (the author's instruction) the framework's region, input, menu,
+inspector and columns were given native panes; phase 2, the SwiftUI port, is next.** The plan covers a native iOS app for the wiki, and a
 native macOS renderer, that draw [[moldable-ui]] documents with the platform's own controls
 instead of a web view. The app reaches the wiki's server over iroh, a peer-to-peer QUIC
 transport that dials a machine by its key. The renderers become a fifth library under `libs/`,
@@ -342,4 +343,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#21753005]] (this documentation came with the tool)
+- [[facts#ae3728fa]] (this documentation came with the tool)

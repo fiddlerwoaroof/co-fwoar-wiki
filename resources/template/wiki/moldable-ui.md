@@ -324,14 +324,27 @@ sources and state as `render`; only the last step differs.
 - **A component with no `:pane` is an HTML island.** Its pane carries `html`, exactly what
   `draw` draws for that node, so every document has a pane tree from the start and a port
   draws natively only what it knows. The panes so far: `:stack`, `:row`, `:section`,
-  `:heading`, `:text`, `:table`, `:list`, `:stat`, `:value`, `:button`. Over this
-  knowledge base's 29 documents (2026-12-02), two thirds of the panes (186 of 278) were
-  native; the islands were mostly `:region`, then `:choose`, `:graph`, `:inspector`,
-  `:input` and `:timeline`.
+  `:heading`, `:text`, `:table`, `:list`, `:stat`, `:value`, `:button`, and then
+  (the author's instruction) `:region` (its children; the frame lists the regions' names), `:input`
+  (`slot`, `text`, `lines`, the `command` what is typed is given to), `:choose` (its
+  `options` as `{"value" "text"}`, as the HTML menu offers them, and the one `selected`),
+  `:inspector` and `:columns`. An inspector's pane carries the object it inspects as data
+  (`{"ref" "type" "object" "views"}`), and each view that presents its type as a pane of
+  its own: the `:inspect` capability gives each view a `:pane` beside its `:draw`, and the
+  object's `:presentation` beside `:present`. A column carries the command that closes it.
+  The designer's links stay in the HTML: they lead to the web's designer. When the first
+  ten were done, two thirds of the panes over this knowledge base's 29 documents (186 of
+  278) were native, and the islands were mostly `:region`, then `:choose`, `:graph`,
+  `:inspector`, `:input` and `:timeline`. With the rest, over the 25 documents in `ui/`
+  (each inspector view's pane counted), 218 of 277 are native. The islands left are the
+  wiki's own components (backlinks, contents, notes, the graph and timeline, Markdown)
+  and the invisible behaviours, whose island is a mark no reader sees.
 - **Handles carry it too.** A source handle has `:data` (read with `ui/data-cells`) and a
   slot handle `:presentation`, beside `:cells` and `:present`. So a `:pane` function is
   built on capabilities exactly as `:render` is, and reaches no other source or slot.
-- **The frame:** `panes` returns `{"title" "root" "state" "table" "problems" "regions"}`.
+- **The frame:** `panes` returns `{"title" "root" "state" "table" "problems" "regions"}`,
+  `regions` being the names of its `:region` panes in order (a port puts each subtree in
+  its place; `render`'s regions are their HTML).
   The `table` is the command table `render`'s callers already get, so a port runs the same
   translators. A document with problems, or no graph, has no `root`.
 - **Served** at `GET /api/ui/<name>?format=panes`, by this server and by the framework's
@@ -1841,4 +1854,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#21753005]] (this documentation came with the tool)
+- [[facts#ae3728fa]] (this documentation came with the tool)
