@@ -18,7 +18,7 @@
         co.fwoar/markdown {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-markdown"
                            :git/sha "b9a7c08bbc008f39eb836b5aea2cc35f5a6bd4a4"}
         co.fwoar/moldable {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-moldable"
-                           :git/sha "bd1881b74aab6c6f131a2aeb0df3eb55dfbcecb8"}
+                           :git/sha "08940beccd08f48a43415433678c68d37ba283be"}
         datascript/datascript {:mvn/version "1.8.1"}
         org.clojure/data.json {:mvn/version "2.5.1"}
         clj-commons/clj-yaml {:mvn/version "1.0.29"}
