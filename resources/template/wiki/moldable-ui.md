@@ -331,7 +331,10 @@ sources and state as `render`; only the last step differs.
   (the author's instruction) `:region` (its children; the frame lists the regions' names), `:input`
   (`slot`, `text`, `lines`, the `command` what is typed is given to), `:choose` (its
   `options` as `{"value" "text"}`, as the HTML menu offers them, and the one `selected`),
-  `:inspector` and `:columns`. An inspector's pane carries the object it inspects as data
+  `:inspector` and `:columns`; then (the author's instruction) `:el` and `:links` (their props say
+  everything: a port lays out a frame by its elements' tags and fills its empty elements by
+  id), so a frame such as the wiki's shell is native ([[moldable-native]]). A behaviour keeps
+  its island, and a port draws nothing for it. An inspector's pane carries the object it inspects as data
   (`{"ref" "type" "object" "views"}`), and each view that presents its type as a pane of
   its own: the `:inspect` capability gives each view a `:pane` beside its `:draw`, and the
   object's `:presentation` beside `:present`. A column carries the command that closes it.
@@ -1867,4 +1870,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#331adc80]] (this documentation came with the tool)
+- [[facts#167faad4]] (this documentation came with the tool)

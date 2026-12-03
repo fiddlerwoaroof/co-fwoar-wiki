@@ -258,7 +258,8 @@
    :render (fn [_ {:keys [sub]} _]
              (str "<a href=\"/\"><span class=\"wm-llm\">llm</span><span class=\"wm-dot\">·</span>"
                   "<span class=\"wm-wiki\">wiki</span></a>"
-                  "<div class=\"wm-sub\">" (esc (or sub "a personal memex")) "</div>"))})
+                  "<div class=\"wm-sub\">" (esc (or sub "a personal memex")) "</div>"))
+   :pane (fn [_ {:keys [sub]} _] {"title" "llm·wiki" "href" "/" "sub" (or sub "a personal memex")})})
 
 (register! :search-box
   {:kind :control
@@ -282,7 +283,9 @@
                     "</div>"
                     "<div class=\"search-hint mono\">type to search<span class=\"ask-only\" hidden> · <kbd>↵</kbd> to ask</span></div>"
                     "<div class=\"ask-model-row ask-only mono\" hidden><label for=\"ask-model\">ask with</label>"
-                    "<select id=\"ask-model\" class=\"ask-model\" aria-label=\"Ask model\"></select></div>")))})
+                    "<select id=\"ask-model\" class=\"ask-model\" aria-label=\"Ask model\"></select></div>")))
+   ;; a port asks the server's search (GET /api/search) itself
+   :pane (fn [_ _ _] {"placeholder" "consult the catalog…"})})
 
 (register! :catalog-toggle
   {:kind :control
@@ -290,7 +293,9 @@
    :props {}
    :render (fn [_ _ _]
              (str "<button id=\"catalog-toggle\" class=\"catalog-toggle\" aria-expanded=\"false\" aria-controls=\"catalog\""
-                  (command-attr ["toggle-catalog"]) ">▸ browse catalog</button>"))})
+                  (command-attr ["toggle-catalog"]) ">▸ browse catalog</button>"))
+   ;; what a narrow window needs in the browser: a port has its own sidebar's toggle
+   :pane (fn [_ _ _] {})})
 
 (register! :doc-actions
   {:kind :control
@@ -303,7 +308,9 @@
                   "<button id=\"share-btn\" class=\"doc-btn\" hidden"
                   " title=\"Make a link to this page, or to it and the pages it links to, that needs no sign-in\""
                   (command-attr ["share-current"]) ">⤴ share</button>"
-                  "<button id=\"edit-btn\" class=\"doc-btn\" hidden" (command-attr ["edit-current"]) ">✎ edit</button>"))})
+                  "<button id=\"edit-btn\" class=\"doc-btn\" hidden" (command-attr ["edit-current"]) ">✎ edit</button>"))
+   ;; the browser's script says which apply; a port has none of them yet
+   :pane (fn [_ _ _] {})})
 
 (def ^:private chips-shown "How many of a relation's entities show before the rest fold away." 10)
 
@@ -599,22 +606,35 @@
                     "      <button id=\"ask-file-go\" class=\"ask-btn ask-btn-file\"" (command-attr ["ask-file" (str value-mark suggest)]) ">save to wiki ↓</button>\n"
                     "    </div>")))})
 
+(defn- catalog-groups
+  "The catalog's drawers: [[category pages] ...], the categories in the order given
+  (any other following, by name), each one's pages in the order of their refs."
+  [source order]
+  (let [rows   (for [[category page] (rows-of source) :when (map? page)] [(str category) page])
+        known  (vec order)
+        groups (group-by first rows)
+        labels (concat (filter groups known) (sort (remove (set known) (keys groups))))]
+    (for [label labels]
+      [label (sort-by (comp str :ref) (distinct (map second (groups label))))])))
+
 (register! :catalog-drawers
   {:kind :view
    :doc "the viewer's sidebar catalog: a drawer for each category, in the order given, and in it a link to each page of that category by its title, in the order of their refs. One page per row of the source: its category, the page"
    :props {:source {:type :source :required true :doc "the catalogued pages: category, page"}
            :order  {:type :value :doc "the categories, in the order of their drawers (any other follows, by name)"}
            :follows {:type :source :doc "a live source of what is being shown, keyed by a page's ref: the :router's :current — the page's link is then marked"}}
+   :pane (fn [_ {:keys [source order]} _]
+           {"drawers" (vec (for [[label pages] (catalog-groups source order)]
+                             {"label" label
+                              "pages" (vec (for [{:keys [ref title]} pages]
+                                             {"ref" ref "href" (views/href ref) "title" (if (seq title) title ref)}))}))})
    :render (fn [_ {:keys [source order follows]} _]
-             (let [rows   (for [[category page] (rows-of source) :when (map? page)] [(str category) page])
-                   known  (vec order)
-                   groups (group-by first rows)
-                   labels (concat (filter groups known) (sort (remove (set known) (keys groups))))]
+             (let [catalog (catalog-groups source order)]
                (apply str
-                      (for [label labels]
+                      (for [[label pages] catalog]
                         (str "\n      <div class=\"drawer\""
                              (when-let [live (:live follows)] (str " data-follows=\"" (esc4 live) "\"")) ">\n        <div class=\"drawer-label\">" (esc4 label) "</div>\n        "
-                             (apply str (for [{:keys [ref title]} (sort-by (comp str :ref) (distinct (map second (groups label))))]
+                             (apply str (for [{:keys [ref title]} pages]
                                           (str "<a href=\"" (esc4 (views/href ref)) "\" data-ref=\"" (esc4 ref) "\" data-key=\"" (esc4 ref) "\">"
                                                (esc4 (if (seq title) title ref)) "</a>")))
                              "\n      </div>")))))})

@@ -64,13 +64,17 @@ public final class WikiReader {
             return s
         }
         m.markdown.inline("ann-close") { _, _ in AttributedString() }
+        registerShell(m)
         return m
     }
 
     /// Ready the reader: the shell's route table, then the first page.
     public func start(at ref: String = "index") async {
         if session.frame == nil {
-            session.frame = try? await session.transport.panes(name: "shell", state: [:]).source
+            // the shell: its route table, and the frame a page is drawn in
+            let shell = try? await session.transport.panes(name: "shell", state: [:])
+            session.frame = shell?.source
+            session.frameTree = shell
         }
         await session.refreshListing()
         await open(ref, from: session)
@@ -99,8 +103,14 @@ public struct WikiBrowser: View {
     public init(reader: WikiReader) { self.reader = reader }
 
     public var body: some View {
-        NavigationStack {
-            MoldableView(session: reader.session, manager: reader.manager)
+        Group {
+            if reader.session.frameTree?.root != nil {
+                // the page in the shell, as the browser shows it: the sidebar beside it
+                FramedView(session: reader.session, manager: reader.manager, otherwise: "article")
+            } else {
+                NavigationStack { MoldableView(session: reader.session, manager: reader.manager) }
+            }
+        }
                 .navigationTitle(reader.page ?? reader.session.tree?.title ?? "Wiki")
                 .toolbar {
                     ToolbarItem(placement: .navigation) {
@@ -116,7 +126,6 @@ public struct WikiBrowser: View {
                         } label: { Label("Go to", systemImage: "list.bullet") }
                     }
                 }
-        }
         .task {
             guard !started else { return }
             started = true

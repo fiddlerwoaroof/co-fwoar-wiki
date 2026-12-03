@@ -1,0 +1,128 @@
+import SwiftUI
+import MoldableCore
+import MoldableSwiftUI
+
+// The wiki's shell drawn natively (ui/shell.edn): the wordmark, the search, the
+// catalog's drawers. Its other parts are the browser's — the catalog's toggle (the
+// sidebar has its own) and the page's buttons (refine, share, edit: not here yet).
+
+@MainActor
+func registerShell(_ m: FrameManager) {
+    m.register("wordmark") { p, c in AnyView(Wordmark(pane: p, ctx: c)) }
+    m.register("search-box") { p, c in AnyView(SearchBox(pane: p, ctx: c)) }
+    m.register("catalog-drawers") { p, c in AnyView(CatalogDrawers(pane: p, ctx: c)) }
+    m.register("catalog-toggle") { _, _ in AnyView(EmptyView()) }
+    m.register("doc-actions") { _, _ in AnyView(EmptyView()) }
+}
+
+/// The wordmark: a link home, over the line saying what this is.
+struct Wordmark: View {
+    let pane: JSON
+    let ctx: PaneContext
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button { Task { _ = await ctx.session.follow(pane["href"]?.string ?? "/") } } label: {
+                Text(pane["title"]?.string ?? "wiki").font(.title2.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+            if let sub = pane["sub"]?.string {
+                Text(sub).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// The search: what is typed is looked for on Enter (the server's GET /api/search,
+/// within what this reader may read); a hit opens its page.
+struct SearchBox: View {
+    let pane: JSON
+    let ctx: PaneContext
+    @State private var query = ""
+    @State private var hits: [JSON] = []
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField(pane["placeholder"]?.string ?? "search", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .onSubmit { Task { await search() } }
+                .onChange(of: query) { _, q in if q.isEmpty { hits = []; problem = nil } }
+            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+            ForEach(Array(hits.enumerated()), id: \.offset) { _, hit in
+                Button {
+                    if let ref = hit["ref"]?.string { Task { _ = await ctx.session.follow("/" + ref) } }
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(hit["title"]?.string ?? hit["ref"]?.string ?? "")
+                        if let heading = hit["chunk"]?["heading"]?.string, !heading.isEmpty {
+                            Text(heading).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .fingerSized()
+            }
+        }
+    }
+
+    func search() async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty, let http = ctx.session.transport as? HTTPTransport else { return }
+        do {
+            let found = try await http.get("/api/search", [URLQueryItem(name: "q", value: q), URLQueryItem(name: "n", value: "12")])
+            hits = found["hits"]?.array ?? []
+            problem = hits.isEmpty ? "nothing found" : nil
+        } catch {
+            hits = []
+            problem = "\(error)"
+        }
+    }
+}
+
+/// The catalog: a drawer for each category, its pages by title; the page shown marked.
+struct CatalogDrawers: View {
+    let pane: JSON
+    let ctx: PaneContext
+    @State private var closed: Set<String> = []
+
+    var body: some View {
+        let shown = ctx.session.tree?.state["page"]?.string
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array((pane["drawers"]?.array ?? []).enumerated()), id: \.offset) { _, drawer in
+                let label = drawer["label"]?.string ?? ""
+                DisclosureGroup(isExpanded: Binding(get: { !closed.contains(label) },
+                                                    set: { open in if open { closed.remove(label) } else { closed.insert(label) } })) {
+                    LazyVStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array((drawer["pages"]?.array ?? []).enumerated()), id: \.offset) { _, page in
+                            CatalogLink(page: page, shown: shown, ctx: ctx)
+                        }
+                    }
+                    .padding(.leading, 4)
+                } label: {
+                    Text(label.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// One page in the catalog: its title, followed to its address; marked if it is shown.
+struct CatalogLink: View {
+    let page: JSON
+    let shown: String?
+    let ctx: PaneContext
+    var body: some View {
+        let ref = page["ref"]?.string
+        let current = ref != nil && ref == shown
+        Button(page["title"]?.string ?? ref ?? "") {
+            if let href = page["href"]?.string { Task { _ = await ctx.session.follow(href) } }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(current ? Color.accentColor : Color.primary)
+        .fontWeight(current ? .semibold : .regular)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fingerSized()
+    }
+}
