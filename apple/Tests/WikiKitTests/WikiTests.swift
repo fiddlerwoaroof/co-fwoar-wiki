@@ -331,14 +331,15 @@ final class WikiTests: XCTestCase {
     }
 
     /// The gallery of UIs is a tree the app makes: from it, and from a UI chosen in it,
-    /// every address can still be followed (it keeps the router's commands).
+    /// every address can still be followed (its table inherits the frame's).
     func testTheGalleryKeepsTheWayOut() async throws {
         let (reader, wiki) = try reader()
         await reader.start(at: "example-concept")
         let s = reader.session
         await s.follow("/ui")
         XCTAssertEqual(s.tree?.root?.tag, "ui-gallery")
-        XCTAssertNotNil(s.tree?.table["commands"]?["show-page"], "the router's commands, kept")
+        XCTAssertEqual(s.tree?.table, [:], "a tree the app makes has no table of its own")
+        XCTAssertNotNil(s.commandTable?["commands"]?["show-page"], "the router's commands, inherited from the frame")
         await s.follow("/ui/browse")
         XCTAssertTrue(wiki.asked.contains("browse"), "the UI chosen is asked for")
         XCTAssertFalse(s.notice?.hasPrefix("no command") == true, s.notice ?? "")

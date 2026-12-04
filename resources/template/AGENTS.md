@@ -467,7 +467,9 @@ under `ui/` or a graph attribute they query.
   Swift, `scripts/swift-lint.sh` at no findings (`--fix` formats first; each library's
   `.swift-format` and `.swiftlint.yml` configure it). A port draws
   and asks; **what a gesture runs, what a command does and what an address shows are the
-  core's (`co.fwoar.moldable-native.loop`), never logic written again in Swift.** A node of
+  core's (`co.fwoar.moldable-native.loop`), never logic written again in Swift.** **A view's
+  command table inherits its frame's** (`loop/inherit`: the view's over the frame's); a
+  port looks a command up in the inherited table and never copies one table into another. A node of
   the wiki's Markdown is drawn natively by what `WikiKit` registers, never by the library. After changing the Worker or what
   it shares with the server: `scripts/build-edge.sh --test`.
 

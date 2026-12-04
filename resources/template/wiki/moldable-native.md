@@ -473,10 +473,17 @@ order:
     can hit apart from where they are drawn), and `fingerSized` gives a whole box to a
     pointer too. `/ui` shows the gallery of the wiki's UIs natively (`Session.present`, a
     tree the application makes); `/graph` was opened in the browser at first, and is
-    now the app's own explorer (step 5, below). A tree the application makes has no commands of its own, so
-    `present` gives it those of what it replaces (else the frame's): without the router's
-    commands nothing could be followed from it — the gallery, once shown, left every
-    address unfollowable ("no command show-ui"; the author's instruction).
+    now the app's own explorer (step 5, below). A tree the application makes has no commands of its own; once
+    shown, it left every address unfollowable ("no command show-ui"; the author's instruction),
+    because the shown tree's table was the only one looked in. **Command tables
+    inherit** (the author's instruction), as CLIM's `:inherit-from`: what can be done where the
+    session is (`Session.commandTable`) is the shown view's table over its frame's,
+    made by the core (`co.fwoar.moldable-native.loop/inherit`: the view's commands, types
+    and roots where it has them, else the frame's; its translators, then the frame's it
+    lacks, renumbered after its own) and made again when either changes. Every lookup —
+    running a command, following an address, a gesture, the menu, a sheet — goes through
+    it. There is one router, the frame's; a view needs one of its own only if it would
+    keep its own state in the address.
   - Then (the author's instruction: a click on one row of the catalog opened the row two below it):
     the sidebar is the platform's own (a `List` in the sidebar style, a row for each part of
     the aside). The scroll view of our own drew its rows lower than it hit them — by about
@@ -785,4 +792,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#f3227d9d]] (this documentation came with the tool)
+- [[facts#701fb83b]] (this documentation came with the tool)
