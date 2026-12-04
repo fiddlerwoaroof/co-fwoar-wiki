@@ -330,6 +330,24 @@ final class WikiTests: XCTestCase {
         }
     }
 
+    /// The gallery of UIs is a tree the app makes: from it, and from a UI chosen in it,
+    /// every address can still be followed (it keeps the router's commands).
+    func testTheGalleryKeepsTheWayOut() async throws {
+        let (reader, wiki) = try reader()
+        await reader.start(at: "example-concept")
+        let s = reader.session
+        await s.follow("/ui")
+        XCTAssertEqual(s.tree?.root?.tag, "ui-gallery")
+        XCTAssertNotNil(s.tree?.table["commands"]?["show-page"], "the router's commands, kept")
+        await s.follow("/ui/browse")
+        XCTAssertTrue(wiki.asked.contains("browse"), "the UI chosen is asked for")
+        XCTAssertFalse(s.notice?.hasPrefix("no command") == true, s.notice ?? "")
+        await s.follow("/ui")
+        await s.follow("/example-author")
+        XCTAssertFalse(s.notice?.hasPrefix("no command") == true, s.notice ?? "")
+        XCTAssertEqual(s.tree?.state["page"]?.string, "example-author", "a page gone to from the gallery")
+    }
+
     func testTheTokenIsKeptInTheKeychain() {
         let server = URL(string: "http://wiki-tests.invalid:1/\(UUID().uuidString)")!
         XCTAssertNil(TokenStore.token(for: server))

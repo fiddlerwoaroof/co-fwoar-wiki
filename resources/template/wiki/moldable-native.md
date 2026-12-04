@@ -473,7 +473,10 @@ order:
     can hit apart from where they are drawn), and `fingerSized` gives a whole box to a
     pointer too. `/ui` shows the gallery of the wiki's UIs natively (`Session.present`, a
     tree the application makes); `/graph` was opened in the browser at first, and is
-    now the app's own explorer (step 5, below).
+    now the app's own explorer (step 5, below). A tree the application makes has no commands of its own, so
+    `present` gives it those of what it replaces (else the frame's): without the router's
+    commands nothing could be followed from it — the gallery, once shown, left every
+    address unfollowable ("no command show-ui"; the author's instruction).
   - Then (the author's instruction: a click on one row of the catalog opened the row two below it):
     the sidebar is the platform's own (a `List` in the sidebar style, a row for each part of
     the aside). The scroll view of our own drew its rows lower than it hit them — by about
@@ -782,4 +785,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#00c5450f]] (this documentation came with the tool)
+- [[facts#f3227d9d]] (this documentation came with the tool)

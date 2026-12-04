@@ -110,7 +110,6 @@ extension WikiReader {
         s.present(
             PaneTree([
                 "title": "Graph", "root": ["tag": "graph-explorer", "kind": "control"],
-                "table": s.tree?.table ?? s.frameTree?.table ?? [:],
             ]))
     }
 }

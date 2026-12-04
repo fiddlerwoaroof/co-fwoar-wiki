@@ -130,11 +130,10 @@ extension WikiReader {
     func ask(_ run: AskRun, _ body: JSON) {
         let s = session
         AskRun.shown[ObjectIdentifier(s)] = run
-        // with the commands of what it replaces: what is done with the answer is one of them
+        // (with the commands of what it replaces: what is done with the answer is one of them)
         s.present(
             PaneTree([
                 "title": "Ask", "root": ["tag": "ask-run", "kind": "control"],
-                "table": s.tree?.table ?? s.frameTree?.table ?? [:],
             ]))
         var body = body.object ?? [:]
         body["model"] = .string(run.model)
