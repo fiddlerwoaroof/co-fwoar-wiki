@@ -271,7 +271,17 @@
                       (apply str (for [[level id text] headings]
                                    (str "<li class=\"toc-l" level "\"><a href=\"#" (esc id) "\" data-key=\"" (esc id) "\""
                                         (command-attr ["scroll-to" id]) ">" (esc text) "</a></li>")))
-                      "</ul></div>"))))})
+                      "</ul></div>"))))
+   ;; for a port: the headings (none for fewer than two, as drawn), each with the command
+   ;; a click on it issues; and the live source naming the id being read, to mark it
+   :pane (fn [_ {:keys [source follows]} _]
+           (let [headings (rows-of source)]
+             (cond-> {"headings" (if (< (count headings) 2)
+                                   []
+                                   (vec (for [[level id text] headings]
+                                          {"level" level "id" (str id) "text" (str text)
+                                           "command" ["scroll-to" (str id)]})))}
+               (:live follows) (assoc "follows" (:live follows)))))})
 
 (register! :wordmark
   {:kind :control
@@ -736,6 +746,14 @@
 
 (defn- blank? [s] (not (re-find #"[^ \t\n\r]" (str s))))
 
+(defn- note-line
+  "What a note's row in the index says: the text it marks, else (a highlight's note
+  is usually blank) the note, else its id."
+  [page id text]
+  (let [text (edge-trim text)]
+    (cond (not (blank? text)) text
+          :else (let [note (:text (page (str "ann:" id)))] (if (blank? note) id note)))))
+
 (register! :note-index
   {:kind :view
    :doc "the index of a page's notes and highlights, as the viewer's rail shows it: how many, and a row for each — a glyph by kind, the text it marks, a link that brings the note to attention (nothing where there are none)"
@@ -751,16 +769,21 @@
                       (apply str
                              (for [[id kind text orphan?] notes
                                    :let [highlight? (= "highlight" kind)
-                                         text (edge-trim text)
-                                         ;; a highlight's note is usually blank: the marked text, then the note, then the id
-                                         text (cond (not (blank? text)) text
-                                                    :else (let [note (:text (page (str "ann:" id)))] (if (blank? note) id note)))]]
+                                         text (note-line page id text)]]
                                (str "<li class=\"" (if highlight? "highlight" "annotation") (when orphan? " orphan") "\">"
                                     "<a href=\"#ann:" (esc (views/url-encode id)) "\" data-ann=\"" (esc id) "\""
                                     (command-attr ["focus-note" id]) ">"
                                     "<span class=\"ann-index-glyph\" aria-hidden=\"true\">" (cond orphan? "⚠" highlight? "🖌" :else "✎") "</span>"
                                     "<span class=\"ann-index-text\">" (esc text) "</span></a></li>")))
-                      "</ul></div>"))))})
+                      "</ul></div>"))))
+   ;; for a port: a row per note, with the command a click on it issues
+   :pane (fn [{:keys [page]} {:keys [source]} _]
+           {"notes" (vec (for [[id kind text orphan?] (rows-of source)]
+                           {"id" (str id)
+                            "kind" (if (= "highlight" kind) "highlight" "annotation")
+                            "text" (note-line page id text)
+                            "orphan" (boolean orphan?)
+                            "command" ["focus-note" (str id)]}))})})
 
 (register! :margin-notes
   {:kind :view
@@ -788,7 +811,18 @@
                            (cond (nil? source) "<p><em>annotation file missing</em></p>"
                                  (blank? source) ""
                                  :else html)
-                           "</div></aside>"))))})
+                           "</div></aside>"))))
+   ;; for a port: each note's card as data — its kind, the note as a document (drawn as
+   ;; any Markdown is), and the command a click on the card issues
+   :pane (fn [{:keys [page]} {:keys [source]} _]
+           {"notes" (vec (for [[id kind _ orphan?] (rows-of source)
+                               :let [{:keys [doc] text :source} (page (str "ann:" id))]]
+                           (cond-> {"id" (str id)
+                                    "kind" (str kind)
+                                    "orphan" (boolean orphan?)
+                                    "command" ["note-mark" (str id)]}
+                             (nil? text)                       (assoc "missing" true)
+                             (and doc (not (blank? text)))     (assoc "doc" doc))))})})
 
 (register! :backlinks
   {:kind :view
@@ -803,7 +837,15 @@
                  ""
                  (str "<div class=\"bl-label\">cited by</div>"
                       (apply str (for [{:keys [ref title]} pages]
-                                   (str "<a href=\"" (esc (views/href ref)) "\">" (esc (if (seq title) title ref)) "</a>")))))))})
+                                   (str "<a href=\"" (esc (views/href ref)) "\">" (esc (if (seq title) title ref)) "</a>")))))))
+   ;; for a port: each citing page as a presentation of it (its own translators: open,
+   ;; describe, the menu), in the order of their refs, once each
+   :pane (fn [_ {:keys [source]} _]
+           {"pages" (->> (:rows (m/data-cells source))
+                         (keep (fn [[p]] (when (and (map? p) (get p "object")) p)))
+                         (sort-by #(str (get % "object")))
+                         (partition-by #(get % "object"))
+                         (mapv first))})})
 
 (register! :reply
   {:kind :control

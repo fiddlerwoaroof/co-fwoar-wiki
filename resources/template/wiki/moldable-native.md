@@ -398,8 +398,9 @@ order:
    the copy when the server is down, tried again on the next link); the sidebar's chosen row
    is the one whose address is shown. Settings' token reconnects the window, and
    \`WIKI_TOKEN\` is only for the wiki the app was started with.
-2. **The page's rail and panels natively**: contents (following the reading), backlinks,
-   margin notes and the note index, the kicker, the page's actions.
+2. **The page's rail and panels natively** — *done* for contents (following the reading),
+   backlinks, margin notes and the note index, and the kicker; the page's actions (refine,
+   share, edit) are writing back, step 4.
 3. **Asking for what a command lacks** — *begun:* gadgets as data, the events-to-gestures
    table, pointing for an object, a sheet for a value, and the menu reachable without a right
    click (see [Gadgets and gestures](#gadgets-and-gestures)), and — *done* — the sheet of all a
@@ -507,8 +508,21 @@ order:
     \`sourcekit-lsp\` through wrappers that clear the shell's SDK variables — under them
     Xcode's tools are not found, which is why Claude Code's swift-lsp plugin had no server.
     The language server answers from the repository's root, across the packages.
-  - Not yet: the rail beside the article (the heading index follows the article, below
-    it), and the page's buttons (refine, share, edit).
+  - **The rail** is what the shell marks complementary (`role="complementary"` on the
+    `#rail` element of `ui/shell.edn`, which the browser reads as a landmark too).
+    `FramedView` draws it as the window's inspector, beside the page, once something is
+    placed in it (`FramedView.complementary`), and the toolbar's *On this page* button shows
+    and hides it. The wiki's rail components carry their rows as data (`:pane` in
+    `wiki.ui`): `contents` its headings, each with `["scroll-to" id]`, and whether it
+    follows the reading; `note-index` and `margin-notes` the notes, each with its command
+    (`focus-note`, `note-mark`) and a note's text as a Markdown document; `backlinks` the
+    citing pages as presentations. `WikiKit`'s `Rail.swift` draws them. A heading drawn
+    reports where it is in the scroll, and `Session.reading` is the last one scrolled up to
+    the top (the first, above them all), kept through a redraw and forgotten when something
+    else is shown. `focus-note` points at `ann:<id>`, the note's card. The kicker (where the
+    page lives: `wiki/<ref>.md`, `sources/…`, `raw/…`) is the window's subtitle on the Mac.
+  - Not yet: `note-mark` (scrolling the article to the passage a note marks) natively, and
+    the page's buttons (refine, share, edit: step 4).
 - **Iroh, the apps' side** (phase 5):
   - MoldableKit's `HTTPTransport` sends through an `HTTPExchange`: `URLSessionExchange` by
     default, or any carrier with a stream, using `HTTP1` (a request written as HTTP/1.1, its
@@ -702,4 +716,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#9e14c87a]] (this documentation came with the tool)
+- [[facts#08d2283e]] (this documentation came with the tool)

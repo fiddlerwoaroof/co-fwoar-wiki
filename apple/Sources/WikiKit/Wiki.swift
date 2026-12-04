@@ -20,6 +20,18 @@ public final class WikiReader {
     public let session: Session
     public let manager: FrameManager
 
+    /// Where a page lives, as the browser's kicker says it over the page: a wiki page's
+    /// file, a source's or a raw file's path, a federated page's ref.
+    public nonisolated static func kicker(_ ref: String) -> String {
+        guard let colon = ref.firstIndex(of: ":") else { return "wiki/\(ref).md" }
+        let rest = String(ref[ref.index(after: colon)...])
+        switch ref[..<colon] {
+        case "source": return "sources/" + rest
+        case "raw": return "raw/" + rest
+        default: return ref
+        }
+    }
+
     /// The page shown, when a page is.
     public var page: String? { session.name == "page" ? session.state["page"]?.string : nil }
 
@@ -45,6 +57,11 @@ public final class WikiReader {
                 await s.show(name.hasPrefix("=") ? String(name.dropFirst()) : name)
             }
             return true
+        }
+        // a note brought to attention: its card, scrolled to
+        session.handle("focus-note") { s, arg in
+            if let id = arg?.text, !id.isEmpty { s.point(at: "ann:" + (id.hasPrefix("=") ? String(id.dropFirst()) : id)) }
+            return false
         }
         // /graph: the browser's explorer (a script draws it), opened there
         session.handle("show-graph") { s, _ in
@@ -143,6 +160,10 @@ public struct WikiBrowser: View {
             }
         }
         .navigationTitle(reader.page ?? reader.session.tree?.title ?? "Wiki")
+        #if os(macOS)
+        // the browser's kicker: where the page shown lives
+        .navigationSubtitle(reader.page.map(WikiReader.kicker) ?? "")
+        #endif
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Button {

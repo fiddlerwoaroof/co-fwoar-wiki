@@ -189,6 +189,77 @@ final class WikiTests: XCTestCase {
         }
     }
 
+    /// The page's rail and panels are drawn natively: the citing pages as presentations,
+    /// a note brought to attention scrolled to, where the page lives said.
+    func testThePagesRailIsDrawnNatively() async throws {
+        let (reader, _) = try reader()
+        await reader.start(at: "example-concept")
+        for tag in ["contents", "note-index", "margin-notes", "backlinks"] {
+            XCTAssertTrue(reader.manager.draws(tag), "no native pane for \(tag)")
+        }
+        func find(_ tag: String, in pane: JSON?) -> JSON? {
+            guard let pane else { return nil }
+            if pane.tag == tag { return pane }
+            return pane.children.lazy.compactMap { find(tag, in: $0) }.first
+        }
+        let backlinks = try XCTUnwrap(find("backlinks", in: reader.session.tree?.root))
+        XCTAssertTrue((backlinks["pages"]?.array ?? []).allSatisfy(\.isPresentation))
+        XCTAssertFalse((backlinks["pages"]?.array ?? []).isEmpty)
+
+        await reader.session.run(["focus-note", "=example-concept--a-note"])
+        XCTAssertEqual(reader.session.fragment, "ann:example-concept--a-note")
+
+        XCTAssertEqual(WikiReader.kicker("example-concept"), "wiki/example-concept.md")
+        XCTAssertEqual(WikiReader.kicker("source:a/b.txt"), "sources/a/b.txt")
+        XCTAssertEqual(WikiReader.kicker("raw:x.pdf"), "raw/x.pdf")
+        XCTAssertEqual(WikiReader.kicker("wp:Alan_Turing"), "wp:Alan_Turing")
+
+        // drawn: a rail as a page with headings and a note has it
+        let ctx = PaneContext(session: reader.session, manager: reader.manager)
+        let rail: JSON = [
+            "tag": "stack", "kind": "container",
+            "children": [
+                [
+                    "tag": "contents", "kind": "view", "follows": "scroll/reading",
+                    "headings": [
+                        ["level": 2, "id": "one", "text": "The first part", "command": ["scroll-to", "one"]],
+                        ["level": 3, "id": "two", "text": "A part of it", "command": ["scroll-to", "two"]],
+                    ],
+                ],
+                [
+                    "tag": "note-index", "kind": "view",
+                    "notes": [
+                        [
+                            "id": "a", "kind": "highlight", "text": "a passage marked", "orphan": false,
+                            "command": ["focus-note", "a"],
+                        ]
+                    ],
+                ],
+                [
+                    "tag": "margin-notes", "kind": "view",
+                    "notes": [
+                        [
+                            "id": "a", "kind": "annotation", "orphan": false, "command": ["note-mark", "a"],
+                            "doc": ["doc", [:], ["p", [:], "a ", ["em", [:], "note"]]],
+                        ]
+                    ],
+                ],
+                backlinks,
+            ],
+        ]
+        let view = reader.manager.view(for: rail, in: ctx).padding().frame(width: 300)
+            .background(.white).environment(\.colorScheme, .light)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.nsImage)
+        XCTAssertGreaterThan(image.size.height, 150)
+        if let dir = ProcessInfo.processInfo.environment["MOLDABLE_SNAPSHOTS"],
+            let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
+        {
+            try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("wiki-rail.png"))
+        }
+    }
+
     func testTheTokenIsKeptInTheKeychain() {
         let server = URL(string: "http://wiki-tests.invalid:1/\(UUID().uuidString)")!
         XCTAssertNil(TokenStore.token(for: server))

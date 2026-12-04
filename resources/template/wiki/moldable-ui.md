@@ -550,8 +550,11 @@ translators: the browser from the HTML, a native port from the tree as data
     check in the command loop). Its default is prevented, and the router
     (`co.fwoar.moldable.route`) does not follow a link from a click already handled or
     that is selecting.
-  - With text selected inside a presentation, a right click gets the browser's own menu
-    (to copy the selection).
+  - With text the reader selected inside a presentation, a right click gets the browser's
+    own menu (to copy the selection). What counts is the selection as it stood at the press:
+    macOS selects the word under a right click before the menu is asked for (Safari showed
+    its link menu on a wiki link), and that word is not the reader's — the page's menu comes
+    up, and the word is let go (the author's instruction).
   - On a touch screen a finger held on prose selects text, as everywhere else. A tap on
     prose raises its menu instead.
   - Natively, prose keeps the system's text selection and long press. Its menu is a small
@@ -1316,7 +1319,10 @@ The client and the designer were first written as plain JavaScript and then port
   - *the menu* (right click, or a finger held down) is made inside the sheet and shown as a
     popover: over the sheet, not cut off by its box, at the point touched in the window. Made
     in the page it would be behind the sheet and could not be clicked;
-  - *a description* (alt-click) is drawn in the sheet, above what it shows;
+  - *a description* (alt-click) is drawn in the sheet, above what it shows. Anywhere else it
+    is a modal sheet of its own (`dialog.ui-describing`, titled with the object, closed by ✕,
+    Escape or *close*, with nothing to accept) — never a box put into what is being read,
+    which pushed the article down (the author's instruction);
   - *Escape undoes one thing, the innermost*: an open menu; else a pending choice (a command
     waiting to be pointed at something); else the sheet, by its ✕, which empties its slot.
     Before this one Escape closed the menu, abandoned the choice and closed the sheet at once.
@@ -1947,4 +1953,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#9e14c87a]] (this documentation came with the tool)
+- [[facts#08d2283e]] (this documentation came with the tool)

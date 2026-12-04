@@ -25,6 +25,7 @@ func registerShell(_ m: FrameManager) {
     m.register("catalog-toggle") { _, _ in AnyView(EmptyView()) }
     m.register("doc-actions") { _, _ in AnyView(EmptyView()) }
     m.register("ui-gallery") { p, c in AnyView(UIGallery(pane: p, ctx: c)) }
+    registerRail(m)
 }
 
 /// The wiki's UIs, each opened by its address (what /ui shows in the browser).

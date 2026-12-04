@@ -38,7 +38,7 @@
    [:el {:class "doc-actions", :id "doc-actions"} [:doc-actions]]
    [:el {:tag "article", :id "article", :class "reveal"}]
    [:el
-    {:id "rail", :class "rail"}
+    {:id "rail", :class "rail", :attrs {"role" "complementary", "aria-label" "About this page"}}
     [:el {:tag "nav", :id "toc", :class "toc", :hidden true, :attrs {"aria-label" "On this page"}}]
     [:el
      {:tag "nav"
