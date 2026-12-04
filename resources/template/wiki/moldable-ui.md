@@ -1765,6 +1765,13 @@ The client and the designer were first written as plain JavaScript and then port
     sheet is accepted each argument is read from the element that carries its live source
     (`wiki.ui.sheet/live-value`). So a view gathers arguments with the same protocol by
     which a heading index reads a Markdown block.
+  - **Natively, the same sheet is a pane tree** (the author's instruction; [[moldable-native]]). `GET
+    /api/ui-accept?format=panes` (`co.fwoar.moldable.ui/accept-panes`,
+    `co.fwoar.moldable.store/accept-panes`) draws the accepting view as `panes` draws a
+    document, with `"title"` and `"args"`. Its `:field` and `:menu` are gadgets with no
+    callback: each says `"live"`, the name it provides what it holds under. A port keeps
+    what such a gadget holds and reads it when the sheet is accepted, as the browser reads
+    `data-live`.
   - **`:model-registry`** is invisible and provides the models that can be asked (a new
     capability, `:models`), for a menu to choose among.
   - **A command that destroys asks first**: a command's `:confirm` is put to the reader in
@@ -1940,4 +1947,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#16d40800]] (this documentation came with the tool)
+- [[facts#9e14c87a]] (this documentation came with the tool)

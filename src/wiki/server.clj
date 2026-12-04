@@ -907,7 +907,8 @@
       {:status 200 :headers {"Content-Type" "text/javascript; charset=utf-8" "Cache-Control" "no-cache"} :body f}
       (respond-json 404 {"error" "no such plugin"}))
     ;; the view that gathers a command's arguments, drawn for a sheet (wiki.ui: a
-    ;; composite that :accepts the command): a read of the graph, like any UI
+    ;; composite that :accepts the command), or as a pane tree (format=panes) for a
+    ;; native port's sheet: a read of the graph, like any UI
     (= path "/api/ui-accept")
     (let [{:keys [may-graph? may-read?]} (read-authority request)
           supplied (let [v (some-> (not-empty (query-param request "args")) json/read-str)] (if (map? v) v {}))]
@@ -915,7 +916,8 @@
         (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
         (if-let [out (binding [ui-store/*text* (page-text may-read?)
                                ui-store/*models* available-models]
-                       (ui-store/accept (web/load-snapshot) (query-param request "command") supplied))]
+                       ((if (= "panes" (query-param request "format")) ui-store/accept-panes ui-store/accept)
+                        (web/load-snapshot) (query-param request "command") supplied))]
           (respond-json 200 out)
           (respond-json 404 {"error" "no view accepts that command"}))))
     ;; the view that edits a kind of value (wiki.ui: a composite that :edits it), drawn

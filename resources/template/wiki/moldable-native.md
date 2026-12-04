@@ -105,12 +105,26 @@ How native controls become CLIM gadgets and how a platform's events reach the tr
     `menu` are asked in that context, so only what answers the argument is sensitive. A
     gesture answers with the translator's result and runs no command of its own. A banner
     says the core's `acceptPrompt`, with Cancel (Escape).
-  - **A value is asked for in a sheet**, one field, accepted with Return.
+  - **A value is asked for in a sheet of all the command's arguments**, as the browser asks
+    (the author's instruction). The core's `run` answers `"asking"` when a value (type `any`) is lacking, or
+    the command always asks (`:sheet`), and it has not been asked yet. The answer lists
+    every argument with what the command already has for it.
+    - The session (`Session.asking`) shows the view that `:accepts` the command. It comes
+      from the server (`/api/ui-accept?format=panes`), or is drawn by the core over the copy
+      of the graph when the server cannot be reached (`acceptPanes`). Where no view
+      accepts it, the sheet has a field for each argument.
+    - The view's `:field` and `:menu` are gadgets that hold their own value: what is typed
+      or chosen is kept in `Session.live` under the gadget's live name.
+    - Accepted (Return, or the button with the command's own words), the core's
+      `accepted` turns what the sheet holds into the command again, as the browser's loop
+      does. A value is marked as one; an object typed is a ref, and an object left empty
+      keeps what the command had, else is pointed at next. It then runs once, with
+      `moldable/accepted` in what it is given.
+  - **A command's `:confirm` is asked before it runs** (`"confirming"`; `Session.confirming`).
+    The question is a confirmation dialog listing what the command was given. Yes runs the
+    command with `moldable/confirmed`; Cancel does nothing.
 
   Either way the command runs again with the argument given.
-  - *Not yet:* the view that `:accepts` a command, which the browser draws in its sheet
-    (`/api/ui-accept`), is not drawn natively. The sheet asks one argument at a time, where
-    the browser's asks for all of them at once.
 - **What the core answers is cached** per tree, input context and words (`Session.answers`):
   drawing asks every presentation for its select, menu and pointer line on every redraw.
 
@@ -388,8 +402,8 @@ order:
    margin notes and the note index, the kicker, the page's actions.
 3. **Asking for what a command lacks** — *begun:* gadgets as data, the events-to-gestures
    table, pointing for an object, a sheet for a value, and the menu reachable without a right
-   click (see [Gadgets and gestures](#gadgets-and-gestures)). Still to do: the accepting
-   view in the sheet, and a command's `confirm`.
+   click (see [Gadgets and gestures](#gadgets-and-gestures)), and — *done* — the sheet of all a
+   command's arguments drawn from the view that accepts it, and a command's `confirm`.
 4. **Writing back**: annotate and highlight a selection, reply, refine and edit a page,
    share, upload (phase 6).
 5. **Ask** with the model picker; the graph panel and the graph explorer; link previews.
@@ -688,4 +702,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#16d40800]] (this documentation came with the tool)
+- [[facts#9e14c87a]] (this documentation came with the tool)
