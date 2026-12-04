@@ -39,8 +39,18 @@ for p in example-concept example-author; do
 done
 ```
 
-The iOS app's bundle identifier (`com.example.Wiki`) is a placeholder: set your own, and
-your team, to sign it.
+The iOS app's bundle identifier is `co.fwoar.moldable.Wiki` (`Apps/Wiki.swiftpm/Package.swift`).
+Its team is given when it is built for a device, not written in the package:
+
+```sh
+(cd Apps/Wiki.swiftpm && ../../swift.sh xcodebuild -scheme Wiki -destination 'generic/platform=iOS' \
+  -allowProvisioningUpdates DEVELOPMENT_TEAM=<team> archive -archivePath ../../.build/Wiki.xcarchive)
+```
+
+(`swift.sh` clears the environment, so the team goes on the command line.) Don't set the
+team in Xcode's Signing & Capabilities: for an app package Xcode writes `Package.swift`
+again, and drops the app target's dependency on WikiKit — every build then fails with
+"Unable to resolve module dependency: 'WikiKit'".
 
 Not yet: reading a wiki offline (a wiki document drawn on the device needs the wiki's
 components and its pages' texts in the core).

@@ -5,7 +5,10 @@
 //   ../../swift.sh xcodebuild -scheme Wiki -destination 'generic/platform=iOS Simulator' build
 // builds it (from this directory).
 //
-// The bundle identifier and team are placeholders: set your own to sign it for a device.
+// The team is given when it is built for a device, not here (Xcode, setting it in Signing
+// & Capabilities, writes this file again and drops AppModule's dependency on WikiKit):
+//   ../../swift.sh xcodebuild -scheme Wiki -destination 'generic/platform=iOS' \
+//     -allowProvisioningUpdates DEVELOPMENT_TEAM=<team> archive -archivePath ../../.build/Wiki.xcarchive
 
 import AppleProductTypes
 import PackageDescription
@@ -17,7 +20,7 @@ let package = Package(
         .iOSApplication(
             name: "Wiki",
             targets: ["AppModule"],
-            bundleIdentifier: "com.example.Wiki",
+            bundleIdentifier: "co.fwoar.moldable.Wiki",
             displayVersion: "0.1",
             bundleVersion: "1",
             accentColor: .presetColor(.teal),
