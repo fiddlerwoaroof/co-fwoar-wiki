@@ -3,6 +3,8 @@ import SwiftUI
 
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 // Writing back (parity step 4): the effects of the wiki's commands that file something
@@ -47,6 +49,115 @@ extension WikiReader {
             }
             return await WikiReader.file(s, "/api/reply", ["object": .string(WikiReader.plain(args.first)), "text": .string(text)])
         }
+        registerPageWriting()
+    }
+
+    /// The page's own writing: its source edited, a share link made, files uploaded.
+    func registerPageWriting() {
+        // the top bar's buttons, with the page shown: each issues the command that asks
+        session.handle("edit-current") { [weak self] s, _ in
+            guard let page = self?.page else { return false }
+            do {
+                let src = try await s.transport.read("/api/page-src", [URLQueryItem(name: "ref", value: page)])
+                let base: JSON = ["mtime": src["mtime"] ?? .null, "materialized": src["materialized"] ?? []]
+                await s.run(["page-save", .string(page), .string("=" + (src["text"]?.string ?? "")), .string("=" + base.serialized)])
+            } catch {
+                s.say("cannot edit this page: \(error)")
+            }
+            return false
+        }
+        session.handle("share-current") { [weak self] s, _ in
+            if let page = self?.page { await s.run(["share-page", .string(page)]) }
+            return false
+        }
+        session.handle("refine-current") { s, _ in
+            s.say("refining asks a model: it comes to the app with Ask")
+            return false
+        }
+        session.handle(arguments: "save-page") { s, args in
+            let base = (try? JSON.parse(Data(WikiReader.plain(args.dropFirst(2).first).utf8))) ?? [:]
+            return await WikiReader.file(
+                s, "/api/save-page",
+                [
+                    "ref": .string(WikiReader.plain(args.first)), "text": .string(WikiReader.plain(args.dropFirst().first)),
+                    "base_mtime": base["mtime"] ?? .null, "materialized": base["materialized"] ?? [],
+                ])
+        }
+        session.handle(arguments: "share-page") { s, args in
+            let text = args.map { WikiReader.plain($0) }
+            do {
+                let made = try await s.transport.write(
+                    "/api/share",
+                    [
+                        "ref": .string(text.first ?? ""), "depth": .number(Double(text.dropFirst().first ?? "") ?? 0),
+                        "expires": .string(text.dropFirst(2).first ?? ""), "note": .string(text.dropFirst(3).first ?? ""),
+                    ])
+                let link = (made["base"]?.string ?? "") + (made["path"]?.string ?? "")
+                WikiReader.copy(link)
+                let n = made["pages"]?.array?.count ?? 1
+                s.say("a link to \(n) page\(n == 1 ? "" : "s") is copied: whoever has it reads \(n == 1 ? "it" : "them")")
+            } catch {
+                s.say("not shared: \(error)")
+            }
+            return false
+        }
+        session.handle(arguments: "upload-files") { [weak self] s, args in
+            guard let self else { return false }
+            let names = WikiReader.plain(args.first).split(separator: "\n").map(String.init).filter { self.held[$0] != nil }
+            guard !names.isEmpty else {
+                s.say("choose a file first")
+                return false
+            }
+            let batch = (0..<16).map { _ in String(Int.random(in: 0..<16), radix: 16) }.joined()
+            do {
+                for name in names {
+                    _ = try await s.transport.upload(
+                        "/api/ingest-file", [URLQueryItem(name: "batch", value: batch), URLQueryItem(name: "file", value: name)],
+                        self.held[name] ?? Data())
+                }
+                let out = try await s.transport.write(
+                    "/api/ingest",
+                    [
+                        "batch": .string(batch), "name": .string(WikiReader.plain(args.dropFirst().first)),
+                        "note": .string(WikiReader.plain(args.dropFirst(2).first)),
+                    ])
+                self.held = [:]
+                let paths = (out["paths"]?.array ?? []).compactMap(\.string).joined(separator: ", ")
+                s.say("filed \(paths) — queued for ingest")
+            } catch {
+                s.say("not filed: \(error)")
+            }
+            return false
+        }
+    }
+
+    /// Files chosen to upload: read now (a chosen file may be readable only while it is
+    /// being chosen), held, and the command that uploads them run, asking the rest.
+    func choose(_ urls: [URL]) async {
+        var names: [String] = []
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let data = try? Data(contentsOf: url) {
+                held[url.lastPathComponent] = data
+                names.append(url.lastPathComponent)
+            }
+        }
+        guard !names.isEmpty else {
+            session.say("nothing could be read from what was chosen")
+            return
+        }
+        await session.run(["upload-files", .string("=" + names.joined(separator: "\n"))])
+    }
+
+    /// Put text on the pasteboard (a test puts it elsewhere).
+    static var copy: @MainActor (String) -> Void = { text in
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
     }
 
     /// The id a note's mark is scrolled to by (`show-mark`); its card's is `ann:<id>`.

@@ -405,9 +405,9 @@ order:
    table, pointing for an object, a sheet for a value, and the menu reachable without a right
    click (see [Gadgets and gestures](#gadgets-and-gestures)), and — *done* — the sheet of all a
    command's arguments drawn from the view that accepts it, and a command's `confirm`.
-4. **Writing back** — *begun* (the author's instruction): a passage annotated or highlighted, a
-   note rewritten or trashed, a reply; still to come, refine and edit a page, share,
-   upload (phase 6).
+4. **Writing back** — *done* (the author's instruction, the author's instruction): a passage annotated or
+   highlighted, a note rewritten or trashed, a reply, a page edited and shared, files
+   uploaded for ingest. Refining a page asks a model: it comes with Ask, step 5.
 5. **Ask** with the model picker; the graph panel and the graph explorer; link previews.
 
 ## What is built
@@ -540,7 +540,19 @@ order:
     trashed (`note-trash`, confirmed first). A reply reaches its effect with both its
     arguments: an effect of the application's may take all of them
     (`Session.handle(arguments:)`).
-  - Not yet: the page's buttons (refine, share, edit), upload.
+  - **The page's own writing.** The toolbar's *Annotate* menu also has *Edit Page…* (⌘E) and
+    *Share Page…*, which run the browser's top-bar commands (`edit-current`,
+    `share-current`); their effects issue the commands that ask. `edit-current` reads the
+    page's source (`/api/page-src`, through `Transport.read`) and runs `page-save` with it
+    proposed in a text area, and with what it was read with (its mtime and the notes
+    materialized in it) as the argument `base`, so a save over a change made meanwhile is
+    refused (the server's 409, said under the UI). `share-page` asks how far the link
+    reaches (a menu), until when and a note, posts `/api/share`, and copies the link.
+    *Upload for Ingest* chooses files (`fileImporter`), reads them at once and holds them,
+    and runs `upload-files` with their names: a sheet asks a name and a note, then each
+    file is sent as it is (`Transport.upload`, `/api/ingest-file`) and the batch filed
+    (`/api/ingest`).
+  - Not yet: refining a page (step 5, with Ask).
 - **Iroh, the apps' side** (phase 5):
   - MoldableKit's `HTTPTransport` sends through an `HTTPExchange`: `URLSessionExchange` by
     default, or any carrier with a stream, using `HTTP1` (a request written as HTTP/1.1, its
@@ -734,4 +746,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#b8751b56]] (this documentation came with the tool)
+- [[facts#64a73a42]] (this documentation came with the tool)

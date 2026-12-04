@@ -1795,6 +1795,14 @@ The client and the designer were first written as plain JavaScript and then port
     above one is a text area (a gadget `text-area`), for a note. In the browser the selection
     toolbar and the card's ✎ are still how it is done; the commands' effects there file the
     note and load the page again. A native port uses them ([[moldable-native]]).
+  - **A page's own writing from a sheet** (the author's instruction): **`page-save`** (a page, its
+    source, and `base`, what it was read with) through `page-save-values.edn`, a text area
+    of the source; **`share-page`** (a page, how many links away it reaches, until when, a
+    note) through `share-page-values.edn`, whose menu's rows are a literal Datalog relation
+    (`ground`, with an explicit `:in $`); **`upload-files`** (files a port holds, a name, a
+    note) through `upload-files-values.edn`. The browser keeps its editor and share dialog;
+    its effects for `save-page` and `share-page` post, then load the page again or copy the
+    link.
   - **In the page view** three things the hand-written viewer asks in other ways go through
     this: the page's *refine* button issues `refine-page`, so the model and the
     note are asked in a sheet over the page (the hand-written view puts a setup panel in the
@@ -1962,4 +1970,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#b8751b56]] (this documentation came with the tool)
+- [[facts#64a73a42]] (this documentation came with the tool)

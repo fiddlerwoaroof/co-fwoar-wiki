@@ -1,0 +1,11 @@
+;; What saving a page needs to be told: its source as it is to read. It :accepts the
+;; command page-save, which always asks in a sheet: the source as read is proposed. (The
+;; browser has its own editor; a native port edits here.)
+{:doc     "what saving a page needs to be told: its Markdown source as it is to read"
+ :accepts :page-save
+ :title   "Edit this page"
+ :props   {:text {:type :value :doc "the source as read"}}
+ :args    {:text :source-text}
+ :sources {:source-text {:from :source-field :relation :value}}
+ :layout  [:stack
+           [:field {:as :source-field :label "source" :lines 24 :value [:prop :text]}]]}

@@ -19,6 +19,8 @@ import UIKit
 public final class WikiReader {
     public let session: Session
     public let manager: FrameManager
+    /// Files chosen to upload, by name, until the command that uploads them runs.
+    var held: [String: Data] = [:]
 
     /// Where a page lives, as the browser's kicker says it over the page: a wiki page's
     /// file, a source's or a raw file's path, a federated page's ref.
@@ -150,6 +152,7 @@ public final class WikiReader {
 public struct WikiBrowser: View {
     let reader: WikiReader
     @State private var started = false
+    @State private var choosing = false
 
     public init(reader: WikiReader) { self.reader = reader }
 
@@ -192,9 +195,21 @@ public struct WikiBrowser: View {
                             .keyboardShortcut("m", modifiers: [.command, .shift])
                         Button("Highlight a Passage…") { Task { await reader.mark("highlight") } }
                             .keyboardShortcut("h", modifiers: [.command, .shift])
+                        Divider()
+                        // the browser's top bar: each its command, run through the table
+                        Button("Edit Page…") { Task { await reader.session.run(["edit-current"]) } }
+                            .keyboardShortcut("e", modifiers: .command)
+                        Button("Share Page…") { Task { await reader.session.run(["share-current"]) } }
                     } label: {
                         Label("Annotate", systemImage: "pencil.and.scribble")
                     }
+                }
+            }
+            ToolbarItem {
+                Button {
+                    choosing = true
+                } label: {
+                    Label("Upload for Ingest", systemImage: "square.and.arrow.up.on.square")
                 }
             }
             ToolbarItem {
@@ -208,6 +223,9 @@ public struct WikiBrowser: View {
                     Label("Go to", systemImage: "list.bullet")
                 }
             }
+        }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { Task { await reader.choose(urls) } }
         }
         .task {
             guard !started else { return }

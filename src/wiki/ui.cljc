@@ -60,6 +60,17 @@
                 :do [[:annotate :page :passage :note]]}
     :highlight {:doc "Highlight a passage" :args [[:page :entity] [:passage :any]] :sheet true
                 :do [[:highlight :page :passage]]}
+    ;; a page's source written in a sheet (where the browser's editor is not): `base` is
+    ;; what the text was read with (its mtime and the notes materialized in it, as
+    ;; /api/page-src gave them), so a save over a change made meanwhile is refused
+    :page-save  {:doc "Save this page" :args [[:page :entity] [:text :any] [:base :any]] :sheet true
+                 :do [[:save-page :page :text :base]]}
+    ;; a share link made from a sheet: how far it reaches, until when, a note
+    :share-page {:doc "Share this page" :args [[:page :entity] [:depth :any] [:expires :any] [:note :any]] :sheet true
+                 :do [[:share-page :page :depth :expires :note]]}
+    ;; files a port holds (chosen there) uploaded for ingest, under a name and a note
+    :upload-files {:doc "Upload for ingest" :args [[:files :any] [:name :any] [:note :any]] :sheet true
+                   :do [[:upload-files :files :name :note]]}
     ;; a command that destroys asks first: :confirm is put to the reader in a sheet
     :note-trash {:doc "Move a note to the trash" :args [[:note :any]] :confirm "Move this annotation to trash/?"
                  :do [[:trash-and-reload :note]]}

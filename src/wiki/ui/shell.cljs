@@ -132,6 +132,23 @@
 (client/effect! "rewrite-note" (fn [[a b] _] (filed! "/api/edit-annotation" {:id (plain a) :note (value-text b)})))
 (client/effect! "annotate"     (fn [[a b c] _] (filed! "/api/annotate" {:page (plain a) :text (value-text b) :note (value-text c)
                                                                          :occurrence 1 :kind "annotation"})))
+(client/effect! "save-page"
+                (fn [[a b c] _]
+                  (let [base (try (js->clj (js/JSON.parse (value-text c))) (catch :default _ {}))]
+                    (filed! "/api/save-page" {:ref (plain a) :text (value-text b)
+                                              :base_mtime (get base "mtime") :materialized (get base "materialized")}))))
+;; a share link made: copied, and said
+(client/effect! "share-page"
+                (fn [[a b c d] _]
+                  (-> (dom/post-json "/api/share" {:ref (plain a) :depth (js/parseInt (value-text b) 10)
+                                                   :expires (value-text c) :note (value-text d)})
+                      (.then (fn [out]
+                               (let [link (str (get out "base") (get out "path"))]
+                                 (-> (.writeText (.-clipboard js/navigator) link)
+                                     (.then (fn [_] (js/alert (str "Link copied (" (count (get out "pages")) " page(s))"))))
+                                     (.catch (fn [_] (js/prompt "The share link:" link))))
+                                 false)))
+                      (.catch (fn [e] (js/alert (str "not shared: " (.-message e))) false)))))
 (client/effect! "highlight"    (fn [[a b] _] (filed! "/api/annotate" {:page (plain a) :text (value-text b) :note ""
                                                                       :occurrence 1 :kind "highlight"})))
 (client/effect! "facet"            (fn [[a] at] (page/facet! at (str (plain a))) false))

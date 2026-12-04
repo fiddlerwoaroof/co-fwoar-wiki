@@ -1,0 +1,14 @@
+;; What uploading files for ingest needs to be told: a name for them in raw/ (or
+;; their own), and a note for the agent that ingests them. It :accepts the command
+;; upload-files; the files are those chosen, named in the sheet.
+{:doc     "what uploading files for ingest needs to be told: where in raw/ they go, and a note for the ingest"
+ :accepts :upload-files
+ :title   "Upload for ingest"
+ :props   {:files {:type :value :doc "the files chosen, one name a line"}}
+ :args    {:name :called :note :why}
+ :sources {:called {:from :name :relation :value}
+           :why    {:from :note :relation :value}}
+ :layout  [:stack
+           [:text [:prop :files]]
+           [:field {:as :name :label "name" :placeholder "optional: a name, or a folder/ in raw/"}]
+           [:field {:as :note :label "note" :lines 3 :placeholder "optional: what to make of it"}]]}
