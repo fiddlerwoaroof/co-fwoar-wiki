@@ -808,12 +808,15 @@ cloning the branches side by side and, in the clones, running each library's tes
   name. The clojure CLI nevertheless fetches a repository a library names, once, to read the
   commit (`~/.gitlibs`): a first build needs the network, and a commit a library names must
   exist on GitHub before the wiki that contains the library can be built.
-- **Publishing them** (the author's instruction): `scripts/publish-libs.sh` splits and pushes all three,
-  in the order they depend on one another — `peg`, then `markdown`, then `moldable`. Where a
+- **Publishing them** (the author's instruction): `scripts/publish-libs.sh` splits and pushes the libraries
+  in the order they depend on one another: `peg`, `markdown`, `moldable`, the program
+  (`wiki`), then `moldable-native`. Where a
   library's published commit has moved, the commit the next one names in its `deps.edn` is
   brought up to it and committed here first (for `moldable`, after `scripts/build-moldable.sh`,
   since its `deps.edn` is among what its built script is stamped with), and only then is that
-  one split: a commit is never named before it is on the remote. It refuses to run with
+  one split: a commit is never named before it is on the remote. Each such commit holds
+  only the files it names (`git commit -- PATHS`), so anything else already staged stays
+  staged and out of it (the author's instruction). It refuses to run with
   uncommitted changes under `libs/`; `--dry-run` says what would be pushed and changed
   without pushing or committing. The remotes are `$LIBS_PUSH_BASE<name>`
   (`git@github.com:fiddlerwoaroof/co-fwoar-` by default), branch `main`.
@@ -890,4 +893,4 @@ a forth library").
 ## Sources
 
 - the author's instruction (operator: shadow-cljs in the REPL's JVM; `(cljs!)` and `(cljs-stop!)` in dev/user.clj, described in [[plugins]])
-- [[facts#5853553f]] (this documentation came with the tool)
+- [[facts#16d40800]] (this documentation came with the tool)

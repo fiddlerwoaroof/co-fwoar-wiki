@@ -260,9 +260,10 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
   `openrouter`) and this knowledge base's (`plugins/*.clj`, `*.cljs`, `*.cljc`) with the commands and
   model providers each adds, then every model provider ([[plugins]]). A plugin's commands appear
   in `bin/wiki`'s list marked `[plugin: <name>]`.
-- `scripts/publish-libs.sh [--dry-run]` (host) — split `libs/peg`, `libs/markdown` and
-  `libs/moldable` and push each to its repository, bringing the commits they name one another
-  by up to date ([[clojure-backend]]).
+- `scripts/publish-libs.sh [--dry-run]` (host) — split `libs/peg`, `libs/markdown`,
+  `libs/moldable`, `libs/wiki` and `libs/moldable-native`, in that order, and push each to its
+  repository. Before each split, it brings the commits they name one another by up to date
+  and commits them; each such commit holds only the files it names ([[clojure-backend]]).
 - `scripts/build-plugins.sh [--all] [--watch]` (host) — compile the plugins that run in the
   browser, each to `plugins/<name>.js` ([[plugins]]).
 - commands a knowledge base's plugins add (`plugins/<name>.clj`): `bin/wiki plugins` lists
@@ -483,4 +484,4 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 ## Sources
 
-- [[facts#5853553f]] (this documentation came with the tool)
+- [[facts#16d40800]] (this documentation came with the tool)
