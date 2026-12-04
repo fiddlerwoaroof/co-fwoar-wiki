@@ -636,14 +636,15 @@ order:
   - **Its parts are presentations** (the author's instruction; [[moldable-ui]], "A document's parts
     are presentations"). A node that presents something carries it (`"presentation"`).
     A heading, a code block and a table are drawn `.presenting(…)`: a tap is the select
-    gesture where a translator offers one (elsewhere the text inside stays selectable),
-    and a right click or long press raises the menu, whose entries are also accessibility
-    actions. A link in a run of text (a link out, a wiki link) is an address,
+    gesture where a translator offers one (elsewhere the text inside stays selectable).
+    They are prose, so selecting text wins (the author's instruction): the system keeps the long press and
+    right click for selecting and copying, and the part's menu is a small button in its
+    corner. Its entries are also accessibility actions. A link in a run of text (a link out, a wiki link) is an address,
     `moldable-present:` and the presentation: opening it is the select gesture on what it
     presents, so a wiki link runs the page's translator (`open` → `navigate`, which
     follows its `href`) and, while a page is wanted, answers it. Inside `Text` a link
-    has no menu of its own yet. The session does `navigate`, `scroll-to`, `copy` (the
-    platform's pasteboard) and `open-url` (the system).
+    has no menu of its own yet. The session does `navigate`, `scroll-to`, `copy` and
+    `copy-link` (the platform's pasteboard) and `open-url` (the system).
 - **The wiki's app** (`libs/wiki/apple/`, as the plan placed it — still an open question,
   review:189dd8c5):
   - `WikiKit`: a `WikiReader` over a wiki's server. A page is the `page` UI in the state
@@ -687,4 +688,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#200cc3cc]] (this documentation came with the tool)
+- [[facts#5853553f]] (this documentation came with the tool)

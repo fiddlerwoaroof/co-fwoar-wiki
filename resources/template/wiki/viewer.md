@@ -204,7 +204,9 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
 - A page's parts are presentations (the author's instruction; [[moldable-ui]]): its wiki links
   are the pages they name, its headings, code blocks, tables and links out are objects of
   their own types. The command loop's listener is on `#article`, so hovering, clicking and
-  the menu act on them by their translators, as in any UI.
+  the menu act on them by their translators, as in any UI. A click that selects text
+  (a double click, a drag, a click leaving text selected) is never taken for a gesture,
+  and the link under it is not followed (the author's instruction).
 - On a direct / clean-URL hit the server renders a wiki page's markdown into `#article`
   server-side — **SSR-lite** (`bin/wiki render-page`, `wiki.render`, with wikilink
   resolution) — so crawlers, `curl`, and no-JS readers get real prose; the client then
@@ -672,4 +674,4 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
-- [[facts#200cc3cc]] (this documentation came with the tool)
+- [[facts#5853553f]] (this documentation came with the tool)

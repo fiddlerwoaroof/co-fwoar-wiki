@@ -514,7 +514,7 @@ translators: the browser from the HTML, a native port from the tree as data
 
 | part | type | object | translators (the global table's) |
 |---|---|---|---|
-| a heading | `heading` | its id | select: `scroll-to` |
+| a heading | `heading` | its id | menu: `copy-link` (a link to that section) |
 | a code block | `code-block` | its code | menu: `copy-text` |
 | a table | `markdown-table` | its header's text | — |
 | a link out | `link` | its address | select: `open-link`; menu: `copy-text` |
@@ -538,7 +538,26 @@ translators: the browser from the HTML, a native port from the tree as data
   framework's `markdown-page` likewise). The HTML's id, the address's fragment and the
   heading's object are then the same value. This also fixed two headings that read alike
   being given the same id by the framework's drawing.
-- The effects the new commands need are `[:copy text]` and `[:open-url url]`. `:navigate`
+- **Reading wins over gestures** (the author's instruction). In clim-markdown, selecting text in a heading
+  could run its translator and scroll the page, so the reader lost their place. Here:
+  - Headings, code blocks and tables are *prose* (`"prose"`, `data-pprose`): no framework
+    translator acts on them when clicked. A heading's place is copied from its menu
+    (`copy-link`), never scrolled to on a click. Hover does not light up a part that a
+    click would do nothing to.
+  - A click that is part of selecting text is the browser's, wherever it lands. That covers
+    a double or triple click, a press that moved before release, and a click that leaves
+    text selected in the presentation (`co.fwoar.moldable.dom/selecting?`, plus the drag
+    check in the command loop). Its default is prevented, and the router
+    (`co.fwoar.moldable.route`) does not follow a link from a click already handled or
+    that is selecting.
+  - With text selected inside a presentation, a right click gets the browser's own menu
+    (to copy the selection).
+  - On a touch screen a finger held on prose selects text, as everywhere else. A tap on
+    prose raises its menu instead.
+  - Natively, prose keeps the system's text selection and long press. Its menu is a small
+    visible button in its corner (`Presenting`), and its entries are also accessibility
+    actions.
+- The effects the new commands need are `[:copy text]`, `[:copy-link id]` and `[:open-url url]`. `:navigate`
   on a link that presents the object goes where the link goes.
 - **The page view runs the command loop.** The viewer's page adopts its UI's command table,
   and now also puts the one listener on `#article` (`co.fwoar.moldable.client/hear!`: once,
@@ -1921,4 +1940,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#200cc3cc]] (this documentation came with the tool)
+- [[facts#5853553f]] (this documentation came with the tool)
