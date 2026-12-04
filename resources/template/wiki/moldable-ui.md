@@ -1786,6 +1786,15 @@ The client and the designer were first written as plain JavaScript and then port
     note): issued with only its page it asks for the rest in a sheet.
     `ui/components/file-answer-values.edn` accepts **`ask-file`**, which arrives with a name
     to propose. `ui/accepting.edn` shows the cases.
+  - **Writing a note from a sheet** (the author's instruction): the commands **`annotate`** (a
+    page, a passage, a note) and **`highlight`** (a page, a passage) mark a passage, and
+    **`note-rewrite`** (a note, its text) is `note-edit`'s counterpart where a note cannot be
+    edited where it is. All three always ask (`:sheet`), through
+    `ui/components/annotate-values.edn`, `highlight-values.edn` and
+    `note-rewrite-values.edn`; what they arrive with is proposed. A `:field` with `:lines`
+    above one is a text area (a gadget `text-area`), for a note. In the browser the selection
+    toolbar and the card's ✎ are still how it is done; the commands' effects there file the
+    note and load the page again. A native port uses them ([[moldable-native]]).
   - **In the page view** three things the hand-written viewer asks in other ways go through
     this: the page's *refine* button issues `refine-page`, so the model and the
     note are asked in a sheet over the page (the hand-written view puts a setup panel in the
@@ -1953,4 +1962,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#08d2283e]] (this documentation came with the tool)
+- [[facts#b8751b56]] (this documentation came with the tool)

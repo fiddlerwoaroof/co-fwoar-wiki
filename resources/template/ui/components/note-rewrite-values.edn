@@ -1,0 +1,10 @@
+;; What rewriting a note needs to be told: its new text. It :accepts the command
+;; note-rewrite, which always asks in a sheet, the note as written proposed.
+{:doc     "what rewriting a note needs to be told: the note as it is to read"
+ :accepts :note-rewrite
+ :title   "Rewrite this note"
+ :props   {:text {:type :value :doc "the note as written"}}
+ :args    {:text :note-text}
+ :sources {:note-text {:from :note-field :relation :value}}
+ :layout  [:stack
+           [:field {:as :note-field :label "note" :lines 6 :value [:prop :text]}]]}

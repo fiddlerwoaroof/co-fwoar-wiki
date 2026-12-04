@@ -58,6 +58,7 @@ public final class WikiReader {
             }
             return true
         }
+        registerWriting()
         // a note brought to attention: its card, scrolled to
         session.handle("focus-note") { s, arg in
             if let id = arg?.text, !id.isEmpty { s.point(at: "ann:" + (id.hasPrefix("=") ? String(id.dropFirst()) : id)) }
@@ -120,6 +121,8 @@ public final class WikiReader {
             return s
         }
         m.markdown.inline("ann-close") { _, _ in AttributedString() }
+        // the place a note marks, where its card's "show the passage" scrolls
+        m.markdown.anchor("ann-open") { node in node.markdownAttrs["id"]?.string.map(WikiReader.markAnchor) }
         registerShell(m)
         return m
     }
@@ -180,6 +183,19 @@ public struct WikiBrowser: View {
                 }
                 .keyboardShortcut("]", modifiers: .command)
                 .disabled(reader.session.forwardList.isEmpty)
+            }
+            if reader.page != nil {
+                ToolbarItem {
+                    // the page's writing: a passage marked (what is selected proposed)
+                    Menu {
+                        Button("Annotate a Passage…") { Task { await reader.mark("annotate") } }
+                            .keyboardShortcut("m", modifiers: [.command, .shift])
+                        Button("Highlight a Passage…") { Task { await reader.mark("highlight") } }
+                            .keyboardShortcut("h", modifiers: [.command, .shift])
+                    } label: {
+                        Label("Annotate", systemImage: "pencil.and.scribble")
+                    }
+                }
             }
             ToolbarItem {
                 Menu {

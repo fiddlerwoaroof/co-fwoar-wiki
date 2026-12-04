@@ -124,6 +124,16 @@
 (client/effect! "show-mark"        (fn [[a] _] (page/show-mark! (plain a)) false))
 (client/effect! "edit-in-place"    (fn [[a] _] (page/edit-note! (plain a)) false))
 (client/effect! "trash-and-reload" (fn [[a] _] (page/trash-note! (plain a)) false))
+;; a note written from a sheet (as a port asks): filed, and the page loaded again
+(defn- filed! [path body]
+  (-> (dom/post-json path body)
+      (.then (fn [_] (.reload js/location) false))
+      (.catch (fn [e] (js/alert (.-message e)) false))))
+(client/effect! "rewrite-note" (fn [[a b] _] (filed! "/api/edit-annotation" {:id (plain a) :note (value-text b)})))
+(client/effect! "annotate"     (fn [[a b c] _] (filed! "/api/annotate" {:page (plain a) :text (value-text b) :note (value-text c)
+                                                                         :occurrence 1 :kind "annotation"})))
+(client/effect! "highlight"    (fn [[a b] _] (filed! "/api/annotate" {:page (plain a) :text (value-text b) :note ""
+                                                                      :occurrence 1 :kind "highlight"})))
 (client/effect! "facet"            (fn [[a] at] (page/facet! at (str (plain a))) false))
 ;; of a streamed answer (wiki.ui.ask)
 (client/effect! "ask-refine"       (fn [_ _] (ask/refine!) false))

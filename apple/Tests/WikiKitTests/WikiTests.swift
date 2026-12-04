@@ -13,6 +13,8 @@ final class RecordedWiki: Transport, @unchecked Sendable {
     let pages: [String: JSON]
     let shell: String
     var asked: [String] = []
+    /// What was written: each route posted to, with its body.
+    var written: [(String, JSON)] = []
     /// How long a page's answer takes (to answer an earlier request after a later one).
     var delays: [String: Duration] = [:]
 
@@ -48,6 +50,10 @@ final class RecordedWiki: Transport, @unchecked Sendable {
 
     func snapshot() async throws -> String { throw URLError(.unsupportedURL) }
     func library() async throws -> [String: String] { [:] }
+    func write(_ path: String, _ body: JSON) async throws -> JSON {
+        written.append((path, body))
+        return ["id": "x"]
+    }
 }
 
 @MainActor
@@ -240,6 +246,10 @@ final class WikiTests: XCTestCase {
                     "notes": [
                         [
                             "id": "a", "kind": "annotation", "orphan": false, "command": ["note-mark", "a"],
+                            "tools": [
+                                ["label": "edit this note", "symbol": "pencil", "command": ["note-rewrite", "a", "=a *note*"]],
+                                ["label": "move to trash", "symbol": "trash", "command": ["note-trash", "a"]],
+                            ],
                             "doc": ["doc", [:], ["p", [:], "a ", ["em", [:], "note"]]],
                         ]
                     ],
@@ -258,6 +268,63 @@ final class WikiTests: XCTestCase {
         {
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("wiki-rail.png"))
         }
+    }
+
+    /// Writing back: each command asks for what it lacks (a sheet, a yes) through the
+    /// core, and its effect files what it was given by the server's route.
+    func testNotesAreWrittenBackThroughTheirCommands() async throws {
+        let (reader, wiki) = try reader()
+        await reader.start(at: "example-concept")
+        let s = reader.session
+
+        // a passage annotated: the sheet asks for the passage and the note
+        await reader.mark("annotate")
+        let asking = try XCTUnwrap(s.asking)
+        XCTAssertEqual(asking.command.array?.first?.string, "annotate")
+        s.setLive("passage", "a passage")
+        s.setLive("note", "a *note*")
+        await s.acceptSheet()
+        XCTAssertEqual(wiki.written.last?.0, "/api/annotate")
+        XCTAssertEqual(wiki.written.last?.1["page"]?.string, "example-concept")
+        XCTAssertEqual(wiki.written.last?.1["text"]?.string, "a passage")
+        XCTAssertEqual(wiki.written.last?.1["note"]?.string, "a *note*")
+        XCTAssertEqual(wiki.written.last?.1["kind"]?.string, "annotation")
+
+        // highlighted: a passage and no note
+        await reader.mark("highlight")
+        s.setLive("passage", "another")
+        await s.acceptSheet()
+        XCTAssertEqual(wiki.written.last?.1["kind"]?.string, "highlight")
+        XCTAssertEqual(wiki.written.last?.1["note"]?.string, "")
+
+        // a note rewritten: what it says now proposed, the new text filed
+        await s.run(["note-rewrite", "example-concept--a-note", "=as it was"])
+        XCTAssertEqual(s.live["text"], "as it was", "proposed")
+        s.setLive("text", "as it is")
+        await s.acceptSheet()
+        XCTAssertEqual(wiki.written.last?.0, "/api/edit-annotation")
+        XCTAssertEqual(wiki.written.last?.1, ["id": "example-concept--a-note", "note": "as it is"])
+
+        // trashed: asked first, filed on yes
+        let before = wiki.written.count
+        await s.run(["note-trash", "example-concept--a-note"])
+        XCTAssertNotNil(s.confirming)
+        XCTAssertEqual(wiki.written.count, before, "nothing done before yes")
+        await s.confirm()
+        XCTAssertEqual(wiki.written.last?.0, "/api/trash-annotation")
+
+        // a reply: both its arguments reach the effect
+        await s.run(["reply", "example-concept", "=well said"])
+        XCTAssertEqual(wiki.written.last?.0, "/api/reply")
+        XCTAssertEqual(wiki.written.last?.1, ["object": "example-concept", "text": "well said"])
+
+        // the passage a note marks: the block it is in, scrolled to
+        await s.run(["note-mark", "example-concept--a-note"])
+        XCTAssertEqual(s.fragment, "mark:example-concept--a-note")
+        let ctx = PaneContext(session: s, manager: reader.manager)
+        let mctx = MarkdownContext(pane: ctx, extensions: reader.manager.markdown, notes: [:])
+        let para: [JSON] = ["see ", ["em", [:], ["ann-open", ["id": "n1"]], "this"], ["ann-close", ["id": "n1"]]]
+        XCTAssertEqual(mctx.anchors(para), ["mark:n1"])
     }
 
     func testTheTokenIsKeptInTheKeychain() {

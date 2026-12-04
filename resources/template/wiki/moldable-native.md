@@ -405,8 +405,9 @@ order:
    table, pointing for an object, a sheet for a value, and the menu reachable without a right
    click (see [Gadgets and gestures](#gadgets-and-gestures)), and — *done* — the sheet of all a
    command's arguments drawn from the view that accepts it, and a command's `confirm`.
-4. **Writing back**: annotate and highlight a selection, reply, refine and edit a page,
-   share, upload (phase 6).
+4. **Writing back** — *begun* (the author's instruction): a passage annotated or highlighted, a
+   note rewritten or trashed, a reply; still to come, refine and edit a page, share,
+   upload (phase 6).
 5. **Ask** with the model picker; the graph panel and the graph explorer; link previews.
 
 ## What is built
@@ -521,8 +522,25 @@ order:
     the top (the first, above them all), kept through a redraw and forgotten when something
     else is shown. `focus-note` points at `ann:<id>`, the note's card. The kicker (where the
     page lives: `wiki/<ref>.md`, `sources/…`, `raw/…`) is the window's subtitle on the Mac.
-  - Not yet: `note-mark` (scrolling the article to the passage a note marks) natively, and
-    the page's buttons (refine, share, edit: step 4).
+  - **A note's mark is a place.** An inline Markdown extension can name the anchor a node
+    is (`MarkdownExtensions.anchor`); a paragraph carries the anchors of what is in it, so a
+    scroll can reach a place inside a run of text. WikiKit names a mark `mark:<id>`, and
+    `show-mark` (a card's *show the passage*, the command `note-mark`) points at it.
+  - **Writing back** (step 4, `WikiKit/Writing.swift`): the wiki's commands that file
+    something are run as anywhere, and what each lacks the core asks for — a sheet drawn
+    from the view that accepts it, a yes. Their effects post to the server's routes through
+    `Transport.write` (a transport with no server refuses, and the refusal is said under
+    the UI), then draw the UI again. A passage is annotated or highlighted from the
+    toolbar's *Annotate* menu (⇧⌘M, ⇧⌘H): the commands `annotate` and `highlight`, with
+    what is selected in the window proposed on the Mac (read by asking the first responder
+    to copy, the pasteboard put back; iOS gives an app no such reading, so there it is
+    typed). The server finds the passage's words in the page (a wiki page's first match;
+    by quotation, the first occurrence). A note card's tools are its data (`tools`): the
+    passage shown, the note rewritten (`note-rewrite`, its text proposed in a text area),
+    trashed (`note-trash`, confirmed first). A reply reaches its effect with both its
+    arguments: an effect of the application's may take all of them
+    (`Session.handle(arguments:)`).
+  - Not yet: the page's buttons (refine, share, edit), upload.
 - **Iroh, the apps' side** (phase 5):
   - MoldableKit's `HTTPTransport` sends through an `HTTPExchange`: `URLSessionExchange` by
     default, or any carrier with a stream, using `HTTP1` (a request written as HTTP/1.1, its
@@ -716,4 +734,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#08d2283e]] (this documentation came with the tool)
+- [[facts#b8751b56]] (this documentation came with the tool)

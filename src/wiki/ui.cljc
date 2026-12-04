@@ -50,6 +50,16 @@
     :focus-note {:doc "Bring a note to attention" :args [[:note :any]] :do [[:focus-note :note]]}
     :note-mark  {:doc "Show the text a note marks" :args [[:note :any]] :do [[:show-mark :note]]}
     :note-edit  {:doc "Edit a note where it is" :args [[:note :any]] :do [[:edit-in-place :note]]}
+    ;; where a note cannot be edited where it is (a native port): its text asked for in a
+    ;; sheet, the note as written proposed
+    :note-rewrite {:doc "Rewrite this note" :args [[:note :any] [:text :any]] :sheet true
+                   :do [[:rewrite-note :note :text]]}
+    ;; a passage of a page marked, with a note or as a highlight (the browser's selection
+    ;; toolbar files the same; a port proposes what is selected)
+    :annotate  {:doc "Annotate a passage" :args [[:page :entity] [:passage :any] [:note :any]] :sheet true
+                :do [[:annotate :page :passage :note]]}
+    :highlight {:doc "Highlight a passage" :args [[:page :entity] [:passage :any]] :sheet true
+                :do [[:highlight :page :passage]]}
     ;; a command that destroys asks first: :confirm is put to the reader in a sheet
     :note-trash {:doc "Move a note to the trash" :args [[:note :any]] :confirm "Move this annotation to trash/?"
                  :do [[:trash-and-reload :note]]}
@@ -813,14 +823,21 @@
                                  :else html)
                            "</div></aside>"))))
    ;; for a port: each note's card as data — its kind, the note as a document (drawn as
-   ;; any Markdown is), and the command a click on the card issues
+   ;; any Markdown is), the command a click on the card issues, and its tools: the
+   ;; browser's ✎ and ✕, the first rewriting the note in a sheet (a port cannot edit it
+   ;; where it is), the note as written proposed
    :pane (fn [{:keys [page]} {:keys [source]} _]
            {"notes" (vec (for [[id kind _ orphan?] (rows-of source)
-                               :let [{:keys [doc] text :source} (page (str "ann:" id))]]
-                           (cond-> {"id" (str id)
+                               :let [{:keys [doc] text :source} (page (str "ann:" id))
+                                     id (str id)]]
+                           (cond-> {"id" id
                                     "kind" (str kind)
                                     "orphan" (boolean orphan?)
-                                    "command" ["note-mark" (str id)]}
+                                    "command" ["note-mark" id]
+                                    "tools" [{"label" "edit this note" "symbol" "pencil"
+                                              "command" ["note-rewrite" id (str "=" (str/replace (str text) #"\n$" ""))]}
+                                             {"label" "move to trash" "symbol" "trash"
+                                              "command" ["note-trash" id]}]}
                              (nil? text)                       (assoc "missing" true)
                              (and doc (not (blank? text)))     (assoc "doc" doc))))})})
 

@@ -1,0 +1,11 @@
+;; What highlighting a passage needs to be told: the passage. It :accepts the command
+;; highlight, which always asks in a sheet: a passage it arrives with is a proposal.
+{:doc     "what highlighting a passage of a page needs to be told: the passage"
+ :accepts :highlight
+ :title   "Highlight a passage"
+ :props   {:passage {:type :value :doc "the passage proposed"}}
+ :args    {:passage :passage-text}
+ :sources {:passage-text {:from :passage-field :relation :value}}
+ :layout  [:stack
+           [:text "The passage, as the page has it: its words are found in the page."]
+           [:field {:as :passage-field :label "passage" :value [:prop :passage]}]]}

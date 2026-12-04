@@ -119,12 +119,16 @@ struct MarginNotesPane: View {
                 ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
                     let id = note["id"]?.string ?? ""
                     VStack(alignment: .leading, spacing: 6) {
-                        Label(
-                            note["orphan"]?.bool == true ? "quote not found on this page" : (note["kind"]?.string ?? "note"),
-                            systemImage: NoteGlyph.symbol(note)
-                        )
-                        .font(.caption.smallCaps())
-                        .foregroundStyle(.secondary)
+                        HStack {
+                            Label(
+                                note["orphan"]?.bool == true ? "quote not found on this page" : (note["kind"]?.string ?? "note"),
+                                systemImage: NoteGlyph.symbol(note)
+                            )
+                            .font(.caption.smallCaps())
+                            .foregroundStyle(.secondary)
+                            Spacer()
+                            NoteTools(note: note, ctx: ctx)
+                        }
                         if note["missing"]?.bool == true {
                             Text("annotation file missing").italic().foregroundStyle(.secondary)
                         } else if let doc = note["doc"] {
@@ -135,10 +139,43 @@ struct MarginNotesPane: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                     .id("ann:" + id)
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .contain)
                 }
             }
         }
+    }
+}
+
+/// A card's tools, visible (a finger has no hover): the passage it marks shown, and the
+/// note's own (rewrite, trash), each issuing its command.
+struct NoteTools: View {
+    let note: JSON
+    let ctx: PaneContext
+
+    var body: some View {
+        HStack(spacing: 2) {
+            if note["orphan"]?.bool != true, let command = note["command"] {
+                tool("show the passage", "text.magnifyingglass", command)
+            }
+            ForEach(Array((note["tools"]?.array ?? []).enumerated()), id: \.offset) { _, t in
+                if let command = t["command"] {
+                    tool(t["label"]?.string ?? "", t["symbol"]?.string ?? "ellipsis", command)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .imageScale(.medium)
+    }
+
+    func tool(_ label: String, _ symbol: String, _ command: JSON) -> some View {
+        Button {
+            ctx.run(command)
+        } label: {
+            Label(label, systemImage: symbol).labelStyle(.iconOnly)
+        }
+        .help(label)
+        .fingerSized()
     }
 }
 

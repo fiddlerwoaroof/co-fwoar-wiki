@@ -1,0 +1,15 @@
+;; What annotating a passage needs to be told: the passage and the note. It :accepts the
+;; command annotate, which always asks in a sheet: a passage it arrives with (what a port
+;; found selected) is a proposal.
+{:doc     "what annotating a passage of a page needs to be told: the passage marked and the note on it"
+ :accepts :annotate
+ :title   "Annotate a passage"
+ :props   {:passage {:type :value :doc "the passage proposed"}
+           :note    {:type :value :doc "the note proposed"}}
+ :args    {:passage :passage-text :note :note-text}
+ :sources {:passage-text {:from :passage-field :relation :value}
+           :note-text    {:from :note-field :relation :value}}
+ :layout  [:stack
+           [:text "The passage, as the page has it (its words are found in the page), and the note: Markdown, wiki links welcome."]
+           [:field {:as :passage-field :label "passage" :value [:prop :passage]}]
+           [:field {:as :note-field :label "note" :lines 5 :value [:prop :note]}]]}
