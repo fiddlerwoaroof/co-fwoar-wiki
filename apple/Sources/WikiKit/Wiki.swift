@@ -61,6 +61,7 @@ public final class WikiReader {
             return true
         }
         registerWriting()
+        registerAsk()
         // a note brought to attention: its card, scrolled to
         session.handle("focus-note") { s, arg in
             if let id = arg?.text, !id.isEmpty { s.point(at: "ann:" + (id.hasPrefix("=") ? String(id.dropFirst()) : id)) }
@@ -126,6 +127,7 @@ public final class WikiReader {
         // the place a note marks, where its card's "show the passage" scrolls
         m.markdown.anchor("ann-open") { node in node.markdownAttrs["id"]?.string.map(WikiReader.markAnchor) }
         registerShell(m)
+        registerAskPanes(m)
         return m
     }
 
@@ -200,10 +202,20 @@ public struct WikiBrowser: View {
                         Button("Edit Page…") { Task { await reader.session.run(["edit-current"]) } }
                             .keyboardShortcut("e", modifiers: .command)
                         Button("Share Page…") { Task { await reader.session.run(["share-current"]) } }
+                        Button("Refine Page…") { Task { await reader.session.run(["refine-current"]) } }
                     } label: {
                         Label("Annotate", systemImage: "pencil.and.scribble")
                     }
                 }
+            }
+            ToolbarItem {
+                // a question for the wiki: asked, with the model to ask, in a sheet
+                Button {
+                    Task { await reader.session.run(["ask-model"]) }
+                } label: {
+                    Label("Ask", systemImage: "questionmark.bubble")
+                }
+                .keyboardShortcut("k", modifiers: .command)
             }
             ToolbarItem {
                 Button {

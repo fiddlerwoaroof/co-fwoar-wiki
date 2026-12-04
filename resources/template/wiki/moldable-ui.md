@@ -55,7 +55,9 @@ add a component, and neither changes the framework:
 (draws a data source named by its `:source` prop) or `:control` (a gadget: no children);
 `:props` are its *published* props,
 each `{:type :doc [:required true]}` with a type of `:string`, `:number`, `:numbers`,
-`:source`, `:slot`, `:command`, `:object`, `:type`, `:types` or `:value`; `:render` is `(fn [ctx props children])` → HTML. The first
+`:source`, `:slot`, `:command`, `:object`, `:type`, `:types` or `:value` (a `:string` may
+also be `[:state slot]`, the text a slot holds, a value's mark dropped — as an `:object` may
+name the object a slot holds; the author's instruction); `:render` is `(fn [ctx props children])` → HTML. The first
 components are registered through the same call, so a new one is a new namespace:
 
 | tag | kind | what it is |
@@ -1803,6 +1805,14 @@ The client and the designer were first written as plain JavaScript and then port
     note) through `upload-files-values.edn`. The browser keeps its editor and share dialog;
     its effects for `save-page` and `share-page` post, then load the page again or copy the
     link.
+  - **Asking, from a sheet** (the author's instruction): **`ask-model`** (a question, a model) through
+    `ask-model-values.edn` — the question in a text area and the models in a menu, shown
+    before anything is asked — for a port that has no top bar with a picker. Its answer is
+    drawn by `ui/answer.edn`, a `:markdown` whose `:text` is the slot `text`; a piece of
+    Markdown text is drawn natively too, as a document (the capability `:markdown-doc`, the
+    framework's in GitHub's dialect, the wiki's in its own, its wiki links the pages they
+    name). `POST /api/ui-panes {name, state}` draws a UI's pane tree as `GET
+    /api/ui/<name>?format=panes` does, for a state too long for an address (an answer).
   - **In the page view** three things the hand-written viewer asks in other ways go through
     this: the page's *refine* button issues `refine-page`, so the model and the
     note are asked in a sheet over the page (the hand-written view puts a setup panel in the
@@ -1970,4 +1980,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#64a73a42]] (this documentation came with the tool)
+- [[facts#10cf5b0a]] (this documentation came with the tool)

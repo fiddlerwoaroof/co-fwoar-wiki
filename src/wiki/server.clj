@@ -40,6 +40,8 @@
     POST /api/save-page        {ref, text, base_mtime?, materialized?}: writes the page
                                and reindexes; enforces the annotation invariants (400),
                                returns warnings; a base_mtime mismatch is a 409
+    POST /api/ui-panes         {name, state}: a UI's pane tree, as GET /api/ui/<name>?format=panes
+                               draws it, for a state too long for an address
     POST /api/annotate         {page, text, note, occurrence, kind?}: wiki pages get
                                [[<ann:id]] markers around the selection; stand-off
                                pages get a frontmatter anchor and are left untouched
@@ -856,6 +858,24 @@
   #{"/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/save-page" "/api/file-answer"
     "/api/reply"})
 
+(defn- ui-drawing
+  "A UI drawn for this request, over the graph it may see, in a state: its HTML, or its
+  pane tree for a port that draws natively (`panes?`) -> the response."
+  [request name given panes?]
+  (await-rebuild!)
+  (let [{:keys [may-read?]} (read-authority request)
+        snapshot (reader-snapshot request)]
+    (if-let [out (binding [ui-store/*text* (page-text may-read?) ui-store/*listing* (page-listing may-read?)
+                           ui-store/*models* available-models
+                           ;; the viewer's search, for the search view: what this reader may read
+                           ui-store/*search* (fn [q mode]
+                                               (web/search-view q {:mode mode :may-read? may-read?
+                                                                   :semantic? (:may-embed? (read-authority request))
+                                                                   :snapshot snapshot}))]
+                   ((if panes? ui-store/panes ui-store/page) snapshot name given (search/grant may-read?)))]
+      (respond-json 200 out)
+      (respond-json 404 {"error" (str "no UI named " name)}))))
+
 (defn- handle-get* [path request]
   (cond
     (= path "/api/session") (respond-json 200 (session-info request))
@@ -948,10 +968,8 @@
             (web-graph request (web/load-snapshot) may-read?))))
     ;; moldable UIs: their queries read the whole graph, so the same authority
     (or (= path "/api/ui") (str/starts-with? path "/api/ui/"))
-    (let [{:keys [may-graph? may-read?]} (read-authority request)
-          name (subs path (min (count path) (count "/api/ui/")))
-          ;; a UI is drawn over the graph this reader may see: all of it, or its cut
-          snapshot (reader-snapshot request)]
+    (let [{:keys [may-graph?]} (read-authority request)
+          name (subs path (min (count path) (count "/api/ui/")))]
       (cond
         ;; the listing — every UI's name, the components as written — is for a
         ;; reader of the whole graph
@@ -962,22 +980,10 @@
                                             ;; for a renderer that is not this server (wiki.ui.local)
                                             "library" (ui-store/library-sources)})
         :else
-        (do (await-rebuild!)
-            (let [given (let [v (some-> (not-empty (query-param request "state")) json/read-str)]
-                          (if (map? v) v {}))]
-              (if-let [out (binding [ui-store/*text* (page-text may-read?) ui-store/*listing* (page-listing may-read?)
-                                     ui-store/*models* available-models
-                                     ;; the viewer's search, for the search view: what this reader may read
-                                     ui-store/*search* (let [snapshot snapshot]
-                                                         (fn [q mode]
-                                                           (web/search-view q {:mode mode :may-read? may-read?
-                                                                               :semantic? (:may-embed? (read-authority request))
-                                                                               :snapshot snapshot})))]
-                             ;; ?format=panes: the pane tree, for a port that draws natively
-                             ((if (= "panes" (query-param request "format")) ui-store/panes ui-store/page)
-                              snapshot name given (search/grant may-read?)))]
-                (respond-json 200 out)
-                (respond-json 404 {"error" (str "no UI named " name)}))))))
+        (let [given (let [v (some-> (not-empty (query-param request "state")) json/read-str)]
+                      (if (map? v) v {}))]
+          ;; ?format=panes: the pane tree, for a port that draws natively
+          (ui-drawing request name given (= "panes" (query-param request "format"))))))
     ;; MCP Streamable HTTP: no server->client stream is offered, so clients POST
     (= path "/mcp") {:status 405 :headers {"Allow" "POST"}}
 
@@ -1332,6 +1338,8 @@
                        (get (models/load-models) "default" ""))}]
     "/mcp" ["mcp" nil]
     "/api/embed-query" ["embed" nil]
+    ;; a drawing, as GET /api/ui/<name> is: what is read is cut to the reader's authority
+    "/api/ui-panes" ["read" nil]
     ;; a reply is the operator's note on something shown, kept as a fact
     ("/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/reply") ["annotate" nil]
     "/api/save-page" ["edit" {:ns (:name (first (nss/split-ref (str (get req "ref" "")))))}]
@@ -1378,6 +1386,9 @@
         (= path "/api/pair")
         (respond-json 200 (devices/pair! (presented-token request) (request-endpoint request) (get req "name")))
         (= path "/api/ask") (ask-sse request req)
+        ;; a UI's pane tree in a state too long for an address (an answer to draw)
+        (= path "/api/ui-panes")
+        (ui-drawing request (str (get req "name" "")) (let [v (get req "state")] (if (map? v) v {})) true)
         (= path "/mcp") (mcp request req)
         (= path "/api/embed-query") (respond-json 200 (embed-query req))
         ;; sharing from the viewer: what a link would cover, then the link itself

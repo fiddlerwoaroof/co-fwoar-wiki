@@ -70,10 +70,6 @@ extension WikiReader {
             if let page = self?.page { await s.run(["share-page", .string(page)]) }
             return false
         }
-        session.handle("refine-current") { s, _ in
-            s.say("refining asks a model: it comes to the app with Ask")
-            return false
-        }
         session.handle(arguments: "save-page") { s, args in
             let base = (try? JSON.parse(Data(WikiReader.plain(args.dropFirst(2).first).utf8))) ?? [:]
             return await WikiReader.file(

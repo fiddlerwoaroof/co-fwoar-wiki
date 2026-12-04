@@ -55,12 +55,34 @@ final class RecordedWiki: Transport, @unchecked Sendable {
         switch path {
         case "/api/share": return ["base": "https://wiki.test", "path": "/s/name/", "pages": ["example-concept", "example-work"]]
         case "/api/ingest": return ["paths": ["raw/notes.txt"]]
+        case "/api/ui-panes":
+            let text = body["state"]?["text"]?.string ?? ""
+            return ["root": ["tag": "markdown", "kind": "control", "doc": ["doc", [:], ["p", [:], .string(String(text.dropFirst()))]]]]
+        case "/api/file-answer": return ["ref": body["ref"] ?? ""]
         default: return ["id": "x"]
         }
     }
     func read(_ path: String, _ query: [URLQueryItem]) async throws -> JSON {
         asked.append(path)
         return ["ref": "example-concept", "text": "# As read\n", "mtime": .number(1234.5), "materialized": ["m1"]]
+    }
+    /// What was asked of a model (each `/api/ask` body), and the events it answers with.
+    var asks: [JSON] = []
+    var answers: [JSON] = [
+        ["type": "meta", "model": "haiku", "candidates": [["ref": "example-concept", "title": "Example concept"]]],
+        ["type": "tool_call", "id": "1", "name": "read_page", "arguments": ["ref": "example-concept"]],
+        ["type": "reasoning", "text": "thinking"],
+        ["type": "answer", "text": "It is "],
+        ["type": "answer", "text": "an example."],
+        ["type": "done"],
+    ]
+    func stream(_ path: String, _ body: JSON) async throws -> AsyncThrowingStream<JSON, Error> {
+        asks.append(body)
+        let events = answers
+        return AsyncThrowingStream { c in
+            for e in events { c.yield(e) }
+            c.finish()
+        }
     }
     /// Bytes uploaded: each file named in its query, with how long it was.
     var uploaded: [(String, Int)] = []

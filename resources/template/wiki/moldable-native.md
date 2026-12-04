@@ -408,7 +408,9 @@ order:
 4. **Writing back** — *done* (the author's instruction, the author's instruction): a passage annotated or
    highlighted, a note rewritten or trashed, a reply, a page edited and shared, files
    uploaded for ingest. Refining a page asks a model: it comes with Ask, step 5.
-5. **Ask** with the model picker; the graph panel and the graph explorer; link previews.
+5. **Ask** with the model picker — *done* (the author's instruction): a question asked, and a page
+   refined, of the model chosen in the sheet; the answer streamed, drawn and saved. Still to
+   come: the graph panel and the graph explorer; link previews.
 
 ## What is built
 
@@ -552,7 +554,20 @@ order:
     and runs `upload-files` with their names: a sheet asks a name and a note, then each
     file is sent as it is (`Transport.upload`, `/api/ingest-file`) and the batch filed
     (`/api/ingest`).
-  - Not yet: refining a page (step 5, with Ask).
+  - **Ask** (step 5, `WikiKit/Ask.swift`). The toolbar's *Ask* (⌘K) runs `ask-model`, whose
+    sheet shows the question and the models (`ask-model-values.edn`): nothing is asked of a
+    model before the person has seen them and one is chosen. *Refine Page…* runs
+    `refine-current`, which issues `refine-page` (its sheet: the model, a focus); its effect
+    reads the page's source and hands it to the model as a draft to improve. The question
+    goes to `POST /api/ask` through `Transport.stream`: Server-Sent Events, read as they
+    arrive (`HTTPExchange.lines` — URLSession streams; a carrier that cannot, Iroh's,
+    hands the lines over whole at the end). An `AskRun` keeps what has come in — the model,
+    the pages it was seeded from (each opens), what it consulted, its reasoning, the answer
+    — and a view of its own (`ask-run`, presented with the command table of what it
+    replaced) shows it as it grows. Once the answer is in it is drawn as a page's Markdown
+    is (`POST /api/ui-panes`, the UI `answer`), and *Save to the Wiki…* runs `ask-file`, its
+    name proposed (a refined page's own, which it saves over). Its cost is not shown: money
+    stays out of shipped UIs.
 - **Iroh, the apps' side** (phase 5):
   - MoldableKit's `HTTPTransport` sends through an `HTTPExchange`: `URLSessionExchange` by
     default, or any carrier with a stream, using `HTTP1` (a request written as HTTP/1.1, its
@@ -746,4 +761,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#64a73a42]] (this documentation came with the tool)
+- [[facts#10cf5b0a]] (this documentation came with the tool)

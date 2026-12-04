@@ -1,0 +1,15 @@
+;; What asking the wiki needs to be told: the question, and which model to put it to —
+;; the models shown, the first chosen, before anything is asked. It :accepts the command
+;; ask-model (a native port's Ask; the browser's box asks with the top bar's model).
+{:doc     "what asking the wiki needs to be told: the question, and the model to ask"
+ :accepts :ask-model
+ :title   "Ask the wiki"
+ :props   {:question {:type :value :doc "the question proposed"}}
+ :args    {:question :asked :model :chosen}
+ :sources {:models {:from :registry :relation :models}
+           :asked  {:from :question :relation :value}
+           :chosen {:from :model :relation :value}}
+ :layout  [:stack
+           [:model-registry {:as :registry}]
+           [:field {:as :question :label "question" :lines 3 :value [:prop :question]}]
+           [:menu {:as :model :source :models :label "ask"}]]}

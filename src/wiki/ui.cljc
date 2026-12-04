@@ -39,6 +39,10 @@
     ;; the sidebar's search: what is typed is looked for; Enter puts it to a model
     :search          {:doc "Look for what is typed" :args [[:text :any]] :do [[:search :text]]}
     :ask             {:doc "Ask the wiki" :args [[:question :any]] :do [[:ask-question :question]]}
+    ;; a question and the model to put it to, both asked in a sheet: the models shown,
+    ;; one chosen, before anything is asked (a port has no picker in a top bar)
+    :ask-model       {:doc "Ask the wiki" :args [[:question :any] [:model :any]] :sheet true
+                      :do [[:ask-with :question :model]]}
     :search-mode     {:doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
     :toggle-catalog  {:doc "Open or close the catalog" :args [] :do [[:toggle-catalog]]}
     ;; what the top bar's buttons do with the page being shown
@@ -259,6 +263,11 @@
   ;; a piece of text is not a page: a query written in it stays the code it is
   (fn [{:keys [snapshot]}]
     (fn [text] (markdown/html (markdown/parse (str text)) (dissoc (markdown-opts snapshot nil) :query-block)))))
+
+(m/capability! :markdown-doc
+  "(fn [text]) -> a piece of Markdown as the tree a native port draws, as a page's is (its wikilinks the pages they name): for a component that holds text and not a page — an answer."
+  (fn [{:keys [snapshot]}]
+    (fn [text] (page-doc (markdown/parse (str text)) (dissoc (markdown-opts snapshot nil) :query-block)))))
 
 (m/capability! :describe
   "(fn [ref]) -> what the graph says of a page, as data and drawn presentations (wiki.views/page-panel): its facts, its typed relations by label, its statistics, its history, its neighbourhood drawn — or nil where the graph has no such node."

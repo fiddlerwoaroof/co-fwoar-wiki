@@ -84,4 +84,4 @@ CSV.
 ## Sources
 
 - raw:wine-catalog/cellar.csv (the first table mapped)
-- [[facts#64a73a42]] (this documentation came with the tool)
+- [[facts#10cf5b0a]] (this documentation came with the tool)
