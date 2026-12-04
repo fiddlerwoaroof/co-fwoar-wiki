@@ -41,6 +41,10 @@
     :ask             {:doc "Ask the wiki" :args [[:question :any]] :do [[:ask-question :question]]}
     ;; a question and the model to put it to, both asked in a sheet: the models shown,
     ;; one chosen, before anything is asked (a port has no picker in a top bar)
+    ;; a query explored (the graph panel's neighbourhood): its text and the input it
+    ;; is run with, in the explorer
+    :explore-graph   {:doc "Explore in the graph" :args [[:query :any] [:input :any]]
+                      :do [[:explore :query :input]]}
     :ask-model       {:doc "Ask the wiki" :args [[:question :any] [:model :any]] :sheet true
                       :do [[:ask-with :question :model]]}
     :search-mode     {:doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
@@ -273,6 +277,10 @@
   "(fn [ref]) -> what the graph says of a page, as data and drawn presentations (wiki.views/page-panel): its facts, its typed relations by label, its statistics, its history, its neighbourhood drawn — or nil where the graph has no such node."
   (fn [{:keys [snapshot]}] (fn [ref] (views/page-panel snapshot ref))))
 
+(m/capability! :describe-data
+  "(fn [ref]) -> what the graph says of a page as data for a port (wiki.views/page-panel-data): its facts, its typed relations as presentations, its statistics, its history, its neighbourhood as nodes and edges for the port to lay out — or nil where the graph has no such node."
+  (fn [{:keys [snapshot]}] (fn [ref] (views/page-panel-data snapshot ref))))
+
 (m/capability! :page
   "(fn [ref]) -> the Markdown document a ref names, read and drawn: {:html (its wikilinks as the viewer's links, marked missing where the graph has no such page; its query blocks as their results; its annotation marks with their kind) :headings [{:level :id :text} ...] :marks [annotation id ...] :mark-texts [{:id :text} ...] :kind (a note's) :text (as a reader would read it out) :source (its Markdown, for a gadget that edits it)}, or nil when its text is not at hand. The text comes from whoever is drawing (`render`'s :text): the server reads the file, under the reader's authority; the browser has fetched it."
   ;; read once per drawing, however many components show the page
@@ -380,7 +388,14 @@
   {:kind :control
    :doc "a page's place in the graph, as the viewer shows it under the page: what kind of thing it is, its typed relations by label (a long group folds its rest away), its statistics, its last log entries, and its neighbourhood as a graph with a link to explore it (nothing where the graph has no such node)"
    :props {:object {:type :object :required true :doc "the page: a ref, or [:state slot] for the one a slot holds"}}
-   :needs #{:describe}
+   :needs #{:describe :describe-data}
+   ;; for a port: the same as data — the relations as presentations (each with its
+   ;; translators), the neighbourhood as nodes and edges it lays out, and the command
+   ;; that opens it in the explorer
+   :pane (fn [{:keys [describe-data]} {:keys [object]} _]
+           (if-let [d (when object (describe-data object))]
+             (assoc d "explore" ["explore-graph" (str "=" (get-in d ["ego" "explore" "query"])) (str "=" object)])
+             {}))
    :render (fn [{:keys [describe]} {:keys [object]} _]
              (if-let [{:keys [facts groups stats history ego]} (when object (describe object))]
                (str "<div class=\"bl-label\">in the graph</div>"
@@ -883,6 +898,49 @@
                          (sort-by #(str (get % "object")))
                          (partition-by #(get % "object"))
                          (mapv first))})})
+
+(def ^:private excerpt-chars "How much of a page a preview shows (characters of Markdown)." 720)
+
+(defn excerpt
+  "A page's opening, as a link's preview shows it (the browser's preview.js): its
+  blocks before its Sources, without headings, code, footnotes, annotation marks or
+  footnote references, until the budget is spent."
+  [src]
+  (let [body   (-> (str src)
+                   (str/replace #"\[\[[<>]ann:[^\]]+\]\]" "")
+                   (str/replace #"\[\^[^\]]+\]" "")
+                   (str/split #"(?m)^##\s+Sources\b")
+                   first)
+         blocks (->> (str/split (str body) #"\n\s*\n")
+                     (map str/trim)
+                     (remove #(or (= "" %) (str/starts-with? % "#") (str/starts-with? % "```")
+                                  (str/starts-with? % "[^"))))]
+    (loop [[b & more] blocks out [] used 0]
+      (if (or (nil? b) (>= used excerpt-chars))
+        (str/join "\n\n" out)
+        (recur more (conj out b) (+ used (count b)))))))
+
+(register! :link-preview
+  {:kind :view
+   :doc "what a link to a page shows before it is followed (the viewer's link card): its kind, category and date, its title, its summary in the catalog, and its opening paragraphs. One page: the first row of the source, [page summary category date type]"
+   :props {:object {:type :object :required true :doc "the page: a ref, or [:state slot] for the one a slot holds"}
+           :source {:type :source :required true :doc "the page's catalog entry: [page summary category date type]"}}
+   :needs #{:page :markdown :markdown-doc}
+   :render (fn [{:keys [page markdown]} {:keys [object source]} _]
+             (let [[{:keys [title]} summary category date type] (first (rows-of source))
+                   meta (str/join " · " (remove blank? (map str [type category date])))]
+               (str "<div class=\"lp-meta mono\">" (esc meta) "</div>"
+                    "<a class=\"lp-title\" href=\"" (esc (views/href (str object))) "\">" (esc (if (blank? title) object title)) "</a>"
+                    (when-not (blank? summary) (str "<p class=\"lp-summary\">" (esc summary) "</p>"))
+                    "<div class=\"lp-body\">" (markdown (excerpt (:source (page (str object))))) "</div>")))
+   ;; for a port: the same, its opening as a document drawn natively
+   :pane (fn [{:keys [page markdown-doc]} {:keys [object source]} _]
+           (let [[{:keys [title]} summary category date type] (first (rows-of source))
+                 src (:source (page (str object)))]
+             (cond-> {"title" (str (if (blank? title) object title))
+                      "meta" (vec (remove blank? (map str [type category date])))}
+               (not (blank? summary)) (assoc "summary" (str summary))
+               (not (blank? src))     (assoc "doc" (markdown-doc (excerpt src))))))})
 
 (register! :reply
   {:kind :control

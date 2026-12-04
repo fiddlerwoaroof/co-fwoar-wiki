@@ -250,17 +250,11 @@
   [titles]
   (vec (sort natural-compare titles)))
 
-(defn page-panel
-  "What the graph says of a page, for the viewer's \"in the graph\" panel
-  (graph.js renderGraphPanel) -> nil where the graph has no such node, else
-  {:facts [html ...] (its type, roles, years, aliases)
-   :groups [[label [entity-link html ...]] ...] (its typed relations, both ways,
-     labelled from the schema; the entities by title in natural order; the ones
-     it has to others first, each way by attribute)
-   :stats [text ...] :history [[date op title] ...] (its last six log entries)
-   :ego {:html (its neighbourhood drawn as a graph; nil without typed
-     relations) :href (the same in the explorer)}}."
-  [{:keys [db schema] :as snapshot} ref]
+(defn- panel-parts
+  "What page-panel and page-panel-data share: the page's entity, what it pulls,
+  its relations grouped by label, its counts, its history, its neighbourhood's
+  query -> nil where the graph has no such node."
+  [{:keys [db schema]} ref]
   (let [{:keys [eid rels]} (g/relations db ref {:skip (map g/kw panel-skip)})]
     (when eid
       (let [ctx    (context db schema)
@@ -299,32 +293,92 @@
                         " (or (and [?p ?rel ?b] [(identity ?p) ?a])\n     (and [?a ?rel ?p] [(identity ?p) ?b]))\n"
                         " [(contains? #{" (str/join " " ego-attrs) "} ?rel)]\n"
                         " [?a :node/ns \"wiki\"]\n [?b :node/ns \"wiki\"]]")]
-        {:facts   (vec (remove nil?
-                               [(when (there? (:entity/type p)) (str "<span class=\"gp-type\">" (esc (:entity/type p)) "</span>"))
-                                (when (there? (:entity/role p)) (esc (str/join ", " (many (:entity/role p)))))
-                                (when (or (there? (:person/born p)) (there? (:person/died p)))
-                                  (str (if (some? (:person/born p)) (:person/born p) "?") "–"
-                                       (if (some? (:person/died p)) (:person/died p) "?")))
-                                (when (there? (:work/year p)) (str (:work/year p)))
-                                (when (there? (:entity/aliases p))
-                                  (str "<em>" (esc (str/join " · " (many (:entity/aliases p)))) "</em>"))]))
-         :groups  (vec (for [[l eids] groups]
-                         [l (mapv #(entity-link ctx %)
-                                  (sort (fn [a b] (natural-compare (title-of ctx a) (title-of ctx b))) (distinct eids)))]))
-         :stats   (vec (concat
-                        (remove nil?
-                                [(when (there? (:node/category p)) (str (:node/category p)))
-                                 (when (there? (:node/words p)) (str (:node/words p) " words"))
-                                 (when (there? (:node/created p)) (str "created " (:node/created p)))
-                                 (when (there? (:node/modified p)) (str "modified " (:node/modified p)))
-                                 (when (there? (:node/commits p)) (str (:node/commits p) " commits"))])
-                        (for [[a n] counts]
-                          (if (= ":node/cites" (str a)) (str n " citations") (str n " annotations")))))
-         :history (vec (for [[_ date op title] history] [(str date) (str op) (str title)]))
-         :ego     {:href (explorer-href ego-q [ref] "graph")
-                   :html (when (seq groups)
-                           (:html (render snapshot ego-q [ref] "graph"
-                                          {:height 300 :focus eid :distance 90 :labels true})))}}))))
+        {:ctx ctx :eid eid :p p :many many :there? there? :groups groups
+         :history history :ego-q ego-q
+         :stats (vec (concat
+                       (remove nil?
+                               [(when (there? (:node/category p)) (str (:node/category p)))
+                                (when (there? (:node/words p)) (str (:node/words p) " words"))
+                                (when (there? (:node/created p)) (str "created " (:node/created p)))
+                                (when (there? (:node/modified p)) (str "modified " (:node/modified p)))
+                                (when (there? (:node/commits p)) (str (:node/commits p) " commits"))])
+                       (for [[a n] counts]
+                         (if (= ":node/cites" (str a)) (str n " citations") (str n " annotations")))))}))))
+
+(defn page-panel
+  "What the graph says of a page, for the viewer's \"in the graph\" panel
+  (graph.js renderGraphPanel) -> nil where the graph has no such node, else
+  {:facts [html ...] (its type, roles, years, aliases)
+   :groups [[label [entity-link html ...]] ...] (its typed relations, both ways,
+     labelled from the schema; the entities by title in natural order; the ones
+     it has to others first, each way by attribute)
+   :stats [text ...] :history [[date op title] ...] (its last six log entries)
+   :ego {:html (its neighbourhood drawn as a graph; nil without typed
+     relations) :href (the same in the explorer)}}."
+  [snapshot ref]
+  (when-let [{:keys [ctx eid p many there? groups stats history ego-q]} (panel-parts snapshot ref)]
+    {:facts   (vec (remove nil?
+                           [(when (there? (:entity/type p)) (str "<span class=\"gp-type\">" (esc (:entity/type p)) "</span>"))
+                            (when (there? (:entity/role p)) (esc (str/join ", " (many (:entity/role p)))))
+                            (when (or (there? (:person/born p)) (there? (:person/died p)))
+                              (str (if (some? (:person/born p)) (:person/born p) "?") "–"
+                                   (if (some? (:person/died p)) (:person/died p) "?")))
+                            (when (there? (:work/year p)) (str (:work/year p)))
+                            (when (there? (:entity/aliases p))
+                              (str "<em>" (esc (str/join " · " (many (:entity/aliases p)))) "</em>"))]))
+     :groups  (vec (for [[l eids] groups]
+                     [l (mapv #(entity-link ctx %)
+                              (sort (fn [a b] (natural-compare (title-of ctx a) (title-of ctx b))) (distinct eids)))]))
+     :stats   stats
+     :history (vec (for [[_ date op title] history] [(str date) (str op) (str title)]))
+     :ego     {:href (explorer-href ego-q [ref] "graph")
+               :html (when (seq groups)
+                       (:html (render snapshot ego-q [ref] "graph"
+                                      {:height 300 :focus eid :distance 90 :labels true})))}}))
+
+(defn page-panel-data
+  "What the graph says of a page, as data for a port (the \"in the graph\" panel
+  drawn natively) -> nil where the graph has no such node, else
+  {\"facts\" [{\"text\" \"kind\"} ...] (its type, roles, years, aliases: kind type,
+     roles, years or aliases)
+   \"groups\" [{\"label\" \"entities\" [presentation ...]} ...] (as page-panel's)
+   \"stats\" [text ...] \"history\" [{\"date\" \"op\" \"title\"} ...]
+   \"ego\" {\"nodes\" [presentation ...] (the page first) \"edges\" [{\"from\" i \"to\" j
+     \"label\"} ...] (indexes into nodes), \"explore\" (its query and inputs, for the
+     explorer)}} — the neighbourhood laid out by the port."
+  [{:keys [db schema] :as snapshot} ref]
+  (when-let [{:keys [ctx eid p many there? groups stats history ego-q]} (panel-parts snapshot ref)]
+    (let [present (fn [e] (mv/presentation snapshot e))
+          triples (when (seq groups) (g/run-query db ego-q ref))
+          others  (->> triples (mapcat (fn [[a _ b]] [a b])) (remove #{eid}) distinct
+                       (sort-by #(title-of ctx %) natural-compare)
+                       (take 59)) ; a panel's worth; the explorer has the rest
+          nodes   (vec (cons eid others))
+          index   (zipmap nodes (range))
+          label   (fn [rel] (let [a (str rel)] (or (get-in schema [a ":graph/label"]) a)))]
+      {"facts"   (vec (remove nil?
+                              [(when (there? (:entity/type p)) {"text" (str (:entity/type p)) "kind" "type"})
+                               (when (there? (:entity/role p)) {"text" (str/join ", " (many (:entity/role p))) "kind" "roles"})
+                               (when (or (there? (:person/born p)) (there? (:person/died p)))
+                                 {"text" (str (if (some? (:person/born p)) (:person/born p) "?") "–"
+                                              (if (some? (:person/died p)) (:person/died p) "?"))
+                                  "kind" "years"})
+                               (when (there? (:work/year p)) {"text" (str (:work/year p)) "kind" "years"})
+                               (when (there? (:entity/aliases p))
+                                 {"text" (str/join " · " (many (:entity/aliases p))) "kind" "aliases"})]))
+       "groups"  (vec (for [[l eids] groups]
+                        {"label" l
+                         "entities" (mapv present (sort (fn [a b] (natural-compare (title-of ctx a) (title-of ctx b)))
+                                                        (distinct eids)))}))
+       "stats"   stats
+       "history" (vec (for [[_ date op title] history] {"date" (str date) "op" (str op) "title" (str title)}))
+       "ego"     {"nodes" (mapv present nodes)
+                  "edges" (->> triples
+                               (keep (fn [[a rel b]] (when (and (index a) (index b))
+                                                       [(index a) (index b) (label rel)])))
+                               distinct sort
+                               (mapv (fn [[i j l]] {"from" i "to" j "label" l})))
+                  "explore" {"query" ego-q "inputs" [ref]}}})))
 
 ;; ------------------------------------------------------------------ the schema
 

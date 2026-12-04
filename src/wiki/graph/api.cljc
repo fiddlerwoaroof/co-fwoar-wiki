@@ -28,6 +28,7 @@
     meta                 {built stats schema presets refs [[ref eid] ...]}
     relations ref opts   {eid rels} (opts: {skip [\":attr\" ...]})
     checks opts          the health report (opts: {only [ids]})
+    presets              the explorer's example queries [{name q} ...]
   `snapshot` is {:db :built :stats :schema}; `grant` is what a query may call
   beyond datascript's built-ins. An unknown function throws ex-info with
   :status 400."
@@ -43,5 +44,6 @@
     "relations" (fn [{:keys [db]} args]
                   (->json (g/relations db (first args)
                                        {:skip (map g/kw (get (second args) "skip"))})))
+    "presets"   (fn [_ _] (->json g/presets))
     "checks"    (fn [{:keys [db]} args]
                   (->json (checks/run db {:only (seq (get (first args) "only"))})))}))

@@ -876,11 +876,12 @@ The client and the designer were first written as plain JavaScript and then port
     minted), and last each object's derived types (`build-db`, `derived-types`,
     `vocabulary`, `tx->edn`). The host says which attribute names an object in a lookup ref
     (`:ident`). `co.fwoar.moldable.api/graph-call` is what a client asks of a snapshot by name
-    (`q`, `execute`, `pull`, `describe`, `queryInputs`, `render`), an application adding its
+    (`q`, `execute`, `cells` — the result as data for a port, an entity as its presentation —
+    `pull`, `describe`, `queryInputs`, `render`), an application adding its
     own. The wiki's `wiki.graph.core/build-db` is that store with the wiki's layers — the
     pipeline's transactions as the base, the LLM files as the authored layer, a minted node
     marked as not existing, messages naming `graph/schema.json` — and `wiki.graph.api` adds
-    `meta`, `relations` and `checks`. What extracts facts from pages (the pipeline), tabular
+    `meta`, `relations`, `checks` and `presets` (the explorer's examples). What extracts facts from pages (the pipeline), tabular
     records, the health checks and the LLM drafts stay the wiki's ([[graph-store]]).
   - **It runs without the wiki.** `libs/moldable/test/co/fwoar/moldable_test.clj` draws a
     document over a graph of people with attributes of its own (`:person/id`,
@@ -1613,7 +1614,20 @@ The client and the designer were first written as plain JavaScript and then port
   hash set's), and titles are sorted by the program's own rule (`title-order`: digits as
   numbers, case and accents aside, punctuation first), which reproduces the browser's
   `localeCompare` on the titles here. The hand-written panel filled itself when scrolled
-  near; this one is there from the first render.
+  near; this one is there from the first render. For a port the pane is data
+  (the author's instruction): the need **`:describe-data`** (`wiki.views/page-panel-data`, sharing
+  `page-panel`'s reading of the graph) gives the facts as text with their kind, each
+  relation's entities as presentations, the statistics and history, the neighbourhood as
+  nodes (the page first) and edges for the port to lay out, and as `explore` the command
+  **`explore-graph`** (a query and its input) that opens it in the explorer — in the
+  browser its effect `explore` goes to the explorer's address.
+- **`:link-preview`** — what a link to a page shows before it is followed, the viewer's
+  link card: its type, category and date, its title, its catalog summary, its opening
+  (`wiki.ui/excerpt`: the blocks before its Sources, without headings, code, footnotes or
+  marks, until 720 characters — preview.js's rule). `ui/preview.edn` draws it for the page
+  in its slot from a source, the page's catalog entry (`get-else` for what a page may
+  lack); a port draws its pane, the opening as a document. The browser's cards are still
+  drawn by its script (the author's instruction).
 - **A source, made of components** (the author's instruction). `ui/source.edn` is a source's page
   as the viewer shows it, and `?view=page` on a source's address previews it as it does a
   wiki page's:
@@ -1980,4 +1994,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#10cf5b0a]] (this documentation came with the tool)
+- [[facts#00c5450f]] (this documentation came with the tool)

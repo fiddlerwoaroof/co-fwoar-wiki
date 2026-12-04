@@ -19,7 +19,8 @@
             [co.fwoar.moldable.live :as live]
             [co.fwoar.moldable.plugins :as plugins]
             [wiki.ui.page :as page]
-            [co.fwoar.moldable.route :as route]))
+            [co.fwoar.moldable.route :as route]
+            [co.fwoar.moldable.views :as mv]))
 
 (declare show-page show-annotation show-refine-setup show-search)
 
@@ -165,6 +166,12 @@
 (client/effect! "show-home"       (fn [_ _] (when-not (js/shareHome) (show-page "index")) false))
 (client/effect! "show-page"       (fn [[a] _] (show-page (str (plain a))) false))
 (client/effect! "show-graph"      (fn [_ _] (js/showGraph) false))
+;; a query explored: the explorer's address for it
+(client/effect! "explore"
+                (fn [[a b] _]
+                  (set! (.-href js/location)
+                        (str js/WIKI_BASE (mv/explorer-href (value-text a) (if (seq (value-text b)) [(value-text b)] []) "graph")))
+                  false))
 (client/effect! "show-annotation" (fn [[a] _] (show-annotation (str (plain a))) false))
 
 ;; the sidebar's search

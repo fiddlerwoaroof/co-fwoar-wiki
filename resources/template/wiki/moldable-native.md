@@ -409,8 +409,8 @@ order:
    highlighted, a note rewritten or trashed, a reply, a page edited and shared, files
    uploaded for ingest. Refining a page asks a model: it comes with Ask, step 5.
 5. **Ask** with the model picker — *done* (the author's instruction): a question asked, and a page
-   refined, of the model chosen in the sheet; the answer streamed, drawn and saved. Still to
-   come: the graph panel and the graph explorer; link previews.
+   refined, of the model chosen in the sheet; the answer streamed, drawn and saved. The
+   graph panel, the graph explorer and link previews — *done* (the author's instruction).
 
 ## What is built
 
@@ -472,8 +472,8 @@ order:
     catalog's rows are no longer a lazy stack, whose rows a scroll view that is not lazy
     can hit apart from where they are drawn), and `fingerSized` gives a whole box to a
     pointer too. `/ui` shows the gallery of the wiki's UIs natively (`Session.present`, a
-    tree the application makes); `/graph`, which a script draws, is opened in the
-    browser at the server's address (over Iroh there is none, and the app says so).
+    tree the application makes); `/graph` was opened in the browser at first, and is
+    now the app's own explorer (step 5, below).
   - Then (the author's instruction: a click on one row of the catalog opened the row two below it):
     the sidebar is the platform's own (a `List` in the sidebar style, a row for each part of
     the aside). The scroll view of our own drew its rows lower than it hit them — by about
@@ -568,6 +568,27 @@ order:
     is (`POST /api/ui-panes`, the UI `answer`), and *Save to the Wiki…* runs `ask-file`, its
     name proposed (a refined page's own, which it saves over). Its cost is not shown: money
     stays out of shipped UIs.
+  - **The graph** (step 5, `WikiKit/Graph.swift`, `Explorer.swift`; the author's instruction). Under
+    the page, *in the graph*: the `:graph-panel` pane carries its data — the page's type,
+    roles, years and aliases; its typed relations by label, each entity a presentation
+    (open, describe, the menu), a long group's rest behind "+N more"; its statistics and
+    history; its neighbourhood as nodes and edges, which the app lays out itself (a force
+    layout, deterministic, the page held at the centre) and draws with its nodes as
+    presentations. *explore neighbourhood →* runs `explore-graph`, its query and the page:
+    the app's own explorer, a view presented as Ask's is — the query in an editor, its
+    input, the examples (`fn=presets`), and the result (`GET /api/graph?fn=cells`, an
+    entity as its presentation) as a graph (a row's entities joined in order, labelled by
+    the value between them) or a table. `/graph` opens it empty, with the examples.
+  - **Link previews** (step 5, `WikiKit/LinkPreview.swift`; the author's instruction). Where the pointer
+    rests on a link to a page of the wiki that exists, a popover shows the page's card —
+    its type, category and date, its title, its summary, its opening — as the browser's
+    link cards do, after the same moment's rest (380 ms; it goes 220 ms after the pointer
+    leaves, unless the pointer is on it). The card is the UI `preview`, drawn by the
+    server as a pane tree (`Transport.panes`). The framework draws a paragraph's
+    presentations each marked with a `TextAttribute` and finds where they were drawn
+    from `Text.LayoutKey` (macOS 15, iOS 18), so a link in running text knows the
+    pointer is on it; what is shown is the application's (`FrameManager.preview`). A
+    pointer's convenience: a touch follows the link, as in the browser.
 - **Iroh, the apps' side** (phase 5):
   - MoldableKit's `HTTPTransport` sends through an `HTTPExchange`: `URLSessionExchange` by
     default, or any carrier with a stream, using `HTTP1` (a request written as HTTP/1.1, its
@@ -761,4 +782,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#10cf5b0a]] (this documentation came with the tool)
+- [[facts#00c5450f]] (this documentation came with the tool)

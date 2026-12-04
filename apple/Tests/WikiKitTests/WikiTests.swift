@@ -25,12 +25,16 @@ final class RecordedWiki: Transport, @unchecked Sendable {
             pages[ref] = try JSON.parse(Data(contentsOf: fixtures.appendingPathComponent("page-\(ref).json")))
         }
         self.pages = pages
+        preview = try JSON.parse(Data(contentsOf: fixtures.appendingPathComponent("preview-example-concept.json")))
         // the template's shell, as `wiki init` writes it (libs/wiki/resources/template)
         let template = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("resources/template/ui/shell.edn")
         shell = try String(contentsOf: template, encoding: .utf8)
     }
+
+    /// A link's preview (the UI `preview`), as the server draws it for example-concept.
+    let preview: JSON
 
     func listing() async throws -> [UIEntry] { [UIEntry(name: "page", title: "Page"), UIEntry(name: "browse", title: "Browse")] }
 
@@ -40,6 +44,7 @@ final class RecordedWiki: Transport, @unchecked Sendable {
         if name == "shell" {
             return PaneTree(["title": "Shell", "source": .string(shell), "table": pages["example-concept"]?["table"] ?? [:]])
         }
+        if name == "preview" { return PaneTree(preview) }
         guard name == "page", let ref = state["page"]?.string, let tree = pages[ref] else {
             struct NotRecorded: Error {}
             throw NotRecorded()
@@ -62,9 +67,28 @@ final class RecordedWiki: Transport, @unchecked Sendable {
         default: return ["id": "x"]
         }
     }
+    /// The graph functions called (`/api/graph`): each one's name and arguments.
+    var graphCalls: [(String, String)] = []
     func read(_ path: String, _ query: [URLQueryItem]) async throws -> JSON {
         asked.append(path)
-        return ["ref": "example-concept", "text": "# As read\n", "mtime": .number(1234.5), "materialized": ["m1"]]
+        guard path == "/api/graph" else {
+            return ["ref": "example-concept", "text": "# As read\n", "mtime": .number(1234.5), "materialized": ["m1"]]
+        }
+        let fn = query.first { $0.name == "fn" }?.value ?? ""
+        graphCalls.append((fn, query.first { $0.name == "args" }?.value ?? ""))
+        let concept: JSON = ["eid": 1, "type": "concept", "title": "Example concept", "object": "example-concept"]
+        let work: JSON = ["eid": 2, "type": "work", "title": "Example work", "object": "example-work"]
+        let author: JSON = ["eid": 3, "type": "person", "title": "Example author", "object": "example-author"]
+        switch fn {
+        case "presets": return ["result": [["name": "Typed relations", "q": "[:find ?a ?rel ?b :where [?a ?rel ?b]]"]]]
+        default:
+            return [
+                "result": [
+                    "columns": ["?a", "?rel", "?b"],
+                    "rows": [[work, ":rel/about", concept], [work, ":work/author", author], [work, ":rel/about", concept]],
+                ]
+            ]
+        }
     }
     /// What was asked of a model (each `/api/ask` body), and the events it answers with.
     var asks: [JSON] = []

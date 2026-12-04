@@ -379,7 +379,7 @@ natively.
 | `libs/wiki/src/wiki/graph/core.cljc` | JSON → datascript conversion, `build-db` and LLM-transaction validation, running and shaping queries (entity columns, result shapes), `describe` / `relations`, LLM facts, neighbour ranking, the preset queries |
 | `libs/wiki/src/wiki/graph/checks.cljc` | the health checks |
 | `libs/wiki/src/wiki/graph/interop.cljs` | Clojure data → plain JS; loading a `graph/db.json` snapshot (either form) |
-| `libs/wiki/src/wiki/graph/api.cljc` | the functions behind `GET /api/graph?fn=…` (meta, q, execute, pull, describe, relations, queryInputs, checks, render), portable |
+| `libs/wiki/src/wiki/graph/api.cljc` | the functions behind `GET /api/graph?fn=…` (meta, q, execute, cells, pull, describe, relations, queryInputs, checks, presets, render), portable |
 | `libs/wiki/src/wiki/web.clj` | the viewer's queries on the server: `GET /api/graph` (calling `api.cljc`) and `GET /api/search` |
 | `libs/wiki/src/wiki/graph/store.clj`, `commands.clj`, `draft.clj`, `derived.clj`, `records.clj` | on the JVM: loading the snapshot; the `graph-query` / `graph-check` commands; `draft-graph-tx`; the named queries behind `catalog.json` and `backlinks.json`; [[tabular-records]] |
 | `libs/wiki/src/wiki/graph/cli.cljs` | the node CLI: `snapshot`, `query`, `check` |
@@ -491,4 +491,4 @@ is made of what (`:moldable/uses`) and what needs what (`:moldable/needs`). See 
 
 ## Sources
 
-- [[facts#10cf5b0a]] (this documentation came with the tool)
+- [[facts#00c5450f]] (this documentation came with the tool)

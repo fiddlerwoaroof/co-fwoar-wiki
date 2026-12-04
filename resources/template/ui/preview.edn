@@ -1,0 +1,16 @@
+;; What a link to a page shows before it is followed: the viewer's link card, as a UI
+;; a native port draws (the browser's own is drawn by its script, preview.js).
+{:ui/title "Link preview"
+ :ui/doc   "What a link to a page shows before it is followed: its kind, category and date, its title, its summary in the catalog, and its opening paragraphs."
+ :ui/state {:page "example-concept"}
+ :ui/sources
+ {:entry {:query  [:find ?e ?summary ?category ?date ?type
+                   :in $ ?e
+                   :where
+                   [?e :node/ref _]
+                   [(get-else $ ?e :node/summary "") ?summary]
+                   [(get-else $ ?e :node/category "") ?category]
+                   [(get-else $ ?e :node/modified "") ?date]
+                   [(get-else $ ?e :entity/type "") ?type]]
+          :inputs [[:state :page]]}}
+ :ui/layout [:link-preview {:object [:state :page] :source :entry}]}

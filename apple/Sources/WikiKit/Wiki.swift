@@ -67,17 +67,7 @@ public final class WikiReader {
             if let id = arg?.text, !id.isEmpty { s.point(at: "ann:" + (id.hasPrefix("=") ? String(id.dropFirst()) : id)) }
             return false
         }
-        // /graph: the browser's explorer (a script draws it), opened there
-        session.handle("show-graph") { s, _ in
-            guard let http = s.transport as? HTTPTransport, http.base.host != "iroh",
-                let url = URL(string: "graph", relativeTo: http.base.appendingPathComponent("/"))
-            else {
-                s.say("the graph explorer is the browser's: open /graph on the wiki's own address")
-                return true
-            }
-            WikiReader.openInBrowser(url.absoluteURL)
-            return true
-        }
+        registerExplorer()
     }
 
     /// A reader of the wiki served at `base`, with a token if the server grants an
@@ -128,6 +118,9 @@ public final class WikiReader {
         m.markdown.anchor("ann-open") { node in node.markdownAttrs["id"]?.string.map(WikiReader.markAnchor) }
         registerShell(m)
         registerAskPanes(m)
+        registerGraphPanes(m)
+        registerExplorerPanes(m)
+        registerLinkPreviews(m)
         return m
     }
 
