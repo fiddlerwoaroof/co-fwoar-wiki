@@ -17,6 +17,7 @@ tooling works is documented in the wiki itself — read the page before working 
 | UI documents, components, the designer | [[moldable-ui]] |
 | share links and the edge mirror | [[share-edge-mirror]] |
 | questions for the operator | [[review-queue]] |
+| the work on the knowledge base and its tool | [[tickets]] |
 | sources uploaded for ingest | [[ingest-queue]] |
 | plugins: this knowledge base's own commands and model providers | [[plugins]] |
 
@@ -202,20 +203,37 @@ new namespace or federated wiki is added there and nowhere else.**
   The operator answers at `/ui/review`; the answer is a fact. **At the start of a session
   run `bin/wiki review list --answered`** and act on each: correct the pages citing the
   fact, then `bin/wiki review resolve ID "what was done"`. Items are never deleted.
+- **Work that outlasts a session is a ticket** ([[tickets]]): file it with `bin/wiki ticket
+  add "title" --cites facts#ID --about REF`, citing the fact that asked for it; `start` it
+  when work begins and `done` it naming the commits (or `drop` it saying why). **At the
+  start of a session run `bin/wiki ticket`** and pick up what is being done. Tickets are
+  never deleted.
 - **Act on the health report's errors and warnings during ingest and lint**
   (`bin/wiki check-links` prints them; `bin/wiki graph-check` is the full report). Stale
   pages: `draft-graph-tx --stale`.
 
 ## Moldable UIs
 
-`ui/<name>.edn` is a UI document, `ui/components/<tag>.edn` a composite component; both
-are data, nothing in them is evaluated. Run `bin/wiki ui --check` after editing anything
-under `ui/` or a graph attribute they query.
+A UI document is `<name>.edn`, a composite component `components/<tag>.edn`; both are
+data, nothing in them is evaluated. Run `bin/wiki ui --check` after editing any of them or
+a graph attribute they query.
+
+- **A knowledge base's `ui/` is an overlay, never a copy.** The program comes with its
+  documents and views (`libs/wiki/resources/wiki/ui/`, listed by its `manifest.json`, over
+  the framework's own); a file under `ui/` by the same name takes the place of one of them,
+  and removing it gives the program's back. `ui/` holds only what this knowledge base made
+  or changed (the cellar, its wine views), and `wiki init` writes none.
+- **Every UI can be changed, the program's included**: designed and saved, an edited
+  document or view is written to `ui/`. Nothing treats a built-in one as special beyond
+  saying where it came from (`:moldable/builtin`). A change meant for every knowledge base
+  (a new view the tool ships, a fix to the page) is made in `libs/wiki/resources/wiki/ui/`
+  — with the manifest — not in `ui/`.
 
 - **The framework's own screens are the wiki's too** (`co.fwoar.moldable.builtin`: browse,
   query, schema, import, moldable, and the views of any object), and are edited in the
-  library. A document under `ui/` with the same name replaces one here; so does a view with
-  the same tag, or one that presents the same type under the same title. They are written
+  library. One of the wiki's, or a document under `ui/`, with the same name replaces one
+  here; so does a view with the same tag, or one that presents the same type under the same
+  title. They are written
   only with what every graph has (`:entity/isa`, the schema's attributes as entities) and work
   **by reflection** — what a type's attributes are is discovered from the data, what an
   attribute is for from its role (`:attr/role`) — never with `:node/*` or any attribute by name — and a wiki component is not given a tag the library uses.
@@ -260,7 +278,7 @@ under `ui/` or a graph attribute they query.
   browser (the section being read) is a `:live` relation: an invisible component asks the
   script for it, the script publishes its rows, and a component that follows it draws the
   hook (`data-follows`, rows with `data-key`). No script looks for a component by its class.
-- **The page's frame is `ui/shell.edn`**, drawn by the server into the one root element of
+- **The page's frame is the document `shell`**, drawn by the server into the one root element of
   `libs/wiki/resources/viewer/index.html`: a part of the frame is a component in that tree (a plain element is
   `:el`), a place a page's view fills is an empty element with an id, and nothing is added to
   `index.html` but a script or a stylesheet.
@@ -354,7 +372,11 @@ under `ui/` or a graph attribute they query.
   framework's own script and styles (`scripts/build-moldable.sh`, which runs the library's
   `build.sh` and copies its stylesheets to the viewer), and the native ports' core
   (`libs/moldable-native/build.sh`; a release build of it needs datascript's externs, or
-  every query silently returns nils). Editing `shadow-cljs.edn` or `deps.edn` stales both. `check-links` reports a stale bundle. The builds are host-only
+  every query silently returns nils). The wiki's native core (`libs/wiki/src/wiki/native.cljs`
+  over the same portable code and `libs/moldable-native`'s API) is `scripts/build-native.sh`
+  (WikiKit's `wiki-core.js`): rebuild it whenever `build-ui.sh` is due, and write WikiKit's
+  offline fixture again (`clojure -M:test -m wiki.native-fixtures`) when a page's pane tree
+  changes. Editing `shadow-cljs.edn` or `deps.edn` stales all three. `check-links` reports a stale bundle. The builds are host-only
   and run themselves under `nix develop`.
 - **A new JavaScript library for the browser is an npm dependency (`pnpm add`) required from
   ClojureScript and compiled into the bundle by shadow-cljs** — not a script vendored under
@@ -480,12 +502,13 @@ Full reference: [[command-reference]].
 - **A new knowledge base**: `init`, or any command run in an empty directory (what it writes is
   the template, `libs/wiki/resources/template/`, exported from this knowledge base with
   `bin/wiki init --export libs/wiki/resources/template --from .` as `libs/wiki/resources/wiki/init.json`
-  says — **export it again when a Meta page, the schema, the types or a UI changes, and check
+  says — **export it again when a Meta page, the schema or the types change, and check
   it against `scripts/local-only.txt` before committing**;
   the Meta pages of the index are its documentation, so a page about the tool is given the
   category Meta)
 - **Journal**: `append-fact`, `append-log`
 - **Review queue**: `review` (`add`, `list`, `reply`, `resolve`)
+- **Tickets**: `ticket` (`add`, `list`, `start`, `done`, `drop`, `reopen`)
 - **Ingest queue**: `ingest-queue` (`list`, `wait`, `start`, `done`)
 - **Index, graph, lint**: `build-index`, `build-graph`, `check-links`, `graph-check`,
   `graph-query`, `draft-graph-tx`, `linkify-raw`

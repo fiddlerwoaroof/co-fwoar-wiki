@@ -169,7 +169,8 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
   - **Sources and raw files of text have the view too** (`ui/source.edn`): the title and crumbs, the text
     (Markdown, or preformatted pages), the notes anchored by quotation marked by the server
     as it draws (`wiki.standoff`), the rail and the margin. The browser tests compare a
-    source's whole article between the two views character for character.
+    source's whole article between the two views character for character. A native port is given the same notes
+    marked in the Markdown document's tree (`wiki.standoff/anchor-doc`; [[moldable-native]], the author's instruction).
   - **Notes are placed again when the article's entrance animation ends**, in both views
     (the author's instruction). The animation holds the article's blocks 10px low; notes placed
     meanwhile — their texts at hand before it was over — used to stay that much under their
@@ -674,4 +675,4 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
-- [[facts#701fb83b]] (this documentation came with the tool)
+- [[facts#380ad166]] (this documentation came with the tool)

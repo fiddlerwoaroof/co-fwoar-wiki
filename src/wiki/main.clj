@@ -41,6 +41,7 @@
             [wiki.share :as share]
             [wiki.catalog :as catalog]
             [wiki.review :as review]
+            [wiki.tickets :as tickets]
             [wiki.summaries :as summaries]
             [wiki.ui-store :as ui-store]
             [wiki.namespaces :as nss])
@@ -144,6 +145,9 @@
    "review"           {:run  review/command
                        :args "[list [--open|--answered|--resolved|--all]] | add \"question\" [--about REF]... [--kind K] [--detail T] | show ID | reply ID \"text\" | resolve ID \"what was done\""
                        :doc  "the review queue: questions for the operator that the sources do not settle"}
+   "ticket"           {:run  tickets/command
+                       :args "[list [--open|--doing|--done|--all]] | add \"title\" [--kind K] [--about REF]... [--after ID]... [--part-of ID] [--cites facts#ID]... [--detail T] | show ID | start ID | done ID \"what was done\" | drop ID \"why\" | reopen ID"
+                       :doc  "tickets: the work on the knowledge base and its tool, tracked in it"}
    "ingest-queue"     {:run  ingest/command
                        :args "[list [--all]] | wait [--timeout SECONDS] | start ID | done ID"
                        :doc  "sources the operator uploaded at /ui/ingest, waiting to be ingested; `wait` blocks until there is one"}

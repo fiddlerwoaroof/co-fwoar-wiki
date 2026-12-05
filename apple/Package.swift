@@ -38,7 +38,9 @@ let package = Package(
                 .product(name: "MoldableCore", package: "MoldableKit"),
                 .product(name: "MoldableSwiftUI", package: "MoldableKit"),
                 .product(name: "MoldableIroh", package: "MoldableIroh"),
-            ]),
+            ],
+            // the wiki's core (wiki.native), compiled by scripts/build-native.sh
+            resources: [.copy("Resources/wiki-core.js")]),
         .executableTarget(name: "WikiApp", dependencies: ["WikiKit"]),
         .testTarget(name: "WikiKitTests", dependencies: ["WikiKit"], resources: [.copy("Fixtures")]),
     ]

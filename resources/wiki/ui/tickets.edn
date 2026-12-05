@@ -1,0 +1,49 @@
+{:ui/title "Tickets"
+ :ui/doc
+ "The work on this knowledge base and its tool: what is being done, what waits, what was done and why. Click one to read it and add a note; a note is recorded as a fact."
+ :ui/exemplifies [:inspector :button :reply :ticket-card :ticket-brief]
+ :ui/state {:ticket nil}
+ :ui/sources
+ {:doing
+  {:query
+   [:find
+    ?t
+    ?kind
+    ?started
+    :where
+    [?t :entity/isa "active-ticket"]
+    [?t :ticket/kind ?kind]
+    [?t :ticket/started ?started]]}
+  :open
+  {:query
+   [:find
+    ?t
+    ?kind
+    ?opened
+    :where
+    [?t :entity/isa "open-ticket"]
+    [?t :ticket/kind ?kind]
+    [?t :ticket/opened ?opened]]}
+  :closed
+  {:query
+   [:find
+    ?t
+    ?status
+    ?closed
+    :where
+    [?t :entity/isa "closed-ticket"]
+    [?t :ticket/status ?status]
+    [?t :ticket/closed ?closed]]}}
+ :ui/commands
+ {:show {:doc "Read this ticket", :args [[:ticket :entity]], :do [[:set :ticket :ticket]]}}
+ :ui/translators [{:from :ticket, :gesture :select, :command [:show :object]}]
+ :ui/layout
+ [:stack
+  [:row
+   {:ratio [2 3]}
+   [:stack
+    [:table {:source :doing, :title "Doing"}]
+    [:table {:source :open, :title "Open"}]
+    [:button {:command [:file-ticket], :label "File a ticket…"}]
+    [:table {:source :closed, :title "Done or dropped"}]]
+   [:inspector {:slot :ticket, :empty "Click a ticket to read it and add a note."}]]]}

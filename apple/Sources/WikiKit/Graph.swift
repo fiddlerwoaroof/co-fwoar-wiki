@@ -49,7 +49,8 @@ struct GraphPanel: View {
     @ViewBuilder var facts: some View {
         let facts = pane["facts"]?.array ?? []
         if !facts.isEmpty {
-            HStack(spacing: 8) {
+            // wrapped where the line is narrower than they are (a phone)
+            FlowLayout(spacing: 8) {
                 ForEach(Array(facts.enumerated()), id: \.offset) { i, fact in
                     if i > 0 { Text("·").foregroundStyle(.tertiary) }
                     let text = Text(fact["text"]?.string ?? "")
@@ -114,6 +115,8 @@ private struct RelationChips: View {
             if folded {
                 Button("+\(entities.count - chipsShown) more") { open = true }
                     .buttonStyle(.plain).foregroundStyle(.tint).font(.caption.monospaced())
+                    .fingerSized()
+                    .accessibilityLabel("Show \(entities.count - chipsShown) more")
             }
         }
     }

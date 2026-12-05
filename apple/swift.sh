@@ -14,7 +14,8 @@ dev="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 case "$dev" in /nix/*) dev=/Applications/Xcode.app/Contents/Developer ;; esac
 # ./swift.sh bundle -> .build/app/Wiki.app: the Mac app as a bundle to open from the
 # Finder or keep in /Applications — the release build of wiki-app, its resource bundles
-# in Contents/Resources (where SwiftPM's Bundle.module looks in an app), an Info.plist, and
+# in Contents/Resources (where SwiftPM's Bundle.module looks in an app), its icon
+# (Resources/AppIcon.icns), an Info.plist, and
 # an ad hoc signature ($SIGN_IDENTITY names a real one). $BUNDLE_ID overrides co.fwoar.wiki.
 if [ "${1:-}" = bundle ]; then
   swift() { env -i HOME="$HOME" USER="${USER:-}" TMPDIR="${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}" \
@@ -25,6 +26,8 @@ if [ "${1:-}" = bundle ]; then
   rm -rf "$app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$bin/wiki-app" "$app/Contents/MacOS/wiki-app"
+  # the icon, rendered from the favicon by the repository's scripts/build-icons.sh
+  cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
   for b in "$bin"/*.bundle; do
     case "$b" in *Tests.bundle) ;; *) [ -e "$b" ] && cp -R "$b" "$app/Contents/Resources/" ;; esac
   done
@@ -36,6 +39,7 @@ if [ "${1:-}" = bundle ]; then
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>wiki-app</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIdentifier</key><string>${BUNDLE_ID:-co.fwoar.wiki}</string>
   <key>CFBundleName</key><string>Wiki</string>
   <key>CFBundleDisplayName</key><string>Wiki</string>
@@ -48,6 +52,14 @@ if [ "${1:-}" = bundle ]; then
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticTermination</key><false/>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>co.fwoar.moldable.presentation</string>
+      <key>UTTypeDescription</key><string>Moldable presentation</string>
+      <key>UTTypeConformsTo</key><array><string>public.json</string></array>
+    </dict>
+  </array>
 </dict>
 </plist>
 PLIST

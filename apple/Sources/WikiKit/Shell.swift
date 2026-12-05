@@ -26,6 +26,7 @@ func registerShell(_ m: FrameManager) {
     m.register("doc-actions") { _, _ in AnyView(EmptyView()) }
     m.register("ui-gallery") { p, c in AnyView(UIGallery(pane: p, ctx: c)) }
     registerRail(m)
+    registerListings(m)
 }
 
 /// The wiki's UIs, each opened by its address (what /ui shows in the browser).
@@ -82,15 +83,42 @@ struct SearchBox: View {
     @State private var query = ""
     @State private var hits: [JSON] = []
     @State private var problem: String?
+    @State private var searching = false
+    /// What was last looked for (what "no results" is about).
+    @State private var searched: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField(pane["placeholder"]?.string ?? "search", text: $query)
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-                .onSubmit { Task { await search() } }
-                .onChange(of: query) { _, q in if q.isEmpty { hits = []; problem = nil } }
-            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+            // the platform's search field: a magnifier, a clear button, Search on the keyboard
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField(pane["placeholder"]?.string ?? "Search", text: $query)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                .textInputAutocapitalization(.never)
+                    #endif
+                    .submitLabel(.search)
+                    .onSubmit { Task { await search() } }
+                    .onChange(of: query) { _, q in if q.isEmpty { hits = []; problem = nil; searched = nil } }
+                if searching {
+                    ProgressView().controlSize(.small)
+                } else if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear")
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 7)
+            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
+            } else if let searched, hits.isEmpty, !searching {
+                Text("No results for “\(searched)”").font(.footnote).foregroundStyle(.secondary)
+            }
             ForEach(Array(hits.enumerated()), id: \.offset) { _, hit in
                 Button {
                     if let ref = hit["ref"]?.string { Task { _ = await ctx.session.follow("/" + ref) } }
@@ -113,14 +141,17 @@ struct SearchBox: View {
     func search() async {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty, let http = ctx.session.transport as? HTTPTransport else { return }
+        searching = true
+        defer { searching = false }
         do {
             let found = try await http.get("/api/search", [URLQueryItem(name: "q", value: q), URLQueryItem(name: "n", value: "12")])
             hits = found["hits"]?.array ?? []
-            problem = hits.isEmpty ? "nothing found" : nil
+            problem = nil
         } catch {
             hits = []
-            problem = "\(error)"
+            problem = ctx.session.offline ? "Search needs the server: this device is reading the offline copy." : plainly(error)
         }
+        searched = q
     }
 }
 
@@ -186,3 +217,7 @@ struct CatalogLink: View {
 func inlineMarkdown(_ text: String) -> AttributedString {
     (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
 }
+
+/// The menu bar's menus made from the command table of the window in front (the
+/// framework's `MoldableCommands`): `.commands { WikiCommands() }` in an app's scene.
+public typealias WikiCommands = MoldableCommands

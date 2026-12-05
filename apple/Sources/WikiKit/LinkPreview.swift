@@ -33,10 +33,11 @@ struct LinkPreview: View {
                 ProgressView().controlSize(.small).padding()
             }
         }
-        .frame(width: 420)
+        // a card's width, or the screen's where that is narrower (a phone)
+        .frame(idealWidth: 420, maxWidth: 420)
         .frame(maxHeight: 360)
         .task(id: ref) {
-            root = try? await ctx.session.transport.panes(name: "preview", state: ["page": .string(ref)]).root
+            root = try? await ctx.session.panes("preview", state: ["page": .string(ref)]).root
         }
     }
 }

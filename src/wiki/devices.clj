@@ -18,7 +18,13 @@
   revokes the pairing token. The device never holds a bearer token.
 
   The server's own key is `.wiki-iroh` (a secret too): with it, anyone could pose as
-  this server to the devices paired with it."
+  this server to the devices paired with it.
+
+  The relay the running endpoint is at home on is `.wiki-iroh-relay` ({\"id\" \"relay\"}),
+  written by `serve --iroh` as it learns it. `wiki pair` puts it in the code's ticket, so
+  a device goes straight to the relay, from anywhere, instead of waiting on discovery;
+  and the device keeps that ticket as its server. Not a secret (the ticket says it to
+  whoever scans it), but this machine's: never committed."
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -145,6 +151,24 @@
 
 ;; ------------------------------------------------------------ the commands
 
+;; ------------------------------------------------------------ the server's relay
+
+(defn- relay-file [] (nss/file ".wiki-iroh-relay"))
+
+(defn note-relay!
+  "The relay the endpoint `id` is at home on, as `serve --iroh` learns it."
+  [id relay]
+  (let [f (relay-file)]
+    (when-not (= {"id" id "relay" relay} (try (json/read-str (slurp f)) (catch Exception _ nil)))
+      (spit f (str (json/write-str {"id" id "relay" relay}) "\n")))))
+
+(defn relay
+  "The relay this server's endpoint `id` was last at home on, or nil (never served, or
+  the key changed since)."
+  [id]
+  (let [{r "relay" i "id"} (try (json/read-str (slurp (relay-file))) (catch Exception _ nil))]
+    (when (and (= id i) (string? r) (seq r)) r)))
+
 (defn- flag [args f] (second (drop-while #(not= f %) args)))
 
 (defn pairing-code
@@ -161,7 +185,8 @@
   (let [ops     (some-> (flag args "--allow") (str/split #","))
         expires (some-> (flag args "--expires") cap/expiry)
         id      (server-id)
-        ticket  ((iroh 'id-ticket) id)
+        via     (relay id)
+        ticket  ((iroh 'id-ticket) id via)
         payload (pairing-code ticket {:ops ops :expires expires})]
     (run! println (qr-lines payload))
     (println)
@@ -170,6 +195,9 @@
       (println payload)
       (println))
     (println "Scan this with the wiki's app to pair it with this server (endpoint" (subs id 0 10) "…).")
+    (println (if via
+               (str "It names the relay the server was last at home on, " via ", so a device reaches it from anywhere.")
+               "It names no relay (`wiki serve --iroh` has not run yet): a device finds the server by discovery."))
     (println "It pairs one device, once, within" (if expires (str "until " expires) "ten minutes")
              "— and only while `wiki serve --iroh` is running. Keep it off screens others can see.")
     0))

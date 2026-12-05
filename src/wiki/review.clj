@@ -24,7 +24,8 @@
             [clojure.string :as str]
             [wiki.journal :as journal]
             [wiki.namespaces :as nss]
-            [wiki.pyjson :as pyjson])
+            [wiki.pyjson :as pyjson]
+            [wiki.tickets :as tickets])
   (:import (java.io File)
            (java.nio.charset StandardCharsets)
            (java.nio.file Files StandardCopyOption)
@@ -155,12 +156,14 @@
 
 (defn reply-about!
   "What the operator says in reply to something shown: a fact. Of a review item
-  it is that item's answer (`reply!`); of anything else, a fact that names it
-  -> {\"fact\" id \"cite\" \"[[facts#id]]\"}."
+  it is that item's answer (`reply!`); of a ticket, a note on it (wiki.tickets);
+  of anything else, a fact that names it -> {\"fact\" id \"cite\" \"[[facts#id]]\"}."
   [ref text]
   (let [ref  (str/trim (str ref))
-        fact (if (str/starts-with? ref "review:")
-               (:fact (reply! ref text))
+        fact (cond
+               (str/starts-with? ref "review:") (:fact (reply! ref text))
+               (str/starts-with? ref "ticket:") (tickets/note! ref text)
+               :else
                (do (when (= ref "") (fail "a reply is about something"))
                    (when (= (one-line text) "") (fail "an empty reply"))
                    (journal/append-fact! (str "About [[" ref "]]: " (one-line text)))))]

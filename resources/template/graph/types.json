@@ -344,6 +344,33 @@
       ],
       "doc": "A question for the operator that the sources do not settle: an item of the review queue."
     },
+    "ticket": {
+      "isa": [
+        "record"
+      ],
+      "doc": "Work on the knowledge base or its tool, tracked in it: a ticket."
+    },
+    "open-ticket": {
+      "isa": [
+        "ticket"
+      ],
+      "doc": "A ticket not yet begun.",
+      "when": "[:find ?t :where [?t :ticket/status \"open\"]]"
+    },
+    "active-ticket": {
+      "isa": [
+        "ticket"
+      ],
+      "doc": "A ticket being worked on.",
+      "when": "[:find ?t :where [?t :ticket/status \"doing\"]]"
+    },
+    "closed-ticket": {
+      "isa": [
+        "ticket"
+      ],
+      "doc": "A ticket done or dropped: the record of why the work was done, or not.",
+      "when": "[:find ?t :where [?t :ticket/status ?s] [(contains? #{\"done\" \"dropped\"} ?s)]]"
+    },
     "open-review": {
       "isa": [
         "review"

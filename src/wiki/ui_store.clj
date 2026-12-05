@@ -4,9 +4,14 @@
     ui/<name>.edn             a UI document, shown by the viewer at /ui/<name>
     ui/components/<tag>.edn   a composite component, available to every document
 
+  Both are an overlay: the program comes with its documents and views
+  (libs/wiki/resources/wiki/ui/, over the framework's own), and a file under ui/ by the
+  same name takes the place of one of them.
+
   Names and tags are plain ([A-Za-z0-9_-]+), so a name from a request can only
   ever address a file in those two directories."
   (:require [clojure.data.json :as json]
+            [clojure.java.io :as io]
             [clojure.string :as str]
             ;; (the wiki's graph: loaded for the host it gives the framework's)
             [wiki.graph.core]
@@ -14,6 +19,7 @@
             [wiki.views :as views]
             [co.fwoar.moldable.builtin :as builtin]
             [co.fwoar.moldable.store :as store]
+            [co.fwoar.moldable.ui :as ui]
             ;; the wiki's components, capabilities and commands: loaded for what it registers
             [wiki.ui])
   (:import (java.io File)))
@@ -23,13 +29,49 @@
 ;; The files under ui/ and the drawing of them are the framework's
 ;; (co.fwoar.moldable.store), told here where this knowledge base keeps them.
 
+(def ^:private shipped
+  "The UI documents and views the program comes with ({\"documents\" {name text}
+  \"components\" {tag text}}): libs/wiki/resources/wiki/ui/, listed by its manifest."
+  (delay
+    (let [m    (json/read-str (slurp (io/resource "wiki/ui/manifest.json")))
+          read (fn [k sub] (into (sorted-map) (for [n (get m k)
+                                                    :let [r (io/resource (str "wiki/ui/" sub n ".edn"))]
+                                                    :when r]
+                                                [n (slurp r :encoding "UTF-8")])))]
+      {"documents" (read "documents" "") "components" (read "components" "components/")})))
+
+(defn- presents
+  "A view's [type title], as its text says them, or nil."
+  [text]
+  (let [d (try (ui/parse text) (catch Exception _ nil))]
+    (when (and (map? d) (:presents d)) [(:presents d) (:title d)])))
+
+(defn builtin-documents
+  "The documents a knowledge base has without making them: the framework's (browse,
+  query, schema, import …) and the wiki's own (the page, the shell, search, review …),
+  the wiki's in the place of the framework's of the same name."
+  []
+  (merge (builtin/documents) (get @shipped "documents")))
+
+(defn builtin-components
+  "The views a knowledge base has without making them: the wiki's own, and those of the
+  framework's no view of the wiki's stands in for (by name, or by presenting the same
+  type under the same title)."
+  []
+  (let [wiki (get @shipped "components")
+        said (set (keep presents (vals wiki)))]
+    (merge (into (sorted-map) (for [[n t] (builtin/components)
+                                    :when (not (contains? said (presents t)))]
+                                [n t]))
+           wiki)))
+
+;; Every document and view is the knowledge base's to change: one in ui/ takes the
+;; place of the one the program comes with (designed and saved, an edited one is
+;; written there), and taking the file away gives the program's back.
 (store/configure! {:dir (fn [] (nss/file "ui"))
                    :declare-hint "add it to graph/types.json"
-                   ;; the screens and views the framework comes with (browse, query, facts,
-                   ;; schema, import …): the wiki has them too, except where it has a
-                   ;; document of that name, or a view that says the same of the same type
-                   :builtin (builtin/documents)
-                   :builtin-components (builtin/components)})
+                   :builtin (builtin-documents)
+                   :builtin-components (builtin-components)})
 
 (def library store/library)
 (def library-sources store/library-sources)

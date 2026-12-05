@@ -1,0 +1,24 @@
+;; A ticket in brief: what it is, where it stands, what it concerns and waits on.
+;; Useful on its own (a tab of the inspector) and as the head of ticket-card.
+{:doc      "a ticket in brief: the work, where it stands, what it concerns and what it waits on"
+ :presents :ticket
+ :title    "Ticket"
+ :order    20
+ :props    {:object {:type :object :required true :doc "the ticket"}}
+ :example  {:object "ticket:523f8981"}
+ :sources  {:title   {:query [:find ?n :in $ ?t :where [?t :node/title ?n]] :inputs [[:prop :object]]}
+            :status  {:query [:find ?s . :in $ ?t :where [?t :ticket/status ?s]] :inputs [[:prop :object]]}
+            :kind    {:query [:find ?k . :in $ ?t :where [?t :ticket/kind ?k]] :inputs [[:prop :object]]}
+            :opened  {:query [:find ?d . :in $ ?t :where [?t :ticket/opened ?d]] :inputs [[:prop :object]]}
+            :about   {:query [:find ?p :in $ ?t :where [?t :ticket/about ?p]] :inputs [[:prop :object]]}
+            :after   {:query [:find ?a ?s :in $ ?t :where [?t :ticket/after ?a] [?a :ticket/status ?s]] :inputs [[:prop :object]]}
+            :part-of {:query [:find ?p :in $ ?t :where [?t :ticket/part-of ?p]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row
+             [:stat {:source :status :label "status"}]
+             [:stat {:source :kind :label "kind"}]
+             [:stat {:source :opened :label "opened"}]]
+            [:list {:source :title :title "The work"}]
+            [:list {:source :about :title "About"}]
+            [:table {:source :after :title "Waits on"}]
+            [:list {:source :part-of :title "Part of"}]]}

@@ -114,3 +114,152 @@
         {:html    out
          :marks   (vec (for [[id [_ text]] (sort-by (comp first val) @firsts)] {:id id :text text}))
          :orphans (vec (distinct (remove found (map :id anchors))))}))))
+
+(defn text-of
+  "Drawn HTML's text, as `anchor` reads it: its text nodes one after another."
+  [html]
+  (apply str (keep :text (tokens html))))
+
+;; The same anchoring on a Markdown document's tree, as a native port is given it
+;; (["tag" {attrs} child ...], a string a piece of text). Its text is read as the
+;; drawing's is: a string as it is, a line break as a newline, a wikilink as its
+;; label, an island as its HTML's text, and a newline after each block (the drawing
+;; puts one between blocks). A mark is a pair of nodes, :ann-open and :ann-close (as
+;; a wiki page's inline markers are), put where the quote begins and ends: inside a
+;; piece of text, or around a node that is read whole (a wikilink).
+
+(def ^:private inline-tags
+  #{"strong" "em" "code" "del" "link" "wikilink" "image" "softbreak" "hardbreak"
+    "ann-open" "ann-close" "math" "fnref" "footnote-ref" "html-inline" "span" "sup" "sub" "mark"
+    "raw" "br"})
+
+(def ^:private ^:dynamic *numbers*
+  "The footnotes' numbers, by id, as the drawing numbers them (by first reference)."
+  {})
+
+(defn- leaf-text
+  "What a node with no children of its own reads as, or nil for one that has them."
+  [[tag attrs & kids]]
+  (cond
+    ;; raw HTML (its source the node's text) reads as the HTML's text, and is never cut
+    (= "raw" tag) (text-of (apply str (filter string? kids)))
+    (some #(or (string? %) (vector? %)) kids) nil
+    :else
+    (case tag
+      ("softbreak" "hardbreak" "br") "\n"
+      "wikilink" (str (get attrs "label"))
+      "island"   (text-of (str (get attrs "html")))
+      "fnref"    (str (get *numbers* (get attrs "id") (get attrs "id")))
+      "")))
+
+(defn- body-text
+  "A tree as it reads (the footnotes aside)."
+  [node]
+  (cond
+    (string? node) node
+    (vector? node) (let [[tag _ & kids] node]
+                     (str (or (leaf-text node) (apply str (map body-text kids)))
+                          (when-not (or (contains? inline-tags tag) (= "doc" tag)) "\n")))
+    :else ""))
+
+(defn- references
+  "The footnote ids a tree refers to, each as often as it does, in order."
+  [node]
+  (if (vector? node)
+    (let [[tag attrs & kids] node]
+      (if (= "fnref" tag) [(get attrs "id")] (mapcat references kids)))
+    []))
+
+(defn- with-footnotes
+  "(f body-reading tail): `f` called with the footnotes numbered as the drawing
+  numbers them, and the text the drawing gives them after the body — a heading,
+  then each note referred to and defined, ending with a link back (↩, then ↩2 …)
+  for each reference to it."
+  [doc f]
+  (let [notes (get (second doc) "footnotes")
+        refs  (references doc)
+        ids   (filterv #(contains? notes %) (distinct refs))
+        times (frequencies refs)]
+    (binding [*numbers* (into {} (map-indexed (fn [i id] [id (str (inc i))]) ids))]
+      (f (when (seq ids)
+           (str "\nFootnotes\n"
+                (apply str (for [id ids]
+                             (str (apply str (map body-text (get notes id)))
+                                  " " (str/join " " (for [n (range 1 (inc (get times id 1)))]
+                                                      (str "↩" (when (> n 1) n))))
+                                  "\n")))))))))
+
+(defn doc-text
+  "A document's tree as it reads, its footnotes after it: the text `anchor-doc`
+  finds quotes in, as `text-of` is drawn HTML's."
+  [doc]
+  (with-footnotes doc (fn [tail] (str (body-text doc) tail))))
+
+(defn- insert-marks
+  "The tree with marks put in. `cuts` is [{:at offset :node [\"ann-open\"|\"ann-close\" attrs]}],
+  in the order they go at one offset. Read in order, a mark goes just before the
+  first piece of text (or node read whole) at or past its offset, a piece of text
+  cut where a mark falls inside it; a node read whole that a quote begins inside
+  has its opening mark before it. Marks past the last piece close the document."
+  [doc cuts]
+  (let [at      (volatile! 0)
+        pending (volatile! (vec (sort-by :at cuts)))
+        take!   (fn [pred] (let [[now later] ((juxt filter remove) pred @pending)]
+                             (vreset! pending (vec later))
+                             (map :node now)))
+        before  (fn [a] (take! #(<= (:at %) a)))
+        walk    (fn walk [node]
+                  (cond
+                    (string? node)
+                    (let [from @at to (+ from (count node))
+                          points (sort (distinct (concat [from to] (for [{o :at} @pending :when (< from o to)] o))))]
+                      (vreset! at to)
+                      (vec (mapcat (fn [[a b]] (concat (before a) [(subs node (- a from) (- b from))]))
+                                   (partition 2 1 points))))
+                    (vector? node)
+                    (let [[tag attrs & kids] node from @at]
+                      (if-let [t (leaf-text node)]
+                        (let [to (+ from (count t))
+                              marks (concat (before from)
+                                            (take! #(and (< (:at %) to) (= "ann-open" (first (:node %))))))]
+                          (vreset! at to)
+                          (conj (vec marks) node))
+                        (let [inner (vec (mapcat walk kids))]
+                          (when-not (or (contains? inline-tags tag) (= "doc" tag)) (vswap! at inc))
+                          [(into [tag attrs] inner)])))
+                    :else [node]))
+        out     (first (walk doc))]
+    (into out (map :node @pending))))
+
+(defn- anchor-body
+  "`anchor-doc`, the footnotes numbered and read (`tail`)."
+  [prefix doc anchors tail]
+  (let [text   (body-text doc)
+        hay    (str prefix text tail)
+        skip   (count prefix)
+        placed (keep-indexed
+                (fn [i {:keys [id quote occurrence]}]
+                  (when-let [[start end] (nth (matches hay quote) (dec (or occurrence 1)) nil)]
+                    {:id id :order i :start start :end end}))
+                anchors)
+        found  (set (map :id placed))
+        ;; marked where the tree has the text: not in the prefix, nor in the notes
+        inside (filter #(and (>= (:start %) skip) (<= (:end %) (+ skip (count text)))) placed)
+        ;; at one offset, what closes before what opens; the earlier anchor the outer
+        cuts   (concat (for [{:keys [id end]} (sort-by (juxt :end (comp - :order)) inside)]
+                         {:at (- end skip) :node ["ann-close" {"id" id}]})
+                       (for [{:keys [id start]} (sort-by (juxt :start :order) inside)]
+                         {:at (- start skip) :node ["ann-open" {"id" id}]}))]
+    {:doc     (if (seq inside) (insert-marks doc (sort-by :at cuts)) doc)
+     :marks   (vec (for [{:keys [id start end]} (sort-by :start (vals (into {} (map (juxt :id identity)) (reverse placed))))]
+                     {:id id :text (subs hay start end)}))
+     :orphans (vec (distinct (remove found (map :id anchors))))}))
+
+(defn anchor-doc
+  "Mark each anchor's quote in a Markdown document's tree, read after `prefix` (the
+  text drawn before it: a source's title) — as `anchor` marks drawn HTML, and
+  agreeing with it on which occurrence is which. -> {:doc (with :ann-open and
+  :ann-close nodes) :marks [{:id :text} ...] :orphans [id ...]}; a quote found in
+  the prefix is not an orphan, and is not marked in the tree."
+  [prefix doc anchors]
+  (with-footnotes doc (fn [tail] (anchor-body prefix doc anchors tail))))

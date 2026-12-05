@@ -40,6 +40,8 @@
     POST /api/save-page        {ref, text, base_mtime?, materialized?}: writes the page
                                and reindexes; enforces the annotation invariants (400),
                                returns warnings; a base_mtime mismatch is a 409
+    GET  /api/ui/<name>?format=panes[&texts=1]: a UI's pane tree, for a port that draws
+                               natively; with texts=1 also the pages' texts it read
     POST /api/ui-panes         {name, state}: a UI's pane tree, as GET /api/ui/<name>?format=panes
                                draws it, for a state too long for an address
     POST /api/annotate         {page, text, note, occurrence, kind?}: wiki pages get
@@ -120,6 +122,7 @@
             [wiki.search :as search]
             [wiki.share :as share]
             [wiki.review :as review]
+            [wiki.tickets :as tickets]
             [wiki.env :as env]
             [wiki.plugin :as plugin]
             [wiki.summaries :as summaries]
@@ -181,9 +184,12 @@
          (cond
            (not (and t (cap/authentic? t))) (refuse 401 "invalid or revoked capability token")
            (not (cap/permits? t (assoc ctx :op op :endpoint (request-endpoint request))))
-           (refuse 403 "this token does not allow '" op "'"
+           (if (cap/permits? t (assoc ctx :op op :endpoint (request-endpoint request) :now Instant/EPOCH))
+             (refuse 403 "this token has expired"
+                     (when (= op "pair") ": run `wiki pair` again for a new code"))
+             (refuse 403 "this token does not allow '" op "'"
                    (when (:ns ctx) (str " on " (:ns ctx) " pages"))
-                   (when (:model ctx) (str " with model " (:model ctx))))))
+                   (when (:model ctx) (str " with model " (:model ctx)))))))
        (when-not (contains? (:anonymous @auth) op)
          (refuse 403 "this needs the '" op "' capability — sign in with a token (see `wiki cap mint`)"))))))
 
@@ -810,10 +816,12 @@
                                                     (boolean (get req "overwrite")))
               ;; the operator's reply to something a UI shows (a review item's
               ;; answer): a fact in facts.md
-              "/api/reply" (review/reply-about! (s "object") (s "text")))]
+              "/api/reply" (review/reply-about! (s "object") (s "text"))
+              ;; a ticket the operator files: their words a fact, which it cites
+              "/api/ticket" (tickets/file! (s "title") (s "detail")))]
     (reindex!)
-    ;; a reply is read back at once (the queue is redrawn): wait for the graph
-    (when (= path "/api/reply") (await-rebuild!))
+    ;; a reply or a ticket is read back at once (the board is redrawn): wait for the graph
+    (when (#{"/api/reply" "/api/ticket"} path) (await-rebuild!))
     out))
 
 ;; ------------------------------------------------- the viewer's queries (wiki.web)
@@ -856,16 +864,22 @@
 
 (def ^:private write-endpoints
   #{"/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/save-page" "/api/file-answer"
-    "/api/reply"})
+    "/api/reply" "/api/ticket"})
 
 (defn- ui-drawing
   "A UI drawn for this request, over the graph it may see, in a state: its HTML, or its
-  pane tree for a port that draws natively (`panes?`) -> the response."
+  pane tree for a port that draws natively (`panes?`) -> the response. A pane tree
+  asked for with texts=1 also carries the pages' texts the drawing read, under this
+  request's authority (\"texts\": {ref Markdown}): what a port keeps to draw the same
+  tree itself when the server is out of reach (wiki.native)."
   [request name given panes?]
   (await-rebuild!)
   (let [{:keys [may-read?]} (read-authority request)
-        snapshot (reader-snapshot request)]
-    (if-let [out (binding [ui-store/*text* (page-text may-read?) ui-store/*listing* (page-listing may-read?)
+        snapshot (reader-snapshot request)
+        read     (when (and panes? (= "1" (query-param request "texts"))) (atom (sorted-map)))
+        text     (let [t (page-text may-read?)]
+                   (if read (fn [ref] (let [v (t ref)] (when v (swap! read assoc ref v)) v)) t))]
+    (if-let [out (binding [ui-store/*text* text ui-store/*listing* (page-listing may-read?)
                            ui-store/*models* available-models
                            ;; the viewer's search, for the search view: what this reader may read
                            ui-store/*search* (fn [q mode]
@@ -873,7 +887,7 @@
                                                                    :semantic? (:may-embed? (read-authority request))
                                                                    :snapshot snapshot}))]
                    ((if panes? ui-store/panes ui-store/page) snapshot name given (search/grant may-read?)))]
-      (respond-json 200 out)
+      (respond-json 200 (cond-> out read (assoc "texts" @read)))
       (respond-json 404 {"error" (str "no UI named " name)}))))
 
 (defn- handle-get* [path request]
@@ -1341,7 +1355,7 @@
     ;; a drawing, as GET /api/ui/<name> is: what is read is cut to the reader's authority
     "/api/ui-panes" ["read" nil]
     ;; a reply is the operator's note on something shown, kept as a fact
-    ("/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/reply") ["annotate" nil]
+    ("/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/reply" "/api/ticket") ["annotate" nil]
     "/api/save-page" ["edit" {:ns (:name (first (nss/split-ref (str (get req "ref" "")))))}]
     "/api/file-answer" ["file" nil]
     ;; the operator's uploads: the only way anything but the operator writes raw/
@@ -1588,9 +1602,13 @@
   (let [serve!  (or (requiring-resolve 'co.fwoar.moldable-native.iroh/serve!)
                     (throw (ex-info "--iroh needs co.fwoar/moldable-native on the classpath" {:wiki/error true})))
         new-key (requiring-resolve 'co.fwoar.moldable-native.iroh/secret-key)
+        key     (devices/iroh-key new-key)
+        id      ((requiring-resolve 'co.fwoar.moldable-native.iroh/endpoint-id) key)
         server  (serve! {:handler    #'handler
                          :preset     :n0
-                         :secret-key (devices/iroh-key new-key)
+                         :secret-key key
+                         ;; what `wiki pair` names in its code, so a device goes to the relay
+                         :on-relay   (fn [relay] (devices/note-relay! id relay))
                          :open       ["/api/pair"]
                          :authorize  (fn [endpoint] (when-let [t (devices/token endpoint)] {:token t}))})]
     (println (str "iroh endpoint " (:id server) " — paired devices: " (count (devices/all))

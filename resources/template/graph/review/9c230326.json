@@ -10,6 +10,8 @@
    "moldable-native"
   ]
  ],
- ":review/status": "open",
- ":review/raised": "2026-12-02"
+ ":review/status": "resolved",
+ ":review/raised": "2026-12-02",
+ ":review/resolved": "2026-12-04",
+ ":review/resolution": "Answered by the operator (facts#7615b501): reading offline, cached read-only, no outbox. Built: the wiki's native core (wiki.native) draws pages from a copy kept per server; see moldable-native."
 }

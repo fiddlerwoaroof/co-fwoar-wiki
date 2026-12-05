@@ -43,11 +43,17 @@ extension WikiReader {
         switch address {
         case .http(let base): return connect(to: base)
         case .iroh(let server):
-            guard let core = try? Core(), let key = try? deviceKey() else { return nil }
-            // the server gives this device's requests its own token: none is kept here
-            let transport = IrohTransport.make(server: server, key: key)
+            guard let key = try? deviceKey() else { return nil }
+            // the server gives this device's requests its own token: none is kept here. It
+            // is reached first by way of the relay it was last reached by, which a good
+            // connection remembers (its home relay may have moved since its ticket)
+            let memory = RelayMemory()
+            let id = server.id
+            let transport = IrohTransport.make(server: memory.reach(server), key: key) { relay in
+                memory.remember(relay, for: id)
+            }
             let cache = OfflineCache.forServer(URL(string: "iroh://\(server.id)")!)
-            return WikiReader(session: Session(transport: transport, core: core, cache: cache))
+            return session(transport, cache: cache).map(WikiReader.init(session:))
         }
     }
 

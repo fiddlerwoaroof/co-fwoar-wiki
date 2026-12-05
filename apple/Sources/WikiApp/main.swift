@@ -34,8 +34,13 @@ func makeReader(_ text: String) -> WikiReader? {
     }
 }
 
-/// The window: the wiki chosen, reconnected when Settings chooses another.
+/// The window: the wiki chosen, reconnected when Settings chooses another. A window
+/// opened on an object (Open in New Window) starts at its address; every window opens
+/// again where it was (`WikiBrowser` keeps it with the window).
 struct WikiWindow: View {
+    /// Where the window opens, if it was opened on something.
+    var start: String?
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("server") private var server = ""
     /// Raised by Settings when what the wiki is opened with changes but not which
     /// wiki (a token saved for it): the window connects again.
@@ -49,7 +54,7 @@ struct WikiWindow: View {
     var body: some View {
         Group {
             if let reader {
-                WikiBrowser(reader: reader).id(opened)
+                WikiBrowser(reader: reader, start: start).id(opened)
             } else if opened != nil {
                 ContentUnavailableView {
                     Label("No wiki", systemImage: "books.vertical")
@@ -64,6 +69,8 @@ struct WikiWindow: View {
         .task(id: connection) {
             guard opened != connection else { return }
             reader = makeReader(chosen)
+            // an object opened in a new window: a window of this group, at its address
+            reader?.session.openWindow = { [openWindow] address in openWindow(value: address) }
             opened = connection
         }
     }
@@ -71,9 +78,10 @@ struct WikiWindow: View {
 
 struct WikiApp: App {
     var body: some Scene {
-        WindowGroup("Wiki") {
-            WikiWindow()
+        WindowGroup("Wiki", for: String.self) { $start in
+            WikiWindow(start: start)
         }
+        .commands { WikiCommands() }
         Settings {
             WikiSettings(startedWith: startedWith, defaultServer: defaultServer)
         }

@@ -689,6 +689,73 @@
     ":graph/label": "in",
     ":graph/inverse": "contains"
   },
+  ":ticket/detail": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a ticket asks for, in a line or two: the work on the knowledge base or its tool (graph/tickets/<id>.json, written by wiki.tickets). A ticket has no page; its :node/ns is its type, ticket, and its title is its :node/title."
+  },
+  ":ticket/kind": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a ticket is: feature, bug, chore or idea."
+  },
+  ":ticket/status": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where a ticket stands: open, doing, done, or dropped."
+  },
+  ":ticket/opened": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The day a ticket was filed."
+  },
+  ":ticket/started": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The day work on a ticket began."
+  },
+  ":ticket/closed": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The day a ticket was done or dropped."
+  },
+  ":ticket/outcome": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What was done for a ticket (its commits, the pages changed), or why it was dropped."
+  },
+  ":ticket/about": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The pages (or other things) a ticket's work concerns.",
+    ":graph/label": "about",
+    ":graph/inverse": "worked on by"
+  },
+  ":ticket/after": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The tickets this one waits on: work that must be done first.",
+    ":graph/label": "after",
+    ":graph/inverse": "before"
+  },
+  ":ticket/part-of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The larger ticket this one is a part of.",
+    ":graph/label": "part of",
+    ":graph/inverse": "has part"
+  },
+  ":ticket/cites": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The facts a ticket was asked for in: the operator's words that are its ground truth.",
+    ":graph/label": "asked in",
+    ":graph/inverse": "asks for"
+  },
+  ":ticket/note": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The facts the operator stated about a ticket (a reply to it).",
+    ":graph/label": "noted in",
+    ":graph/inverse": "notes"
+  },
   ":review/question": {
     ":graph/layer": "pipeline",
     ":graph/doc": "A review item's question for the operator: something the sources in the knowledge base do not settle (graph/review/<id>.json, written by wiki.review). An item has no page; its :node/ns is its type, review."

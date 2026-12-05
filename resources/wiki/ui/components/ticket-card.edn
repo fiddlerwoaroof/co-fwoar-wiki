@@ -1,0 +1,31 @@
+;; A ticket in full: the brief (ticket-brief), what it asks for, the operator's words it
+;; was asked in and the notes since, a box to add a note in, and what was done. A note
+;; is recorded as a fact (the :reply gadget), which the ticket then links.
+{:doc      "a ticket in full: the work, what it was asked in, the notes on it, a box to add one, and what was done"
+ :presents :ticket
+ :title    "Ticket in full"
+ :order    1
+ :props    {:object {:type :object :required true :doc "the ticket"}}
+ :example  {:object "ticket:523f8981"}
+ :sources  {:detail  {:query [:find ?d :in $ ?t :where [?t :ticket/detail ?d]] :inputs [[:prop :object]]}
+            :asked   {:query [:find ?f ?when ?text :in $ ?t
+                              :where [?t :ticket/cites ?f] [?f :fact/time ?when] [?f :fact/text ?text]]
+                      :inputs [[:prop :object]]}
+            :notes   {:query [:find ?f ?when ?text :in $ ?t
+                              :where [?t :ticket/note ?f] [?f :fact/time ?when] [?f :fact/text ?text]]
+                      :inputs [[:prop :object]]}
+            :parts   {:query [:find ?p ?s :in $ ?t :where [?p :ticket/part-of ?t] [?p :ticket/status ?s]] :inputs [[:prop :object]]}
+            :outcome {:query [:find ?status ?day ?what :in $ ?t
+                              :where [?t :ticket/status ?status] [?t :ticket/closed ?day] [?t :ticket/outcome ?what]]
+                      :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:ticket-brief {:object [:prop :object]}]
+            [:list {:source :detail :title "What it asks for"}]
+            [:table {:source :parts :title "Its parts"}]
+            [:table {:source :asked :title "Asked in"}]
+            [:table {:source :notes :title "Notes"}]
+            [:reply {:object [:prop :object]
+                      :label "A note — recorded as a fact, which the ticket links"
+                      :placeholder "What should change, or what you have found"
+                      :button "Add note"}]
+            [:table {:source :outcome :title "Closed"}]]}

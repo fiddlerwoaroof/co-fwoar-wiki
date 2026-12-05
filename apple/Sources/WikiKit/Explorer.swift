@@ -43,7 +43,7 @@ public final class Explorer {
             rows = (result?["rows"]?.array ?? []).map { $0.array ?? [] }
             error = nil
         } catch {
-            self.error = "\(error)"
+            self.error = plainly(error)
             rows = []
         }
     }
@@ -155,17 +155,28 @@ struct ExplorerView: View {
                 .frame(minHeight: 110, maxHeight: 200)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
                 .accessibilityLabel("the query")
-            HStack {
-                TextField("input (a page's ref, for ?page)", text: $explorer.input)
-                    .textFieldStyle(.roundedBorder).font(.callout.monospaced())
-                Picker("Show", selection: $explorer.asGraph) {
-                    Text("Graph").tag(true)
-                    Text("Table").tag(false)
+            let input = TextField("input (a page's ref, for ?page)", text: $explorer.input)
+                .textFieldStyle(.roundedBorder).font(.callout.monospaced())
+            let show = Picker("Show", selection: $explorer.asGraph) {
+                Text("Graph").tag(true)
+                Text("Table").tag(false)
+            }
+            .pickerStyle(.segmented).fixedSize()
+            let run = Button("Run") { Task { await explorer.run(ctx.session.transport) } }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(explorer.running || explorer.query.isEmpty)
+            // on one line where it fits; on a phone the field on a line of its own
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    input.frame(minWidth: 220); show; run
                 }
-                .pickerStyle(.segmented).fixedSize()
-                Button("Run") { Task { await explorer.run(ctx.session.transport) } }
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(explorer.running || explorer.query.isEmpty)
+                VStack(alignment: .leading) {
+                    input
+                    HStack {
+                        show; Spacer(); run
+                    }
+                }
             }
             if let error = explorer.error {
                 Label(error, systemImage: "xmark.octagon").foregroundStyle(.red).font(.callout)
@@ -197,6 +208,11 @@ private struct ResultTable: View {
     let ctx: PaneContext
 
     var body: some View {
+        // wider than the screen scrolls sideways, as a table does, rather than crushing its columns
+        ScrollView(.horizontal) { grid }
+    }
+
+    var grid: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 4) {
             GridRow {
                 ForEach(explorer.columns, id: \.self) { c in

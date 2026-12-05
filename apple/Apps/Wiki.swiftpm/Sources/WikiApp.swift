@@ -1,3 +1,5 @@
+import AVFoundation
+import MoldableCore
 import SwiftUI
 import VisionKit
 import WikiKit
@@ -10,16 +12,69 @@ struct WikiApp: App {
     @AppStorage("server") private var server = ""
 
     var body: some Scene {
-        WindowGroup {
-            if let address = WikiAddress(server), let reader = Readers.shared.reader(for: address) {
-                WikiBrowser(reader: reader)
-                    .safeAreaInset(edge: .bottom) {
-                        Button("Change wiki") { server = "" }.font(.footnote).padding(.bottom, 4)
-                    }
+        // a window opened on an object (Open in New Window, on an iPad) starts at its
+        // address; every window opens again where it was
+        WindowGroup(for: String.self) { $start in
+            if let address = WikiAddress(server) {
+                WikiScene(address: address, start: start) { server = "" }
             } else {
                 ServerForm(server: $server)
             }
         }
+        // the command table's menus: on an iPad, its keys too (held ⌘ lists them)
+        .commands { WikiCommands() }
+    }
+}
+
+/// One window's wiki: the first window reads with the wiki's reader; a window opened on
+/// an object has a session of its own over the same connection, so what each shows and
+/// its way back are its own. Where there are several windows (an iPad), an object
+/// opened in a new window gets one.
+struct WikiScene: View {
+    let address: WikiAddress
+    let start: String?
+    let changeWiki: () -> Void
+    /// This window's reader, made once for the window.
+    @State private var box = ReaderBox()
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var multiple
+
+    var body: some View {
+        let reader = box.reader(for: address, start: start)
+        Group {
+            if let reader {
+                WikiBrowser(reader: reader, start: start, changeWiki: changeWiki)
+            } else {
+                ContentUnavailableView(
+                    "No wiki", systemImage: "books.vertical", description: Text("The wiki could not be opened."))
+            }
+        }
+        .onChange(of: multiple, initial: true) { _, many in wire(reader, many) }
+    }
+
+    /// Where several windows can be open, an object opened in a new window gets one.
+    private func wire(_ reader: WikiReader?, _ many: Bool) {
+        guard let session = reader?.session else { return }
+        if many {
+            let open = openWindow
+            session.openWindow = { address in open(value: address) }
+        } else {
+            session.openWindow = nil
+        }
+    }
+}
+
+/// A window's reader, made the first time it is asked for: the wiki's own for the first
+/// window, another over its connection for a window opened on an object.
+@MainActor
+final class ReaderBox {
+    private var made: WikiReader?
+
+    func reader(for address: WikiAddress, start: String?) -> WikiReader? {
+        if let made { return made }
+        guard let shared = Readers.shared.reader(for: address) else { return nil }
+        made = start == nil ? shared : (shared.another() ?? shared)
+        return made
     }
 }
 
@@ -62,10 +117,14 @@ struct ServerForm: View {
                 } header: {
                     Text("Over Iroh")
                 } footer: {
-                    Text(
-                        "Reaches the wiki's server wherever it is. The code pairs this device once; after that the server "
-                            + "knows it by its key, kept in this device's Keychain, and no token is kept here."
-                    )
+                    if DataScannerViewController.isSupported {
+                        Text(
+                            "Reaches the wiki's server wherever it is. The code pairs this device once; after that the server "
+                                + "knows it by its key, kept in this device's Keychain, and no token is kept here."
+                        )
+                    } else {
+                        Text("This device has no camera that can read a code: paste the code instead.")
+                    }
                 }
                 Section {
                     if let id = WikiReader.deviceID() {
@@ -93,11 +152,10 @@ struct ServerForm: View {
             }
             .navigationTitle("Wiki")
             .sheet(isPresented: $scanning) {
-                CodeScanner { text in
+                ScannerSheet { text in
                     scanning = false
                     pair(text)
                 }
-                .ignoresSafeArea()
             }
         }
     }
@@ -121,7 +179,66 @@ struct ServerForm: View {
                 _ = try await WikiReader.pair(code, name: UIDevice.current.name)
                 server = code.server.text
             } catch {
-                problem = "The server did not pair this device: \(error)"
+                problem = "The server didn't pair this device. \(plainly(error))"
+            }
+        }
+    }
+}
+
+/// The scanner, in a sheet with a way out: the camera asked for here, where what it is for
+/// is plain; where it is refused, what to do about it.
+struct ScannerSheet: View {
+    var found: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
+    @State private var failure: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch access {
+                case .authorized:
+                    if let failure {
+                        ContentUnavailableView(
+                            "The camera could not start", systemImage: "camera.badge.exclamationmark",
+                            description: Text(failure))
+                    } else {
+                        CodeScanner(found: found) { failure = $0 }
+                            .ignoresSafeArea(edges: .bottom)
+                            .overlay(alignment: .bottom) {
+                                Text("Point the camera at the code `wiki pair` shows.")
+                                    .font(.callout)
+                                    .padding(.horizontal, 16).padding(.vertical, 10)
+                                    .background(.regularMaterial, in: Capsule())
+                                    .padding(.bottom, 24)
+                            }
+                    }
+                case .notDetermined:
+                    ProgressView()
+                default:
+                    ContentUnavailableView {
+                        Label("Camera access is off", systemImage: "camera")
+                    } description: {
+                        Text("Allow the camera in Settings to scan the code, or paste the code instead.")
+                    } actions: {
+                        Button("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            .navigationTitle("Scan the Code")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+        .task {
+            if access == .notDetermined {
+                _ = await AVCaptureDevice.requestAccess(for: .video)
+                access = AVCaptureDevice.authorizationStatus(for: .video)
             }
         }
     }
@@ -130,13 +247,20 @@ struct ServerForm: View {
 /// The camera, reading a QR code: the first one recognized is the answer.
 struct CodeScanner: UIViewControllerRepresentable {
     var found: (String) -> Void
+    /// Told why the camera could not start.
+    var failed: (String) -> Void = { _ in }
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(
             recognizedDataTypes: [.barcode(symbologies: [.qr])],
             qualityLevel: .balanced, isHighlightingEnabled: true)
         scanner.delegate = context.coordinator
-        try? scanner.startScanning()
+        do {
+            try scanner.startScanning()
+        } catch {
+            let why = (error as? DataScannerViewController.ScanningUnavailable).map { "\($0)" } ?? error.localizedDescription
+            Task { @MainActor in failed("The scanner is unavailable (\(why)). Paste the code instead.") }
+        }
         return scanner
     }
 

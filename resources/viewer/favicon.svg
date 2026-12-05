@@ -1,17 +1,90 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="100%" height="100%">
-  <rect width="64" height="64" rx="16" fill="#1e1e2e" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
 
-  <path d="M 18 14 L 38 14 L 50 26 L 50 50 C 50 52.2 48.2 54 46 54 L 18 54 C 15.8 54 14 52.2 14 50 L 14 18 C 14 15.8 15.8 14 18 14 Z" fill="#cdd6f4"/>
+    
+    <radialGradient id="nodeGlow" cx="50%" cy="32%" r="42%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <linearGradient id="coverGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#6366f1" />
+    </linearGradient>
+
+    
+    <linearGradient id="leftPage" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#e2e8f0" />
+    </linearGradient>
+    <linearGradient id="rightPage" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f1f5f9" />
+      <stop offset="100%" stop-color="#cbd5e1" />
+    </linearGradient>
+
+    
+    <linearGradient id="amberNode" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+
+    
+    <filter id="bookShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#020617" flood-opacity="0.45" />
+    </filter>
+  </defs>
+
   
-  <path d="M 38 14 L 38 26 L 50 26 Z" fill="#a6adc8" />
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#nodeGlow)" />
+  <rect x="6" y="6" width="500" height="500" rx="106" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="4" />
 
-  <line x1="24" y1="30" x2="40" y2="34" stroke="#89b4fa" stroke-width="2.5" stroke-linecap="round"/>
-  <line x1="40" y1="34" x2="28" y2="44" stroke="#89b4fa" stroke-width="2.5" stroke-linecap="round"/>
-  <line x1="24" y1="30" x2="28" y2="44" stroke="#89b4fa" stroke-width="2.5" stroke-linecap="round"/>
+  
+  <g stroke="#7dd3fc" stroke-width="7" stroke-linecap="round" opacity="0.85">
+    <line x1="256" y1="104" x2="164" y2="148" />
+    <line x1="256" y1="104" x2="348" y2="148" />
+    <line x1="256" y1="104" x2="256" y2="174" />
+    <line x1="164" y1="148" x2="256" y2="174" />
+    <line x1="348" y1="148" x2="256" y2="174" />
+  </g>
 
-  <circle cx="24" cy="30" r="4" fill="#89b4fa" />
-  <circle cx="40" cy="34" r="4" fill="#89b4fa" />
-  <circle cx="28" cy="44" r="4" fill="#89b4fa" />
+  
+  <circle cx="164" cy="148" r="17" fill="#38bdf8" stroke="#0f172a" stroke-width="6" />
+  <circle cx="348" cy="148" r="17" fill="#38bdf8" stroke="#0f172a" stroke-width="6" />
+  <circle cx="256" cy="174" r="13" fill="#e2e8f0" stroke="#0f172a" stroke-width="5" />
+  <circle cx="256" cy="104" r="24" fill="url(#amberNode)" stroke="#0f172a" stroke-width="6" />
 
-  <path d="M 44 8 Q 44 14 50 14 Q 44 14 44 20 Q 44 14 38 14 Q 44 14 44 8 Z" fill="#f9e2af" />
+  
+  <g filter="url(#bookShadow)">
+    
+    <path d="M 94 218 L 94 380 C 148 372, 214 378, 256 404 C 298 378, 364 372, 418 380 L 418 218 L 404 218 L 404 368 C 360 360, 296 366, 256 392 C 216 366, 152 360, 108 368 L 108 218 Z" fill="url(#coverGrad)" />
+
+    
+    <path d="M 256 228 C 216 204, 152 198, 108 206 L 108 368 C 152 360, 216 366, 256 392 Z" fill="url(#leftPage)" />
+
+    
+    <path d="M 256 228 C 296 204, 360 198, 404 206 L 404 368 C 360 360, 296 366, 256 392 Z" fill="url(#rightPage)" />
+
+    
+    <line x1="256" y1="228" x2="256" y2="392" stroke="#94a3b8" stroke-width="3" opacity="0.6" />
+
+    
+    <g fill="none" stroke="#94a3b8" stroke-width="8" stroke-linecap="round" opacity="0.75">
+      
+      <path d="M 134 248 Q 182 244 226 256" />
+      <path d="M 134 282 Q 182 278 226 290" />
+      <path d="M 134 316 Q 182 312 214 322" />
+
+      
+      <path d="M 286 256 Q 330 244 378 248" />
+      <path d="M 286 290 Q 330 278 378 282" />
+      <path d="M 286 324 Q 324 314 358 316" />
+    </g>
+  </g>
 </svg>

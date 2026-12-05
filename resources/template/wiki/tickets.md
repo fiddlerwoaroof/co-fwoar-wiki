@@ -1,0 +1,98 @@
+# Tickets
+
+The work on a knowledge base and on its tool, tracked in the knowledge base itself: what is
+to be done, what is being done, and what was done and why. The operator suggested it: use
+the wiki for its own project management (the author's instruction).
+
+A ticket is the [[review-queue]]'s pattern turned the other way. A review item is a
+question the LLM puts to the operator; a ticket is work the operator (or the LLM) puts on
+the list. Both are records in the graph, shown by a [[moldable-ui]] document, and both turn
+what the operator says about them into facts.
+
+## A ticket is a graph entity
+
+Each ticket is one committed file, `graph/tickets/<id>.json`: a single entity map in the
+graph's vocabulary. The id is a hash of the title, so the same work filed twice is one
+ticket.
+
+| Attribute | Holds |
+|---|---|
+| `:node/ref` | `ticket:<id>` — a ticket has no page; its namespace is its type, `ticket` (a `record`) |
+| `:node/title` | the title, one line |
+| `:ticket/detail` | what it asks for |
+| `:ticket/kind` | `feature`, `bug`, `chore` or `idea` |
+| `:ticket/status` | `open` → `doing` → `done`, or `dropped`; reopened, `open` again |
+| `:ticket/about` | the pages (or other things) the work concerns |
+| `:ticket/after` | the tickets it waits on |
+| `:ticket/part-of` | the larger ticket it is a part of |
+| `:ticket/cites` | the facts it was asked for in: its ground truth |
+| `:ticket/note` | the facts the operator stated about it since |
+| `:ticket/opened`, `:ticket/started`, `:ticket/closed` | the days |
+| `:ticket/outcome` | what was done (its commits, the pages changed), or why it was dropped |
+
+The pipeline loads them (its "tickets" transaction, built by the same code as the review
+queue's), so the board is a query: `[?t :entity/isa "open-ticket"]`, `"active-ticket"`
+and `"closed-ticket"` are computed types declared in `graph/types.json`. A ticket is never
+deleted: closed, it is the record of why the work was done.
+
+## The command
+
+```
+bin/wiki ticket                       # open and doing
+bin/wiki ticket add "title" [--kind K] [--about REF]... [--after ID]... [--part-of ID]
+                  [--cites facts#ID]... [--detail T]
+bin/wiki ticket start ID
+bin/wiki ticket done ID "what was done"
+bin/wiki ticket drop ID "why"
+bin/wiki ticket reopen ID
+bin/wiki ticket list --all | --open | --doing | --done
+bin/wiki ticket show ID
+```
+
+Work asked for that outlasts a session is filed with `--cites` naming the fact that asked
+for it; closing it names the commits.
+
+## The board
+
+`/ui/tickets` is the document `tickets` (the program's, `libs/wiki/resources/wiki/ui/`): what is being done, what is open, and a button to file a
+ticket, with an inspector beside them; below, what was done or dropped. A click on a ticket
+opens it in the inspector through two views of the type `ticket`:
+
+- `ticket-brief` — its status, kind and day, the work, what it is about, what it waits on
+  (with their statuses) and what it is part of. Useful by itself.
+- `ticket-card` — the brief view, then what it asks for, its parts, the operator's words it
+  was asked in, the notes since, a box to add a note in, and what was done.
+
+**Filing from the board.** The button names the global `file-ticket` command with no
+arguments, so the command asks for its title and detail in a sheet (in the browser and in
+the native apps alike). Its effect posts to `POST /api/ticket` (the `annotate` operation):
+the server records the operator's words as a fact (`Ticket: <title> — <detail>`), files the
+ticket citing it, waits for the graph and the board is drawn again.
+
+**A note** is the `:reply` gadget, as a review item's answer is: `POST /api/reply` with a
+ticket's ref appends `About ticket:<id> (<title>): <text>` to `facts.md` and links the fact
+from the ticket.
+
+## In a new knowledge base
+
+`wiki init` ships only the tickets a view names as its example, when they are about Meta
+pages alone — the rest of the work is this knowledge base's — and without the facts they
+cite, which are this knowledge base's too. So the views' example (`ticket:523f8981`, this
+tracker's own ticket) is there in a new knowledge base, and nothing else of the board.
+
+## Where it fits
+
+- The code is `wiki.tickets` (`libs/wiki/src/wiki/tickets.clj`); the endpoint is in
+  `wiki.server`, the command and its effect in `wiki.ui` and `wiki.ui.shell`, and in the
+  apps in WikiKit's `Writing.swift`.
+
+## See also
+
+- [[review-queue]] — the questions the other way; the same pattern
+- [[graph-store]] — the graph the tickets live in
+- [[command-reference]] — every command
+
+## Sources
+
+- `libs/wiki/src/wiki/tickets.clj`; the documents `tickets`, `ticket-brief` and `ticket-card` in `libs/wiki/resources/wiki/ui/`
+- [[facts#380ad166]] (this documentation came with the tool)

@@ -25,6 +25,7 @@
 (m/extend-table!
  {:effects
   {   :reply    "record a reply to it as a fact"
+      :file-ticket "file a ticket: the work asked for, recorded as a fact"
       :focus-note "bring the note to attention"
       :show-mark "show the text it marks"
       :edit-in-place "edit the note where it is"
@@ -49,12 +50,19 @@
                       :do [[:ask-with :question :model]]}
     :search-mode     {:doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
     :toggle-catalog  {:doc "Open or close the catalog" :args [] :do [[:toggle-catalog]]}
-    ;; what the top bar's buttons do with the page being shown
-    :edit-current    {:doc "Edit this page" :args [] :do [[:edit-current]]}
-    :refine-current  {:doc "Refine this page" :args [] :do [[:refine-current]]}
-    :share-current   {:doc "Share this page" :args [] :do [[:share-current]]}
+    ;; what the top bar's buttons do with the page being shown (in a port's menu bar too)
+    :edit-current    {:doc "Edit this page" :args [] :do [[:edit-current]]
+                      :menu "Page" :label "Edit Page" :keys "cmd+opt+e"}
+    :refine-current  {:doc "Refine this page" :args [] :do [[:refine-current]]
+                      :menu "Page" :label "Refine Page"}
+    :share-current   {:doc "Share this page" :args [] :do [[:share-current]]
+                      :menu "Page" :label "Share Page"}
     :reply    {:doc "Reply: what you say is recorded as a fact" :args [[:object :entity] [:text :any]]
                :do [[:reply :object :text]]}
+    ;; a ticket filed from a page (the tickets board's button): its title and what it
+    ;; asks for, asked in a sheet; what is said is recorded as a fact the ticket cites
+    :file-ticket {:doc "File a ticket" :args [[:title :any] [:detail :any]] :sheet true
+                  :do [[:file-ticket :title :detail]]}
     :focus-note {:doc "Bring a note to attention" :args [[:note :any]] :do [[:focus-note :note]]}
     :note-mark  {:doc "Show the text a note marks" :args [[:note :any]] :do [[:show-mark :note]]}
     :note-edit  {:doc "Edit a note where it is" :args [[:note :any]] :do [[:edit-in-place :note]]}
@@ -449,6 +457,19 @@
                           kind (fn [id] (if (= "highlight" (kinds id)) "highlight" "annotation"))]
                       (concat (for [id orphans] [id (kind id) "" true])
                               (for [{:keys [id text]} marks] [id (kind id) text false]))))}}
+   ;; for a port: its children's panes, the Markdown document among them with the
+   ;; marks put in its tree (read after what is drawn before it, as the drawing is);
+   ;; where a child is drawn as HTML instead, the whole is drawn so, marked
+   :pane (fn [{:keys [draw pane] :as ctx} {:keys [source] :as props} children]
+           (let [panes (mapv pane children)
+                 at    (first (keep-indexed (fn [i p] (when (get p "doc") i)) panes))]
+             (if (and at (every? #(or (get % "doc") (not (get % "html"))) panes))
+               (let [rows (for [[ann quote occurrence] (rows-of source) :when (map? ann)]
+                            {:id (str/replace (str (:ref ann)) #"^ann:" "") :quote (str quote) :occurrence occurrence})
+                     prefix (standoff/text-of (apply str (map draw (take at children))))
+                     {:keys [doc]} (standoff/anchor-doc prefix (get-in panes [at "doc"]) rows)]
+                 {"children" (assoc-in panes [at "doc"] doc)})
+               {"children" [] "html" (:html (anchored ctx props children))})))
    :render (fn [ctx props children] (:html (anchored ctx props children)))})
 
 (defn- crumbs
@@ -473,6 +494,23 @@
    :doc "a folder of sources or of raw files, as the viewer lists it: the path back, its name as the title, and a link to each thing in it, folders first"
    :props {:object {:type :object :required true :doc "the folder: a source: or raw: ref, or [:state slot] for the one a slot holds"}}
    :needs #{:listing}
+   ;; for a port: the path back and each thing in it, as links
+   :pane (fn [{:keys [listing]} {:keys [object]} _]
+           (let [raw?   (str/starts-with? (str object) "raw:")
+                 prefix (if raw? "raw:" "source:")
+                 root   (if raw? "raw" "sources")
+                 segs   (vec (remove str/blank? (str/split (subs (str object) (count prefix)) #"/")))
+                 held   (when object (listing object))
+                 link   (fn [ref title] {"ref" ref "href" (views/href ref) "title" title})]
+             (if (nil? held)
+               {"waiting" ["listing"]}
+               {"title"   (str (or (last segs) root) "/")
+                "crumbs"  (vec (cons (assoc (link prefix root) "href" (str "/" prefix))
+                                     (for [i (range (dec (count segs)))]
+                                       (link (str prefix (str/join "/" (take (inc i) segs))) (nth segs i)))))
+                "entries" (vec (for [{:keys [name dir]} held]
+                                 (assoc (link (str prefix (str/join "/" (conj segs name))) (str name (when dir "/")))
+                                        "dir" (boolean dir))))})))
    :render (fn [{:keys [listing]} {:keys [object]} _]
              (let [raw?   (str/starts-with? (str object) "raw:")
                    prefix (if raw? "raw:" "source:")
@@ -548,16 +586,22 @@
   (-> (str s) (str/replace "&" "&amp;") (str/replace "<" "&lt;") (str/replace ">" "&gt;")
       (str/replace "\"" "&quot;")))
 
-(defn- snippet
-  "A stretch of a document around the first of the terms found in it, the terms
-  marked: 90 characters before, 170 from it."
+(defn- stretch
+  "A stretch of a document around the first of the terms found in it, as text: 90
+  characters before, 170 from it."
   [text terms]
   (let [raw   (str/replace (str text) (re-pattern edge-space) " ")
         lower (str/lower-case raw)
         found (keep #(str/index-of lower %) terms)
         pos   (if (seq found) (apply min found) 0)
-        start (max 0 (- pos 90))
-        snip  (esc4 (str (when (pos? start) "…") (subs raw start (min (count raw) (+ pos 170))) "…"))]
+        start (max 0 (- pos 90))]
+    (str (when (pos? start) "…") (subs raw start (min (count raw) (+ pos 170))) "…")))
+
+(defn- snippet
+  "A stretch of a document around the first of the terms found in it, the terms
+  marked: 90 characters before, 170 from it."
+  [text terms]
+  (let [snip  (esc4 (stretch text terms))]
     (reduce (fn [snip t]
               (str/replace snip (re-pattern (str "(?i)([a-z0-9]*" t "[a-z0-9]*)")) "<mark>$1</mark>"))
             snip terms)))
@@ -568,6 +612,37 @@
    :props {:query {:type :slot :required true :doc "the slot holding what to look for"}
            :mode  {:type :slot :doc "the slot holding how: \"hybrid\" (the default), \"semantic\" or \"lexical\""}}
    :needs #{:search}
+   ;; for a port: what was looked for, and a card for each hit — its link, where it is,
+   ;; how it ranked, a stretch of it and the terms to mark in it
+   :pane (fn [{:keys [search]} {:keys [query mode]} _]
+           (let [strip (fn [v] (let [v (str v)] (if (value? v) (subs v (count value-mark)) v)))
+                 q     (strip (:value query))
+                 mode  (let [m (strip (:value mode))] (if (search-heads m) m "hybrid"))
+                 [head none] (search-heads mode)]
+             (if-not (re-find #"[^ \t\n\r]" q)
+               {}
+               (let [{:keys [hits error lexical-only] :as found} (search q mode)
+                     terms (vec (re-seq #"[a-z0-9]+" (str/lower-case q)))]
+                 (cond
+                   (nil? found) {"empty" "search unavailable: there is no search to ask here"}
+                   error {"empty" (str "semantic search unavailable: " error ".")}
+                   :else
+                   (cond-> {"head" head "query" q "terms" terms
+                            "hits" (vec (for [{:keys [ref ann on title heading preview text score ranks facet]} hits]
+                                          (cond-> {"title" (str title) "score" (fixed score (if (= "hybrid" mode) 4 3))
+                                                   "path" (if ann (str "annotation · on " (or on "unanchored")) (str ref))
+                                                   "href" (cond (and ann ref) (str (views/href ref) "#ann:" (views/url-encode ann))
+                                                                ann "/"
+                                                                :else (views/href ref))
+                                                   "text" (if (some? preview) (str preview) (stretch text terms))
+                                                   "facet" (str facet)}
+                                            ref (assoc "ref" ref)
+                                            heading (assoc "heading" heading)
+                                            (= "hybrid" mode)
+                                            (assoc "ranks" (str/join " · " (remove nil? [(when-let [r (get ranks "bm25")] (str "bm25 #" (inc r)))
+                                                                                         (when-let [r (get ranks "vec")] (str "vec #" (inc r)))]))))))}
+                     (empty? hits) (assoc "empty" none)
+                     lexical-only (assoc "note" (str "lexical only — " lexical-only))))))))
    :render (fn [{:keys [search]} {:keys [query mode]} _]
              (let [strip (fn [v] (let [v (str v)] (if (value? v) (subs v (count value-mark)) v)))
                    q     (strip (:value query))
@@ -744,6 +819,18 @@
   {:kind :control
    :doc "the head of a source's or a raw file's page, as the viewer shows it: the path back through its folders, and its name as the title (a source: its whole name, and the path only for one in a folder; a raw file: its last part)"
    :props {:object {:type :object :required true :doc "the source or raw file: a ref, or [:state slot] for the one a slot holds"}}
+   ;; for a port: the path back (links, as a folder's are) and the title
+   :pane (fn [_ {:keys [object]} _]
+           (let [raw?   (str/starts-with? (str object) "raw:")
+                 prefix (if raw? "raw:" "source:")
+                 name   (subs (str object) (count prefix))
+                 segs   (vec (remove str/blank? (str/split name #"/")))
+                 link   (fn [ref title] {"ref" ref "href" (views/href ref) "title" title})]
+             (cond-> {"title" (if raw? (str (last segs)) name)}
+               (or raw? (str/includes? name "/"))
+               (assoc "crumbs" (vec (cons (assoc (link prefix (if raw? "raw" "sources")) "href" (str "/" prefix))
+                                          (for [i (range (dec (count segs)))]
+                                            (link (str prefix (str/join "/" (take (inc i) segs))) (nth segs i)))))))))
    :render (fn [_ {:keys [object]} _]
              (let [raw?   (str/starts-with? (str object) "raw:")
                    prefix (if raw? "raw:" "source:")

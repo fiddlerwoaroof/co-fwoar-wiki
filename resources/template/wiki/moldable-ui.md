@@ -11,7 +11,7 @@ one of them is an edit to the same document.
 
 ## The document
 
-`ui/<name>.edn`, shown at `/ui/<name>` (`/ui` lists the documents and the components):
+`<name>.edn`, shown at `/ui/<name>` (`/ui` lists the documents and the components):
 
 ```clojure
 {:ui/title   "Works by author"
@@ -44,6 +44,26 @@ without being able to do more than query.
 A document with problems — an unknown component or prop, a missing source, a required
 prop left out — draws as the list of them, each with the path to the node, rather than
 as a partial UI. A query that fails shows its error where its view would be.
+
+### Where documents are kept: the program's, overlaid by the knowledge base's
+
+The program comes with its documents and views: `libs/wiki/resources/wiki/ui/<name>.edn`
+and `components/<tag>.edn`, listed by `manifest.json` there (so they are read from a jar
+as from a checkout; a test keeps the list equal to the directory). They stand over the
+framework's own (below), and a knowledge base's `ui/` stands over them: a file there by
+the same name takes the place of one of them, and removing it gives the program's back
+(the author's instruction: "the `ui/` directory in the knowledge base should overlay the default
+UIs, rather than being seeded from them"). So `ui/` holds only what a knowledge base made
+or changed — here the cellar and its wine views — and `wiki init` writes no UI at all.
+
+Every one of them can be changed in the designer, the program's included
+(the author's instruction): saving an edited document or view writes it to `ui/`, which is the
+overlay. A built-in one is listed as such (`"builtin"` in `GET /api/ui`,
+`:moldable/builtin` in the graph) until the knowledge base has its own; nothing else
+treats it differently. A change meant for every knowledge base — a view the tool ships, a
+fix to the page — is made in `libs/wiki/resources/wiki/ui/` instead. The store is the
+framework's (`co.fwoar.moldable.store`, `:builtin` and `:builtin-components`); the wiki
+gives it the two layers in `wiki.ui-store` (`builtin-documents`, `builtin-components`).
 
 ## Components are added, not built in
 
@@ -375,7 +395,9 @@ sources and state as `render`; only the last step differs.
   translators. A document with problems, or no graph, has no `root`.
 - **Served** at `GET /api/ui/<name>?format=panes`, by this server and by the framework's
   own application (`co.fwoar.moldable.store/panes`, with the capabilities `page` gets), and
-  printed by `bin/wiki ui NAME --panes`.
+  printed by `bin/wiki ui NAME --panes`. The wiki's server adds, with `texts=1`, the pages'
+  texts the drawing read (`"texts"`: {ref Markdown}, under the request's authority): what
+  the wiki's apps keep to draw the same tree on the device ([[moldable-native]]).
 
 The tests check the shape and paths of a pane tree, entity presentations in view rows, a
 source still waiting for its slot, that an island equals what `render` draws for it, that
@@ -403,9 +425,10 @@ together; `ui/authors.edn` uses all of it.
   page; else its namespace) and `data-pobj` (its ref), from
   `wiki.views/presentation-type`.
 - The command table is the document's `:ui/commands` and `:ui/translators` over
-  `wiki.ui/global-table`: the commands `:open`, `:describe`, `:explore` and `:inspect` (and
-  the gadgets' own, below), with translators on the root type `entity` — a click opens
-  the page, alt-click describes, and the menu offers inspect and explore — and one on
+  `wiki.ui/global-table`: the commands `:open`, `:open-window`, `:describe`, `:explore` and
+  `:inspect` (and the gadgets' own, below), with translators on the root type `entity` — a
+  click opens the page, alt-click describes, and the menu offers Open in a new window
+  (a new tab in the browser; the author's instruction), inspect and explore — and one on
   `record`, whose click inspects (a record has no page). It travels with the drawn UI (`table` in `GET /api/ui/<name>`).
 - `libs/wiki/resources/viewer/ui.js` has the one listener and the applicability test. Hovering highlights
   only what a translator applies to and says what each gesture would do; right-click
@@ -604,6 +627,19 @@ DOM:
   global table has a rule for records (a click inspects one, having no page to open):
   a document that says what a click on an `:entity` does — the inspector's drills into
   the next pane — has said it of a wine too.
+- **A drop is a gesture of two presentations** (the author's instruction): a translator with
+  `:gesture :drop` names in `:onto` the type it may be let go on, and its command names
+  what is dragged `:object` and what it lands on `:target`
+  (`{:from :entity :gesture :drop :onto :entity :command [:drill :object]}`: the
+  inspector's — an object dragged from its table onto one in a pane opens in the pane
+  after it). Which one runs is `interact/drops`: those that apply to what is dragged, in
+  the order a click's would, then the more specific `:onto`. It is offered only where
+  some translator could take a drop (`interact/drop-target?`). The browser carries a
+  presentation dragged as `application/x-moldable-presentation`, lights a place that
+  takes it (`.ui-drop-target`) and says what the drop would do on the pointer's line;
+  where no translator says what a drop does nothing is dragged as a presentation. In
+  the menu a drop translator's command is an entry like any other ("drag" beside it),
+  and its target is then pointed at — a finger's route that needs no drag.
 - **Testers are queries.** CLIM's tester is a function; here `:when` is a Datalog query
   with the object bound, true if it finds anything — so "only for people who have
   works" is data too. The view is available to it, which is how the JavaScript CLIM
@@ -772,6 +808,7 @@ A composite component is designed as what it most resembles, a document
 | `[:prop :object]` in a source's inputs or a node's props | `[:state :object]` |
 | `:sources`, `:layout`, `:title`, `:doc` | `:ui/sources`, `:ui/layout`, `:ui/title`, `:ui/doc` |
 | `:presents`, `:when`, `:order`, the props' declarations | `:ui/view {:presents … :when … :order … :props …}` |
+| `:accepts`, `:args` (a view that gathers a command's arguments); `:edits`, `:value` (a view that edits a kind of value) | in `:ui/view` as they are: `:ui/view {:accepts :file-ticket :args {:title :title-text} …}` |
 
 So the designer needs nothing new: the canvas draws the view live on its example, the
 palette, drag and drop, the source editor, prompts and "try it" all work, and **Save**
@@ -780,7 +817,11 @@ operation, as for a document). A new slot is a new prop; the object the designer
 opened on (`?object=`) becomes the view's `:example`; a new view (`?presents=<type>`)
 starts as one table of everything said of that object. A view document may not have
 commands, translators or types of its own — what a click on a view's presentations does is
-for the documents that use it to say — and the check says so. `/ui/view:<tag>?object=<ref>`
+for the documents that use it to say — and the check says so. A view that `:accepts` a
+command must therefore be designed as `view:<tag>`, never as a document (a document has no
+`:accepts`): its `:args` ride in `:ui/view`, and the check names an argument whose source
+the view lacks (the author's instruction: the view filing a ticket, `ui/components/ticket-entry.edn`,
+is one). `/ui/view:<tag>?object=<ref>`
 is also simply that view, alone, on that object.
 
 The `:example` is kept in the component file, after the Glamorous Toolkit's examples
@@ -1798,6 +1839,16 @@ The client and the designer were first written as plain JavaScript and then port
     capability, `:models`), for a menu to choose among.
   - **A command that destroys asks first**: a command's `:confirm` is put to the reader in
     a sheet, with what the command was given, before it runs.
+  - **A form is data for a port** (`co.fwoar.moldable.ui/form`): its fields are gadgets
+    that hold what is put in them (`text-field`, `text-area`, `option-pane`,
+    `toggle-button`), each under a live name, and its button names its command and the
+    fields it sends. A native port sends `{field value}` last, as the browser's
+    `data-form-command` does.
+  - **A command can be in a menu bar**: `:menu` names the menu, `:label` what its item says
+    (else its `:doc`), `:keys` the key that runs it (`"cmd+opt+i"`). A port with a menu bar
+    makes its menus from the table of the window in front, and the item runs the command
+    with nothing given, so it asks for what it lacks — an object pointed at, a value in a
+    sheet ([[moldable-native]]). The browser has no menu bar and ignores them.
   - `ui/components/refine-page-values.edn` accepts **`refine-page`** (a page, a model, a
     note): issued with only its page it asks for the rest in a sheet.
     `ui/components/file-answer-values.edn` accepts **`ask-file`**, which arrives with a name
@@ -1994,4 +2045,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#701fb83b]] (this documentation came with the tool)
+- [[facts#380ad166]] (this documentation came with the tool)

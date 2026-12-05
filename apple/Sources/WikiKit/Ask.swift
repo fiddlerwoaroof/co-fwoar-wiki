@@ -94,7 +94,7 @@ extension WikiReader {
                     ])
                 return true
             } catch {
-                s.say("cannot refine this page: \(error)")
+                s.say("Couldn't refine this page. \(plainly(error))")
                 return false
             }
         }
@@ -119,7 +119,7 @@ extension WikiReader {
                 await self.open(out["ref"]?.string ?? ref, from: s)
                 return true
             } catch {
-                s.say("not saved: \(error)")
+                s.say("Not saved. \(plainly(error))")
                 return false
             }
         }
@@ -142,7 +142,7 @@ extension WikiReader {
             do {
                 for try await event in try await s.transport.stream("/api/ask", request) { run.take(event) }
             } catch {
-                run.error = "\(error)"
+                run.error = plainly(error)
             }
             if !run.answer.isEmpty,
                 let tree = try? await s.transport.write(
@@ -189,12 +189,14 @@ struct AskRunView: View {
             }
             if !run.seeds.isEmpty {
                 // where the reading began: each a page to open
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("seeded from").font(.caption.smallCaps()).foregroundStyle(.secondary)
+                // as many to a line as fit (a phone's width holds few)
+                FlowLayout(spacing: 6) {
+                    Text("seeded from").font(.caption.smallCaps()).foregroundStyle(.secondary).fingerSized(alignment: .leading)
                     ForEach(Array(run.seeds.prefix(6).enumerated()), id: \.offset) { _, seed in
                         let ref = seed["ref"]?.string ?? ""
                         Button(seed["title"]?.string ?? ref) { Task { await ctx.session.follow("/" + ref) } }
                             .buttonStyle(.plain).foregroundStyle(.tint).font(.caption)
+                            .fingerSized()
                     }
                 }
             }

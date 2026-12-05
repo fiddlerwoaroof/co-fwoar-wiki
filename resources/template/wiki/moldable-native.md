@@ -15,8 +15,9 @@ iOS app; and finished (the author's instruction) with Markdown drawn natively an
 for the Mac and iOS. Then (the author's instruction) phase 5 was begun: the server's side of Iroh —
 HTTP over an in-JVM endpoint, the `endpoint` and `once` caveats, the device registry and
 pairing; and continued (the author's instruction) with the apps' side: MoldableIroh, the device's key
-in the Keychain, and pairing by scanning the code. Next: a run against the operator's own
-server.** The plan covers a native iOS app for the wiki, and a
+in the Keychain, and pairing by scanning the code. Then (the author's instruction) the wiki's app was
+made to read offline: the wiki's pages drawn on the device by the wiki's own core, from a
+copy kept per server. Next: a run against the operator's own server.** The plan covers a native iOS app for the wiki, and a
 native macOS renderer, that draw [[moldable-ui]] documents with the platform's own controls
 instead of a web view. The app reaches the wiki's server over iroh, a peer-to-peer QUIC
 transport that dials a machine by its key. The renderers become a fifth library under `libs/`,
@@ -260,6 +261,11 @@ the device never holds a bearer token (the author's instruction, the author's in
   operator says so) into the registry, and marks the pairing token used. A route without a QR
   code: the phone shows its id, and the operator approves it with
   `wiki device add <id> --allow …`.
+  A device paired already can pair again with a new code: the pairing address is asked
+  with the token the device sends, not the one the registry gives it (which never allows
+  `pair`), and the new pairing replaces its token. A code past its ten minutes is refused
+  as expired, saying to run `wiki pair` again (the author's instruction: both had answered a bare
+  403).
 - **The keys are the credentials now.** The phone keeps its secret key in the Keychain with a
   `…ThisDeviceOnly` accessibility, so the key is not carried into backups or onto another
   device; a Face ID gate can be added on top. The server keeps its own key in `.wiki-iroh`
@@ -331,7 +337,7 @@ the pane trees.)*
 - It registers concrete panes for the wiki's components with each frame manager. The first is
   `:markdown`: `co.fwoar.markdown` is compiled into the core bundle, which hands the port the
   parsed tree, and SwiftUI draws blocks, wiki links (which open the linked page in the app) and
-  footnotes. LaTeX is drawn with a native math view or a KaTeX island.
+  footnotes. LaTeX is read by KaTeX in the core and laid out natively (see below).
 - It sets the shell: `ui/shell.edn`'s route table decides which address shows what, so a deep
   link (`wiki://<ref>`) goes through the same `co.fwoar.moldable.routes` as the browser does.
 
@@ -506,7 +512,9 @@ order:
     toolbar).
   - **The Mac app as an app** (the author's instruction, the author's instruction): each package with a Mac app
     makes it a bundle with \`swift.sh bundle\` (\`.build/app/Wiki.app\`, \`Moldable.app\`: the
-    release binary, its resource bundles in \`Contents/Resources\`, an \`Info.plist\`, an ad
+    release binary, its resource bundles in \`Contents/Resources\`, the wiki's icon
+    (\`Resources/AppIcon.icns\`, rendered from the viewer's favicon by \`scripts/build-icons.sh\`,
+    as the iOS app's \`AppIcon\` asset catalog is — the author's instruction), an \`Info.plist\`, an ad
     hoc signature unless \`$SIGN_IDENTITY\` names one). Opened from the Finder it has no
     environment, so the wiki's app has Settings (⌘,): the wiki it reads (an address, or a
     server's Iroh ticket or id, kept in the user defaults as \`server\`, as the iOS app keeps
@@ -524,7 +532,7 @@ order:
   - **The rail** is what the shell marks complementary (`role="complementary"` on the
     `#rail` element of `ui/shell.edn`, which the browser reads as a landmark too).
     `FramedView` draws it as the window's inspector, beside the page, once something is
-    placed in it (`FramedView.complementary`), and the toolbar's *On this page* button shows
+    placed in it (`FrameParts.complementary`), and the toolbar's *On this page* button shows
     and hides it. The wiki's rail components carry their rows as data (`:pane` in
     `wiki.ui`): `contents` its headings, each with `["scroll-to" id]`, and whether it
     follows the reading; `note-index` and `margin-notes` the notes, each with its command
@@ -727,8 +735,8 @@ order:
   - MoldableKit draws CommonMark's and GitHub's nodes with SwiftUI (`Markdown.swift`):
     headings (with their ids, to scroll to), paragraphs as one run of styled text, lists,
     task items, quotes, code, tables (scrolled sideways only where they do not fit), rules,
-    images, notes (numbered, a tap scrolls to the note). Math is drawn as its TeX, in a
-    code face, until there is a native drawing of it. A node of an application's dialect
+    images, notes (numbered, a tap scrolls to the note). Math an application gives no
+    drawing for is drawn as its TeX, in a code face (the wiki's is drawn natively). A node of an application's dialect
     is drawn by what the application registers (`FrameManager.markdown`: inline or block);
     one nobody knows is drawn as its children, or its label.
   - A link is followed through the application's route table: `Session.follow(href)` asks
@@ -767,22 +775,322 @@ order:
     page drawn natively, a link followed to the next page through the routes, back again,
     a heading's address pointed at.
   - Not yet: run against a live wiki (the wiki's server listens on every interface, so
-    this session did not start one), and offline — a wiki document drawn on the device
-    needs the wiki's components and pages' texts in the core.
+    this session did not start one). It has been installed and launched on an iPhone.
+- **The wiki read offline** (the author's instruction: cached read-only — the graph, the wiki's
+  components and the pages read kept on the device; no outbox):
+  - **The wiki's core**, `wiki.native` (`libs/wiki/src/wiki/native.cljs`), compiled by
+    `scripts/build-native.sh` into WikiKit's resources (`wiki-core.js`, stamped, committed,
+    reported by `check-links` when stale): the moldable native core's API with the wiki's
+    objects (`wiki.graph.core`'s adapter), components (`wiki.ui`) and Markdown. It is what
+    `wiki.ui.local` is to the browser, for a port.
+  - The native core was split for it: `co.fwoar.moldable-native.api` is the API, with
+    `configure!` (what an application's drawings are given, and the bindings drawing
+    needs) and `host` (the port's host object, `moldableHost`); `co.fwoar.moldable-native.core`
+    is now only the framework application's entry (its adapter, then `install!`).
+  - **What a drawing is handed comes through the host object**, as the plan had it:
+    `text(ref)`, a page's Markdown, and `namespaces()`, `namespaces.json`, both answered
+    by the port from its copy (`Core.provide`). The graph's attributes are read from the
+    graph loaded; a listing, a search and the models are not given, and what needs them
+    draws their absence.
+  - **The texts a page needs are what the server read to draw it:** `GET
+    /api/ui/<name>?format=panes&texts=1` adds `"texts"` ({ref Markdown}, read under the
+    request's authority). WikiKit asks every tree for them (`HTTPTransport.panesQuery`),
+    the tree carries them in `PaneTree.extras`, and the session tells the app of each tree
+    the server sends (`Session.received`), which keeps them (`OfflineCache.keep`, kind
+    `texts`). A page read online can therefore be read again offline, its notes included; a
+    page never read is drawn without its text (its place in the graph still drawn).
+  - `WikiReader` makes its session with the wiki's core (over HTTP and over Iroh alike).
+    Opened online, it copies the wiki — `Session.sync()` and `namespaces.json` — when no
+    copy is kept or the copy is over an hour old; the Go-to menu has *Copy for Offline*.
+    Link previews are drawn from the copy too (`Session.panes`: the server's tree, else
+    the core's).
+  - **Conformance:** `wiki.native-test` runs the bundle in node, its host object answering
+    from the server's own reads, and requires the pane trees of the shell, three pages, a
+    preview and the answer view to equal the server's (and a page with no text kept to
+    equal the server's drawing of it without one). WikiKit's `OfflineTests` draw pages and a
+    preview in JavaScriptCore from a copy (`Fixtures/offline-copy.json`: the graph of a
+    knowledge base new from the template, made in a directory of its own, cut down to the
+    example pages, with the trees the server drew over that same copy; written by
+    `clojure -M:test -m wiki.native-fixtures`. It was this knowledge base's graph until its
+    log and transaction labels, carried into the library, stopped `publish-libs.sh`
+    (the author's instruction)), every request
+    failing as an unreachable server's does.
   - It names MoldableKit by path, beside it here; a package split out must name another by
     a repository whose root holds its `Package.swift`, to be settled when the libraries
     are split.
+- **The platform's guidelines on iOS** (the author's instruction): a review of the iPhone app
+  against Apple's guidelines, on the simulator, found its toolbar never shown, and its
+  findings were worked through:
+  - **The toolbar and title are the frame's to place.** iOS shows a title and a toolbar only
+    from inside a navigation container, and they had been attached outside it.
+    `FramedView` now takes the application's toolbar (`bar:`) and title, and draws them in
+    its split view's detail, or in a `NavigationStack` where the frame has no aside. In a
+    compact width the split view opens on what is shown, with the sidebar a step back, and
+    choosing in the sidebar returns to what was chosen. The frame's helpers that divide the
+    tree are `FrameParts` (`parts`, `complementary`, `flattened`).
+  - **A phone's toolbar is short.** On a phone, `WikiBrowser` puts Back and Forward in the
+    bottom bar (as Safari has it), keeps Ask at the top, and folds the rest into one *More*
+    menu: the page's writing, Go To, Upload, Copy for Offline and *Change Wiki…*, which asks
+    first (it was a button floating over the page). On a Mac or an iPad every action stays in
+    the top bar. The bar's title is the page's first heading (`WikiReader.pageTitle`), else
+    its ref.
+  - **What is on this page** opens beside the page only where there is room. On a phone it
+    is a sheet, half-height or full, with Done, opened from the bottom bar and never by
+    itself. (An inspector hidden on a phone still lent the page its title and toolbar.)
+  - **Pairing:** the scanner is a sheet with Cancel. The camera is asked for there. Where
+    access is refused, the sheet says so and opens Settings, and a scanner that cannot start
+    says why. Without a camera, the form says to paste the code.
+  - **Errors are sentences** (`plainly(_:)`, MoldableCore): a refusal, nothing at the
+    address, a fault at the server, a server out of reach, being offline, instead of the
+    program's description. A drawing that failed offers Retry beside the notice
+    (`Session.retry`, cleared whenever the notice changes).
+  - **The rest:**
+    - the search box looks like the system's field: a magnifier, a clear button, Search on
+      the keyboard, a spinner, and "No results" rather than red text. It stays the shell's
+      component in the sidebar, since `.searchable` would put it in the page's bar.
+    - the top links wrap (`WrappingRow`) instead of stacking.
+    - a presentation's menu stays a popover on a phone.
+    - what a tap selects is a button to VoiceOver, with the tap as its action.
+    - a heading's height and a text area's lines scale with the text (`@ScaledMetric`), and
+      a stat is `.largeTitle`.
+    - rows that overflowed a phone's width wrap or stack: the graph panel's facts, Ask's
+      seeds, the explorer's input row. The explorer's table scrolls sideways.
+    - small targets are finger-sized.
+    - the prose menu's button sits beside its text, not over it.
+    - the gesture is named in menus only on a Mac.
+    - scrolling to a place honours Reduce Motion, and a link preview is no wider than the
+      screen.
+  - **A passage selected on the phone** (the author's instruction): a selection's own menu (Copy,
+    Translate, Share) now also offers *Annotate* and *Highlight*. A SwiftUI `Text` keeps its
+    selection to itself and its menu cannot be added to, so on iOS a paragraph of what is
+    shown is drawn by UIKit's text view, read only (`SelectableProse`). Its runs carry over
+    in UIKit's attributes (emphasis, code, strikethrough, links, colours, a footnote's raised
+    number), a link tapped is followed through the environment's `openURL` as a `Text`'s
+    is, and the menu has the application's `FrameManager.selectionActions` after Copy. The
+    wiki registers `annotate` and `highlight`, which run the page's command with the passage,
+    as the toolbar's menu does with a selection on the Mac. The rail and link previews keep
+    `Text` (`proseIsShown` is set only on the page's own column), and so does the Mac.
+  - **The sidebar's links on a phone** (the author's instruction): the top links and search hits
+    were followed, but the sidebar stayed in front, so nothing seemed to happen. A compact
+    split view now shows the page whenever the session goes anywhere. A notice that only
+    reports a success (*Copied 31 UIs…*) clears itself after a few seconds.
+  - **A crash on the Mac** (the author's instruction, the author's instruction): an accessibility client reading the
+    Mac app recursed without end in SwiftUI's label (a label SwiftUI put on an AppKit
+    view, asked of that view again). It came only after following a link in an inspector
+    card (the author's instruction) — to a pane drawn as an island, its HTML read a moment before each
+    crash — and the island was the one place selectable text carried a label of its own:
+    on the Mac selectable text is an AppKit text view. The island's text is now read as
+    itself, with no label. (A first guess, the prose menu's row, changed nothing: its
+    rearrangement — the actions on the text, no container around the search field or the
+    notice bar, a tap a button to VoiceOver only on iOS — stays.) Not reproduced in a
+    test: SwiftUI builds its accessibility tree only for a client in another process.
+  - **The inspector's cards** (the author's instruction): what a card opens goes beside it, after the card
+    it was opened from, as in the browser — the core's `drill` is told which card
+    (`given["depth"]`, the browser's `data-depth`). `PaneContext.depth` is the card a
+    view is drawn in (the `columns` pane sets it for each), and every gesture made in it
+    says so: a click, a tap, VoiceOver's action, a menu's choice, a link. Without it the
+    path started over and the card was replaced. An island's links are followed too: a
+    link that presents an object (`data-pt`, `data-pobj`, as the tree view draws them)
+    points at its presentation, so following it is the select gesture on the object, and
+    any other is an address, through the route table (`PaneContext.open`, as a page's
+    links are).
+  - **The inspector as a column browser** (the author's instruction): the `columns` pane is drawn
+    as Finder's columns are, not as cards in a row — a column per object on the path,
+    side by side in a horizontal scroll view as tall as the window, each column's name,
+    type and view tabs fixed at its top and its view scrolling under them. The object
+    opened in the next column is shown chosen in this one (`PaneContext.opened`: a
+    tinted, bold presentation, the accessibility trait *selected*), and the browser
+    opens on its newest column and brings each new one into view. A column is 340
+    points, grown with the text size and never wider than the browser; on a phone it is
+    the screen's width and the columns snap. The browser asks for the window's whole
+    width (`WantsWholeWidth`), where a page keeps its 900-point measure. Its controls
+    are drawn as controls: a `choose` with no title is a labelled menu, not a panel
+    headed by its source's name, a menu takes its share of a row rather than the width
+    of its longest option, and a text area has its label above it, a border and its
+    placeholder. A view's query line is left out where there is no query. A `tree` view
+    is now drawn natively too: the core gives its nodes as data
+    (`co.fwoar.moldable.ui/tree-nodes`: roots by title, a node met again on its way
+    down a leaf marked `cycle`), each a presentation under a disclosure.
+    Once an object is opened, the browser is also **framed in the page**
+    (the author's instruction): it asks the page's scroll (`FollowingScroll`, through the
+    environment's `revealInPage`) to bring it to the top, in a quick animation (none
+    with Reduce Motion), so that on a phone the card fills the screen after a pick and
+    what is above it is seen to have moved out of view.
+  - **Graphs and timelines drawn natively** (the author's instruction): the two views the browser
+    draws as SVG reach a port as data, so no query's result is left an island. The core
+    lays them out once for both (`co.fwoar.moldable.views/view-data`, over the same plan
+    the SVG is drawn from): a graph's nodes where d3's forces settle them, each a
+    presentation with its radius, its colour as the application gives it and whether its
+    name is shown, and its edges by node index; a timeline's bars by start, each with its
+    span as text, and the axis's ticks. Rows that cannot be drawn so say why
+    (`"problem"`); no rows are an empty drawing. The port fits a graph's extent to its
+    panel (a small graph drawn larger, up to two and a half times), draws its edges with
+    arrowheads and its discs in a `Canvas`, and puts over each disc a target a finger can
+    hit that is the node's presentation — select it, raise its menu, read what it is by
+    the pointer. A timeline is a row per object, its name a presentation beside its bar
+    on an axis of years.
+  - **The command table as the menu bar** (the author's instruction): a command that names a menu
+    (`:menu`, with what the item says, `:label`, else its doc, and a key, `:keys`:
+    `"cmd+opt+i"`) is an item in the menu bar, as a CLIM command table's menu is.
+    `MoldableCommands` (the wiki's apps: `WikiCommands`) reads the command table of the
+    window in front (`FocusedValues.moldableSession`, which `FramedView` sets), so the
+    menus change with what is shown; chosen, an item runs through the session like any
+    command, and asks for what it lacks — Inspect is pointed at an object, a value is
+    asked for in a sheet (its title ends in an ellipsis where it asks). The framework's
+    table has *Object* (Inspect ⌥⌘I, Describe ⌥⌘D, Show in Graph Explorer) and *Go*
+    (Home ⇧⌘H, Graph Explorer ⇧⌘G); the wiki's adds *Page* (Edit Page ⌥⌘E, Refine
+    Page, Share Page). On an iPad the same declaration gives the keys (holding ⌘ lists
+    them). SwiftUI's menu bar is declared, not built: there is room for four menus of a
+    table's own.
+  - **The graph's editors, a query, a folder and a search drawn natively**
+    (the author's instruction): `schema`, `facts-of` and `query` (the framework's) and `folder`
+    and `search-results` (the wiki's) give a port data, not an HTML island. The editors
+    send rows of text, each with the push-button that takes it away (`schema-remove`,
+    `fact-retract`), and their **forms**: `co.fwoar.moldable.ui/form` makes the fields
+    (gadgets that hold what they are given under a live name, `form:<id>/<field>`; a
+    check box is the new `toggle-button` class) and the button that sends them, its
+    command with `{field value}` last as the browser's `data-form-command` sends it. In
+    Swift, `Gadget.sending` builds that command from the session's live values, so a
+    form's button runs through the one command loop like any other. A query's box is a
+    text area whose button sets the slot, and its answer is a view's pane, from a new
+    capability, `:query-data` (a table's columns and rows, a tree's nodes, a graph's or
+    a timeline's layout, or the error). A folder sends its path back and its entries as
+    links, and a search sends a card per hit with the terms to mark. Where the
+    application gives no schema or facts to edit (the native core gives the schema
+    read-only and no facts), the editors show rows without forms, as the browser does.
+    The import screen stays an island.
+  - **Source pages, their notes marked, drawn natively** (the author's instruction): a source's
+    title and crumbs (`source-title`) are a pane. `standoff` gives its children's panes,
+    with the Markdown document's tree marked: `wiki.standoff/anchor-doc` finds each
+    anchor's quote as `anchor` finds it in drawn HTML. It reads the tree's text as the
+    drawing's text nodes read: after the text drawn before it (the title), a line break as
+    a newline, a wikilink as its label, raw HTML and an island as their HTML's text, a
+    footnote reference as its number, a newline after each block, and the footnotes after
+    the body under their heading, each with its links back. It then puts in the
+    `ann-open`/`ann-close` nodes a wiki page's inline markers make, so the port draws a
+    source's notes as it draws a page's: the ✎ that opens the note, and the place the
+    note's card scrolls to. Over random quotes from every Markdown source, the tree and
+    the drawing count the same number of occurrences of each (an occurrence recorded in
+    the browser picks the same passage natively). A quote found in the title or in a
+    footnote is not an orphan, but is not marked in the tree. A text that has no tree (a
+    PDF's preformatted pages) stays an island, marked in its HTML.
+  - **Tables drawn by AppKit on the Mac** (the author's instruction): a `table` pane (a view's rows,
+    a query's answer) is an `NSTableView` there, not a grid. Its columns are the pane's,
+    sorted by a click on a heading (by what each cell says, as the Finder sorts names),
+    resized and reordered, and remembered for each set of columns; typing selects by the
+    first column; a row opened (double-click, Return) is its object selected, as a click
+    on it would. Each cell is the same presentation as anywhere else, hosted in the
+    cell, so a click or a menu on an object still goes through the one command loop. A
+    row dragged carries its object: on the pasteboard as the presentation's JSON (the
+    kind `co.fwoar.moldable.presentation`) and as its title. A phone and an iPad keep
+    the grid, or a card per row where it does not fit.
+  - **An island takes the colours of where it is drawn** (the author's instruction): the HTML
+    reader fixes black text (and a colour behind it) whatever the appearance, so a pane
+    still drawn from its HTML — a source extracted from a PDF, its pages in a `pre` — was
+    black on black in dark mode. Those colours are dropped as the text is read; it is
+    drawn in the colours of its place, its links in the tint.
+  - **Drag and drop** (the author's instruction): every presentation can be dragged
+    (`PresentationItem`, a `Transferable` of the presentation's JSON as
+    `co.fwoar.moldable.presentation`, and its title as text for anywhere else), and so
+    can a row of the Mac's table (the same kind on the pasteboard). A presentation
+    that some `:drop` translator says may be dropped on (`Session.dropTarget`, the
+    core's `loop/drop-target?`) takes one, lit while it is held over it; let go, the
+    core says what runs (`loop/drop-hit`) and `Session.drop` runs it with what was
+    dragged as `object` and what it landed on as `target`, the card's depth given as a
+    click's is — so in the inspector an object dragged onto a card opens after it.
+  - **Windows, and opening again where each was** (the author's instruction): an object's
+    menu has Open in New Window (the framework's `open-window` command; on the Mac the
+    Object menu has it too). Its effect is the host's: where the application can open
+    windows — the Mac, an iPad — `Session.openWindow` opens one of the app's window
+    group at the object's address (`WindowGroup(for: String.self)`), each with a session
+    of its own (on iOS over the same connection and offline copy: `WikiReader.another`);
+    on a phone the address is followed in place. Every window keeps the address it shows
+    with it (`SceneStorage`) and opens there again when the system restores it.
+  - **Off the home network, and saying why it is offline** (the author's instruction): the
+    Iroh exchange kept the endpoint it first made for as long as the app ran, and on a
+    failure only made a new connection on it — so an endpoint made on one network (or
+    whose sockets iOS closed while the app was suspended) stayed broken on the next,
+    and the app read its copy. A failed request now lets go of the endpoint as well
+    and tries once more on a new one (Retry starts clean), and making a connection
+    gives up after 25 seconds with a reason. The offline notice says why
+    ("Offline: reading the copy of …. The server didn't answer over Iroh …"), and an
+    error's own description is used: `plainly` had taken every Swift error for one of
+    Foundation's (all bridge to `NSError`) and said only "The operation couldn't be
+    completed".
+  - **The back button to the sidebar stays there** (the author's instruction): on a phone,
+    the arrow that shows the sidebar often brought the page straight back. The sidebar's
+    row follows the address shown, and any change to it showed the page, including the
+    frame marking the row itself and the list letting go of its row as the sidebar came
+    back. Now only a row the reader picks shows the page (`Frame`'s `mark`).
+    That was not all of it (the author's instruction): reproduced on the simulator, the
+    address itself went wrong. A page slow to come (the first, at launch; any, over Iroh)
+    overtaken by the next one followed still wrote its address when it ended, so the
+    session's address named a page that was not shown, and the change sent the phone
+    from the sidebar back to the page. An address followed (or a command with a route)
+    now counts as a navigation, and one overtaken by a later one leaves the address
+    alone (`Session`'s `navigation`).
+  - **Math, natively** (the author's instruction): the wiki's `$…$` and `$$…$$` are drawn
+    in the apps as the browser draws them, without a web view. KaTeX reads the TeX, in
+    the wiki's core: `wiki.math` (what `wiki.ui.math` typesets with in the browser) turns
+    it into MathML, and `wiki.native` offers it to the port — a core offers its port what
+    it adds with `api/offer!`, called as `Core.offered`/`Session.offered`. The framework
+    lays the MathML out itself (`MathML.swift`: TeX's layout, simplified — operators
+    spaced by what they are, scripts that tuck under an italic letter's lean, fractions
+    on the math axis, radicals, accents and limits over and under, fences that stretch,
+    `aligned` tables), in the platform's type (STIX Two where the system has it, Times
+    New Roman on iOS; no face shipped), and draws it as a mask in the text's colour
+    (`MathFigure`). Inline, a formula is an `InlineFigure` carried by its run of text —
+    its characters are its TeX, for copying and reading aloud — and drawn on the
+    baseline both by `Text` and by the selectable text view; displayed, a `FigureView`,
+    centred, sideways where it is wide. All 773 formulas in the wiki lay out; one KaTeX
+    cannot read is drawn as its TeX.
+  - **The pairing code names the relay** (the author's instruction; ticket `ticket:45241370`): a
+    ticket holding only the server's id left a device off the home network waiting on n0's
+    discovery. `serve --iroh` now watches the relay its endpoint is at home on (`serve!`'s
+    `:on-relay`, the binding's `watchHomeRelay`) and records it in `.wiki-iroh-relay`
+    (gitignored: this machine's, not a secret), and `wiki pair` puts it in the code's ticket
+    (`id-ticket` with a relay, no addresses). The app goes to that relay at once, and keeps
+    the ticket as its server, so it keeps the relay too. A code made before the server has
+    ever run says it names no relay.
+  - **The app remembers the relay of its last good connection** (the author's instruction;
+    `ticket:eaa8d5da`): a server's home relay can move after its ticket was scanned. Once a
+    connection is made, `IrohExchange` asks its endpoint where the server is
+    (`remoteAddr(id:)`) and, where the relay differs from the one it was given, says so
+    (`onRelay`); WikiKit keeps it in `RelayMemory` (the defaults, by the server's id) and
+    connects next time by way of it (`IrohServer.via`), the ticket's other addresses kept.
+    The stored server text is left alone, so a window's address does not change under it.
+  - **The presentation type is declared** (`ticket:10b69b3e`): `co.fwoar.moldable.presentation`
+    (conforming to `public.json`), which `Drag.swift` exports, is in
+    `UTExportedTypeDeclarations` in all four apps — the iOS apps' Info.plists and the Mac
+    bundles `swift.sh bundle` writes — as an exported type must be.
+  - **What a phone shows has one source** (the author's instruction: "We just need to make sure
+    there's a single source of truth for what is visible at any point in time";
+    `ticket:f7c046bf`): the sidebar's back arrow kept sending the phone back to the page,
+    because three things moved the split view — the frame marked the list's row from the
+    address (and on a phone a list's selection *is* the split view's navigation, so marking
+    the row as the sidebar reappeared pushed the page again; at the start of the history no
+    row matched, which is why going all the way back helped), any redraw (`loading`), and
+    any change of address. Now the compact column moves to the page on one thing only, a
+    navigation beginning (`Session.navigation`, public: following, back, forward — never a
+    redraw or a retry), and to the sidebar only by the reader's back button. On a phone the
+    sidebar's rows are buttons that follow their address and the list has no selection;
+    where there is room the selection marks the row shown, as before.
+  - **Seen on the simulator:** the page with its bars, on an iPhone 17 Pro and an iPhone 16e,
+    in light and dark mode and at the largest text size.
+  - **Not yet seen:** the sidebar, the More menu, the sheets and the scanner, since this
+    Xcode has no Simulator app to tap with.
 - **The wiki's own documents** use the wiki's components, which the core does not have, so
   their conformance is checked in the browser: `wiki.ui.local/panes` (`uiLocalPanes`) makes
   each document's pane tree, and `test/ui/run.sh` requires it to equal the server's for
-  all 29.
+  all 29; and in the wiki's own core (`wiki.native-test`, above).
 
 ## Open questions
 
 These are filed in the [[review-queue]]: where the wiki's app target lives
-(review:189dd8c5); whether the host's Iroh endpoint is a sidecar or runs in the JVM
+(review:189dd8c5); and whether the host's Iroh endpoint is a sidecar or runs in the JVM
 (review:23abd508; the captured docs now show the JVM binding is official, and the plan
-recommends it); and how much offline the first iOS version promises (review:9c230326).
+recommends it). How much offline the first iOS version promises (review:9c230326) was
+answered (the author's instruction): reading offline, with no outbox.
 
 ## Sources
 
@@ -792,4 +1100,4 @@ recommends it); and how much offline the first iOS version promises (review:9c23
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#701fb83b]] (this documentation came with the tool)
+- [[facts#380ad166]] (this documentation came with the tool)

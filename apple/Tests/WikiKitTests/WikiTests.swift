@@ -8,7 +8,7 @@ import XCTest
 
 /// A wiki server as recorded: the `page` UI's pane trees for the example pages the
 /// program ships (drawn on the JVM, `bin/wiki ui page --panes --state …`), and the
-/// shell of the template it ships (its route table).
+/// shell the program comes with (its route table).
 final class RecordedWiki: Transport, @unchecked Sendable {
     let pages: [String: JSON]
     let shell: String
@@ -26,11 +26,12 @@ final class RecordedWiki: Transport, @unchecked Sendable {
         }
         self.pages = pages
         preview = try JSON.parse(Data(contentsOf: fixtures.appendingPathComponent("preview-example-concept.json")))
-        // the template's shell, as `wiki init` writes it (libs/wiki/resources/template)
-        let template = URL(fileURLWithPath: #filePath)
+        // the shell the program comes with (libs/wiki/resources/wiki/ui), as a knowledge base
+        // without one of its own has it
+        let shipped = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("resources/template/ui/shell.edn")
-        shell = try String(contentsOf: template, encoding: .utf8)
+            .deletingLastPathComponent().appendingPathComponent("resources/wiki/ui/shell.edn")
+        shell = try String(contentsOf: shipped, encoding: .utf8)
     }
 
     /// A link's preview (the UI `preview`), as the server draws it for example-concept.
@@ -371,5 +372,14 @@ final class AddressTests: XCTestCase {
         XCTAssertNil(WikiAddress("http://"))
         XCTAssertNil(WikiAddress("ftp://wiki.example"))
         XCTAssertNil(WikiAddress("not a wiki"))
+    }
+}
+
+extension WikiTests {
+    /// The bar says what the page is called (its first heading), not its ref.
+    func testThePageIsCalledByItsHeading() async throws {
+        let (reader, _) = try reader()
+        await reader.start(at: "example-concept")
+        XCTAssertEqual(reader.pageTitle, "Slow reading (an example)")
     }
 }

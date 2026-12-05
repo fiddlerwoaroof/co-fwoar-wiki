@@ -1,13 +1,11 @@
 {
- "_comment": "What `wiki init` puts in a new knowledge base (wiki.init). `files` are taken as they are; `ui` and `components` are every UI document and composite component but those named; the meta documentation is every wiki page the index lists under `meta_category`, with the facts those pages cite. The rest is written from here.",
+ "_comment": "What `wiki init` puts in a new knowledge base (wiki.init). `files` are taken as they are; the meta documentation is every wiki page the index lists under `meta_category`, with the facts those pages cite. The rest is written from here.",
  "files": ["namespaces.json", "graph/schema.json", "graph/types.json", "ABOUT.md", "AGENTS.md", "CLAUDE.md"],
- "ui_exclude": ["cellar", "give-ui-that-serves"],
- "components_exclude": ["wine-brief-view", "wine-card", "wines-of"],
  "shipped_fact": "wiki init: the pages listed under Meta are the tool's own documentation, as it came with the program that made this knowledge base.",
  "meta_category": "Meta",
  "directories": ["raw", "wiki", "sources", "annotations", "graph/llm", "ui/components"],
  "gitattributes": "# log.md and facts.md are append-only: concurrent appends merge, they do not conflict.\n# facts.md is cited by content id ([[facts#<id>]]), so the order they land in does not matter.\nlog.md merge=union\nfacts.md merge=union\n",
- "gitignore": "# Generated: rebuilt by `wiki build-index`\nsearch-index.json\ncatalog.json\nbacklinks.json\ngraph/transactions.json\ngraph/db.json\ngraph/meta.json\n\n# Never commit a secret: the capability root, the edge mirror's address and token,\n# share links' names, revoked tokens, the Iroh key and paired devices, API keys\n.wiki-secret\n.wiki-edge\n.wiki-shares\n.wiki-share-base\n.wiki-revoked\n.wiki-iroh\n.wiki-devices\n.env\n.nrepl-port\n",
+ "gitignore": "# Generated: rebuilt by `wiki build-index`\nsearch-index.json\ncatalog.json\nbacklinks.json\ngraph/transactions.json\ngraph/db.json\ngraph/meta.json\n\n# Never commit a secret: the capability root, the edge mirror's address and token,\n# share links' names, revoked tokens, the Iroh key and paired devices, API keys\n.wiki-secret\n.wiki-edge\n.wiki-shares\n.wiki-share-base\n.wiki-revoked\n.wiki-iroh\n.wiki-iroh-relay\n.wiki-devices\n.env\n.nrepl-port\n",
  "log_title": "Knowledge base initialized",
  "log_text": "`wiki init` made this knowledge base: the schema (AGENTS.md, ABOUT.md), the graph's vocabulary (graph/schema.json, graph/types.json), the namespaces, the UI documents, and the tool's own documentation as wiki pages (the Meta category of the index), with the facts those pages cite."
 }

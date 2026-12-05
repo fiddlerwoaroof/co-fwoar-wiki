@@ -21,7 +21,10 @@
  {:drill {:doc "Open in the next pane" :args [[:object :entity]] :do [[:drill :path :object]]}}
 
  :ui/translators
- [{:from :entity :gesture :select :command [:drill :object]}]
+ [{:from :entity :gesture :select :command [:drill :object]}
+  ;; an object dragged onto one in a pane (from the table above, from another pane)
+  ;; opens in the pane after it
+  {:from :entity :gesture :drop :onto :entity :command [:drill :object]}]
 
  :ui/layout
  [:stack

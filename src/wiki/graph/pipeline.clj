@@ -31,6 +31,7 @@
             [wiki.pyjson :as pyjson]
             [wiki.graph.records :as records]
             [wiki.review :as review]
+            [wiki.tickets :as tickets]
             [wiki.summaries :as summaries]
             [wiki.text :as text])
   (:import (java.io File)
@@ -477,30 +478,39 @@
           (vec (concat (for [e es] (part e (complement refs?)))
                        (for [e es :let [m (part e refs?)] :when (> (count m) 1)] m))))
 
-        ;; ---- the review queue: questions for the operator, one committed entity
-        ;; map per item (wiki.review). An item is a record of its own kind: no
-        ;; page, its namespace its type. What it is about and what answers it are
-        ;; references, kept only where the thing is a node
-        review-tx
-        (let [es    (review/items)
-              known (into (set (keys @nodes))
-                          (concat (keep #(get % ":node/ref") records-tx)
-                                  (map #(get % ":node/ref") es)))
-              ref?  (fn [v] (and (vector? v) (seq v) (every? #(and (vector? %) (= ":node/ref" (first %))) v)))]
-          (vec (concat
-                (for [e es]
-                  (apply array-map ":node/ref" (get e ":node/ref") ":node/ns" "review" ":node/exists" true
-                         (mapcat (fn [a] (let [v (get e a)] (when (and (some? v) (not (ref? v))) [a v])))
-                                 review/graph-attrs)))
-                (for [e es
-                      :let [m (apply array-map ":node/ref" (get e ":node/ref")
-                                     (mapcat (fn [a] (let [v (get e a)]
-                                                       (when (ref? v)
-                                                         (when-let [vs (seq (filter #(known (second %)) v))]
-                                                           [a (vec vs)]))))
-                                             review/graph-attrs))]
-                      :when (> (count m) 1)]
-                  m))))
+        ;; ---- the review queue and the tickets: one committed entity map per item
+        ;; (wiki.review, wiki.tickets). An item is a record of its own kind: no page,
+        ;; its namespace its type. What it refers to (the pages it is about, the
+        ;; facts that answer it, the tickets it waits on) is a reference, kept only
+        ;; where the thing is a node
+        [review-tx ticket-tx]
+        (let [reviews (review/items)
+              tickets (tickets/tickets)
+              known   (into (set (keys @nodes))
+                            (concat (keep #(get % ":node/ref") records-tx)
+                                    (map #(get % ":node/ref") reviews)
+                                    (map #(get % ":node/ref") tickets)))
+              ref?    (fn [v] (and (vector? v) (seq v)
+                                   (or (= ":node/ref" (first v))
+                                       (every? #(and (vector? %) (= ":node/ref" (first %))) v))))
+              kept    (fn [v] (if (= ":node/ref" (first v))
+                                (when (known (second v)) v)
+                                (when-let [vs (seq (filter #(known (second %)) v))] (vec vs))))
+              items   (fn [es ns attrs]
+                        (vec (concat
+                              (for [e es]
+                                (apply array-map ":node/ref" (get e ":node/ref") ":node/ns" ns ":node/exists" true
+                                       (mapcat (fn [a] (let [v (get e a)] (when (and (some? v) (not (ref? v))) [a v])))
+                                               attrs)))
+                              (for [e es
+                                    :let [m (apply array-map ":node/ref" (get e ":node/ref")
+                                                   (mapcat (fn [a] (let [v (get e a)]
+                                                                     (when (ref? v) (when-let [k (kept v)] [a k]))))
+                                                           attrs))]
+                                    :when (> (count m) 1)]
+                                m))))]
+          [(items reviews "review" review/graph-attrs)
+           (items tickets "ticket" tickets/graph-attrs)])
 
         ;; ---- the type hierarchy: graph/types.json, one entity per type
         types-tx
@@ -545,6 +555,7 @@
                                                     (println (str "graph: the UIs skipped — " (or (ex-message e) (str e)))))
                                                   []))]
                            ["review queue" review-tx]
+                           ["tickets" ticket-tx]
                            ["types" types-tx]]
                :when (seq tx)]
            (conj (vec tx) (tx-meta label))))))

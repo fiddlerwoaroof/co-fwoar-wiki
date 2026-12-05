@@ -37,6 +37,27 @@ public final class WikiReader {
     /// The page shown, when a page is.
     public var page: String? { session.name == "page" ? session.state["page"]?.string : nil }
 
+    /// What the page shown is called: its document's first heading (a heading presents
+    /// the page, and says its title), else its ref.
+    public var pageTitle: String? {
+        guard let page else { return nil }
+        func heading(_ x: JSON) -> String? {
+            switch x {
+            case .array(let a):
+                if a.first?.string == "h", a.count > 1, a[1]["level"]?.number == 1 {
+                    return a[1]["presentation"]?["title"]?.string
+                        ?? a.dropFirst(2).compactMap(\.string).joined().trimmingCharacters(in: .whitespaces)
+                }
+                return a.lazy.compactMap(heading).first
+            case .object(let o):
+                if let doc = o["doc"], let found = heading(doc) { return found }
+                return o.keys.sorted().lazy.compactMap { o[$0].flatMap(heading) }.first
+            default: return nil
+            }
+        }
+        return session.tree?.root.flatMap(heading).flatMap { $0.isEmpty ? nil : $0 } ?? page
+    }
+
     public init(session: Session) {
         self.session = session
         self.manager = WikiReader.manager()
@@ -70,13 +91,20 @@ public final class WikiReader {
         registerExplorer()
     }
 
+    /// Another reader of the same wiki, for a window of its own: a session of its own
+    /// (what it shows, its way back) over this one's connection and offline copy -> nil
+    /// if the core cannot be started.
+    public func another() -> WikiReader? {
+        guard let transport = session.transport as? HTTPTransport, let cache = session.cache else { return nil }
+        return WikiReader.session(transport, cache: cache).map(WikiReader.init(session:))
+    }
+
     /// A reader of the wiki served at `base`, with a token if the server grants an
     /// anonymous reader less than it needs (or the Keychain's for that server), keeping
     /// its copy to read offline per server -> nil if the core cannot be started.
     public static func connect(to base: URL, token: String? = nil) -> WikiReader? {
-        guard let core = try? Core() else { return nil }
         let transport = HTTPTransport(base: base, token: token ?? TokenStore.token(for: base))
-        return WikiReader(session: Session(transport: transport, core: core, cache: OfflineCache.forServer(base)))
+        return session(transport, cache: OfflineCache.forServer(base)).map(WikiReader.init(session:))
     }
 
     /// Open an address in the system's browser.
@@ -107,20 +135,29 @@ public final class WikiReader {
         // a note's mark: a marker that opens the note (its address, /ann:<id>); the span
         // it marks is not set apart yet
         m.markdown.inline("ann-open") { node, _ in
-            var s = AttributedString("✎")
-            s.font = .caption
-            s.baselineOffset = 4
+            // at the text's size, not a superscript: a target a finger can find
+            var s = AttributedString(" ✎")
             if let id = node.markdownAttrs["id"]?.string, let url = URL(string: "/ann:" + id) { s.link = url }
             return s
         }
         m.markdown.inline("ann-close") { _, _ in AttributedString() }
         // the place a note marks, where its card's "show the passage" scrolls
         m.markdown.anchor("ann-open") { node in node.markdownAttrs["id"]?.string.map(WikiReader.markAnchor) }
+        // a passage selected on the page: annotated or highlighted, as the toolbar's menu
+        // does with what is selected (the page's commands, the passage proposed)
+        m.selectionActions = ["annotate": "pencil.and.scribble", "highlight": "highlighter"].sorted { $0.key < $1.key }
+            .map { command, symbol in
+                SelectionAction(command == "annotate" ? "Annotate" : "Highlight", systemImage: symbol) { passage, ctx in
+                    guard ctx.session.name == "page", let page = ctx.session.state["page"]?.string else { return }
+                    ctx.run([.string(command), .string(page), .string("=" + passage)])
+                }
+            }
         registerShell(m)
         registerAskPanes(m)
         registerGraphPanes(m)
         registerExplorerPanes(m)
         registerLinkPreviews(m)
+        registerMath(m)
         return m
     }
 
@@ -135,6 +172,8 @@ public final class WikiReader {
             // no route table, not even a copy: the index, as the page UI shows it
             await open("index", from: session)
         }
+        // opened online: the copy to read offline made, or made again when it is old
+        await copyIfOld()
     }
 
     /// Show a page (what `show-page` does).
@@ -144,71 +183,113 @@ public final class WikiReader {
 }
 
 /// A wiki read natively: its pages, a way back, and its other UIs.
+///
+/// Its toolbar is the platform's: on a Mac or an iPad every action in the top bar; on a
+/// phone, whose top bar has room for few, the way back and forward in the bottom bar (as
+/// Safari has it), Ask at the top, and the rest in one menu.
 public struct WikiBrowser: View {
     let reader: WikiReader
+    /// Leave this wiki for another (the app's: offered in the menu, confirmed first).
+    let changeWiki: (() -> Void)?
+    /// Where a new window opens (an object opened in one); nil: home.
+    let start: String?
+    /// Where this window was, kept with the window: it opens there again.
+    @SceneStorage("wiki.address") private var kept = ""
     @State private var started = false
     @State private var choosing = false
+    @State private var leaving = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
-    public init(reader: WikiReader) { self.reader = reader }
+    public init(reader: WikiReader, start: String? = nil, changeWiki: (() -> Void)? = nil) {
+        self.reader = reader
+        self.start = start
+        self.changeWiki = changeWiki
+    }
+
+    var compact: Bool { sizeClass == .compact }
+    var title: String { reader.pageTitle ?? reader.session.tree?.title ?? "Wiki" }
 
     public var body: some View {
         Group {
             if reader.session.frameTree?.root != nil {
                 // the page in the shell, as the browser shows it: the sidebar beside it
-                FramedView(session: reader.session, manager: reader.manager, otherwise: "article")
+                FramedView(session: reader.session, manager: reader.manager, otherwise: "article", title: title) {
+                    bar
+                }
             } else {
-                NavigationStack { MoldableView(session: reader.session, manager: reader.manager) }
+                NavigationStack {
+                    MoldableView(session: reader.session, manager: reader.manager)
+                        .navigationTitle(title)
+                        .toolbar { bar }
+                }
             }
         }
-        .navigationTitle(reader.page ?? reader.session.tree?.title ?? "Wiki")
-        #if os(macOS)
-        // the browser's kicker: where the page shown lives
-        .navigationSubtitle(reader.page.map(WikiReader.kicker) ?? "")
-        #endif
-        .toolbar {
-            ToolbarItemGroup(placement: .navigation) {
-                Button {
-                    Task { await reader.session.goBack() }
-                } label: {
-                    Label("Back", systemImage: "chevron.backward")
-                }
-                .keyboardShortcut("[", modifiers: .command)
-                .disabled(reader.session.backList.isEmpty)
-                Button {
-                    Task { await reader.session.goForward() }
-                } label: {
-                    Label("Forward", systemImage: "chevron.forward")
-                }
-                .keyboardShortcut("]", modifiers: .command)
-                .disabled(reader.session.forwardList.isEmpty)
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { Task { await reader.choose(urls) } }
+        }
+        .confirmationDialog("Open another wiki?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Change Wiki") { changeWiki?() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This wiki's offline copy is kept on this device.")
+        }
+        .task {
+            guard !started else { return }
+            started = true
+            await reader.start(at: kept.isEmpty ? (start ?? "/") : kept)
+        }
+        .onChange(of: reader.session.address) { _, now in
+            if let now { kept = now }
+        }
+    }
+
+    @ToolbarContentBuilder var bar: some ToolbarContent {
+        ToolbarItemGroup(placement: historyPlacement) {
+            Button {
+                Task { await reader.session.goBack() }
+            } label: {
+                Label("Back", systemImage: "chevron.backward")
             }
+            .keyboardShortcut("[", modifiers: .command)
+            .disabled(reader.session.backList.isEmpty)
+            Button {
+                Task { await reader.session.goForward() }
+            } label: {
+                Label("Forward", systemImage: "chevron.forward")
+            }
+            .keyboardShortcut("]", modifiers: .command)
+            .disabled(reader.session.forwardList.isEmpty)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            // a question for the wiki: asked, with the model to ask, in a sheet
+            Button {
+                Task { await reader.session.run(["ask-model"]) }
+            } label: {
+                Label("Ask", systemImage: "questionmark.bubble")
+            }
+            .keyboardShortcut("k", modifiers: .command)
+        }
+        if compact {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    if reader.page != nil { pageActions }
+                    Divider()
+                    goTo
+                    Divider()
+                    wikiActions
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
+                }
+            }
+        } else {
             if reader.page != nil {
                 ToolbarItem {
-                    // the page's writing: a passage marked (what is selected proposed)
                     Menu {
-                        Button("Annotate a Passage…") { Task { await reader.mark("annotate") } }
-                            .keyboardShortcut("m", modifiers: [.command, .shift])
-                        Button("Highlight a Passage…") { Task { await reader.mark("highlight") } }
-                            .keyboardShortcut("h", modifiers: [.command, .shift])
-                        Divider()
-                        // the browser's top bar: each its command, run through the table
-                        Button("Edit Page…") { Task { await reader.session.run(["edit-current"]) } }
-                            .keyboardShortcut("e", modifiers: .command)
-                        Button("Share Page…") { Task { await reader.session.run(["share-current"]) } }
-                        Button("Refine Page…") { Task { await reader.session.run(["refine-current"]) } }
+                        pageActions
                     } label: {
                         Label("Annotate", systemImage: "pencil.and.scribble")
                     }
                 }
-            }
-            ToolbarItem {
-                // a question for the wiki: asked, with the model to ask, in a sheet
-                Button {
-                    Task { await reader.session.run(["ask-model"]) }
-                } label: {
-                    Label("Ask", systemImage: "questionmark.bubble")
-                }
-                .keyboardShortcut("k", modifiers: .command)
             }
             ToolbarItem {
                 Button {
@@ -219,24 +300,56 @@ public struct WikiBrowser: View {
             }
             ToolbarItem {
                 Menu {
-                    // through the route table, as a link would: each is an address
-                    Button("Index") { Task { await reader.session.follow("/") } }
-                    ForEach(reader.session.uis.filter { $0.name != "page" && $0.name != "shell" }) { ui in
-                        Button(ui.title) { Task { await reader.session.follow("/ui/" + ui.name) } }
-                    }
+                    goTo
+                    Divider()
+                    Button("Copy for Offline", systemImage: "arrow.down.circle") { Task { await reader.copyForOffline() } }
+                        .disabled(reader.session.offline)
+                    if changeWiki != nil { Button("Change Wiki…", systemImage: "server.rack") { leaving = true } }
                 } label: {
                     Label("Go to", systemImage: "list.bullet")
                 }
             }
         }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { Task { await reader.choose(urls) } }
+    }
+
+    var historyPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        compact ? .bottomBar : .navigation
+        #else
+        .navigation
+        #endif
+    }
+
+    /// The page's writing: a passage marked (what is selected proposed), and the browser's
+    /// top bar — each its command, run through the table.
+    @ViewBuilder var pageActions: some View {
+        Button("Annotate a Passage…", systemImage: "pencil.and.scribble") { Task { await reader.mark("annotate") } }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+        Button("Highlight a Passage…", systemImage: "highlighter") { Task { await reader.mark("highlight") } }
+            .keyboardShortcut("h", modifiers: [.command, .shift])
+        Divider()
+        Button("Edit Page…", systemImage: "square.and.pencil") { Task { await reader.session.run(["edit-current"]) } }
+            .keyboardShortcut("e", modifiers: .command)
+        Button("Share Page…", systemImage: "square.and.arrow.up") { Task { await reader.session.run(["share-current"]) } }
+        Button("Refine Page…", systemImage: "wand.and.stars") { Task { await reader.session.run(["refine-current"]) } }
+    }
+
+    /// The wiki's places, through the route table, as a link would: each is an address.
+    @ViewBuilder var goTo: some View {
+        Menu("Go To", systemImage: "list.bullet") {
+            Button("Index") { Task { await reader.session.follow("/") } }
+            ForEach(reader.session.uis.filter { $0.name != "page" && $0.name != "shell" }) { ui in
+                Button(ui.title) { Task { await reader.session.follow("/ui/" + ui.name) } }
+            }
         }
-        .task {
-            guard !started else { return }
-            started = true
-            await reader.start()
-        }
+    }
+
+    /// What is done to the wiki rather than a page (a phone's menu).
+    @ViewBuilder var wikiActions: some View {
+        Button("Upload for Ingest…", systemImage: "square.and.arrow.up.on.square") { choosing = true }
+        Button("Copy for Offline", systemImage: "arrow.down.circle") { Task { await reader.copyForOffline() } }
+            .disabled(reader.session.offline)
+        if changeWiki != nil { Button("Change Wiki…", systemImage: "server.rack") { leaving = true } }
     }
 }
 

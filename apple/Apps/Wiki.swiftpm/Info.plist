@@ -13,5 +13,20 @@
 	<string>To open a wiki served on your network, and to reach one over Iroh directly.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>To scan the code that pairs this device with a wiki.</string>
+	<!-- what a presentation dragged or copied out of a view is (MoldableSwiftUI's
+	     UTType.moldablePresentation, exportedAs in Drag.swift): JSON naming the object -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>co.fwoar.moldable.presentation</string>
+			<key>UTTypeDescription</key>
+			<string>Moldable presentation</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

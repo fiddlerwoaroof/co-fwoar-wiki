@@ -80,6 +80,14 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
   transcription, gap, question); `reply` records the operator's answer as a fact and links
   it (the `/ui/review` page does the same through `POST /api/reply`); `resolve` marks it
   done, saying what was done. With no arguments it lists what is open or answered.
+- `bin/wiki ticket [list [--open|--doing|--done|--all]] | add "title" [--kind K] [--about
+  REF]... [--after ID]... [--part-of ID] [--cites facts#ID]... [--detail T] | show ID |
+  start ID | done ID "what was done" | drop ID "why" | reopen ID` — the [[tickets]]: the
+  work on the knowledge base and its tool, each a committed entity under `graph/tickets/`.
+  `add` files one (kinds: feature, bug, chore, idea), citing the fact it was asked for in;
+  `start`, `done` and `drop` move it, `done` and `drop` saying what was done or why. The
+  `/ui/tickets` board files one through `POST /api/ticket`, and a note on one through
+  `POST /api/reply`. With no arguments it lists what is open or being done.
 
 **Ingest queue**
 
@@ -119,10 +127,13 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
     [[example-technique]]) — are Meta pages, so they are in the template with what the graph
     says of them (types, authors, years, relations: every assertion of the LLM layer about a
     template page, less any relation leading out of the template) and with the one example
-    question put to the review queue about them. The views' `:example`s name these, so a view
-    has something to show in a new knowledge base; an example naming anything else is left
-    out of the template. What is this knowledge base's own (the
+    question put to the review queue about them, and the ticket a view names as its example
+    (less the facts it cites). The views' `:example`s name these, so a view
+    has something to show in a new knowledge base. What is this knowledge base's own (the
     cellar's UI and views, plugins, record mappings, `models.json`) is not in the template.
+  - **No UI is written.** The documents and views come with the program
+    (`libs/wiki/resources/wiki/ui/`) and a knowledge base's `ui/` only overlays them
+    ([[moldable-ui]]; the author's instruction), so a new one starts with an empty `ui/components/`.
   - **`facts.md` is not shipped** (the author's instruction: "we need to not include facts.md in the
     image"): it is what the operator of the knowledge base the template was made in said. A
     new knowledge base starts with one fact — that its Meta pages are the tool's
@@ -353,7 +364,9 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
   and its port mapper asks the local router for a mapping.
 - `bin/wiki pair [--allow OPS] [--expires WHEN] [--text]` — a QR code, drawn in the terminal on
   the operator's own screen, holding the server's ticket and a pairing token (`allow pair`,
-  `once`, ten minutes by default): it pairs one device, while `serve --iroh` runs. `--text`
+  `once`, ten minutes by default): it pairs one device, while `serve --iroh` runs. The ticket
+  names the relay the server was last at home on (`.wiki-iroh-relay`, which `serve --iroh`
+  writes), so a device reaches it from off the home network at once. `--text`
   prints the code's text as well, to paste where there is no camera (`wiki-app --pair`, the
   iOS app's paste field); it is as much a credential as the QR code.
 - `bin/wiki device list | add ENDPOINT-ID [--allow OPS] [--name NAME] | remove ENDPOINT-ID` —
@@ -429,7 +442,26 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
   `--test` then runs `test/ui/run.sh`. Host-only, under `nix develop`. The bundle also
   carries the viewer's LaTeX math (`libs/wiki/src/wiki/ui/math.cljs`, with KaTeX from `package.json`
   compiled in by shadow-cljs; see [[viewer]]). Editing
-  `shadow-cljs.edn` or `deps.edn` stales **both** bundles: rebuild `scripts/graph.cjs` too.
+  `shadow-cljs.edn` or `deps.edn` stales **both** bundles: rebuild `scripts/graph.cjs` too
+  (and the native core, below).
+- `scripts/build-icons.sh` — render the wiki's icon, the viewer's
+  `libs/wiki/resources/viewer/favicon.svg`, for every other platform (the author's instruction): the
+  viewer's `apple-touch-icon.png` (180 px, square and opaque: Safari on iOS takes no SVG for a
+  home-screen icon), the iOS app's `AppIcon` asset catalog
+  (`libs/wiki/apple/Apps/Wiki.swiftpm/Sources/Assets.xcassets`, 1024 px, square and opaque:
+  the system masks it) and the Mac app's `libs/wiki/apple/Resources/AppIcon.icns` (the
+  rounded drawing on macOS's grid, 824 px of 1024, which `swift.sh bundle` copies in). Run it
+  after changing the favicon; the outputs are committed. Host-only (`iconutil`), under
+  `nix develop` (`rsvg-convert`, `magick`).
+- `scripts/build-native.sh` — compile the core the wiki's native apps run (`wiki.native`:
+  the moldable native core's API, `co.fwoar.moldable-native.api`, with the wiki's objects,
+  components and Markdown; shadow-cljs build `:native`, advanced, datascript's externs) and
+  install `libs/wiki/apple/Sources/WikiKit/Resources/wiki-core.js`, stamped `//
+  wiki-native-inputs: <sha256>` over the same portable code as `ui.js` and
+  `libs/moldable-native`'s sources ([[moldable-native]]). Host-only, under `nix develop`.
+  Its conformance test is `wiki.native-test` (in `clojure -M:test:run-tests`: node runs the
+  bundle against the server's trees); WikiKit's offline fixture is written by
+  `clojure -M:test -m wiki.native-fixtures`.
 - `scripts/vendor-viewer.sh` — re-copy pnpm-managed JS deps into libs/wiki/resources/viewer/vendor/ after updates.
 - `scripts/build-edge.sh [--test]` — compile the share edge mirror's Worker (shadow-cljs build
   `:edge`, `:target :esm`, `:simple` optimizations since the code is interop on Cloudflare's
@@ -484,4 +516,4 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 ## Sources
 
-- [[facts#701fb83b]] (this documentation came with the tool)
+- [[facts#380ad166]] (this documentation came with the tool)

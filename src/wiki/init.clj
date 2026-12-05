@@ -32,7 +32,9 @@
             [clojure.string :as str]
             [wiki.env :as env]
             [wiki.journal :as journal]
-            [wiki.namespaces :as nss])
+            [wiki.namespaces :as nss]
+            [wiki.pyjson :as pyjson]
+            [wiki.tickets :as tickets])
   (:import (java.io File)))
 
 (def ^:private config (delay (json/read-str (slurp (io/resource "wiki/init.json")))))
@@ -122,10 +124,6 @@
 
 ;; --------------------------------------------------------------- the template
 
-(defn- edn-names [^File dir]
-  (sort (for [^File f (.listFiles dir) :when (and (.isFile f) (str/ends-with? (.getName f) ".edn"))]
-          (str/replace (.getName f) #"\.edn$" ""))))
-
 (defn template-from
   "The template a knowledge base at `root` gives -> {relative-path text}, in a
   sorted map."
@@ -176,25 +174,34 @@
                              about (map second (get e ":review/about"))]
                        :when (and e (seq about) (every? kept about) (empty? (get e ":review/answer")))]
                    [(str "graph/review/" (.getName f)) t (get e ":node/ref")])
-        objects  (into kept (map #(nth % 2)) reviews)
-        scratch? #(str/starts-with? % "zz-")]
+        ;; a ticket a view the program comes with names as its example, if it is about these pages alone
+        ;; (graph/tickets/) — not the rest of the work, which is this knowledge base's —
+        ;; without the facts it cites or is noted in: what the operator said is not the
+        ;; template's to give
+        examples (set (for [n (get (json/read-str (slurp (io/resource "wiki/ui/manifest.json"))) "components")
+                            [_ object] (re-seq #":example[ \t]+\{[ \t]*:object[ \t]+\"([^\"]*)\""
+                                               (or (some-> (io/resource (str "wiki/ui/components/" n ".edn")) slurp) ""))]
+                        object))
+        tickets  (for [^File f (sort (or (seq (.listFiles (io/file root "graph" "tickets"))) []))
+                       :when (str/ends-with? (.getName f) ".json")
+                       :let [e (try (json/read-str (slurp f :encoding "UTF-8")) (catch Exception _ nil))
+                             about (map second (get e ":ticket/about"))]
+                       :when (and e (examples (get e ":node/ref")) (seq about) (every? kept about))]
+                   [(str "graph/tickets/" (.getName f))
+                    (str (pyjson/indented (apply array-map ":node/ref" (get e ":node/ref")
+                                                (mapcat (fn [k] (when-let [v (get e k)] [k v]))
+                                                        (remove #{":ticket/cites" ":ticket/note"} tickets/graph-attrs)))
+                                         {:indent 1})
+                         "\n")
+                    (get e ":node/ref")])]
     (when (empty? pages)
       (fail "no template here: " root " has no index.md listing pages under " (get cfg "meta_category")))
     (into (sorted-map)
           (concat
            (for [rel (get cfg "files") :let [t (text rel)] :when t] [rel t])
-           (for [n (edn-names (io/file root "ui")) :when (not (or (scratch? n) (some #{n} (get cfg "ui_exclude"))))]
-             [(str "ui/" n ".edn") (text (str "ui/" n ".edn"))])
-           (for [n (edn-names (io/file root "ui" "components"))
-                 :when (not (or (scratch? n) (some #{n} (get cfg "components_exclude"))))]
-             ;; a view's example names an object: one that comes with the template (the
-             ;; invented example pages are for this) stays; one that does not would
-             ;; be an example of nothing in a new knowledge base, and is left out
-             [(str "ui/components/" n ".edn")
-              (str/replace (text (str "ui/components/" n ".edn"))
-                           #"(?m)^[ \t]*:example[ \t]+\{[ \t]*:object[ \t]+\"([^\"]*)\"[^}\n]*\}[ \t]*\n"
-                           (fn [[line object]] (if (contains? objects object) line "")))])
-           (for [[rel t _] reviews] [rel t])
+           ;; no ui/: the program comes with its documents and views, and a knowledge
+           ;; base's ui/ holds only what it makes or changes of them (wiki.ui-store)
+           (for [[rel t _] (concat reviews tickets)] [rel t])
            (for [[ref {:keys [text]}] made] [(str "wiki/" ref ".md") text])
            ;; facts.md holds that one fact and nothing of the knowledge base the template
            ;; was made in: what its operator said is not the tool's to give away

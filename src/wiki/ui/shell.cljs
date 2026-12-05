@@ -130,6 +130,8 @@
   (-> (dom/post-json path body)
       (.then (fn [_] (.reload js/location) false))
       (.catch (fn [e] (js/alert (.-message e)) false))))
+;; a ticket filed from its sheet: the server records it, and the fact it cites
+(client/effect! "file-ticket"  (fn [[a b] _] (filed! "/api/ticket" {:title (value-text a) :detail (value-text b)})))
 (client/effect! "rewrite-note" (fn [[a b] _] (filed! "/api/edit-annotation" {:id (plain a) :note (value-text b)})))
 (client/effect! "annotate"     (fn [[a b c] _] (filed! "/api/annotate" {:page (plain a) :text (value-text b) :note (value-text c)
                                                                          :occurrence 1 :kind "annotation"})))

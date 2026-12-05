@@ -49,6 +49,16 @@ extension WikiReader {
             }
             return await WikiReader.file(s, "/api/reply", ["object": .string(WikiReader.plain(args.first)), "text": .string(text)])
         }
+        // a ticket filed from its sheet: its title and what it asks for
+        session.handle(arguments: "file-ticket") { s, args in
+            let title = WikiReader.plain(args.first)
+            guard !title.isEmpty else {
+                s.say("give the ticket a title")
+                return false
+            }
+            return await WikiReader.file(
+                s, "/api/ticket", ["title": .string(title), "detail": .string(WikiReader.plain(args.dropFirst().first))])
+        }
         registerPageWriting()
     }
 
@@ -62,7 +72,7 @@ extension WikiReader {
                 let base: JSON = ["mtime": src["mtime"] ?? .null, "materialized": src["materialized"] ?? []]
                 await s.run(["page-save", .string(page), .string("=" + (src["text"]?.string ?? "")), .string("=" + base.serialized)])
             } catch {
-                s.say("cannot edit this page: \(error)")
+                s.say("Couldn't open this page to edit. \(plainly(error))")
             }
             return false
         }
@@ -93,7 +103,7 @@ extension WikiReader {
                 let n = made["pages"]?.array?.count ?? 1
                 s.say("a link to \(n) page\(n == 1 ? "" : "s") is copied: whoever has it reads \(n == 1 ? "it" : "them")")
             } catch {
-                s.say("not shared: \(error)")
+                s.say("Not shared. \(plainly(error))")
             }
             return false
         }
@@ -121,7 +131,7 @@ extension WikiReader {
                 let paths = (out["paths"]?.array ?? []).compactMap(\.string).joined(separator: ", ")
                 s.say("filed \(paths) — queued for ingest")
             } catch {
-                s.say("not filed: \(error)")
+                s.say("Not filed. \(plainly(error))")
             }
             return false
         }
@@ -182,7 +192,7 @@ extension WikiReader {
             await s.redraw()
             return true
         } catch {
-            s.say("not filed: \(error)")
+            s.say("Not filed. \(plainly(error))")
             return false
         }
     }

@@ -1,0 +1,57 @@
+(ns wiki.native
+  "The core the wiki's native apps run (WikiKit, in JavaScriptCore): the moldable
+  native core (co.fwoar.moldable-native.api) with what the wiki adds — its objects
+  (pages: an entity with a :node/ref), its components (wiki.ui) and its Markdown —
+  so a page drawn on the device, with the server out of reach, is the pane tree the
+  server would have drawn. It is what wiki.ui.local is to the browser, for a port.
+
+  A drawing is handed what the server hands it (wiki.ui-store's `drawing`), from
+  what the port keeps (its offline copy), through the host object the port sets on
+  the global, `moldableHost`:
+
+    text(ref)       a page's Markdown, or null where the copy lacks it (the page is
+                    then drawn as it is wherever its text is not at hand)
+    namespaces()    the knowledge base's namespaces.json, as its text (bound as
+                    wiki.views/*namespaces*, as the browser binds it)
+
+  It offers its port (`moldableCore.offered`):
+
+    mathml(tex, \"inline\" | \"block\")   a formula as MathML, by KaTeX (wiki.math),
+                                       which the port lays out itself
+
+  The graph's attributes are read from the graph loaded (wiki.views/schema-view).
+  What only the server has — a folder's listing, a search, the models — is not
+  given, and what needs it draws its absence.
+
+  scripts/build-native.sh compiles it into WikiKit's resources (wiki-core.js)."
+  (:require [co.fwoar.moldable-native.api :as api]
+            [wiki.graph.core]
+            [wiki.math :as math]
+            [wiki.ui]
+            [wiki.views :as views]))
+
+(defonce ^:private namespaces (atom [nil nil])) ; [the text the host gave, it read]
+
+(defn- namespaces-now
+  "The namespaces the host has (read again only when its text changes), or nil."
+  []
+  (when-let [text (api/host "namespaces")]
+    (let [[had read] @namespaces]
+      (if (= had text)
+        read
+        (let [read (try (js->clj (js/JSON.parse text) :keywordize-keys true) (catch :default _ nil))]
+          (reset! namespaces [text read])
+          read)))))
+
+(api/configure!
+ {:given  (fn [snapshot]
+            {:text   (fn [ref] (let [t (api/host "text" ref)] (when (string? t) t)))
+             :schema (fn [] (views/schema-view snapshot))})
+  :around (fn [draw]
+            (if-let [nss (namespaces-now)]
+              (binding [views/*namespaces* nss] (draw))
+              (draw)))})
+
+(api/offer! "mathml" (fn [tex display] (math/html tex (= display "block"))))
+
+(api/install!)

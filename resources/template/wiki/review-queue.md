@@ -52,7 +52,7 @@ bin/wiki review show ID
 
 ## The page
 
-`/ui/review` is a [[moldable-ui]] document, `ui/review.edn`: three tables (waiting for
+`/ui/review` is a [[moldable-ui]] document, `review` (one the program comes with): three tables (waiting for
 you; answered, waiting for the LLM; resolved) and an inspector beside them. A click on a
 question opens it there through two views of the type `review`:
 
@@ -71,7 +71,8 @@ command loop adds what was typed as the last argument; the command's one effect,
 (a reply is the operator's note on something shown). The server records the fact, waits
 for the graph to be rebuilt, and the page is redrawn: the question has moved to
 "answered" and shows the fact. A reply to anything that is not a review item is recorded
-too, as a fact that names it (`About [[ref]]: …`).
+too: of a ticket, as a note on it ([[tickets]]); of anything else, as a fact that names it
+(`About [[ref]]: …`).
 
 ## Where it fits
 
@@ -84,10 +85,11 @@ too, as a fact that names it (`About [[ref]]: …`).
 
 ## See also
 
+- [[tickets]] — the work the other way: the same pattern
 - [[graph-store]] — the graph the items live in; `graph/summaries/` is the same pattern
 - [[moldable-ui]] — documents, views found by type, gadgets and commands
 - [[command-reference]] — every command
 
 ## Sources
 
-- [[facts#701fb83b]] (this documentation came with the tool)
+- [[facts#380ad166]] (this documentation came with the tool)
