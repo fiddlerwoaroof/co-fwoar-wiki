@@ -90,6 +90,10 @@ final class Readers {
         made[address] = r
         return r
     }
+
+    /// Connect afresh next time: what the wiki is opened with changed (a token saved, the
+    /// device paired again), not which wiki.
+    func forget(_ address: WikiAddress) { made[address] = nil }
 }
 
 struct ServerForm: View {
@@ -162,7 +166,10 @@ struct ServerForm: View {
 
     private func open() {
         guard let address = WikiAddress(typed) else { return }
-        if case .http(let base) = address, !token.isEmpty { TokenStore.save(token, for: base) }
+        if case .http(let base) = address, !token.isEmpty {
+            TokenStore.save(token, for: base)
+            Readers.shared.forget(address)
+        }
         server = address.text
     }
 
@@ -177,6 +184,7 @@ struct ServerForm: View {
             defer { pairing = false }
             do {
                 _ = try await WikiReader.pair(code, name: UIDevice.current.name)
+                Readers.shared.forget(.iroh(code.server))
                 server = code.server.text
             } catch {
                 problem = "The server didn't pair this device. \(plainly(error))"

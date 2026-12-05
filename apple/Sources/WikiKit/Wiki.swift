@@ -34,6 +34,9 @@ public final class WikiReader {
         }
     }
 
+    /// Which wiki this reads: the name of its offline copy's directory, one per server.
+    public var wiki: String { session.cache?.directory.lastPathComponent ?? "" }
+
     /// The page shown, when a page is.
     public var page: String? { session.name == "page" ? session.state["page"]?.string : nil }
 
@@ -212,7 +215,8 @@ public struct WikiBrowser: View {
     let changeWiki: (() -> Void)?
     /// Where a new window opens (an object opened in one); nil: home.
     let start: String?
-    /// Where this window was, kept with the window: it opens there again.
+    /// Where this window was, kept with the window: it opens there again — in the same
+    /// wiki only (`Kept`: the wiki's identity and the address in it).
     @SceneStorage("wiki.address") private var kept = ""
     @State private var started = false
     @State private var choosing = false
@@ -255,10 +259,10 @@ public struct WikiBrowser: View {
         .task {
             guard !started else { return }
             started = true
-            await reader.start(at: kept.isEmpty ? (start ?? "/") : kept)
+            await reader.start(at: Kept.address(kept, in: reader.wiki) ?? start ?? "/")
         }
         .onChange(of: reader.session.address) { _, now in
-            if let now { kept = now }
+            if let now { kept = Kept.text(now, in: reader.wiki) }
         }
     }
 
@@ -398,5 +402,21 @@ public enum TokenStore {
         q[kSecValueData as String] = Data(token.utf8)
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(q as CFDictionary, nil)
+    }
+}
+
+/// A window's address as it is kept (`@SceneStorage`, per window): with the wiki it is
+/// in, so a window that comes back reading another wiki (the wiki changed) opens at that
+/// wiki's start, not at a path of the last one.
+enum Kept {
+    static func text(_ address: String, in wiki: String) -> String { wiki + "\n" + address }
+
+    /// The address kept for this wiki -> nil where none is, or it was another wiki's. One
+    /// kept before the wiki was (no line break) is taken as this wiki's.
+    static func address(_ kept: String, in wiki: String) -> String? {
+        guard !kept.isEmpty else { return nil }
+        guard let cut = kept.firstIndex(of: "\n") else { return kept }
+        let address = String(kept[kept.index(after: cut)...])
+        return kept[..<cut] == wiki && !address.isEmpty ? address : nil
     }
 }

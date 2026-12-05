@@ -361,6 +361,17 @@ final class WikiTests: XCTestCase {
 }
 
 final class AddressTests: XCTestCase {
+    /// A window's address is kept with the wiki it is in: a window that comes back
+    /// reading another wiki opens at that wiki's start.
+    func testAWindowsAddressIsKeptWithItsWiki() {
+        let kept = Kept.text("/example-concept#x", in: "host-8788")
+        XCTAssertEqual(Kept.address(kept, in: "host-8788"), "/example-concept#x")
+        XCTAssertNil(Kept.address(kept, in: "iroh-abc"), "another wiki's address")
+        XCTAssertNil(Kept.address("", in: "host-8788"))
+        XCTAssertEqual(Kept.address("/old", in: "host-8788"), "/old", "one kept before the wiki was")
+        XCTAssertNil(Kept.address(Kept.text("", in: "host-8788"), in: "host-8788"))
+    }
+
     func testAWikiIsAnAddressOrAnIrohServer() throws {
         XCTAssertEqual(WikiAddress("http://127.0.0.1:8788"), .http(URL(string: "http://127.0.0.1:8788")!))
         XCTAssertEqual(WikiAddress(" https://wiki.example/ \n")?.text, "https://wiki.example/")

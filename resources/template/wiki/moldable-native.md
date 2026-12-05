@@ -1114,6 +1114,15 @@ order:
     breadcrumbs and stand-off notes (and a passage selected on it can be annotated), and a
     folder lists. The facts, a federated page and a frame are drawn by components with no
     native pane yet (`:facts`, `:wikitext`, `:raw-frame`): islands, as `ticket:910ba191`'s.
+  - **A window's address is kept with its wiki; a new token connects again**
+    (`ticket:e6d56938`, the author's instruction): a window's `@SceneStorage` address is the
+    window's, not the wiki's, so after Change Wiki (iOS) or another server in Settings
+    (Mac) the window tried the last wiki's path in the new one. `WikiBrowser` now keeps the
+    address with the wiki's identity (`WikiReader.wiki`, its offline copy's directory) and
+    opens it again in that wiki only (`Kept`; one kept before, with no wiki, is taken as
+    the current one's). On iOS a token saved in the server form, or the device paired
+    again, drops the reader made for that wiki (`Readers.forget`), so the next connects
+    with it — the Mac app's `serverRevision` does the same there.
   - **Seen on the simulator:** the page with its bars, on an iPhone 17 Pro and an iPhone 16e,
     in light and dark mode and at the largest text size.
   - **Not yet seen:** the sidebar, the More menu, the sheets and the scanner, since this
@@ -1139,4 +1148,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#18de06c9]] (this documentation came with the tool)
+- [[facts#6862360c]] (this documentation came with the tool)
