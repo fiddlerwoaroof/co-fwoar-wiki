@@ -105,21 +105,9 @@ extension WikiReader {
             let query = WikiReader.plain(args.first), input = WikiReader.plain(args.dropFirst().first)
             let explorer = Explorer(query: query, input: input)
             self?.explore(explorer)
-            s.shown(at: WikiReader.graphAddress(query, input))
             await explorer.run(s.transport)
             return true
         }
-    }
-
-    /// Where a query is explored, as the browser writes it (`/graph?q=…&in=…&view=graph`).
-    static func graphAddress(_ query: String, _ input: String) -> String {
-        var c = URLComponents()
-        c.path = "/graph"
-        // (the explorer opens here on the graph: said, as the browser's default is a table)
-        c.queryItems =
-            [URLQueryItem(name: "q", value: query)] + (input.isEmpty ? [] : [URLQueryItem(name: "in", value: input)])
-            + [URLQueryItem(name: "view", value: "graph")]
-        return c.string ?? "/graph"
     }
 
     func explore(_ explorer: Explorer) {

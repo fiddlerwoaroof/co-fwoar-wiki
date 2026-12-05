@@ -1089,11 +1089,9 @@ order:
     (`ticket:02e2663f`, part of `ticket:38db6765`). A tree the app
     makes itself (`Session.present`: the UIs, the graph explorer, Ask) now clears the UI
     by name shown before it, so the title, the page's actions (Edit, Annotate, Refine,
-    Share) and a redraw no longer belong to a page that is hidden. A command with no route
-    that shows something says where it is with `Session.shown(at:)`: outside a navigation
-    that is a step in the history — an object inspected is at `/ui/inspect?path=…`, a query
-    explored at `/graph?q=…&in=…` (as the browser writes them), a question asked at no
-    address of its own, back being the page it was asked from. An address followed keeps
+    Share) and a redraw no longer belong to a page that is hidden. (A command with no route
+    was also made a step in the history, at an address of its own; that was undone — only
+    what the route table routes is routing, below.) An address followed keeps
     its query, which the session holds while the navigation's command runs
     (`Session.query`): `show-ui` takes it as the UI's state and `show-graph` runs the query
     it names, so those addresses come back on Back, Forward and a window restored. Still
@@ -1146,6 +1144,16 @@ order:
     the address. The namespaces (`namespaces.json`, which says which refs are a federated
     wiki's) are fetched before the first address is followed when no copy holds them
     (`keepNamespaces`), so a `wp:` page opened first is a federated page.
+  - **Only what the route table routes is routing** (the author's instruction): the phone's
+    sidebar sent the reader back to the page again. Every command run counted as a
+    navigation — which is what moves a phone to the page — and commands with no route
+    (inspecting, exploring, asking) wrote the address and a history step. Now whether a
+    command is routing is the route table's to say, whatever its rows are (the table is
+    extensible; no command is named in the session): one with a row begins a navigation
+    and writes its address when it ends, as a `Visit` of its own (so its effect can still
+    say where it really is — a note's address is its page's); one with no row leaves the
+    address, the history and the navigation as they are, and `shown(at:)` outside a routed
+    navigation changes nothing.
   - **What is not a page** (`ticket:b7bfc8b5`, from the same review):
     a window's title is what is shown for any ref — a heading in it, else what the ref
     is called (Index, Log, a file's or folder's own name, a federated page's title) —
@@ -1182,4 +1190,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#753956fd]] (this documentation came with the tool)
+- [[facts#681c146b]] (this documentation came with the tool)

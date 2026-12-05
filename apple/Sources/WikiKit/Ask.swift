@@ -135,8 +135,6 @@ extension WikiReader {
             PaneTree([
                 "title": "Ask", "root": ["tag": "ask-run", "kind": "control"],
             ]))
-        // a step in the history (back is the page asked from), at no address of its own
-        s.shown(at: nil)
         var body = body.object ?? [:]
         body["model"] = .string(run.model)
         let request = JSON.object(body)
