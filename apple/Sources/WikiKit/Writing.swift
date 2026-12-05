@@ -197,10 +197,10 @@ extension WikiReader {
         }
     }
 
-    /// Mark a passage of the page shown: the command, with what is selected in the
-    /// window proposed (the Mac's), the rest asked for in its sheet.
+    /// Mark a passage of the page or source shown: the command, with what is selected
+    /// in the window proposed (the Mac's), the rest asked for in its sheet.
     func mark(_ command: String) async {
-        guard let page else { return }
+        guard let page = annotatable else { return }
         var cmd: [JSON] = [.string(command), .string(page)]
         if let selected = WikiReader.selectedText(), !selected.isEmpty { cmd.append(.string("=" + selected)) }
         await session.run(.array(cmd))

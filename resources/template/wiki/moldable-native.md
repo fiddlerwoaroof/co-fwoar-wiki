@@ -1149,6 +1149,17 @@ order:
     the address. The namespaces (`namespaces.json`, which says which refs are a federated
     wiki's) are fetched before the first address is followed when no copy holds them
     (`keepNamespaces`), so a `wp:` page opened first is a federated page.
+  - **What is not a page** (`ticket:b7bfc8b5`, from the same review, the author's instruction):
+    a window's title is what is shown for any ref — a heading in it, else what the ref
+    is called (Index, Log, a file's or folder's own name, a federated page's title) —
+    not the title of the UI showing it ("Document", "Source", "Folder"). A source is
+    annotated and highlighted as a page is: from the toolbar's menu and its shortcuts,
+    and on the Mac with what is selected (`WikiReader.annotatable`: a page or a
+    source); a page's own actions (edit, share, refine) stay a page's. A plain-text
+    file — a PDF's extraction, a raw `.txt` — comes to a port as a document too
+    (`plain-doc` beside the browser's `plain-pages`, which is unchanged): each page
+    under its divider, its text a `pre` marked `"text": true`, which a port draws as
+    prose to read, select and annotate (with its notes' marks), not as code.
   - **Seen on the simulator:** the page with its bars, on an iPhone 17 Pro and an iPhone 16e,
     in light and dark mode and at the largest text size.
   - **Not yet seen:** the sidebar, the More menu, the sheets and the scanner, since this
@@ -1174,4 +1185,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#93f2c5ee]] (this documentation came with the tool)
+- [[facts#5f8fc598]] (this documentation came with the tool)

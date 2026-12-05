@@ -152,6 +152,16 @@ final class WikiTests: XCTestCase {
         XCTAssertNotNil(reader.session.notice)
     }
 
+    /// What is shown for a ref that is not a page is called by what it is, not by its
+    /// UI's title ("Document", "Source", "Folder").
+    func testWhatIsNotAPageIsCalledByWhatItIs() {
+        XCTAssertEqual(WikiReader.title(of: "index"), "Index")
+        XCTAssertEqual(WikiReader.title(of: "log"), "Log")
+        XCTAssertEqual(WikiReader.title(of: "source:notes/2024/scan.txt"), "scan.txt")
+        XCTAssertEqual(WikiReader.title(of: "raw:notes/2024"), "2024")
+        XCTAssertEqual(WikiReader.title(of: "wp:Ada_Lovelace"), "Ada Lovelace")
+    }
+
     func testAPageIsReadAndALinkFollowedThroughTheShellsRoutes() async throws {
         let (reader, wiki) = try reader()
         await reader.start(at: "/example-concept")

@@ -118,28 +118,49 @@
       (str/replace (re-pattern (str "^" edge-space)) "")
       (str/replace (re-pattern (str edge-space "$")) "")))
 
-(defn- plain-pages
-  "A plain-text extraction drawn: preformatted, split at its `--- page N ---`
-  markers into pages under dividers (what is before the first marker is not
-  shown); without markers, the text as it is."
+(defn- plain-split
+  "A plain-text extraction's pages, split at its `--- page N ---` markers: [[N text]
+  ...], each page's text starting on the line under its marker (what is before the
+  first marker is not shown) -> nil where it has no markers."
   [text]
   (let [lines  (str/split (str text) #"\n" -1)
         marker (fn [line] (second (re-matches #"--- page ([0-9]+) ---" line)))]
-    (if-not (some marker lines)
-      (str "<pre class=\"source-text\">" (esc text) "</pre>")
-      (let [pages (reduce (fn [pages line]
-                            (if-let [n (marker line)]
-                              (conj pages [n []])
-                              (if (empty? pages)
-                                pages
-                                (update-in pages [(dec (count pages)) 1] conj line))))
-                          [] lines)
-            trim  edge-trim]
-        (apply str
-               (for [[n body] pages]
-                 ;; the text after a marker starts on the line under it
-                 (str "<div class=\"source-page mono\">page " n "</div>\n                 "
-                      "<pre class=\"source-text\">" (esc (trim (str/join "\n" (cons "" body)))) "</pre>")))))))
+    (when (some marker lines)
+      (for [[n body] (reduce (fn [pages line]
+                               (if-let [n (marker line)]
+                                 (conj pages [n []])
+                                 (if (empty? pages)
+                                   pages
+                                   (update-in pages [(dec (count pages)) 1] conj line))))
+                             [] lines)]
+        [n (edge-trim (str/join "\n" (cons "" body)))]))))
+
+(defn- plain-pages
+  "A plain-text extraction drawn: preformatted, split at its `--- page N ---`
+  markers into pages under dividers (`plain-split`); without markers, the text as
+  it is."
+  [text]
+  (if-let [pages (plain-split text)]
+    (apply str
+           (for [[n body] pages]
+             (str "<div class=\"source-page mono\">page " n "</div>\n                 "
+                  "<pre class=\"source-text\">" (esc body) "</pre>")))
+    (str "<pre class=\"source-text\">" (esc text) "</pre>")))
+
+(defn- plain-doc
+  "A plain-text file as data for a native port, as `plain-pages` draws it: each page
+  under its divider (a source's extraction), else the text whole. Its text is a
+  `pre` with \"text\" true — a text kept as it was laid out, not code: a port draws
+  it as prose to read and select (and annotate, as the browser's selection is)."
+  [text pages?]
+  (let [text-block (fn [t] ["pre" {"info" "" "text" true} t])
+        pages      (when pages? (plain-split text))]
+    (into ["doc" {"finish" [] "languages" []}]
+          (if pages
+            (mapcat (fn [[n body]] [["html" {} (str "<div class=\"source-page mono\">page " n "</div>")]
+                                   (text-block body)])
+                    pages)
+            [(text-block (str text))]))))
 
 (defn- page-presentation
   "What a link to a page presents, in a drawing over `db`: the page itself, as any
@@ -226,7 +247,8 @@
       {:headings [] :marks [] :mark-texts [] :kind nil :text text :source text
        :html (if (source-ref? ref)
                (plain-pages text)
-               (str "<pre class=\"source-text\">" (esc text) "</pre>"))}
+               (str "<pre class=\"source-text\">" (esc text) "</pre>"))
+       :doc  (plain-doc text (source-ref? ref))}
 
       :else
     (let [;; a source is drawn as it stands, its page markers as dividers (one parse of

@@ -40,10 +40,32 @@ public final class WikiReader {
     /// The page shown, when a page is.
     public var page: String? { session.name == "page" ? session.state["page"]?.string : nil }
 
-    /// What the page shown is called: its document's first heading (a heading presents
-    /// the page, and says its title), else its ref.
+    /// What is shown for a ref (`shown-by`'s UIs: a page, a source, a folder, the index,
+    /// a federated page …): its ref.
+    public var shownRef: String? { session.state["page"]?.string }
+
+    /// What a passage can be marked in: a page, or a source's text (annotated stand-off,
+    /// as in the browser).
+    public var annotatable: String? { ["page", "source"].contains(session.name ?? "") ? shownRef : nil }
+
+    /// What a ref is called where nothing shown says: the index, the log and the facts
+    /// by name, a file or a folder by its own name, a federated page by its title.
+    nonisolated static func title(of ref: String) -> String {
+        switch ref {
+        case "index": return "Index"
+        case "log": return "Log"
+        case "facts": return "Facts"
+        default: break
+        }
+        let path = ref.split(separator: ":", maxSplits: 1).last.map(String.init) ?? ref
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        return name.replacingOccurrences(of: "_", with: " ")
+    }
+
+    /// What the thing shown is called: its document's first heading (a heading presents
+    /// the page, and says its title), else what its ref is called.
     public var pageTitle: String? {
-        guard let page else { return nil }
+        guard let page = shownRef else { return nil }
         func heading(_ x: JSON) -> String? {
             switch x {
             case .array(let a):
@@ -58,7 +80,7 @@ public final class WikiReader {
             default: return nil
             }
         }
-        return session.tree?.root.flatMap(heading).flatMap { $0.isEmpty ? nil : $0 } ?? page
+        return session.tree?.root.flatMap(heading).flatMap { $0.isEmpty ? nil : $0 } ?? WikiReader.title(of: page)
     }
 
     public init(session: Session) {
@@ -306,7 +328,7 @@ public struct WikiBrowser: View {
         if compact {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    if reader.page != nil { pageActions }
+                    if reader.annotatable != nil { pageActions }
                     Divider()
                     goTo
                     Divider()
@@ -316,7 +338,7 @@ public struct WikiBrowser: View {
                 }
             }
         } else {
-            if reader.page != nil {
+            if reader.annotatable != nil {
                 ToolbarItem {
                     Menu {
                         pageActions
@@ -357,15 +379,20 @@ public struct WikiBrowser: View {
     /// The page's writing: a passage marked (what is selected proposed), and the browser's
     /// top bar — each its command, run through the table.
     @ViewBuilder var pageActions: some View {
-        Button("Annotate a Passage…", systemImage: "pencil.and.scribble") { Task { await reader.mark("annotate") } }
-            .keyboardShortcut("m", modifiers: [.command, .shift])
-        Button("Highlight a Passage…", systemImage: "highlighter") { Task { await reader.mark("highlight") } }
-            .keyboardShortcut("h", modifiers: [.command, .shift])
-        Divider()
-        Button("Edit Page…", systemImage: "square.and.pencil") { Task { await reader.session.run(["edit-current"]) } }
-            .keyboardShortcut("e", modifiers: .command)
-        Button("Share Page…", systemImage: "square.and.arrow.up") { Task { await reader.session.run(["share-current"]) } }
-        Button("Refine Page…", systemImage: "wand.and.stars") { Task { await reader.session.run(["refine-current"]) } }
+        if reader.annotatable != nil {
+            Button("Annotate a Passage…", systemImage: "pencil.and.scribble") { Task { await reader.mark("annotate") } }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+            Button("Highlight a Passage…", systemImage: "highlighter") { Task { await reader.mark("highlight") } }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+        }
+        // a wiki page's own: its text edited, shared, refined
+        if reader.page != nil {
+            if reader.annotatable != nil { Divider() }
+            Button("Edit Page…", systemImage: "square.and.pencil") { Task { await reader.session.run(["edit-current"]) } }
+                .keyboardShortcut("e", modifiers: .command)
+            Button("Share Page…", systemImage: "square.and.arrow.up") { Task { await reader.session.run(["share-current"]) } }
+            Button("Refine Page…", systemImage: "wand.and.stars") { Task { await reader.session.run(["refine-current"]) } }
+        }
     }
 
     /// The wiki's places, through the route table, as a link would: each is an address.
