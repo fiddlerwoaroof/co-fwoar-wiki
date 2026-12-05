@@ -1154,6 +1154,11 @@ order:
     say where it really is — a note's address is its page's); one with no row leaves the
     address, the history and the navigation as they are, and `shown(at:)` outside a routed
     navigation changes nothing.
+    Still not all of it: what moves the phone to the page was watched by the sidebar's
+    list, which is not drawn while the page is shown. A navigation made from the page (a
+    link followed) went unseen there; when the back button brought the sidebar back,
+    SwiftUI saw the navigation's number had changed, ran the change late, and the page
+    came straight back. It is watched by the split view itself, which is always drawn.
   - **What is not a page** (`ticket:b7bfc8b5`, from the same review):
     a window's title is what is shown for any ref — a heading in it, else what the ref
     is called (Index, Log, a file's or folder's own name, a federated page's title) —
@@ -1190,4 +1195,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#681c146b]] (this documentation came with the tool)
+- [[facts#53acceec]] (this documentation came with the tool)
