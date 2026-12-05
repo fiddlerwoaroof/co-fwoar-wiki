@@ -1084,9 +1084,24 @@ order:
     works offline, read through the library's new `api/snapshot`), shows it, and the address
     becomes `/<page>#ann:<id>` with no step of its own in the history, as the browser's
     `replaceState` has it: an effect says where what it showed really is with
-    `Session.replaceAddress`, which `go` takes in place of the address followed. A fragment
+    `Session.shown(at:)`, which `go` takes in place of the address followed. A fragment
     is now pointed at decoded (`#ann%3A…` was never found), and kept as written in the
     address.
+  - **What is shown without a route is a step, and a UI's state is in its address**
+    (`ticket:02e2663f`, part of `ticket:38db6765`; the author's instruction). A tree the app
+    makes itself (`Session.present`: the UIs, the graph explorer, Ask) now clears the UI
+    by name shown before it, so the title, the page's actions (Edit, Annotate, Refine,
+    Share) and a redraw no longer belong to a page that is hidden. A command with no route
+    that shows something says where it is with `Session.shown(at:)`: outside a navigation
+    that is a step in the history — an object inspected is at `/ui/inspect?path=…`, a query
+    explored at `/graph?q=…&in=…` (as the browser writes them), a question asked at no
+    address of its own, back being the page it was asked from. An address followed keeps
+    its query, which the session holds while the navigation's command runs
+    (`Session.query`): `show-ui` takes it as the UI's state and `show-graph` runs the query
+    it names, so those addresses come back on Back, Forward and a window restored. Still
+    the browser's alone: a UI's state written to the address as it changes (a drill, a
+    choice). The session's code is in three files: `Session.swift`, its navigation
+    (`Session+Navigation.swift`) and the trees not shown (`Session+Panes.swift`).
   - **Seen on the simulator:** the page with its bars, on an iPhone 17 Pro and an iPhone 16e,
     in light and dark mode and at the largest text size.
   - **Not yet seen:** the sidebar, the More menu, the sheets and the scanner, since this
@@ -1112,4 +1127,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#bc9d0b04]] (this documentation came with the tool)
+- [[facts#6876ef3d]] (this documentation came with the tool)

@@ -77,7 +77,7 @@ public final class WikiReader {
                 if s.uis.isEmpty { await s.refreshListing() }
                 s.present(PaneTree(["title": "UIs", "root": ["tag": "ui-gallery", "kind": "control"]]))
             } else {
-                await s.show(name.hasPrefix("=") ? String(name.dropFirst()) : name)
+                await s.show(name.hasPrefix("=") ? String(name.dropFirst()) : name, state: s.queryState)
             }
             return true
         }
@@ -94,7 +94,7 @@ public final class WikiReader {
             }
             await self?.open(page, from: s)
             let fragment = "ann:" + id
-            s.replaceAddress("/" + page + "#" + (fragment.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? fragment))
+            s.shown(at: "/" + page + "#" + (fragment.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? fragment))
             return true
         }
         // a note brought to attention: its card, scrolled to

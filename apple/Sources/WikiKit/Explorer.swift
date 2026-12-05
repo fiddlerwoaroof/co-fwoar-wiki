@@ -86,10 +86,13 @@ public final class Explorer {
 
 extension WikiReader {
     func registerExplorer() {
-        // /graph: the explorer, its examples offered
+        // /graph: the explorer, its examples offered; with a query in the address
+        // (/graph?q=…&in=…, as the browser writes it), that query run
         session.handle("show-graph") { [weak self] s, _ in
-            let explorer = Explorer()
+            let q = s.query["q"] ?? ""
+            let explorer = q.isEmpty ? Explorer() : Explorer(query: q, input: s.query["in"] ?? "")
             self?.explore(explorer)
+            if !q.isEmpty { await explorer.run(s.transport) }
             if let out = try? await s.transport.read("/api/graph", [URLQueryItem(name: "fn", value: "presets")]) {
                 explorer.presets = out["result"]?.array ?? []
             }
@@ -97,11 +100,21 @@ extension WikiReader {
         }
         // a query to explore, with what it is run with
         session.handle(arguments: "explore") { [weak self] s, args in
-            let explorer = Explorer(query: WikiReader.plain(args.first), input: WikiReader.plain(args.dropFirst().first))
+            let query = WikiReader.plain(args.first), input = WikiReader.plain(args.dropFirst().first)
+            let explorer = Explorer(query: query, input: input)
             self?.explore(explorer)
+            s.shown(at: WikiReader.graphAddress(query, input))
             await explorer.run(s.transport)
             return true
         }
+    }
+
+    /// Where a query is explored, as the browser writes it (`/graph?q=…&in=…`).
+    static func graphAddress(_ query: String, _ input: String) -> String {
+        var c = URLComponents()
+        c.path = "/graph"
+        c.queryItems = [URLQueryItem(name: "q", value: query)] + (input.isEmpty ? [] : [URLQueryItem(name: "in", value: input)])
+        return c.string ?? "/graph"
     }
 
     func explore(_ explorer: Explorer) {
