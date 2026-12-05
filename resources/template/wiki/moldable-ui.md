@@ -309,7 +309,7 @@ does, since a UI's queries see the whole graph (`ui-prompt` and `ui-explain` als
 `ask` operation, `ui-save` the `design` operation). Names are `[A-Za-z0-9_-]+`, so a request
 can only address files in `ui/` and `ui/components/`. The graph snapshot itself is
 `GET /graph.json` (datascript's serializable form), under the same authority; the
-framework's own application serves it too, under `read` (the author's instruction), so a native port can
+framework's own application serves it too, under `read`, so a native port can
 copy a server's UIs and read them offline ([[moldable-native]]).
 
 Under each view its query can be opened, **laid out for reading** (`wiki.ui/format-query`:
@@ -350,7 +350,7 @@ sources and state as `render`; only the last step differs.
   `draw` draws for that node, so every document has a pane tree from the start and a port
   draws natively only what it knows. The panes so far: `:stack`, `:row`, `:section`,
   `:heading`, `:text`, `:table`, `:list`, `:stat`, `:value`, `:button`, and then
-  (the author's instruction) `:region` (its children; the frame lists the regions' names), `:input`, `:choose`,
+  `:region` (its children; the frame lists the regions' names), `:input`, `:choose`,
   `:inspector` and `:columns`; then (the author's instruction) `:el` and `:links` (their props say
   everything: a port lays out a frame by its elements' tags and fills its empty elements by
   id), so a frame such as the wiki's shell is native ([[moldable-native]]). A behaviour keeps
@@ -375,7 +375,7 @@ sources and state as `render`; only the last step differs.
   (each inspector view's pane counted), 218 of 277 are native. The islands left are the
   wiki's own components (backlinks, contents, notes, the graph and timeline, Markdown)
   and the invisible behaviours, whose island is a mark no reader sees.
-- **`:markdown` is a document** (the author's instruction). The `:page` capability gives, beside a
+- **`:markdown` is a document**. The `:page` capability gives, beside a
   page's `:html`, its `:doc`: the parsed tree as plain data
   (`co.fwoar.moldable.markdown-data`: `["tag" {attrs} child ...]`, text as strings, keys
   sorted, nothing keyword- or set-shaped), and the `:markdown` pane carries it with the
@@ -2045,4 +2045,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#5f8fc598]] (this documentation came with the tool)
+- [[facts#e2048700]] (this documentation came with the tool)

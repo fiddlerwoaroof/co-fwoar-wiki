@@ -2,19 +2,19 @@
 
 **Status: plan, 2026-12-02; revised the same day to CLIM's vocabulary and to the captured
 Iroh documentation. Phase 1 begun the same day (the author's instruction): the pane tree is built
-and served (see [[moldable-ui]]). Then (the author's instruction) `libs/moldable-native` was made, with
+and served (see [[moldable-ui]]). Then `libs/moldable-native` was made, with
 the core compiled for a JavaScript engine and the conformance tests: the core's pane trees
 equal the server's for the framework's documents, and the browser's equal the server's for
-all of this knowledge base's. Then (the author's instruction) the framework's region, input, menu,
-inspector and columns were given native panes. Then (the author's instruction) phase 2 was built: the
+all of this knowledge base's. Then the framework's region, input, menu,
+inspector and columns were given native panes. Then phase 2 was built: the
 `MoldableKit` Swift package, with the SwiftUI port drawing the framework's UIs on the Mac
-over HTTP. Then (the author's instruction) phase 3: the Mac app copies a server's graph, components and
+over HTTP. Then phase 3: the Mac app copies a server's graph, components and
 UIs and reads them offline, and answers the documents' tested translators on the device.
-Then (the author's instruction) phase 4 was begun: the port on iOS, with phone layouts, and the generic
-iOS app; and finished (the author's instruction) with Markdown drawn natively and the wiki's own app,
-for the Mac and iOS. Then (the author's instruction) phase 5 was begun: the server's side of Iroh —
+Then phase 4 was begun: the port on iOS, with phone layouts, and the generic
+iOS app; and finished with Markdown drawn natively and the wiki's own app,
+for the Mac and iOS. Then phase 5 was begun: the server's side of Iroh —
 HTTP over an in-JVM endpoint, the `endpoint` and `once` caveats, the device registry and
-pairing; and continued (the author's instruction) with the apps' side: MoldableIroh, the device's key
+pairing; and continued with the apps' side: MoldableIroh, the device's key
 in the Keychain, and pairing by scanning the code. Then (the author's instruction) the wiki's app was
 made to read offline: the wiki's pages drawn on the device by the wiki's own core, from a
 copy kept per server. Next: a run against the operator's own server.** The plan covers a native iOS app for the wiki, and a
@@ -264,7 +264,7 @@ the device never holds a bearer token (the author's instruction, the author's in
   A device paired already can pair again with a new code: the pairing address is asked
   with the token the device sends, not the one the registry gives it (which never allows
   `pair`), and the new pairing replaces its token. A code past its ten minutes is refused
-  as expired, saying to run `wiki pair` again (the author's instruction: both had answered a bare
+  as expired, saying to run `wiki pair` again (both had answered a bare
   403).
 - **The keys are the credentials now.** The phone keeps its secret key in the Keychain with a
   `…ThisDeviceOnly` accessibility, so the key is not carried into backups or onto another
@@ -984,7 +984,7 @@ order:
     row dragged carries its object: on the pasteboard as the presentation's JSON (the
     kind `co.fwoar.moldable.presentation`) and as its title. A phone and an iPad keep
     the grid, or a card per row where it does not fit.
-  - **An island takes the colours of where it is drawn** (the author's instruction): the HTML
+  - **An island takes the colours of where it is drawn**: the HTML
     reader fixes black text (and a colour behind it) whatever the appearance, so a pane
     still drawn from its HTML — a source extracted from a PDF, its pages in a `pre` — was
     black on black in dark mode. Those colours are dropped as the text is read; it is
@@ -1006,7 +1006,7 @@ order:
     of its own (on iOS over the same connection and offline copy: `WikiReader.another`);
     on a phone the address is followed in place. Every window keeps the address it shows
     with it (`SceneStorage`) and opens there again when the system restores it.
-  - **Off the home network, and saying why it is offline** (the author's instruction): the
+  - **Off the home network, and saying why it is offline**: the
     Iroh exchange kept the endpoint it first made for as long as the app ran, and on a
     failure only made a new connection on it — so an endpoint made on one network (or
     whose sockets iOS closed while the app was suspended) stayed broken on the next,
@@ -1044,7 +1044,7 @@ order:
     baseline both by `Text` and by the selectable text view; displayed, a `FigureView`,
     centred, sideways where it is wide. All 773 formulas in the wiki lay out; one KaTeX
     cannot read is drawn as its TeX.
-  - **The pairing code names the relay** (the author's instruction; ticket `ticket:45241370`): a
+  - **The pairing code names the relay** (ticket `ticket:45241370`): a
     ticket holding only the server's id left a device off the home network waiting on n0's
     discovery. `serve --iroh` now watches the relay its endpoint is at home on (`serve!`'s
     `:on-relay`, the binding's `watchHomeRelay`) and records it in `.wiki-iroh-relay`
@@ -1052,8 +1052,7 @@ order:
     (`id-ticket` with a relay, no addresses). The app goes to that relay at once, and keeps
     the ticket as its server, so it keeps the relay too. A code made before the server has
     ever run says it names no relay.
-  - **The app remembers the relay of its last good connection** (the author's instruction;
-    `ticket:eaa8d5da`): a server's home relay can move after its ticket was scanned. Once a
+  - **The app remembers the relay of its last good connection** (`ticket:eaa8d5da`): a server's home relay can move after its ticket was scanned. Once a
     connection is made, `IrohExchange` asks its endpoint where the server is
     (`remoteAddr(id:)`) and, where the relay differs from the one it was given, says so
     (`onRelay`); WikiKit keeps it in `RelayMemory` (the defaults, by the server's id) and
@@ -1075,9 +1074,8 @@ order:
     redraw or a retry), and to the sidebar only by the reader's back button. On a phone the
     sidebar's rows are buttons that follow their address and the list has no selection;
     where there is room the selection marks the row shown, as before. The operator
-    confirmed it fixed (the author's instruction).
-  - **A note's own address** (`ticket:ab9cdb0b`, from the iOS review's tickets,
-    the author's instruction, the author's instruction): a note's marker (" ✎") and a note found by search link to
+    confirmed it fixed.
+  - **A note's own address** (`ticket:ab9cdb0b`, from the iOS review's tickets): a note's marker (" ✎") and a note found by search link to
     `/ann:<id>`, which the route table runs as `show-annotation`; the apps had no handler,
     so a tap said "not done here yet". Now WikiKit asks the wiki's core for the note's page
     (`annotation-page`, offered by `wiki.native` from the graph loaded — `:ann/on` — so it
@@ -1088,7 +1086,7 @@ order:
     is now pointed at decoded (`#ann%3A…` was never found), and kept as written in the
     address.
   - **What is shown without a route is a step, and a UI's state is in its address**
-    (`ticket:02e2663f`, part of `ticket:38db6765`; the author's instruction). A tree the app
+    (`ticket:02e2663f`, part of `ticket:38db6765`). A tree the app
     makes itself (`Session.present`: the UIs, the graph explorer, Ask) now clears the UI
     by name shown before it, so the title, the page's actions (Edit, Annotate, Refine,
     Share) and a redraw no longer belong to a page that is hidden. A command with no route
@@ -1102,8 +1100,7 @@ order:
     the browser's alone: a UI's state written to the address as it changes (a drill, a
     choice). The session's code is in three files: `Session.swift`, its navigation
     (`Session+Navigation.swift`) and the trees not shown (`Session+Panes.swift`).
-  - **A ref is shown by the UI document for its kind** (`ticket:e1c07346`,
-    the author's instruction): the apps opened every ref with `page`. The rule the server's
+  - **A ref is shown by the UI document for its kind** (`ticket:e1c07346`): the apps opened every ref with `page`. The rule the server's
     `page-view` followed is now portable, `wiki.views/shown-by` — the index and the log a
     `document`, the facts `facts`, a federated page `federated`, a raw PDF or web page a
     `frame`, another file under `source:` or `raw:` a `source`, a path with no extension a
@@ -1115,7 +1112,7 @@ order:
     folder lists. The facts, a federated page and a frame are drawn by components with no
     native pane yet (`:facts`, `:wikitext`, `:raw-frame`): islands, as `ticket:910ba191`'s.
   - **A window's address is kept with its wiki; a new token connects again**
-    (`ticket:e6d56938`, the author's instruction): a window's `@SceneStorage` address is the
+    (`ticket:e6d56938`): a window's `@SceneStorage` address is the
     window's, not the wiki's, so after Change Wiki (iOS) or another server in Settings
     (Mac) the window tried the last wiki's path in the new one. `WikiBrowser` now keeps the
     address with the wiki's identity (`WikiReader.wiki`, its offline copy's directory) and
@@ -1124,7 +1121,7 @@ order:
     again, drops the reader made for that wiki (`Readers.forget`), so the next connects
     with it — the Mac app's `serverRevision` does the same there.
   - **Navigations keep to themselves** (`ticket:e3465f6f`, `ticket:63b48b04`, from the
-    review of these changes, the author's instruction; the author's instruction): what `go` knew about
+    review of these changes): what `go` knew about
     the address it followed — its query, where its effect said it really was, whether one
     was being followed — was held in flags saved and restored across an `await`, which two
     navigations at once (a slow page, another tapped) interleaved. It is now a `Visit`,
@@ -1140,7 +1137,7 @@ order:
     `view=graph`, as the browser's explorer has it (the app's own explorer, opening on the
     graph, says `view=graph`). The address tests are `NavigationTests`.
   - **What the copy does not have yet** (`ticket:99186e10`, `ticket:b8cec92a`, from the
-    same review, the author's instruction): the app leant on its offline copy before it was made
+    same review): the app leant on its offline copy before it was made
     — the copy comes at the end of opening a wiki, and is not made again for an hour.
     A note's page is asked of the copy, then of the server's graph (`fn=q`): a note made
     since, or one tapped before the first copy, is found (`WikiReader.annotationPage`); a
@@ -1149,7 +1146,7 @@ order:
     the address. The namespaces (`namespaces.json`, which says which refs are a federated
     wiki's) are fetched before the first address is followed when no copy holds them
     (`keepNamespaces`), so a `wp:` page opened first is a federated page.
-  - **What is not a page** (`ticket:b7bfc8b5`, from the same review, the author's instruction):
+  - **What is not a page** (`ticket:b7bfc8b5`, from the same review):
     a window's title is what is shown for any ref — a heading in it, else what the ref
     is called (Index, Log, a file's or folder's own name, a federated page's title) —
     not the title of the UI showing it ("Document", "Source", "Folder"). A source is
@@ -1185,4 +1182,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#5f8fc598]] (this documentation came with the tool)
+- [[facts#e2048700]] (this documentation came with the tool)
