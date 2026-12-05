@@ -89,8 +89,10 @@ extension WikiReader {
         // /graph: the explorer, its examples offered; with a query in the address
         // (/graph?q=…&in=…, as the browser writes it), that query run
         session.handle("show-graph") { [weak self] s, _ in
+            // (drawn as the browser draws an address's query: a table unless view=graph)
             let q = s.query["q"] ?? ""
-            let explorer = q.isEmpty ? Explorer() : Explorer(query: q, input: s.query["in"] ?? "")
+            let explorer =
+                q.isEmpty ? Explorer() : Explorer(query: q, input: s.query["in"] ?? "", asGraph: s.query["view"] == "graph")
             self?.explore(explorer)
             if !q.isEmpty { await explorer.run(s.transport) }
             if let out = try? await s.transport.read("/api/graph", [URLQueryItem(name: "fn", value: "presets")]) {
@@ -109,11 +111,14 @@ extension WikiReader {
         }
     }
 
-    /// Where a query is explored, as the browser writes it (`/graph?q=…&in=…`).
+    /// Where a query is explored, as the browser writes it (`/graph?q=…&in=…&view=graph`).
     static func graphAddress(_ query: String, _ input: String) -> String {
         var c = URLComponents()
         c.path = "/graph"
-        c.queryItems = [URLQueryItem(name: "q", value: query)] + (input.isEmpty ? [] : [URLQueryItem(name: "in", value: input)])
+        // (the explorer opens here on the graph: said, as the browser's default is a table)
+        c.queryItems =
+            [URLQueryItem(name: "q", value: query)] + (input.isEmpty ? [] : [URLQueryItem(name: "in", value: input)])
+            + [URLQueryItem(name: "view", value: "graph")]
         return c.string ?? "/graph"
     }
 

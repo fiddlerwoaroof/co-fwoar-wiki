@@ -1123,6 +1123,22 @@ order:
     the current one's). On iOS a token saved in the server form, or the device paired
     again, drops the reader made for that wiki (`Readers.forget`), so the next connects
     with it — the Mac app's `serverRevision` does the same there.
+  - **Navigations keep to themselves** (`ticket:e3465f6f`, `ticket:63b48b04`, from the
+    review of these changes, the author's instruction; the author's instruction): what `go` knew about
+    the address it followed — its query, where its effect said it really was, whether one
+    was being followed — was held in flags saved and restored across an `await`, which two
+    navigations at once (a slow page, another tapped) interleaved. It is now a `Visit`,
+    owned by its navigation's number: `query` and `shown(at:)`'s replacing apply only to
+    the current one, and one that ends clears only its own; whether an effect gave the
+    address (so its command's route does not write over it) is the navigation it did so
+    in (`placedAt`). Effects that wait before saying where they are (inspect, a note's
+    address) say it only if not overtaken. `follow` counts a step from the address shown
+    before to the one shown after (an address an effect replaced with the one already shown
+    is none), and following from what has no address (an answer coming in) back to the
+    page it was asked from leaves that page no step back to itself. A query is decoded as
+    the browser writes it (`+` a space), and `/graph?q=…` is drawn as a table unless
+    `view=graph`, as the browser's explorer has it (the app's own explorer, opening on the
+    graph, says `view=graph`). The address tests are `NavigationTests`.
   - **Seen on the simulator:** the page with its bars, on an iPhone 17 Pro and an iPhone 16e,
     in light and dark mode and at the largest text size.
   - **Not yet seen:** the sidebar, the More menu, the sheets and the scanner, since this
@@ -1148,4 +1164,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#6862360c]] (this documentation came with the tool)
+- [[facts#1b11ebbc]] (this documentation came with the tool)

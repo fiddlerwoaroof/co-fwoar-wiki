@@ -95,7 +95,9 @@ public final class WikiReader {
                 s.say("That note isn't in this wiki's graph (ann:\(id)).")
                 return true
             }
+            let mine = s.navigation
             await self?.open(page, from: s)
+            guard mine == s.navigation else { return true }  // overtaken: the later one is shown
             let fragment = "ann:" + id
             s.shown(at: "/" + page + "#" + (fragment.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? fragment))
             return true
