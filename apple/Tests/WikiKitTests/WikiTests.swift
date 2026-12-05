@@ -82,6 +82,10 @@ final class RecordedWiki: Transport, @unchecked Sendable {
         let author: JSON = ["eid": 3, "type": "person", "title": "Example author", "object": "example-author"]
         switch fn {
         case "presets": return ["result": [["name": "Typed relations", "q": "[:find ?a ?rel ?b :where [?a ?rel ?b]]"]]]
+        // a note's page (show-annotation, with no copy of the graph): one note on example-concept
+        case "q":
+            let args = query.first { $0.name == "args" }?.value ?? ""
+            return ["result": args.contains("\"ann:on-concept\"") ? ["example-concept"] : []]
         default:
             return [
                 "result": [
@@ -128,6 +132,24 @@ final class WikiTests: XCTestCase {
         guard let p else { return nil }
         if p.tag == "markdown" { return p }
         return p.children.lazy.compactMap { self.markdown($0) }.first
+    }
+
+    /// A note's own address: its page, found in the server's graph where there is no copy
+    /// of it here, at the note — the page not drawn again where it is the one shown; a note
+    /// not there leaves the address as it was.
+    func testANotesAddressIsItsPageAtTheNote() async throws {
+        let (reader, wiki) = try reader()
+        await reader.start(at: "/example-concept")
+        let drawn = wiki.asked.filter { $0 == "page:example-concept" }.count
+        await reader.session.follow("/ann:on-concept")
+        XCTAssertEqual(reader.session.address, "/example-concept#ann:on-concept")
+        XCTAssertEqual(reader.session.fragment, "ann:on-concept")
+        XCTAssertEqual(wiki.asked.filter { $0 == "page:example-concept" }.count, drawn, "the page shown is not drawn again")
+        XCTAssertEqual(reader.session.backList, ["/example-concept"])
+        await reader.session.follow("/ann:nowhere")
+        XCTAssertEqual(reader.session.address, "/example-concept#ann:on-concept", "no step to a note not there")
+        XCTAssertEqual(reader.session.backList, ["/example-concept"])
+        XCTAssertNotNil(reader.session.notice)
     }
 
     func testAPageIsReadAndALinkFollowedThroughTheShellsRoutes() async throws {

@@ -61,10 +61,31 @@ extension WikiReader {
     @discardableResult
     public func copyForOffline() async -> Int {
         let kept = await session.sync()
-        if let cache = session.cache, let namespaces = try? await session.transport.read("/namespaces.json", []) {
+        await keepNamespaces(unlessKept: false)
+        return kept
+    }
+
+    /// The wiki's namespaces (namespaces.json) kept in the copy, from the server — unless
+    /// already kept, when `unlessKept`.
+    func keepNamespaces(unlessKept: Bool) async {
+        guard let cache = session.cache, !(unlessKept && cache.kept("wiki", "namespaces.json") != nil) else { return }
+        if let namespaces = try? await session.transport.read("/namespaces.json", []) {
             try? cache.keep("wiki", "namespaces.json", namespaces.serialized)
         }
-        return kept
+    }
+
+    /// The page a note is on: from the copy of the graph the core holds, else — the copy
+    /// not made yet, or older than the note — from the server's graph -> nil where
+    /// neither has it.
+    static func annotationPage(_ id: String, in s: Session) async -> String? {
+        if let page = s.offered("annotation-page", [id]) { return page }
+        let query = "[:find [?r ...] :in $ ?a :where [?e :node/ref ?a] [?e :ann/on ?p] [?p :node/ref ?r]]"
+        let args: JSON = [.string(query), .string("ann:" + id)]
+        guard
+            let out = try? await s.transport.read(
+                "/api/graph", [URLQueryItem(name: "fn", value: "q"), URLQueryItem(name: "args", value: args.serialized)])
+        else { return nil }
+        return (out["result"]?.array ?? []).compactMap(\.string).sorted().first
     }
 
     /// Copy the wiki unless a copy younger than `copyAge` is kept (when it was opened

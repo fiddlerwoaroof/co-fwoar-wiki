@@ -1139,6 +1139,16 @@ order:
     the browser writes it (`+` a space), and `/graph?q=…` is drawn as a table unless
     `view=graph`, as the browser's explorer has it (the app's own explorer, opening on the
     graph, says `view=graph`). The address tests are `NavigationTests`.
+  - **What the copy does not have yet** (`ticket:99186e10`, `ticket:b8cec92a`, from the
+    same review, the author's instruction): the app leant on its offline copy before it was made
+    — the copy comes at the end of opening a wiki, and is not made again for an hour.
+    A note's page is asked of the copy, then of the server's graph (`fn=q`): a note made
+    since, or one tapped before the first copy, is found (`WikiReader.annotationPage`); a
+    note found nowhere leaves the address as it was, no step to `/ann:<id>`; its page is
+    not drawn again when it is the one shown; and the page's name is percent-encoded in
+    the address. The namespaces (`namespaces.json`, which says which refs are a federated
+    wiki's) are fetched before the first address is followed when no copy holds them
+    (`keepNamespaces`), so a `wp:` page opened first is a federated page.
   - **Seen on the simulator:** the page with its bars, on an iPhone 17 Pro and an iPhone 16e,
     in light and dark mode and at the largest text size.
   - **Not yet seen:** the sidebar, the More menu, the sheets and the scanner, since this
@@ -1164,4 +1174,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#1b11ebbc]] (this documentation came with the tool)
+- [[facts#93f2c5ee]] (this documentation came with the tool)

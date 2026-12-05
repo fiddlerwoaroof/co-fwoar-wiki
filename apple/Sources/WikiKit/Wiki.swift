@@ -91,15 +91,20 @@ public final class WikiReader {
         session.handle("show-annotation") { [weak self] s, arg in
             let raw = arg?.text ?? ""
             let id = raw.hasPrefix("=") ? String(raw.dropFirst()) : raw
-            guard !id.isEmpty, let page = s.offered("annotation-page", [id]) else {
+            let mine = s.navigation
+            guard !id.isEmpty, let page = await WikiReader.annotationPage(id, in: s) else {
+                // nothing to show: the address stays the one shown, no step to /ann:<id>
+                if let here = s.address { s.shown(at: here) }
                 s.say("That note isn't in this wiki's graph (ann:\(id)).")
                 return true
             }
-            let mine = s.navigation
-            await self?.open(page, from: s)
             guard mine == s.navigation else { return true }  // overtaken: the later one is shown
+            // its page drawn unless it is the one shown (the note is then pointed at)
+            if s.state["page"]?.string != page { await self?.open(page, from: s) }
+            guard mine == s.navigation else { return true }
             let fragment = "ann:" + id
-            s.shown(at: "/" + page + "#" + (fragment.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? fragment))
+            let path = page.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? page
+            s.shown(at: "/" + path + "#" + (fragment.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? fragment))
             return true
         }
         // a note brought to attention: its card, scrolled to
@@ -186,6 +191,10 @@ public final class WikiReader {
     /// from the copy when the server does not answer), then the first address.
     public func start(at address: String = "/") async {
         if session.frame == nil { await session.loadFrame("shell") }
+        // the namespaces before anything is followed: which kind of page a ref is (a
+        // federated wiki's) is read from them, and the copy that brings them may not be
+        // made yet
+        await keepNamespaces(unlessKept: true)
         await session.refreshListing()
         if session.frame != nil {
             await session.follow(address)
