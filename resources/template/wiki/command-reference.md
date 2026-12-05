@@ -277,8 +277,11 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
   and commits them; each such commit holds only the files it names ([[clojure-backend]]).
   Nothing `scripts/local-only.txt` forbids is pushed, now or in history: a commit of
   `libs/wiki` that holds such a thing is not published on its own but folded into the
-  next clean one, which names it (`Folds:`), and a commit message that says one is cut to
-  its subject line (the author's instruction).
+  next clean one, which names it (`Folds:`) — unless a later commit takes the library back to
+  what is published, when nothing of it goes out, and with no clean commit after it, it is
+  left out until there is one — and a commit message that says one is cut to its subject
+  line (the author's instruction). The check of a library's history reads what its commits added
+  and every line of their messages (`ticket:ba5add4e`).
 - `scripts/build-plugins.sh [--all] [--watch]` (host) — compile the plugins that run in the
   browser, each to `plugins/<name>.js` ([[plugins]]).
 - commands a knowledge base's plugins add (`plugins/<name>.clj`): `bin/wiki plugins` lists
@@ -520,4 +523,4 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 ## Sources
 
-- [[facts#e2048700]] (this documentation came with the tool)
+- [[facts#753956fd]] (this documentation came with the tool)
