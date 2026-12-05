@@ -21,6 +21,8 @@ public final class WikiReader {
     public let manager: FrameManager
     /// Files chosen to upload, by name, until the command that uploads them runs.
     var held: [String: Data] = [:]
+    /// An object described (`describe`), shown in a sheet until it is closed.
+    public var described: Described?
 
     /// Where a page lives, as the browser's kicker says it over the page: a wiki page's
     /// file, a source's or a raw file's path, a federated page's ref.
@@ -135,6 +137,7 @@ public final class WikiReader {
             return false
         }
         registerExplorer()
+        registerDescribe()
     }
 
     /// Another reader of the same wiki, for a window of its own: a session of its own
@@ -280,6 +283,7 @@ public struct WikiBrowser: View {
                 }
             }
         }
+        .describing(reader)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await reader.choose(urls) } }
         }

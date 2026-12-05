@@ -101,8 +101,20 @@ extension WikiReader {
             return true
         }
         // a query to explore, with what it is run with
+        // — or, the framework's `explore` of one object (a presentation), its neighbourhood
+        // as the wiki explores it (the core's `explore-object`)
         session.handle(arguments: "explore") { [weak self] s, args in
-            let query = WikiReader.plain(args.first), input = WikiReader.plain(args.dropFirst().first)
+            var query = WikiReader.plain(args.first), input = WikiReader.plain(args.dropFirst().first)
+            if args.count == 1, let ref = args.first?["object"]?.string {
+                guard let found = s.offered("explore-object", [ref]).flatMap({ try? JSON.parse(Data($0.utf8)) }),
+                    let q = found["query"]?.string
+                else {
+                    s.say("There's nothing about \(ref) in this wiki's graph to explore.")
+                    return false
+                }
+                query = q
+                input = found["inputs"]?.array?.first?.text ?? ref
+            }
             let explorer = Explorer(query: query, input: input)
             self?.explore(explorer)
             await explorer.run(s.transport)

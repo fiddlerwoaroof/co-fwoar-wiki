@@ -24,6 +24,10 @@
     shown-by(ref)                      the UI document that shows a ref, by its
                                        namespace and kind (wiki.views/shown-by, the
                                        server's rule)
+    explore-object(ref)                its neighbourhood as the explorer runs it, as
+                                       JSON {query, inputs} (the graph panel's
+                                       \"explore neighbourhood\"), or null where the
+                                       graph loaded has no such page
 
   The graph's attributes are read from the graph loaded (wiki.views/schema-view).
   What only the server has — a folder's listing, a search, the models — is not
@@ -73,5 +77,10 @@
 (api/offer! "annotation-page" (fn [id] (annotation-page (api/snapshot) id)))
 
 (api/offer! "shown-by" (fn [ref] (binding [views/*namespaces* (namespaces-now)] (views/shown-by ref))))
+
+(api/offer! "explore-object"
+            (fn [ref]
+              (when-let [explore (get-in (views/page-panel-data (api/snapshot) ref) ["ego" "explore"])]
+                (js/JSON.stringify (clj->js explore)))))
 
 (api/install!)

@@ -1159,6 +1159,15 @@ order:
     link followed) went unseen there; when the back button brought the sidebar back,
     SwiftUI saw the navigation's number had changed, ran the change late, and the page
     came straight back. It is watched by the split view itself, which is always drawn.
+  - **Describing and exploring an object** (`ticket:7aa74b98`): the framework's
+    commands on any object that have nowhere of their own to go. `describe` (every fact
+    about it) shows the wiki's UI `describe` — its Facts view of any object,
+    `entity-facts` — drawn as any UI is, in a sheet over what is shown (as the browser
+    draws describe in a sheet). `explore` with one object, where the wiki's own
+    `explore-graph` has a query and its input, opens the explorer on the object's
+    neighbourhood as the graph panel explores it: the wiki's core offers it
+    (`explore-object`, from `wiki.views/page-panel-data`), or says the graph has nothing
+    of it. Neither has a row in the route table, so neither touches routing.
   - **What is not a page** (`ticket:b7bfc8b5`, from the same review):
     a window's title is what is shown for any ref — a heading in it, else what the ref
     is called (Index, Log, a file's or folder's own name, a federated page's title) —
@@ -1195,4 +1204,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#53acceec]] (this documentation came with the tool)
+- [[facts#a632e970]] (this documentation came with the tool)

@@ -46,6 +46,9 @@ final class RecordedWiki: Transport, @unchecked Sendable {
             return PaneTree(["title": "Shell", "source": .string(shell), "table": pages["example-concept"]?["table"] ?? [:]])
         }
         if name == "preview" { return PaneTree(preview) }
+        if name == "describe" {
+            return PaneTree(["title": "Describe", "root": ["tag": "facts-of", "kind": "control", "object": state["object"] ?? ""]])
+        }
         guard name == "page", let ref = state["page"]?.string, let tree = pages[ref] else {
             struct NotRecorded: Error {}
             throw NotRecorded()
