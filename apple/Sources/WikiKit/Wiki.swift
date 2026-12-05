@@ -152,7 +152,12 @@ public final class WikiReader {
     /// anonymous reader less than it needs (or the Keychain's for that server), keeping
     /// its copy to read offline per server -> nil if the core cannot be started.
     public static func connect(to base: URL, token: String? = nil) -> WikiReader? {
-        let transport = HTTPTransport(base: base, token: token ?? TokenStore.token(for: base))
+        reader(at: base, token: token ?? TokenStore.token(for: base))
+    }
+
+    /// A reader of the wiki served at `base`, with the token given (nil: none).
+    static func reader(at base: URL, token: String?) -> WikiReader? {
+        let transport = HTTPTransport(base: base, token: token)
         return session(transport, cache: OfflineCache.forServer(base)).map(WikiReader.init(session:))
     }
 

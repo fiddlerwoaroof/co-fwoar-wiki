@@ -21,17 +21,15 @@ let startedWith: String? =
 
 let defaultServer = "http://127.0.0.1:8788"
 
+/// A reader of the wiki `text` names, its secret read from the Keychain off the main
+/// thread (`WikiReader.opening`: a rebuilt app may be asked whether to allow it).
 @MainActor
-func makeReader(_ text: String) -> WikiReader? {
-    switch WikiAddress(text) {
-    case .http(let base):
-        // WIKI_TOKEN is for the wiki the app was started with, and no other (a server
-        // chosen in Settings has the Keychain's token for it)
-        let token = text == startedWith ? ProcessInfo.processInfo.environment["WIKI_TOKEN"] : nil
-        return WikiReader.connect(to: base, token: token)
-    case let address?: return WikiReader.connect(address)
-    case nil: return nil
-    }
+func makeReader(_ text: String) async -> WikiReader? {
+    guard let address = WikiAddress(text) else { return nil }
+    // WIKI_TOKEN is for the wiki the app was started with, and no other (a server
+    // chosen in Settings has the Keychain's token for it)
+    let token = text == startedWith ? ProcessInfo.processInfo.environment["WIKI_TOKEN"] : nil
+    return await WikiReader.opening(address, token: token)
 }
 
 /// The window: the wiki chosen, reconnected when Settings chooses another. A window
@@ -55,11 +53,18 @@ struct WikiWindow: View {
         Group {
             if let reader {
                 WikiBrowser(reader: reader, start: start).id(opened)
-            } else if opened != nil {
+            } else if opened != connection {
+                // the Keychain asked for the wiki's secret: it may be waiting on the
+                // system's prompt to allow it
+                ProgressView("Connecting…")
+            } else {
                 ContentUnavailableView {
                     Label("No wiki", systemImage: "books.vertical")
                 } description: {
-                    Text("“\(chosen)” is neither an address nor an Iroh server, or the core could not be started.")
+                    Text(
+                        "“\(chosen)” is neither an address nor an Iroh server, the Keychain was not allowed to "
+                            + "give its secret, or the core could not be started."
+                    )
                 } actions: {
                     SettingsLink { Text("Settings…") }
                 }
@@ -68,7 +73,9 @@ struct WikiWindow: View {
         .frame(minWidth: 640, minHeight: 480)
         .task(id: connection) {
             guard opened != connection else { return }
-            reader = makeReader(chosen)
+            reader = nil
+            let made = await makeReader(chosen)
+            reader = made
             // an object opened in a new window: a window of this group, at its address
             reader?.session.openWindow = { [openWindow] address in openWindow(value: address) }
             opened = connection

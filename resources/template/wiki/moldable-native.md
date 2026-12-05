@@ -397,13 +397,13 @@ order:
 
 1. **Navigation as the browser's** — *done:* the session keeps the address shown and a
    history of addresses to go back and forward in (⌘[ ⌘]); a command run anywhere is shown at
-   the address the route table gives it (\`co.fwoar.moldable-native.loop/executed\`, as the
-   browser's \`route/executed!\`); a link to a place on the page (\`#id\`) scrolls without
+   the address the route table gives it (`co.fwoar.moldable-native.loop/executed`, as the
+   browser's `route/executed!`); a link to a place on the page (`#id`) scrolls without
    running anything, and scrolls again when followed again; only the latest redraw's answer
-   is shown; the shell is the session's to load (\`loadFrame\`: kept for offline, drawn from
+   is shown; the shell is the session's to load (`loadFrame`: kept for offline, drawn from
    the copy when the server is down, tried again on the next link); the sidebar's chosen row
    is the one whose address is shown. Settings' token reconnects the window, and
-   \`WIKI_TOKEN\` is only for the wiki the app was started with.
+   `WIKI_TOKEN` is only for the wiki the app was started with.
 2. **The page's rail and panels natively** — *done* for contents (following the reading),
    backlinks, margin notes and the note index, and the kicker; the page's actions (refine,
    share, edit) are writing back, step 4.
@@ -511,22 +511,27 @@ order:
     an app linked against an older one in the old design (an opaque sidebar, the old
     toolbar).
   - **The Mac app as an app** (the author's instruction, the author's instruction): each package with a Mac app
-    makes it a bundle with \`swift.sh bundle\` (\`.build/app/Wiki.app\`, \`Moldable.app\`: the
-    release binary, its resource bundles in \`Contents/Resources\`, the wiki's icon
-    (\`Resources/AppIcon.icns\`, rendered from the viewer's favicon by \`scripts/build-icons.sh\`,
-    as the iOS app's \`AppIcon\` asset catalog is — the author's instruction), an \`Info.plist\`, an ad
-    hoc signature unless \`$SIGN_IDENTITY\` names one). Opened from the Finder it has no
+    makes it a bundle with `swift.sh bundle` (`.build/app/Wiki.app`, `Moldable.app`: the
+    release binary, its resource bundles in `Contents/Resources`, the wiki's icon
+    (`Resources/AppIcon.icns`, rendered from the viewer's favicon by `scripts/build-icons.sh`,
+    as the iOS app's `AppIcon` asset catalog is — the author's instruction), an `Info.plist`, an ad
+    hoc signature unless `$SIGN_IDENTITY` names one). Opened from the Finder it has no
     environment, so the wiki's app has Settings (⌘,): the wiki it reads (an address, or a
-    server's Iroh ticket or id, kept in the user defaults as \`server\`, as the iOS app keeps
+    server's Iroh ticket or id, kept in the user defaults as `server`, as the iOS app keeps
     it), a server's token (the Keychain), and, over Iroh, this Mac's endpoint id and pairing
-    by the pasted code; the window reconnects when the wiki changes. \`WIKI_SERVER\` or an
-    argument still comes first.
+    by the pasted code; the window reconnects when the wiki changes. `WIKI_SERVER` or an
+    argument still comes first. The secret a window opens its wiki with — the device's key, or
+    the server's token — is read from the Keychain off the main thread
+    (`WikiReader.opening`), and the window says "Connecting…" until it is: the login
+    keychain's permission names the app's signature, which every rebuild changes, so the read
+    may wait on the system asking whether to allow it, and before this the window stayed blank
+    behind the question.
   - **Lint, format, language server** (the author's instruction): layout is swift-format's and the rest
-    swiftlint's, each library configured in its own \`.swift-format\` and \`.swiftlint.yml\`
-    (140 columns; short names allowed; a lossy \`String(decoding:as:)\` meant), run over both
-    with \`scripts/swift-lint.sh\` (\`--fix\` formats first). The development shell
-    (\`flake.nix\`) offers \`swiftlint\` (nixpkgs'), and Xcode's \`swift-format\` and
-    \`sourcekit-lsp\` through wrappers that clear the shell's SDK variables — under them
+    swiftlint's, each library configured in its own `.swift-format` and `.swiftlint.yml`
+    (140 columns; short names allowed; a lossy `String(decoding:as:)` meant), run over both
+    with `scripts/swift-lint.sh` (`--fix` formats first). The development shell
+    (`flake.nix`) offers `swiftlint` (nixpkgs'), and Xcode's `swift-format` and
+    `sourcekit-lsp` through wrappers that clear the shell's SDK variables — under them
     Xcode's tools are not found, which is why Claude Code's swift-lsp plugin had no server.
     The language server answers from the repository's root, across the packages.
   - **The rail** is what the shell marks complementary (`role="complementary"` on the
@@ -1204,4 +1209,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#a632e970]] (this documentation came with the tool)
+- [[facts#d4d4bf1b]] (this documentation came with the tool)

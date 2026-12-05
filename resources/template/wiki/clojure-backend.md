@@ -893,4 +893,4 @@ a forth library").
 ## Sources
 
 - the author's instruction (operator: shadow-cljs in the REPL's JVM; `(cljs!)` and `(cljs-stop!)` in dev/user.clj, described in [[plugins]])
-- [[facts#a632e970]] (this documentation came with the tool)
+- [[facts#d4d4bf1b]] (this documentation came with the tool)
