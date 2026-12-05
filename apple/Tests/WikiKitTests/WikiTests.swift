@@ -125,7 +125,9 @@ final class RecordedWiki: Transport, @unchecked Sendable {
 final class WikiTests: XCTestCase {
     func reader() throws -> (WikiReader, RecordedWiki) {
         let wiki = try RecordedWiki()
-        return (WikiReader(session: Session(transport: wiki, core: try Core())), wiki)
+        // the wiki's own core, as the app runs it: what it offers (shown-by, a note's page)
+        // answered as on the device
+        return (WikiReader(session: Session(transport: wiki, core: try Core(script: WikiReader.coreScript()))), wiki)
     }
 
     func markdown(_ p: JSON?) -> JSON? {
@@ -150,6 +152,18 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(reader.session.address, "/example-concept#ann:on-concept", "no step to a note not there")
         XCTAssertEqual(reader.session.backList, ["/example-concept"])
         XCTAssertNotNil(reader.session.notice)
+    }
+
+    /// A ref is shown by the UI the server would show it in, as the wiki's core says
+    /// (`shown-by`): the index by the document UI, a source by the source UI.
+    func testARefIsShownByTheUIOfItsKind() async throws {
+        let (reader, wiki) = try reader()
+        XCTAssertEqual(reader.session.offered("shown-by", ["index"]), "document")
+        XCTAssertEqual(reader.session.offered("shown-by", ["source:scan.txt"]), "source")
+        XCTAssertEqual(reader.session.offered("shown-by", ["raw:notes"]), "folder")
+        await reader.start(at: "/source:scan.txt")
+        XCTAssertTrue(wiki.asked.contains("source"), "asked for the source UI, not a page")
+        XCTAssertFalse(wiki.asked.contains("page:source:scan.txt"))
     }
 
     /// What is shown for a ref that is not a page is called by what it is, not by its
