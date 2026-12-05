@@ -1100,4 +1100,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#380ad166]] (this documentation came with the tool)
+- [[facts#cfbb593f]] (this documentation came with the tool)

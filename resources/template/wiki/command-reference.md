@@ -275,6 +275,10 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
   `libs/moldable`, `libs/wiki` and `libs/moldable-native`, in that order, and push each to its
   repository. Before each split, it brings the commits they name one another by up to date
   and commits them; each such commit holds only the files it names ([[clojure-backend]]).
+  Nothing `scripts/local-only.txt` forbids is pushed, now or in history: a commit of
+  `libs/wiki` that holds such a thing is not published on its own but folded into the
+  next clean one, which names it (`Folds:`), and a commit message that says one is cut to
+  its subject line (the author's instruction).
 - `scripts/build-plugins.sh [--all] [--watch]` (host) — compile the plugins that run in the
   browser, each to `plugins/<name>.js` ([[plugins]]).
 - commands a knowledge base's plugins add (`plugins/<name>.clj`): `bin/wiki plugins` lists
@@ -516,4 +520,4 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 ## Sources
 
-- [[facts#380ad166]] (this documentation came with the tool)
+- [[facts#cfbb593f]] (this documentation came with the tool)
