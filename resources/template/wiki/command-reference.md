@@ -520,4 +520,4 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 ## Sources
 
-- [[facts#cfbb593f]] (this documentation came with the tool)
+- [[facts#bc9d0b04]] (this documentation came with the tool)

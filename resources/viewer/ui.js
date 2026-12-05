@@ -1,4 +1,4 @@
-// wiki-ui-inputs: ec916817636c6f739fee298a87b20321d7240e8fe39ae8aab005536f5a07f51d (scripts/build-ui.sh; checked by check-links) — generated from libs/wiki/src/wiki/ui/, do not edit
+// wiki-ui-inputs: 2a49f6d26a58389febc0c402c07ba9bd9ae3abcd1bf48fce3c68ccdb7eb5a846 (scripts/build-ui.sh; checked by check-links) — generated from libs/wiki/src/wiki/ui/, do not edit
 var shadow$provide = {};
 (function(){
 shadow$provide[0]=function(Ce,Xb,gb){(function(hb,ya){typeof gb==="object"&&typeof Xb==="object"?Xb.exports=ya():typeof define==="function"&&define.amd?define([],ya):typeof gb==="object"?gb.katex=ya():hb.katex=ya()})(typeof self!=="undefined"?self:this,function(){return function(){function hb(a){if(typeof a!=="string")return a.enum[0];switch(a){case "boolean":return!1;case "string":return"";case "number":return 0;case "object":return{};default:throw Error("Unexpected schema type; settings must declare an explicit default.");

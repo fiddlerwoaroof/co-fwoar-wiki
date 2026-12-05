@@ -83,6 +83,20 @@ public final class WikiReader {
         }
         registerWriting()
         registerAsk()
+        // a note's own address (/ann:<id>): the page it is on, at the note — the address
+        // becomes the page's, with no step of its own in the history (as the browser has it)
+        session.handle("show-annotation") { [weak self] s, arg in
+            let raw = arg?.text ?? ""
+            let id = raw.hasPrefix("=") ? String(raw.dropFirst()) : raw
+            guard !id.isEmpty, let page = s.offered("annotation-page", [id]) else {
+                s.say("That note isn't in this wiki's graph (ann:\(id)).")
+                return true
+            }
+            await self?.open(page, from: s)
+            let fragment = "ann:" + id
+            s.replaceAddress("/" + page + "#" + (fragment.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? fragment))
+            return true
+        }
         // a note brought to attention: its card, scrolled to
         session.handle("focus-note") { s, arg in
             if let id = arg?.text, !id.isEmpty { s.point(at: "ann:" + (id.hasPrefix("=") ? String(id.dropFirst()) : id)) }

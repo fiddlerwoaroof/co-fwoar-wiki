@@ -18,6 +18,9 @@
 
     mathml(tex, \"inline\" | \"block\")   a formula as MathML, by KaTeX (wiki.math),
                                        which the port lays out itself
+    annotation-page(id)                the page a note is on (its ref), from the graph
+                                       loaded, or null: what a note's own address
+                                       (/ann:<id>) shows, as the browser finds it
 
   The graph's attributes are read from the graph loaded (wiki.views/schema-view).
   What only the server has — a folder's listing, a search, the models — is not
@@ -25,6 +28,7 @@
 
   scripts/build-native.sh compiles it into WikiKit's resources (wiki-core.js)."
   (:require [co.fwoar.moldable-native.api :as api]
+            [datascript.core :as d]
             [wiki.graph.core]
             [wiki.math :as math]
             [wiki.ui]
@@ -53,5 +57,16 @@
               (draw)))})
 
 (api/offer! "mathml" (fn [tex display] (math/html tex (= display "block"))))
+
+(defn annotation-page
+  "The page the annotation `id` is on (the first, by ref, of those it annotates) in
+  the snapshot, or nil."
+  [snapshot id]
+  (when-let [db (:db snapshot)]
+    (first (sort (d/q '[:find [?r ...] :in $ ?a
+                        :where [?e :node/ref ?a] [?e :ann/on ?p] [?p :node/ref ?r]]
+                      db (str "ann:" id))))))
+
+(api/offer! "annotation-page" (fn [id] (annotation-page (api/snapshot) id)))
 
 (api/install!)

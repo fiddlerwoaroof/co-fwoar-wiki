@@ -1074,7 +1074,19 @@ order:
     navigation beginning (`Session.navigation`, public: following, back, forward — never a
     redraw or a retry), and to the sidebar only by the reader's back button. On a phone the
     sidebar's rows are buttons that follow their address and the list has no selection;
-    where there is room the selection marks the row shown, as before.
+    where there is room the selection marks the row shown, as before. The operator
+    confirmed it fixed (the author's instruction).
+  - **A note's own address** (`ticket:ab9cdb0b`, from the iOS review's tickets,
+    the author's instruction, the author's instruction): a note's marker (" ✎") and a note found by search link to
+    `/ann:<id>`, which the route table runs as `show-annotation`; the apps had no handler,
+    so a tap said "not done here yet". Now WikiKit asks the wiki's core for the note's page
+    (`annotation-page`, offered by `wiki.native` from the graph loaded — `:ann/on` — so it
+    works offline, read through the library's new `api/snapshot`), shows it, and the address
+    becomes `/<page>#ann:<id>` with no step of its own in the history, as the browser's
+    `replaceState` has it: an effect says where what it showed really is with
+    `Session.replaceAddress`, which `go` takes in place of the address followed. A fragment
+    is now pointed at decoded (`#ann%3A…` was never found), and kept as written in the
+    address.
   - **Seen on the simulator:** the page with its bars, on an iPhone 17 Pro and an iPhone 16e,
     in light and dark mode and at the largest text size.
   - **Not yet seen:** the sidebar, the More menu, the sheets and the scanner, since this
@@ -1100,4 +1112,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#cfbb593f]] (this documentation came with the tool)
+- [[facts#bc9d0b04]] (this documentation came with the tool)
