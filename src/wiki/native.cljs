@@ -21,6 +21,9 @@
     annotation-page(id)                the page a note is on (its ref), from the graph
                                        loaded, or null: what a note's own address
                                        (/ann:<id>) shows, as the browser finds it
+    shown-by(ref)                      the UI document that shows a ref, by its
+                                       namespace and kind (wiki.views/shown-by, the
+                                       server's rule)
 
   The graph's attributes are read from the graph loaded (wiki.views/schema-view).
   What only the server has — a folder's listing, a search, the models — is not
@@ -68,5 +71,7 @@
                       db (str "ann:" id))))))
 
 (api/offer! "annotation-page" (fn [id] (annotation-page (api/snapshot) id)))
+
+(api/offer! "shown-by" (fn [ref] (binding [views/*namespaces* (namespaces-now)] (views/shown-by ref))))
 
 (api/install!)

@@ -128,6 +128,7 @@
             [wiki.summaries :as summaries]
             [wiki.text :as text]
             [wiki.ui-store :as ui-store]
+            [wiki.views :as views]
             [wiki.web :as web])
   (:import (java.io File InputStream)
            (java.net JarURLConnection URLDecoder)
@@ -437,15 +438,11 @@
        (shell-parts-of snapshot)
        (try
          ;; which UI document shows this kind of page
-         (when-let [ui (some-> (cond
-                                 (summaries/wiki-ref? ref) "page"
-                                 (#{"index" "log"} ref) "document"
-                                 (= "facts" ref) "facts"
-                                 (:federated (first (nss/split-ref ref))) "federated"
-                                 (re-find #"(?i)^raw:.*\.(pdf|html?)$" ref) "frame"
-                                 (re-find #"^(source|raw):.*\.[A-Za-z0-9]+$" ref) "source"
-                                 ;; a folder: no extension on its last part
-                                 (re-find #"^(source|raw):" ref) "folder")
+         ;; (views/shown-by: the rule the viewer and the native apps follow too; a wiki
+         ;; page is drawn only where it is there)
+         (when-let [ui (some-> (if (summaries/wiki-ref? ref)
+                                 "page"
+                                 (let [doc (views/shown-by ref)] (when-not (= "page" doc) doc)))
                                (as-> doc (ui-store/page snapshot doc {"page" ref} nil)))]
            (assoc (get ui "regions") "page-ui"
                   (str/replace (json/write-str (select-keys ui ["table" "state"]))

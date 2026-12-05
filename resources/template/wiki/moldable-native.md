@@ -1102,6 +1102,18 @@ order:
     the browser's alone: a UI's state written to the address as it changes (a drill, a
     choice). The session's code is in three files: `Session.swift`, its navigation
     (`Session+Navigation.swift`) and the trees not shown (`Session+Panes.swift`).
+  - **A ref is shown by the UI document for its kind** (`ticket:e1c07346`,
+    the author's instruction): the apps opened every ref with `page`. The rule the server's
+    `page-view` followed is now portable, `wiki.views/shown-by` — the index and the log a
+    `document`, the facts `facts`, a federated page `federated`, a raw PDF or web page a
+    `frame`, another file under `source:` or `raw:` a `source`, a path with no extension a
+    `folder`, anything else a `page` — and the server (which alone also asks whether a wiki
+    page is there), the wiki's core (`shown-by`, offered) and so WikiKit's `open` all follow
+    it; the browser's `shown-as` makes the same choice with what else it needs. So the
+    index and the log no longer carry a page's Edit and Annotate, a source is drawn with its
+    breadcrumbs and stand-off notes (and a passage selected on it can be annotated), and a
+    folder lists. The facts, a federated page and a frame are drawn by components with no
+    native pane yet (`:facts`, `:wikitext`, `:raw-frame`): islands, as `ticket:910ba191`'s.
   - **Seen on the simulator:** the page with its bars, on an iPhone 17 Pro and an iPhone 16e,
     in light and dark mode and at the largest text size.
   - **Not yet seen:** the sidebar, the More menu, the sheets and the scanner, since this
@@ -1127,4 +1139,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#6876ef3d]] (this documentation came with the tool)
+- [[facts#18de06c9]] (this documentation came with the tool)

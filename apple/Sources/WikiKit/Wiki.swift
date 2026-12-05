@@ -162,7 +162,9 @@ public final class WikiReader {
         m.selectionActions = ["annotate": "pencil.and.scribble", "highlight": "highlighter"].sorted { $0.key < $1.key }
             .map { command, symbol in
                 SelectionAction(command == "annotate" ? "Annotate" : "Highlight", systemImage: symbol) { passage, ctx in
-                    guard ctx.session.name == "page", let page = ctx.session.state["page"]?.string else { return }
+                    // a page, or a source's text (annotated stand-off, as in the browser)
+                    guard ["page", "source"].contains(ctx.session.name ?? ""), let page = ctx.session.state["page"]?.string
+                    else { return }
                     ctx.run([.string(command), .string(page), .string("=" + passage)])
                 }
             }
@@ -190,9 +192,12 @@ public final class WikiReader {
         await copyIfOld()
     }
 
-    /// Show a page (what `show-page` does).
+    /// Show a page (what `show-page` does), by the UI document that shows its kind — a
+    /// source, a folder, the facts, the index or the log, a federated page, a frame — as
+    /// the server chooses it (`wiki.views/shown-by`, asked of the wiki's core).
     public func open(_ ref: String, from session: Session) async {
-        await session.show("page", state: ["page": .string(ref)])
+        let ui = session.offered("shown-by", [ref]) ?? "page"
+        await session.show(ui, state: ["page": .string(ref)])
     }
 }
 

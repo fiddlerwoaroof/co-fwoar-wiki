@@ -75,6 +75,25 @@
   (let [[ns rest] (split-ref (str ref))]
     (when (:federated ns) [(:name ns) rest])))
 
+(defn shown-by
+  "The UI document that shows a ref, by its namespace and kind — the one rule the
+  server (wiki.server's page-view), the viewer and the native apps follow: the index
+  and the log are documents, the facts are \"facts\", a federated wiki's page is
+  \"federated\", a raw PDF or web page is shown in a \"frame\", any other file under
+  source: or raw: is a \"source\", a source: or raw: path with no extension on its last
+  part a \"folder\", and anything else a \"page\". (Whether a page is there is not
+  asked here: the server, which has the files, asks.)"
+  [ref]
+  (let [ref (str ref)]
+    (cond
+      (#{"index" "log"} ref)                           "document"
+      (= "facts" ref)                                  "facts"
+      (federated ref)                                  "federated"
+      (re-find #"(?i)^raw:.*\.(pdf|html?)$" ref)       "frame"
+      (re-find #"^(source|raw):.*\.[A-Za-z0-9]+$" ref) "source"
+      (re-find #"^(source|raw):" ref)                  "folder"
+      :else                                            "page")))
+
 (defn- path-of-ref
   "The file behind a ref, relative to the knowledge base, as
   wiki.namespaces/resolve-rel; nil when it names none."
