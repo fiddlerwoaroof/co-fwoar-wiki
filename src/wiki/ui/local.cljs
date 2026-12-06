@@ -34,10 +34,10 @@
   `render` is exported as window.uiLocalRender for the browser test, which
   compares it with the server's drawing of every UI."
   (:require [clojure.string :as str]
-            [datascript.core :as d]
+            [co.fwoar.moldable.graph :as g]
+            [co.fwoar.moldable.ui :as ui]
             [shadow.cljs.modern :refer [js-await]]
             [wiki.markdown.wiki :as markdown]
-            [co.fwoar.moldable.ui :as ui]
             [wiki.views :as views]))
 
 (defonce ^:private loaded (atom nil)) ; a promise of {:snapshot :library :namespaces}
@@ -45,23 +45,6 @@
 (defn- fetch-json [url]
   (-> (js/fetch url)
       (.then (fn [^js r] (if (.-ok r) (.json r) (throw (js/Error. (str url " answered " (.-status r)))))))))
-
-(defn- prepare-snapshot [^js snap]
-  {:db     (d/from-serializable (.-db snap))
-   :built  (.-built snap)
-   :stats  (js->clj (.-stats snap))
-   :schema (js->clj (.-schema snap))})
-
-(defn- prepare-library
-  "{tag-name EDN-text} -> {tag definition}, leaving out what does not read or
-  check (as wiki.ui-store/library does)."
-  [^js sources]
-  (into {}
-        (for [[n text] (js->clj sources)
-              :let [tag (keyword n)
-                    d   (try (ui/parse text) (catch :default _ nil))]
-              :when (and d (empty? (ui/check-composite [:ui/components tag] tag d)))]
-          [tag d])))
 
 (defn- share? [] (boolean (seq (unchecked-get js/window "WIKI_BASE"))))
 
@@ -74,8 +57,8 @@
                 ;; in a share: its own listing, the documents it may draw and their components
                 (js-await [listing (fetch-json (if (share?) "/ui.json" "/api/ui"))]
                   (js-await [nss (fetch-json "/namespaces.json")]
-                    {:snapshot   (prepare-snapshot snap)
-                     :library    (prepare-library (.-library ^js listing))
+                    {:snapshot   (g/load-snapshot snap)
+                     :library    (ui/load-library (.-library ^js listing))
                      :documents  (js->clj (or (.-documents ^js listing) #js {}))
                      :namespaces (js->clj nss :keywordize-keys true)}))))))
 

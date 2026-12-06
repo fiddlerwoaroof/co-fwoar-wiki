@@ -1392,6 +1392,18 @@ order:
     `:ask`, `:ask-actions`, `:raw-frame`, `:upload`) as `:kind :island`, and taught `bin/wiki ui --check`
     (`check-components`) to fail on any non-behaviour component lacking pane data unless marked
     `:kind :island`.
+  - **Portable session reducer, tagged bound arguments, and shared snapshot/library loaders**
+    (`ticket:b3da2cb1`, `moldable-native/loop.cljc`, `api.cljs`, `moldable/graph.cljc`,
+    `moldable/ui.cljc`, `moldable/client.cljs`, `wiki/ui/local.cljs`, `JSON.swift`, `Core.swift`,
+    `Session.swift`, `Session+Navigation.swift`, `InputContext.swift`, `Gadget.swift`, `WikiKit`):
+    moved pure session transitions (`prepare-sheet`, `give`, `parse-address`, `parse-query`,
+    `state-query`, and `history-step` for visit/replace/back/forward) into
+    `co.fwoar.moldable-native.loop`; replaced string `'='` command-argument prefixes across the
+    command-loop boundary with tagged JSON (`{"value": text}` vs `{"object": ref, "type": type, …}`)
+    decoded into Swift's `BoundArg` enum so user values starting with `'='` pass through sheets and
+    effects intact without manual `hasPrefix("=")` / `"=" +` string surgery; and shared
+    `co.fwoar.moldable.graph/load-snapshot` and `co.fwoar.moldable.ui/load-library` between
+    `moldable-native.api` and `wiki.ui.local`.
 
 ## Open questions
 
@@ -1409,4 +1421,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#ca6482df]] (this documentation came with the tool)
+- [[facts#f20cb887]] (this documentation came with the tool)

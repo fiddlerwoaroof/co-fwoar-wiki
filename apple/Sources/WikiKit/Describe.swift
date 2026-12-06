@@ -20,14 +20,13 @@ public struct Described: Identifiable {
 extension WikiReader {
     func registerDescribe() {
         session.handle("describe") { [weak self] s, arg in
-            let raw = arg?["object"]?.string ?? arg?.text ?? ""
-            let object = raw.hasPrefix("=") ? String(raw.dropFirst()) : raw
+            let object = arg?.text ?? ""
             guard !object.isEmpty else { return false }
             do {
                 let tree = try await s.panes("describe", state: ["object": .string(object)])
                 guard let root = tree.root else { return false }
                 self?.described = Described(
-                    object: object, title: arg?["title"]?.string ?? WikiReader.title(of: object, in: s), root: root)
+                    object: object, title: arg?.title ?? WikiReader.title(of: object, in: s), root: root)
             } catch {
                 s.say("Couldn't describe \(object). \(plainly(error))")
             }

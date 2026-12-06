@@ -58,7 +58,7 @@ final class AskTests: XCTestCase {
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("wiki-ask.png"))
         }
 
-        await s.run(["ask-file", "=what-is-the-example"])
+        await s.run(["ask-file", .value("what-is-the-example")])
         XCTAssertNotNil(s.asking, "its name asked, the proposal in it")
         await s.acceptSheet()
         let filed = try XCTUnwrap(wiki.written.first { $0.0 == "/api/file-answer" })

@@ -40,13 +40,13 @@ final class WritingTests: XCTestCase {
         XCTAssertEqual(wiki.written.last?.1["kind"]?.string, "highlight")
         XCTAssertEqual(wiki.written.last?.1["note"]?.string, "")
 
-        // a note rewritten: what it says now proposed, the new text filed
-        await s.run(["note-rewrite", "example-concept--a-note", "=as it was"])
-        XCTAssertEqual(s.live["text"], "as it was", "proposed")
-        s.setLive("text", "as it is")
+        // a note rewritten: what it says now proposed (including a leading '='), the new text filed
+        await s.run(["note-rewrite", "example-concept--a-note", .value("=as it was")])
+        XCTAssertEqual(s.live["text"], "=as it was", "proposed intact without stripping leading '='")
+        s.setLive("text", "=as it is")
         await s.acceptSheet()
         XCTAssertEqual(wiki.written.last?.0, "/api/edit-annotation")
-        XCTAssertEqual(wiki.written.last?.1, ["id": "example-concept--a-note", "note": "as it is"])
+        XCTAssertEqual(wiki.written.last?.1, ["id": "example-concept--a-note", "note": "=as it is"])
 
         // trashed: asked first, filed on yes
         let before = wiki.written.count

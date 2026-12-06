@@ -446,7 +446,7 @@
    ;; that opens it in the explorer
    :pane (fn [{:keys [describe-data]} {:keys [object]} _]
            (if-let [d (when object (describe-data object))]
-             (assoc d "explore" ["explore-graph" (str "=" (get-in d ["ego" "explore" "query"])) (str "=" object)])
+             (assoc d "explore" ["explore-graph" {"value" (str (get-in d ["ego" "explore" "query"]))} {"value" (str object)}])
              {}))
    :render (fn [{:keys [describe]} {:keys [object]} _]
              (if-let [{:keys [facts groups stats history ego]} (when object (describe object))]
@@ -959,7 +959,7 @@
                                        "orphan" (boolean orphan?)
                                        "command" ["note-mark" id]
                                        "tools" [{"label" "edit this note" "symbol" "pencil"
-                                                 "command" ["note-rewrite" id (str "=" (str/replace (str text) #"\n$" ""))]}
+                                                 "command" ["note-rewrite" id {"value" (str/replace (str text) #"\n$" "")}]}
                                                 {"label" "move to trash" "symbol" "trash"
                                                  "command" ["note-trash" id]}]}
                                 (nil? text)                   (assoc "missing" true)

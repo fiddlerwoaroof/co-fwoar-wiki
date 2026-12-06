@@ -11,4 +11,4 @@ A concept's view — broader and narrower ones, what it opposes, the pages about
 
 ## Sources
 
-- [[facts#ca6482df]] (this documentation came with the tool)
+- [[facts#f20cb887]] (this documentation came with the tool)

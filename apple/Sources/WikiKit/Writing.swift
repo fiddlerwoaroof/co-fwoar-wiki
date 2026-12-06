@@ -13,27 +13,25 @@ import UIKit
 // asked already, in a sheet; these only file what they are given.
 
 extension WikiReader {
-    /// A value as the core binds it for an effect: plain text (a mark `=` dropped), or
-    /// the object a presentation is of.
-    static func plain(_ value: JSON?) -> String {
-        let text = value?["object"]?.string ?? value?.string ?? ""
-        return text.hasPrefix("=") ? String(text.dropFirst()) : text
+    /// Read the plain text or object ref of bound argument `index`, with no `'='` mark.
+    static func text(_ args: [BoundArg], _ index: Int = 0) -> String {
+        args.indices.contains(index) ? args[index].text : ""
     }
 
     func registerWriting() {
         // a note's mark: the block it is in, scrolled to
         session.handle("show-mark") { s, arg in
-            let id = WikiReader.plain(arg)
+            let id = arg?.text ?? ""
             if !id.isEmpty { s.point(at: WikiReader.markAnchor(id)) }
             return false
         }
         session.handle(arguments: "trash-and-reload") { s, args in
-            await WikiReader.file(s, "/api/trash-annotation", ["id": .string(WikiReader.plain(args.first))])
+            await WikiReader.file(s, "/api/trash-annotation", ["id": .string(WikiReader.text(args))])
         }
         session.handle(arguments: "rewrite-note") { s, args in
             await WikiReader.file(
                 s, "/api/edit-annotation",
-                ["id": .string(WikiReader.plain(args.first)), "note": .string(WikiReader.plain(args.dropFirst().first))])
+                ["id": .string(WikiReader.text(args)), "note": .string(WikiReader.text(args, 1))])
         }
         session.handle(arguments: "annotate") { s, args in
             await WikiReader.annotate(s, args, kind: "annotation")
@@ -42,22 +40,22 @@ extension WikiReader {
             await WikiReader.annotate(s, args, kind: "highlight")
         }
         session.handle(arguments: "reply") { s, args in
-            let text = WikiReader.plain(args.dropFirst().first)
+            let text = WikiReader.text(args, 1)
             guard !text.isEmpty else {
                 s.say("write a reply first")
                 return false
             }
-            return await WikiReader.file(s, "/api/reply", ["object": .string(WikiReader.plain(args.first)), "text": .string(text)])
+            return await WikiReader.file(s, "/api/reply", ["object": .string(WikiReader.text(args)), "text": .string(text)])
         }
         // a ticket filed from its sheet: its title and what it asks for
         session.handle(arguments: "file-ticket") { s, args in
-            let title = WikiReader.plain(args.first)
+            let title = WikiReader.text(args)
             guard !title.isEmpty else {
                 s.say("give the ticket a title")
                 return false
             }
             return await WikiReader.file(
-                s, "/api/ticket", ["title": .string(title), "detail": .string(WikiReader.plain(args.dropFirst().first))])
+                s, "/api/ticket", ["title": .string(title), "detail": .string(WikiReader.text(args, 1))])
         }
         registerPageWriting()
     }
@@ -70,7 +68,7 @@ extension WikiReader {
             do {
                 let src = try await s.transport.read("/api/page-src", [URLQueryItem(name: "ref", value: page)])
                 let base: JSON = ["mtime": src["mtime"] ?? .null, "materialized": src["materialized"] ?? []]
-                await s.run(["page-save", .string(page), .string("=" + (src["text"]?.string ?? "")), .string("=" + base.serialized)])
+                await s.run(["page-save", .string(page), .value(src["text"]?.string ?? ""), .value(base.serialized)])
             } catch {
                 s.say("Couldn't open this page to edit. \(plainly(error))")
             }
@@ -81,16 +79,16 @@ extension WikiReader {
             return false
         }
         session.handle(arguments: "save-page") { s, args in
-            let base = (try? JSON.parse(Data(WikiReader.plain(args.dropFirst(2).first).utf8))) ?? [:]
+            let base = (try? JSON.parse(Data(WikiReader.text(args, 2).utf8))) ?? [:]
             return await WikiReader.file(
                 s, "/api/save-page",
                 [
-                    "ref": .string(WikiReader.plain(args.first)), "text": .string(WikiReader.plain(args.dropFirst().first)),
+                    "ref": .string(WikiReader.text(args)), "text": .string(WikiReader.text(args, 1)),
                     "base_mtime": base["mtime"] ?? .null, "materialized": base["materialized"] ?? [],
                 ])
         }
         session.handle(arguments: "share-page") { s, args in
-            let text = args.map { WikiReader.plain($0) }
+            let text = args.map(\.text)
             do {
                 let made = try await s.transport.write(
                     "/api/share",
@@ -109,7 +107,7 @@ extension WikiReader {
         }
         session.handle(arguments: "upload-files") { [weak self] s, args in
             guard let self else { return false }
-            let names = WikiReader.plain(args.first).split(separator: "\n").map(String.init).filter { self.held[$0] != nil }
+            let names = WikiReader.text(args).split(separator: "\n").map(String.init).filter { self.held[$0] != nil }
             guard !names.isEmpty else {
                 s.say("choose a file first")
                 return false
@@ -124,8 +122,8 @@ extension WikiReader {
                 let out = try await s.transport.write(
                     "/api/ingest",
                     [
-                        "batch": .string(batch), "name": .string(WikiReader.plain(args.dropFirst().first)),
-                        "note": .string(WikiReader.plain(args.dropFirst(2).first)),
+                        "batch": .string(batch), "name": .string(WikiReader.text(args, 1)),
+                        "note": .string(WikiReader.text(args, 2)),
                     ])
                 self.held = [:]
                 let paths = (out["paths"]?.array ?? []).compactMap(\.string).joined(separator: ", ")
@@ -153,7 +151,7 @@ extension WikiReader {
             session.say("nothing could be read from what was chosen")
             return
         }
-        await session.run(["upload-files", .string("=" + names.joined(separator: "\n"))])
+        await session.run(["upload-files", .value(names.joined(separator: "\n"))])
     }
 
     /// Put text on the pasteboard (a test puts it elsewhere).
@@ -171,10 +169,10 @@ extension WikiReader {
 
     /// A passage marked: on the page named, its words found by the server (a wiki page's
     /// first match; on a page annotated by quotation, the first occurrence).
-    static func annotate(_ s: Session, _ args: [JSON], kind: String) async -> Bool {
-        let page = plain(args.first)
-        let passage = plain(args.dropFirst().first)
-        let note = kind == "highlight" ? "" : plain(args.dropFirst(2).first)
+    static func annotate(_ s: Session, _ args: [BoundArg], kind: String) async -> Bool {
+        let page = text(args, 0)
+        let passage = text(args, 1)
+        let note = kind == "highlight" ? "" : text(args, 2)
         return await file(
             s, "/api/annotate",
             [
@@ -202,7 +200,7 @@ extension WikiReader {
     func mark(_ command: String) async {
         guard let page = annotatable else { return }
         var cmd: [JSON] = [.string(command), .string(page)]
-        if let selected = WikiReader.selectedText(), !selected.isEmpty { cmd.append(.string("=" + selected)) }
+        if let selected = WikiReader.selectedText(), !selected.isEmpty { cmd.append(.value(selected)) }
         await session.run(.array(cmd))
     }
 

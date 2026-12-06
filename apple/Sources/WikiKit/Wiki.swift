@@ -144,7 +144,7 @@ public final class WikiReader {
         self.session = session
         self.manager = WikiReader.manager()
         session.handle("show-page") { [weak self] s, arg in
-            let ref = arg?.string ?? arg?["object"]?.string ?? ""
+            let ref = arg?.text ?? ""
             await self?.open(ref.isEmpty ? "index" : ref, from: s)
             return true
         }
@@ -155,11 +155,11 @@ public final class WikiReader {
         // /ui: the gallery of the wiki's UIs (a UI named: shown as the session shows one)
         session.handle("show-ui") { s, arg in
             let name = arg?.text ?? ""
-            if name.isEmpty || name == "null" {
+            if name.isEmpty {
                 if s.uis.isEmpty { await s.refreshListing() }
                 s.present(PaneTree(["title": "UIs", "root": ["tag": "ui-gallery", "kind": "control"]]))
             } else {
-                await s.show(name.hasPrefix("=") ? String(name.dropFirst()) : name, state: s.queryState)
+                await s.show(name, state: s.queryState)
             }
             return true
         }
@@ -168,8 +168,7 @@ public final class WikiReader {
         // a note's own address (/ann:<id>): the page it is on, at the note — the address
         // becomes the page's, with no step of its own in the history (as the browser has it)
         session.handle("show-annotation") { [weak self] s, arg in
-            let raw = arg?.text ?? ""
-            let id = raw.hasPrefix("=") ? String(raw.dropFirst()) : raw
+            let id = arg?.text ?? ""
             let mine = s.navigation
             guard !id.isEmpty, let page = await WikiReader.annotationPage(id, in: s) else {
                 // nothing to show: the address stays the one shown, no step to /ann:<id>
@@ -187,7 +186,7 @@ public final class WikiReader {
         }
         // a note brought to attention: its card, scrolled to
         session.handle("focus-note") { s, arg in
-            if let id = arg?.text, !id.isEmpty { s.point(at: "ann:" + (id.hasPrefix("=") ? String(id.dropFirst()) : id)) }
+            if let id = arg?.text, !id.isEmpty { s.point(at: "ann:" + id) }
             return false
         }
         registerExplorer()
@@ -265,7 +264,7 @@ public final class WikiReader {
                     isEnabled: { ctx in WikiReader.annotatable(in: ctx.session) != nil },
                     run: { passage, ctx in
                         guard let page = WikiReader.annotatable(in: ctx.session) else { return }
-                        ctx.run([.string(command), .string(page), .string("=" + passage)])
+                        ctx.run([.string(command), .string(page), .value(passage)])
                     }
                 )
             }

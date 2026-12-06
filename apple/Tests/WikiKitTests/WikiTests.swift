@@ -326,7 +326,7 @@ final class WikiTests: XCTestCase {
         XCTAssertTrue((backlinks["pages"]?.array ?? []).allSatisfy(\.isPresentation))
         XCTAssertFalse((backlinks["pages"]?.array ?? []).isEmpty)
 
-        await reader.session.run(["focus-note", "=example-concept--a-note"])
+        await reader.session.run(["focus-note", .value("example-concept--a-note")])
         XCTAssertEqual(reader.session.fragment, "ann:example-concept--a-note")
 
         XCTAssertEqual(WikiReader.kicker("example-concept"), "wiki/example-concept.md")
@@ -361,7 +361,7 @@ final class WikiTests: XCTestCase {
                         [
                             "id": "a", "kind": "annotation", "orphan": false, "command": ["note-mark", "a"],
                             "tools": [
-                                ["label": "edit this note", "symbol": "pencil", "command": ["note-rewrite", "a", "=a *note*"]],
+                                ["label": "edit this note", "symbol": "pencil", "command": ["note-rewrite", "a", .value("a *note*")]],
                                 ["label": "move to trash", "symbol": "trash", "command": ["note-trash", "a"]],
                             ],
                             "doc": ["doc", [:], ["p", [:], "a ", ["em", [:], "note"]]],

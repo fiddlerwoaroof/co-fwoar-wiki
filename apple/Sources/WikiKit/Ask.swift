@@ -69,25 +69,25 @@ public final class AskRun {
 extension WikiReader {
     func registerAsk() {
         session.handle(arguments: "ask-with") { [weak self] s, args in
-            let question = WikiReader.plain(args.first).trimmingCharacters(in: .whitespacesAndNewlines)
+            let question = WikiReader.text(args).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !question.isEmpty else {
                 s.say("ask a question first")
                 return false
             }
-            self?.ask(AskRun(question: question, model: WikiReader.plain(args.dropFirst().first)), ["q": .string(question)])
+            self?.ask(AskRun(question: question, model: WikiReader.text(args, 1)), ["q": .string(question)])
             return true
         }
         // a page refined: its source handed to the model chosen as a draft to improve
         session.handle(arguments: "refine") { [weak self] s, args in
-            let page = WikiReader.plain(args.first)
+            let page = WikiReader.text(args)
             do {
                 let src = try await s.transport.read("/api/page-src", [URLQueryItem(name: "ref", value: page)])
                 let question = "Rewrite and improve the wiki page [[\(page)]]"
                 self?.ask(
-                    AskRun(question: question, model: WikiReader.plain(args.dropFirst().first), draftRef: page),
+                    AskRun(question: question, model: WikiReader.text(args, 1), draftRef: page),
                     [
                         "q": .string(question), "draft": src["text"] ?? "", "draft_ref": .string(page),
-                        "instruction": .string(WikiReader.plain(args.dropFirst(2).first)),
+                        "instruction": .string(WikiReader.text(args, 2)),
                     ])
                 return true
             } catch {
@@ -102,7 +102,7 @@ extension WikiReader {
         // the answer in hand saved as a page, then shown
         session.handle(arguments: "ask-file") { [weak self] s, args in
             guard let self, let run = s.customModel(as: AskRun.self), run.done, !run.answer.isEmpty else { return false }
-            let ref = WikiReader.plain(args.first).trimmingCharacters(in: .whitespaces)
+            let ref = WikiReader.text(args).trimmingCharacters(in: .whitespaces)
             guard !ref.isEmpty else { return false }
             let title = ref.replacingOccurrences(of: "-", with: " ")
             do {
@@ -144,7 +144,7 @@ extension WikiReader {
             }
             if !run.answer.isEmpty,
                 let tree = try? await s.transport.write(
-                    "/api/ui-panes", ["name": "answer", "state": ["text": .string("=" + run.answer)]])
+                    "/api/ui-panes", ["name": "answer", "state": ["text": .slotValue(run.answer)]])
             {
                 run.drawn = tree["root"]
             }
@@ -220,7 +220,7 @@ struct AskRunView: View {
             if let notice = run.notice { Text(notice).font(.callout).foregroundStyle(.secondary) }
             if let error = run.error { Label(error, systemImage: "xmark.octagon").foregroundStyle(.red) }
             if run.done, !run.answer.isEmpty {
-                Button("Save to the Wiki…") { ctx.run(["ask-file", .string("=" + run.proposedName)]) }
+                Button("Save to the Wiki…") { ctx.run(["ask-file", .value(run.proposedName)]) }
             }
         }
         .frame(maxWidth: 760, alignment: .leading)

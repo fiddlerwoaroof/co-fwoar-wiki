@@ -100,7 +100,7 @@ extension WikiReader {
         // the framework's `:moldable/explore` of one object (a presentation): its
         // neighbourhood as the wiki explores it (the core's `explore-object`)
         session.handle("moldable/explore") { [weak self] s, arg in
-            guard let ref = arg?["object"]?.string ?? arg?.string, !ref.isEmpty else { return false }
+            guard let ref = arg?.text, !ref.isEmpty else { return false }
             guard let found = s.offered("explore-object", [ref]).flatMap({ try? JSON.parse(Data($0.utf8)) }),
                 let query = found["query"]?.string
             else {
@@ -115,8 +115,8 @@ extension WikiReader {
         }
         // the wiki's `:wiki/explore-query`: a Datalog query and its input, from the graph panel
         session.handle(arguments: "wiki/explore-query") { [weak self] s, args in
-            let query = WikiReader.plain(args.first)
-            let input = WikiReader.plain(args.dropFirst().first)
+            let query = WikiReader.text(args, 0)
+            let input = WikiReader.text(args, 1)
             let explorer = Explorer(query: query, input: input)
             self?.explore(explorer)
             await explorer.run(s.transport)
