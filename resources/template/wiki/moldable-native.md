@@ -1353,6 +1353,14 @@ order:
     transition atomically replaces per-screen state — so `present(_:model:)` never leaves stale
     `offline` or `tested` flags from a preceding UI, and custom `AskRun` / `Explorer` models
     deallocate as soon as another screen replaces them or the window closes.
+  - **One iOS prose view with attributed source-text projection** (`ticket:22298f38`,
+    `Figure.swift`, `SelectableProse.swift`, `Markdown.swift`, `MarkdownTests`, `WritingTests`):
+    marked synthetic decoration runs (`" ✎"` → `""`) and inline `MathFigure` attachments
+    (`U+FFFC` → TeX `<annotation>`) with `SourceTextAttribute` so `ProseSource.passage` projects
+    clean source text by construction without stripping rendered strings, scaled `MathFigure`
+    with `MarkdownContext.typeSize`, and unified all iOS paragraphs onto `SelectableProse` with
+    iPad `UIPointerInteraction` link hover popovers, Moldable presentation command menus, and
+    native external-link menus.
 
 ## Open questions
 
@@ -1370,4 +1378,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#34feeb64]] (this documentation came with the tool)
+- [[facts#9bcec54a]] (this documentation came with the tool)
