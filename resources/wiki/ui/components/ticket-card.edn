@@ -6,7 +6,7 @@
  :title    "Ticket in full"
  :order    1
  :props    {:object {:type :object :required true :doc "the ticket"}}
- :example  {:object "ticket:523f8981"}
+ :example  {:object "ticket:c01fe636"}
  :sources  {:detail  {:query [:find ?d :in $ ?t :where [?t :ticket/detail ?d]] :inputs [[:prop :object]]}
             :asked   {:query [:find ?f ?when ?text :in $ ?t
                               :where [?t :ticket/cites ?f] [?f :fact/time ?when] [?f :fact/text ?text]]

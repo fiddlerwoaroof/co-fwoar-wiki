@@ -79,8 +79,9 @@ from the ticket.
 
 `wiki init` ships only the tickets a view names as its example, when they are about Meta
 pages alone — the rest of the work is this knowledge base's — and without the facts they
-cite, which are this knowledge base's too. So the views' example (`ticket:523f8981`, this
-tracker's own ticket) is there in a new knowledge base, and nothing else of the board.
+cite, which are this knowledge base's too. So the views' invented example (`ticket:c01fe636`,
+about [[example-recipe]]; `ticket:11b3e692`) is there in a new knowledge base, and nothing of
+this knowledge base's own work.
 
 ## Where it fits
 
@@ -97,4 +98,4 @@ tracker's own ticket) is there in a new knowledge base, and nothing else of the 
 ## Sources
 
 - `libs/wiki/src/wiki/tickets.clj`; the documents `tickets`, `ticket-brief` and `ticket-card` in `libs/wiki/resources/wiki/ui/`
-- [[facts#7ac99566]] (this documentation came with the tool)
+- [[facts#8d5d9248]] (this documentation came with the tool)

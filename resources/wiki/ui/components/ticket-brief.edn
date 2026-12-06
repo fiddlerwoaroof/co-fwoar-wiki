@@ -5,7 +5,7 @@
  :title    "Ticket"
  :order    20
  :props    {:object {:type :object :required true :doc "the ticket"}}
- :example  {:object "ticket:523f8981"}
+ :example  {:object "ticket:c01fe636"}
  :sources  {:title   {:query [:find ?n :in $ ?t :where [?t :node/title ?n]] :inputs [[:prop :object]]}
             :status  {:query [:find ?s . :in $ ?t :where [?t :ticket/status ?s]] :inputs [[:prop :object]]}
             :kind    {:query [:find ?k . :in $ ?t :where [?t :ticket/kind ?k]] :inputs [[:prop :object]]}

@@ -242,14 +242,22 @@
 
 (defn export!
   "Write a template into `dir`, with the manifest that lists it: what a build
-  bundles."
+  bundles. Any file listed in an earlier manifest there that is no longer in
+  the template is removed."
   [from dir]
-  (let [files (template from)]
+  (let [files    (template from)
+        manifest (io/file dir "manifest.json")
+        old      (when (.isFile manifest)
+                   (try (json/read-str (slurp manifest :encoding "UTF-8"))
+                        (catch Exception _ nil)))]
+    (doseq [rel old :when (not (contains? files rel))]
+      (let [f (io/file dir rel)]
+        (when (.isFile f) (.delete f))))
     (doseq [[rel text] files]
       (let [f (io/file dir rel)]
         (io/make-parents f)
         (spit f text :encoding "UTF-8")))
-    (spit (io/file dir "manifest.json") (json/write-str (vec (keys files)) :escape-slash false))
+    (spit manifest (json/write-str (vec (keys files)) :escape-slash false))
     (count files)))
 
 ;; ----------------------------------------------------- what runs the program

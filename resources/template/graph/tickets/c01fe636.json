@@ -1,0 +1,17 @@
+{
+ ":node/ref": "ticket:c01fe636",
+ ":node/title": "An example ticket: add a serving note to 'Plain flatbread'",
+ ":ticket/detail": "An invented ticket about an invented page, filed so that the views of a ticket have something to show (in this knowledge base and in a new one made by wiki init). Nothing needs doing.",
+ ":ticket/kind": "chore",
+ ":ticket/status": "done",
+ ":ticket/about": [
+  [
+   ":node/ref",
+   "example-recipe"
+  ]
+ ],
+ ":ticket/opened": "2026-12-01",
+ ":ticket/started": "2026-12-01",
+ ":ticket/closed": "2026-12-01",
+ ":ticket/outcome": "An example: kept as a record for the ticket views, with nothing to do."
+}
