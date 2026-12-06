@@ -20,6 +20,8 @@
              [:region {:name "page-behaviours"}
               [:link-cards]]
              [:region {:name "article"}
-              [:folder {:object [:state :page]}]]
+              [:measure {:width "56rem"}
+               [:folder {:object [:state :page]}]]]
              [:region {:name "backlinks"}
-              [:backlinks {:source :cited-by}]]]}
+              [:measure {:width "56rem"}
+               [:backlinks {:source :cited-by}]]]]}

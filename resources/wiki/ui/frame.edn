@@ -16,6 +16,8 @@
 
  :ui/layout [:stack
              [:region {:name "article"}
-              [:raw-frame {:object [:state :page]}]]
+              [:measure {:width "56rem"}
+               [:raw-frame {:object [:state :page]}]]]
              [:region {:name "backlinks"}
-              [:backlinks {:source :cited-by}]]]}
+              [:measure {:width "56rem"}
+               [:backlinks {:source :cited-by}]]]]}

@@ -83,6 +83,7 @@
 (def print-doc store/print-doc)
 (def print-composite store/print-composite)
 (def save! store/save!)
+(def stylesheet store/stylesheet)
 
 (def ^:dynamic *text*
   "What a drawing may read of a page's text: (fn [ref] -> its Markdown, or nil),

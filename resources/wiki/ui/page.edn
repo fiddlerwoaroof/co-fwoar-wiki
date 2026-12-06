@@ -5,7 +5,7 @@
 ;; only attaches the page's behaviour to what was drawn.
 {:ui/title "Page"
  :ui/doc   "A wiki page as the viewer shows it: the article, the rail's heading index and note index, the margin's notes, and what cites it — each a component, drawn for its place in the shell."
- :ui/exemplifies [:region :markdown :contents :scroll-observer :note-placement :annotate-selection :note-index :margin-notes :backlinks :graph-panel :link-cards]
+ :ui/exemplifies [:region :measure :markdown :contents :scroll-observer :note-placement :annotate-selection :note-index :margin-notes :backlinks :graph-panel :link-cards]
  :ui/state  {:page "example-concept"}
 
  :ui/sources
@@ -34,8 +34,11 @@
               [:scroll-observer {:as :scroll :source :sections}]
               [:note-placement]
               [:annotate-selection {:object [:state :page]}]]
+             ;; the page's measure: its text runs no wider than this, in a column
+             ;; that may be wider (the shell's sets no width of its own)
              [:region {:name "article"}
-              [:markdown {:as :body :object [:state :page] :plain true}]]
+              [:measure {:width "56rem"}
+               [:markdown {:as :body :object [:state :page] :plain true}]]]
              [:region {:name "toc"}
               [:contents {:source :sections :follows :reading}]]
              [:region {:name "ann-index"}
@@ -43,6 +46,7 @@
              [:region {:name "margin-notes"}
               [:margin-notes {:source :notes}]]
              [:region {:name "backlinks"}
-              [:backlinks {:source :cited-by}]]
+              [:measure {:width "56rem"}
+               [:backlinks {:source :cited-by}]]]
              [:region {:name "graph-panel"}
               [:graph-panel {:object [:state :page]}]]]}

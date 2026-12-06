@@ -36,7 +36,8 @@
               [:note-placement]
               [:annotate-selection {:object [:state :page]}]]
              [:region {:name "article"}
-              [:wikitext {:as :body :object [:state :page] :anchors :anchors}]]
+              [:measure {:width "56rem"}
+               [:wikitext {:as :body :object [:state :page] :anchors :anchors}]]]
              [:region {:name "toc"}
               [:contents {:source :sections :follows :reading}]]
              [:region {:name "ann-index"}
@@ -44,4 +45,5 @@
              [:region {:name "margin-notes"}
               [:margin-notes {:source :notes}]]
              [:region {:name "backlinks"}
-              [:backlinks {:source :cited-by}]]]}
+              [:measure {:width "56rem"}
+               [:backlinks {:source :cited-by}]]]]}

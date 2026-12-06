@@ -272,10 +272,21 @@ body {
 #main {
   padding: 3.4rem clamp(2rem, 5vw, 5rem) 5rem;
   display: grid;
-  grid-template-columns: minmax(0, 56rem) minmax(200px, 300px);
+  /* the reading column takes what the rail leaves: how wide its text runs is the
+     document's to say (a :measure, whose rule measures.css makes), never this sheet's */
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 300px);
   column-gap: 2.6rem;
   align-items: start;
   align-content: start; /* short pages: don't stretch rows to fill the viewport */
+}
+/* a UI that fills no place of a page's (no rail, no margin: it arrives whole, its
+   .ui-root in the article) has the whole width */
+#main:has(> #article > .ui-root) {
+  grid-template-columns: minmax(0, 1fr);
+}
+#main:has(> #article > .ui-root) > .rail,
+#main:has(> #article > .ui-root) > #margin-notes {
+  display: none;
 }
 .kicker,
 #article,
@@ -513,7 +524,9 @@ article h6 {
 article p {
   margin: 0 0 1.1rem;
 }
-article > p:first-of-type::first-letter {
+/* (the text directly in the article, or in the measure the page's document sets it in) */
+article > p:first-of-type::first-letter,
+article > .ui-measure > p:first-of-type::first-letter {
   font-family: var(--display);
   font-size: 3.3em;
   line-height: 0.82;
@@ -1325,7 +1338,7 @@ iframe.raw-frame {
 /* margin notes collapse into the flow on narrow screens */
 @media (max-width: 1200px) {
   #main {
-    grid-template-columns: minmax(0, 56rem);
+    grid-template-columns: minmax(0, 1fr);
   }
   .rail {
     display: none;
@@ -1435,8 +1448,7 @@ iframe.raw-frame {
   }
 
   /* the inner article/ToC grid is pointless on mobile (ToC hidden, notes go
-     static) and its 56rem track was overflowing — plain block flow wraps text
-     to the viewport. */
+     static) — plain block flow wraps text to the viewport. */
   #main {
     display: block;
     padding: 1.6rem 1.15rem 4rem;

@@ -40,9 +40,10 @@
               [:note-placement]
               [:annotate-selection {:object [:state :page]}]]
              [:region {:name "article"}
-              [:standoff {:as :marked :source :anchors}
-               [:source-title {:object [:state :page]}]
-               [:markdown {:as :body :object [:state :page] :plain true}]]]
+              [:measure {:width "56rem"}
+               [:standoff {:as :marked :source :anchors}
+                [:source-title {:object [:state :page]}]
+                [:markdown {:as :body :object [:state :page] :plain true}]]]]
              [:region {:name "toc"}
               [:contents {:source :sections :follows :reading}]]
              [:region {:name "ann-index"}
@@ -50,4 +51,5 @@
              [:region {:name "margin-notes"}
               [:margin-notes {:source :notes}]]
              [:region {:name "backlinks"}
-              [:backlinks {:source :cited-by}]]]}
+              [:measure {:width "56rem"}
+               [:backlinks {:source :cited-by}]]]]}

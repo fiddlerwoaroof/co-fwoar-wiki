@@ -348,10 +348,20 @@
                 f)))
           (plugin/asset-dirs))))
 
+(def ^:private generated-stylesheet
+  "The viewer's stylesheet made from the UI documents (co.fwoar.moldable.store/stylesheet)."
+  "measures.css")
+
 (defn- viewer-file
-  "A viewer asset by relative path -> response, or nil: a theme's, where a
-  knowledge base's plugin gives one, else the viewer's own."
+  "A viewer asset by relative path -> response, or nil: the stylesheet made from
+  the UI documents; a theme's, where a knowledge base's plugin gives one; else the
+  viewer's own."
   [rel req]
+  (if (= rel generated-stylesheet)
+    ;; made from the UI documents (each :measure's width), not a file
+    {:status 200
+     :headers {"Content-Type" (content-type rel) "Cache-Control" "no-cache"}
+     :body (ui-store/stylesheet)}
   (if-let [dev (ui-dev-file rel req)]
     dev
   (if-let [themed (themed-file rel)]
@@ -362,7 +372,7 @@
     (when-let [url (and (re-find #"\.[A-Za-z0-9]+$" rel) (io/resource (str "viewer/" rel)))]
       {:status 200
        :headers {"Content-Type" (content-type rel)}
-       :body (.openStream url)})))))
+       :body (.openStream url)}))))))
 
 (defn- viewer-text [rel]
   (if-let [themed (themed-file rel)]
@@ -1195,7 +1205,7 @@
   "Every file the viewer is served with, by its path: the viewer's own and the
   themes' (a share is given them all)."
   []
-  (sort (distinct (concat (own-viewer-rels) (themed-rels)))))
+  (sort (distinct (concat (own-viewer-rels) (themed-rels) [generated-stylesheet]))))
 
 (defn- own-viewer-rels
   "Every viewer file's path, relative to the viewer: from its directory, or from
