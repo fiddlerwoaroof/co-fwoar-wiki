@@ -1314,8 +1314,18 @@ order:
       nothing there. Exchanges now hand over headers (`HTTPAnswer`, `respond`).
     - `GET /api/ui?sources=1` adds every UI's EDN source to the listing; the offline
       copy takes them in one request (`Transport.sources()`), not one per UI.
-    - Not yet: the pages' texts sent only when new, and the snapshot is kept twice on
-      the device (in the copy and in `http/`).
+    - **A page's text is sent only when new.** A tree asked for with texts=1 names the
+      version of the page's text the device holds (`texts-held=REF:VERSION`, the first
+      16 hex digits of its SHA-256: `wiki.server/text-version`, WikiKit's
+      `textVersion`), and the server leaves that text out — a page re-drawn because a
+      backlink or a note changed is not sent its text again. A page's text is often as
+      large as its tree (108 KB for this page).
+    - **The snapshot is asked for by its version and kept once.** The copy keeps the
+      snapshot's ETag beside it (`OfflineCache.snapshotVersion`); `sync` asks with it
+      (`Transport.snapshot(holding:)`), and an unchanged snapshot (4.6 MB) is not sent
+      again — the copy is only marked current. It is asked with `Cache-Control:
+      no-store`, which `RevalidatingExchange` leaves alone, as it does any request that
+      names its own version.
 - **Raw PDFs via Quartz (`PDFKit`)** (`ticket:0d74ef4f`; the author's instruction): `:raw-frame`
   currently emits `:render` only (`<iframe src="/raw/…">`), which on native ports falls back
   to an HTML island without a Bearer capability token or an Iroh stream (`ticket:910ba191`).
@@ -1335,6 +1345,14 @@ order:
     endpoints. `ServerSetupModel` unifies HTTP token saving and Iroh pairing across iOS
     `ServerForm` and macOS `WikiSettings`, invalidating the pool, advancing `serverRevision`
     even when re-pairing the current server, and formatting failures with `plainly(error)`.
+  - **One `DisplayedScreen` sum type on `Session`** (`ticket:41bd0524`, `Session+Displayed.swift`,
+    `OfflineTests`, `GraphTests`): replaced `Session`'s parallel mutable per-screen fields
+    (`name`, `state`, `tree`, `offline`, `tested`, `fragment`, `reading`, `headingTops`) and
+    the leaky static `[ObjectIdentifier: …]` side-tables on `AskRun` and `Explorer` with a
+    single `DisplayedScreen` sum type (`.empty`, `.document`, `.custom(model:)`). Every screen
+    transition atomically replaces per-screen state — so `present(_:model:)` never leaves stale
+    `offline` or `tested` flags from a preceding UI, and custom `AskRun` / `Explorer` models
+    deallocate as soon as another screen replaces them or the window closes.
 
 ## Open questions
 
@@ -1352,4 +1370,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#8e7ea9d6]] (this documentation came with the tool)
+- [[facts#34feeb64]] (this documentation came with the tool)
