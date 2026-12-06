@@ -95,4 +95,17 @@ final class OfflineTests: XCTestCase {
         let transport = try XCTUnwrap(reader.session.transport as? HTTPTransport)
         XCTAssertEqual(transport.panesQuery, [URLQueryItem(name: "texts", value: "1")])
     }
+
+    /// A page's text held already is named by its version with the tree asked for, so the
+    /// server leaves it out; a page whose text is not held is asked for plainly.
+    func testATextHeldIsNamedByItsVersion() throws {
+        XCTAssertEqual(WikiReader.textVersion("alpha"), "8ed3f6ad685b959e", "the server's text-version")
+        let cache = OfflineCache(directory: directory)
+        try cache.keep("texts", "iroh", "alpha")
+        let transport = try XCTUnwrap(try reader(cache).session.transport as? HTTPTransport)
+        let asking = try XCTUnwrap(transport.panesQueryFor)
+        XCTAssertEqual(asking("page", ["page": "iroh"]), [URLQueryItem(name: "texts-held", value: "iroh:8ed3f6ad685b959e")])
+        XCTAssertEqual(asking("page", ["page": "elsewhere"]), [])
+        XCTAssertEqual(asking("graph", [:]), [])
+    }
 }

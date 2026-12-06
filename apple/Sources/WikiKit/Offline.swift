@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import MoldableCore
 
@@ -41,9 +42,20 @@ extension WikiReader {
         guard let core = core(reading: cache) else { return nil }
         var transport = transport
         transport.panesQuery = [URLQueryItem(name: "texts", value: "1")]
+        // a page's text held already is not sent again with its tree
+        transport.panesQueryFor = { _, state in
+            guard let ref = state["page"]?.string, let text = cache.kept("texts", ref) else { return [] }
+            return [URLQueryItem(name: "texts-held", value: "\(ref):\(textVersion(text))")]
+        }
         let session = Session(transport: transport, core: core, cache: cache)
         session.received = { _, tree in WikiReader.keepTexts(of: tree, in: cache) }
         return session
+    }
+
+    /// A text's version, as the server names it (`wiki.server/text-version`): the first
+    /// 16 hex digits of the SHA-256 of its UTF-8.
+    nonisolated static func textVersion(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     /// The texts a tree came with, kept to draw it again.

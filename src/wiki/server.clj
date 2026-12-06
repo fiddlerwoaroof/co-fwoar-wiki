@@ -44,6 +44,7 @@
                                library); with sources=1 also every UI's EDN source
     GET  /api/ui/<name>?format=panes[&texts=1]: a UI's pane tree, for a port that draws
                                natively; with texts=1 also the pages' texts it read
+                               (less those named in texts-held=REF:VERSION,…, held already)
     POST /api/ui-panes         {name, state}: a UI's pane tree, as GET /api/ui/<name>?format=panes
                                draws it, for a state too long for an address
     POST /api/annotate         {page, text, note, occurrence, kind?}: wiki pages get
@@ -865,6 +866,23 @@
   #{"/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/save-page" "/api/file-answer"
     "/api/reply" "/api/ticket"})
 
+(defn text-version
+  "A text's version, as a port names the one it holds: the first 16 hex digits of the
+  SHA-256 of its UTF-8."
+  [^String text]
+  (let [d (.digest (java.security.MessageDigest/getInstance "SHA-256") (.getBytes text "UTF-8"))]
+    (apply str (for [b (take 8 d)] (String/format java.util.Locale/ROOT "%02x" (object-array [(bit-and b 0xff)]))))))
+
+(defn- texts-not-held
+  "The texts a drawing read, less those the request says it holds already
+  (texts-held=REF:VERSION,…, `text-version`): a page re-drawn because something around
+  it changed — a backlink, a note — is not sent its unchanged text again."
+  [request texts]
+  (let [held (into {} (for [pair  (some-> (query-param request "texts-held") (str/split #","))
+                            :let  [i (str/last-index-of pair ":")] :when (and i (pos? i))]
+                        [(subs pair 0 i) (subs pair (inc i))]))]
+    (into (sorted-map) (remove (fn [[ref text]] (= (held ref) (text-version text)))) texts)))
+
 (defn- ui-drawing
   "A UI drawn for this request, over the graph it may see, in a state: its HTML, or its
   pane tree for a port that draws natively (`panes?`) -> the response. A pane tree
@@ -888,7 +906,7 @@
                                                                    :snapshot snapshot}))]
                    ((if panes? ui-store/panes ui-store/page) snapshot name given (search/grant may-read?)))]
       (let [t1   (System/nanoTime)
-            resp (respond-json 200 (cond-> out read (assoc "texts" @read)))
+            resp (respond-json 200 (cond-> out read (assoc "texts" (texts-not-held request @read))))
             ms   (fn [a b] (String/format java.util.Locale/ROOT "%.1f" (object-array [(/ (- b a) 1e6)])))]
         ;; what drawing it took, and writing it out, for a client to tell from the
         ;; network's share of the wait (MoldableCore's request timings)
