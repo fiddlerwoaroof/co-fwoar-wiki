@@ -24,81 +24,103 @@
 
 (m/extend-table!
  {:effects
-  {   :reply    "record a reply to it as a fact"
-      :file-ticket "file a ticket: the work asked for, recorded as a fact"
-      :focus-note "bring the note to attention"
-      :show-mark "show the text it marks"
-      :edit-in-place "edit the note where it is"
-      :trash-and-reload "move the note to the trash"
-      :facet    "show only results of this kind"
-      :ask-refine "hand the answer to another model"
-      :ask-file "file the answer as a wiki page"
-      :refine   "refine the page with a model"
-      :upload   "file what was dropped, to be ingested"}
+  {:show-annotation    {:doc "show a note on its page" :arity 1}
+   :search             {:doc "look for what is typed" :arity 1}
+   :ask-question       {:doc "ask the wiki a question" :arity 1}
+   :wiki/explore-query {:doc "open a Datalog query and its input in the graph explorer" :arity 2}
+   :ask-with           {:doc "ask a question with a chosen model" :arity 2}
+   :search-mode        {:doc "choose how to look" :arity 1}
+   :toggle-catalog     {:doc "open or close the catalog" :arity 0}
+   :edit-current       {:doc "edit the shown page" :arity 0}
+   :refine-current     {:doc "refine the shown page" :arity 0}
+   :share-current      {:doc "share the shown page" :arity 0}
+   :reply              {:doc "record a reply to it as a fact" :arity 2}
+   :file-ticket        {:doc "file a ticket: the work asked for, recorded as a fact" :arity 2}
+   :focus-note         {:doc "bring the note to attention" :arity 1}
+   :show-mark          {:doc "show the text it marks" :arity 1}
+   :edit-in-place      {:doc "edit the note where it is" :arity 1}
+   :rewrite-note       {:doc "rewrite the note" :arity 2}
+   :annotate           {:doc "annotate a passage of a page" :arity 3}
+   :highlight          {:doc "highlight a passage of a page" :arity 2}
+   :save-page          {:doc "save a page's source" :arity 3}
+   :share-page         {:doc "create a share link for a page" :arity 4}
+   :upload-files       {:doc "upload chosen files for ingest" :arity 3}
+   :trash-and-reload   {:doc "move the note to the trash" :arity 1}
+   :facet              {:doc "show only results of this kind" :arity 1}
+   :ask-refine         {:doc "hand the answer to another model" :arity 0}
+   :ask-file           {:doc "file the answer as a wiki page" :arity 1}
+   :refine             {:doc "refine the page with a model" :arity 3}
+   :upload             {:doc "file what was dropped, to be ingested" :arity 0}}
   :commands
   {:show-annotation {:doc "Show a note on its page" :args [[:id :any]] :do [[:show-annotation :id]]}
-    ;; the sidebar's search: what is typed is looked for; Enter puts it to a model
-    :search          {:doc "Look for what is typed" :args [[:text :any]] :do [[:search :text]]}
-    :ask             {:doc "Ask the wiki" :args [[:question :any]] :do [[:ask-question :question]]}
-    ;; a question and the model to put it to, both asked in a sheet: the models shown,
-    ;; one chosen, before anything is asked (a port has no picker in a top bar)
-    ;; a query explored (the graph panel's neighbourhood): its text and the input it
-    ;; is run with, in the explorer
-    :explore-graph   {:doc "Explore in the graph" :args [[:query :any] [:input :any]]
-                      :do [[:explore :query :input]]}
-    :ask-model       {:doc "Ask the wiki" :args [[:question :any] [:model :any]] :sheet true
-                      :do [[:ask-with :question :model]]}
-    :search-mode     {:doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
-    :toggle-catalog  {:doc "Open or close the catalog" :args [] :do [[:toggle-catalog]]}
-    ;; what the top bar's buttons do with the page being shown (in a port's menu bar too)
-    :edit-current    {:doc "Edit this page" :args [] :do [[:edit-current]]
-                      :menu "Page" :label "Edit Page" :keys "cmd+opt+e"}
-    :refine-current  {:doc "Refine this page" :args [] :do [[:refine-current]]
-                      :menu "Page" :label "Refine Page"}
-    :share-current   {:doc "Share this page" :args [] :do [[:share-current]]
-                      :menu "Page" :label "Share Page"}
-    :reply    {:doc "Reply: what you say is recorded as a fact" :args [[:object :entity] [:text :any]]
-               :do [[:reply :object :text]]}
-    ;; a ticket filed from a page (the tickets board's button): its title and what it
-    ;; asks for, asked in a sheet; what is said is recorded as a fact the ticket cites
-    :file-ticket {:doc "File a ticket" :args [[:title :any] [:detail :any]] :sheet true
-                  :do [[:file-ticket :title :detail]]}
-    :focus-note {:doc "Bring a note to attention" :args [[:note :any]] :do [[:focus-note :note]]}
-    :note-mark  {:doc "Show the text a note marks" :args [[:note :any]] :do [[:show-mark :note]]}
-    :note-edit  {:doc "Edit a note where it is" :args [[:note :any]] :do [[:edit-in-place :note]]}
-    ;; where a note cannot be edited where it is (a native port): its text asked for in a
-    ;; sheet, the note as written proposed
-    :note-rewrite {:doc "Rewrite this note" :args [[:note :any] [:text :any]] :sheet true
-                   :do [[:rewrite-note :note :text]]}
-    ;; a passage of a page marked, with a note or as a highlight (the browser's selection
-    ;; toolbar files the same; a port proposes what is selected)
-    :annotate  {:doc "Annotate a passage" :args [[:page :entity] [:passage :any] [:note :any]] :sheet true
-                :do [[:annotate :page :passage :note]]}
-    :highlight {:doc "Highlight a passage" :args [[:page :entity] [:passage :any]] :sheet true
-                :do [[:highlight :page :passage]]}
-    ;; a page's source written in a sheet (where the browser's editor is not): `base` is
-    ;; what the text was read with (its mtime and the notes materialized in it, as
-    ;; /api/page-src gave them), so a save over a change made meanwhile is refused
-    :page-save  {:doc "Save this page" :args [[:page :entity] [:text :any] [:base :any]] :sheet true
-                 :do [[:save-page :page :text :base]]}
-    ;; a share link made from a sheet: how far it reaches, until when, a note
-    :share-page {:doc "Share this page" :args [[:page :entity] [:depth :any] [:expires :any] [:note :any]] :sheet true
-                 :do [[:share-page :page :depth :expires :note]]}
-    ;; files a port holds (chosen there) uploaded for ingest, under a name and a note
-    :upload-files {:doc "Upload for ingest" :args [[:files :any] [:name :any] [:note :any]] :sheet true
-                   :do [[:upload-files :files :name :note]]}
-    ;; a command that destroys asks first: :confirm is put to the reader in a sheet
-    :note-trash {:doc "Move a note to the trash" :args [[:note :any]] :confirm "Move this annotation to trash/?"
-                 :do [[:trash-and-reload :note]]}
-    :facet      {:doc "Show only the results of one kind" :args [[:kind :any]] :do [[:facet :kind]]}
-    :ask-refine {:doc "Refine the answer with another model" :args [] :do [[:ask-refine]]}
-    ;; the name is a value: asked for in a sheet (a view :accepts it), a suggestion offered
-    ;; always asked in a sheet: the name it arrives with is only proposed
-    :ask-file   {:doc "Save to the wiki" :args [[:page :any]] :sheet true :do [[:ask-file :page]]}
-    ;; its model and note are values: asked for in a sheet (a view :accepts it)
-    :refine-page   {:doc "Refine the page" :args [[:page :entity] [:model :any] [:note :any]]
-                    :do [[:refine :page :model :note]]}
-    :upload   {:doc "Upload what was dropped, and ask for it to be ingested" :args [] :do [[:upload]]}}})
+   ;; the sidebar's search: what is typed is looked for; Enter puts it to a model
+   :search          {:doc "Look for what is typed" :args [[:text :any]] :do [[:search :text]]}
+   :ask             {:doc "Ask the wiki" :args [[:question :any]] :do [[:ask-question :question]]}
+   ;; a query explored (the graph panel's neighbourhood): its text and the input it
+   ;; is run with, in the explorer
+   :explore-graph   {:doc "Explore in the graph" :args [[:query :any] [:input :any]]
+                     :do [[:wiki/explore-query :query :input]]}
+   ;; a question and the model to put it to, both asked in a sheet: the models shown,
+   ;; one chosen, before anything is asked (a port has no picker in a top bar)
+   :ask-model       {:doc "Ask the wiki" :args [[:question :any] [:model :any]] :sheet true
+                     :do [[:ask-with :question :model]]
+                     :menu "Go" :toolbar "primary" :label "Ask" :symbol "questionmark.bubble" :keys "cmd+k"}
+   :search-mode     {:doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
+   :toggle-catalog  {:doc "Open or close the catalog" :args [] :do [[:toggle-catalog]]}
+   ;; what the top bar's buttons and the menu bar do with the page being shown
+   :edit-current    {:doc "Edit this page" :args [] :sheet true :do [[:edit-current]]
+                     :menu "Page" :toolbar "page" :label "Edit Page" :symbol "square.and.pencil"
+                     :keys "cmd+e" :order 10}
+   :share-current   {:doc "Share this page" :args [] :sheet true :do [[:share-current]]
+                     :menu "Page" :toolbar "page" :label "Share Page" :symbol "square.and.arrow.up" :order 20}
+   :refine-current  {:doc "Refine this page" :args [] :sheet true :do [[:refine-current]]
+                     :menu "Page" :toolbar "page" :label "Refine Page" :symbol "wand.and.stars" :order 30}
+   :reply           {:doc "Reply: what you say is recorded as a fact" :args [[:object :entity] [:text :any]]
+                     :do [[:reply :object :text]]}
+   ;; a ticket filed from a page (the tickets board's button): its title and what it
+   ;; asks for, asked in a sheet; what is said is recorded as a fact the ticket cites
+   :file-ticket     {:doc "File a ticket" :args [[:title :any] [:detail :any]] :sheet true
+                     :do [[:file-ticket :title :detail]]}
+   :focus-note      {:doc "Bring a note to attention" :args [[:note :any]] :do [[:focus-note :note]]}
+   :note-mark       {:doc "Show the text a note marks" :args [[:note :any]] :do [[:show-mark :note]]}
+   :note-edit       {:doc "Edit a note where it is" :args [[:note :any]] :do [[:edit-in-place :note]]}
+   ;; where a note cannot be edited where it is (a native port): its text asked for in a
+   ;; sheet, the note as written proposed
+   :note-rewrite    {:doc "Rewrite this note" :args [[:note :any] [:text :any]] :sheet true
+                     :do [[:rewrite-note :note :text]]}
+   ;; a passage of a page marked, with a note or as a highlight (the browser's selection
+   ;; toolbar files the same; a port proposes what is selected)
+   :annotate        {:doc "Annotate a passage" :args [[:page :entity] [:passage :any] [:note :any]] :sheet true
+                     :do [[:annotate :page :passage :note]]
+                     :toolbar "annotate" :label "Annotate a Passage" :symbol "pencil.and.scribble"
+                     :keys "cmd+shift+m" :order 10}
+   :highlight       {:doc "Highlight a passage" :args [[:page :entity] [:passage :any]] :sheet true
+                     :do [[:highlight :page :passage]]
+                     :toolbar "annotate" :label "Highlight a Passage" :symbol "highlighter"
+                     :keys "cmd+shift+l" :order 20}
+   ;; a page's source written in a sheet (where the browser's editor is not): `base` is
+   ;; what the text was read with (its mtime and the notes materialized in it, as
+   ;; /api/page-src gave them), so a save over a change made meanwhile is refused
+   :page-save       {:doc "Save this page" :args [[:page :entity] [:text :any] [:base :any]] :sheet true
+                     :do [[:save-page :page :text :base]]}
+   ;; a share link made from a sheet: how far it reaches, until when, a note
+   :share-page      {:doc "Share this page" :args [[:page :entity] [:depth :any] [:expires :any] [:note :any]] :sheet true
+                     :do [[:share-page :page :depth :expires :note]]}
+   ;; files a port holds (chosen there) uploaded for ingest, under a name and a note
+   :upload-files    {:doc "Upload for ingest" :args [[:files :any] [:name :any] [:note :any]] :sheet true
+                     :do [[:upload-files :files :name :note]]}
+   ;; a command that destroys asks first: :confirm is put to the reader in a sheet
+   :note-trash      {:doc "Move a note to the trash" :args [[:note :any]] :confirm "Move this annotation to trash/?"
+                     :do [[:trash-and-reload :note]]}
+   :facet           {:doc "Show only the results of one kind" :args [[:kind :any]] :do [[:facet :kind]]}
+   :ask-refine      {:doc "Refine the answer with another model" :args [] :do [[:ask-refine]]}
+   ;; the name is a value: asked for in a sheet (a view :accepts it), a suggestion offered
+   ;; always asked in a sheet: the name it arrives with is only proposed
+   :ask-file        {:doc "Save to the wiki" :args [[:page :any]] :sheet true :do [[:ask-file :page]]}
+   ;; its model and note are values: asked for in a sheet (a view :accepts it)
+   :refine-page     {:doc "Refine the page" :args [[:page :entity] [:model :any] [:note :any]]
+                     :do [[:refine :page :model :note]]}
+   :upload          {:doc "Upload what was dropped, and ask for it to be ingested" :args [] :do [[:upload]]}}})
 
 ;; ------------------------------------------------------- a page, read and drawn
 

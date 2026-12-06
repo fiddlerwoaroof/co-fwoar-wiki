@@ -66,5 +66,18 @@ final class ShellBarTests: XCTestCase {
         await reader.session.follow("/ui")
         let galleryRegular = browser.barItems(compact: false)
         XCTAssertFalse(galleryRegular.map(\.id).contains("wiki.annotate"), "UIs gallery is not an annotatable page")
+
+        // Verify menu bar and toolbar page actions share one Clojure command table with zero shortcut collisions:
+        await reader.session.follow("/example-concept")
+        let pageMenu = TableCommand.menus(in: reader.session.commandTable).first { $0.menu == "Page" }
+        XCTAssertEqual(pageMenu?.items.map(\.menuTitle), ["Edit Page…", "Share Page…", "Refine Page…"])
+        XCTAssertEqual(pageMenu?.items.first?.barShortcut, BarShortcut("e", modifiers: .command))
+        let annotateCmds = TableCommand.toolbarGroup("annotate", in: reader.session.commandTable)
+        XCTAssertEqual(
+            annotateCmds.map(\.barShortcut),
+            [
+                BarShortcut("m", modifiers: [.command, .shift]),
+                BarShortcut("l", modifiers: [.command, .shift]),
+            ])
     }
 }

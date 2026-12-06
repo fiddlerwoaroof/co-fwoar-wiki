@@ -97,21 +97,26 @@ extension WikiReader {
             }
             return true
         }
-        // a query to explore, with what it is run with
-        // — or, the framework's `explore` of one object (a presentation), its neighbourhood
-        // as the wiki explores it (the core's `explore-object`)
-        session.handle(arguments: "explore") { [weak self] s, args in
-            var query = WikiReader.plain(args.first), input = WikiReader.plain(args.dropFirst().first)
-            if args.count == 1, let ref = args.first?["object"]?.string {
-                guard let found = s.offered("explore-object", [ref]).flatMap({ try? JSON.parse(Data($0.utf8)) }),
-                    let q = found["query"]?.string
-                else {
-                    s.say("There's nothing about \(ref) in this wiki's graph to explore.")
-                    return false
-                }
-                query = q
-                input = found["inputs"]?.array?.first?.text ?? ref
+        // the framework's `:moldable/explore` of one object (a presentation): its
+        // neighbourhood as the wiki explores it (the core's `explore-object`)
+        session.handle("moldable/explore") { [weak self] s, arg in
+            guard let ref = arg?["object"]?.string ?? arg?.string, !ref.isEmpty else { return false }
+            guard let found = s.offered("explore-object", [ref]).flatMap({ try? JSON.parse(Data($0.utf8)) }),
+                let query = found["query"]?.string
+            else {
+                s.say("There's nothing about \(ref) in this wiki's graph to explore.")
+                return false
             }
+            let input = found["inputs"]?.array?.first?.text ?? ref
+            let explorer = Explorer(query: query, input: input)
+            self?.explore(explorer)
+            await explorer.run(s.transport)
+            return true
+        }
+        // the wiki's `:wiki/explore-query`: a Datalog query and its input, from the graph panel
+        session.handle(arguments: "wiki/explore-query") { [weak self] s, args in
+            let query = WikiReader.plain(args.first)
+            let input = WikiReader.plain(args.dropFirst().first)
             let explorer = Explorer(query: query, input: input)
             self?.explore(explorer)
             await explorer.run(s.transport)

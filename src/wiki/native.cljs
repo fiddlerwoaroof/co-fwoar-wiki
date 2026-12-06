@@ -29,6 +29,8 @@
     describe-ref(ref)                  everything a port asks of a ref (canonical ref,
                                        ui, href, path, kicker, label, title, ns, rest,
                                        annotatable), as JSON (wiki.views/describe-ref)
+    command-table()                    the wiki's default command table as JSON, before
+                                       a UI tree has loaded
     explore-object(ref)                its neighbourhood as the explorer runs it, as
                                        JSON {query, inputs} (the graph panel's
                                        \"explore neighbourhood\"), or null where the
@@ -39,7 +41,8 @@
   given, and what needs it draws its absence.
 
   scripts/build-native.sh compiles it into WikiKit's resources (wiki-core.js)."
-  (:require [co.fwoar.moldable-native.api :as api]
+  (:require [co.fwoar.moldable.ui :as ui]
+            [co.fwoar.moldable-native.api :as api]
             [datascript.core :as d]
             [wiki.graph.core]
             [wiki.math :as math]
@@ -95,6 +98,9 @@
             (fn [ref]
               (binding [views/*namespaces* (active-namespaces)]
                 (js/JSON.stringify (clj->js (views/describe-ref ref))))))
+
+(api/offer! "command-table"
+            (fn [] (js/JSON.stringify (clj->js (ui/table {})))))
 
 (api/offer! "explore-object"
             (fn [ref]

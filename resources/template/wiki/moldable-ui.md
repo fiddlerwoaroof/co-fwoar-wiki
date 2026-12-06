@@ -434,9 +434,13 @@ together; `ui/authors.edn` uses all of it.
   only what a translator applies to and says what each gesture would do; right-click
   lists the applicable commands; a command's `:key` runs it from the keyboard.
 - A command's body is a list of effects: `[:navigate x]`, `[:describe x]`,
-  `[:explore x]`, `[:set slot x]`, `[:clear slot]` (and `[:drill slot x]`, `[:inspect x]`
-  and the gadgets' `assign`, `unassign`, `tab`, `sort`, `explain`, below: twelve in all,
-  `wiki.ui/effects`). After one that changes the state the
+  `[:moldable/explore x]`, `[:set slot x]`, `[:clear slot]` (and `[:drill slot x]`, `[:inspect x]`,
+  the routed `show-*`, and the gadgets' `assign`, `unassign`, `tab`, `sort`, `explain`, below:
+  `co.fwoar.moldable.ui/effect-specs`, each with its `:doc` and `:arity`, checked alongside
+  `:toolbar` `:symbol`s and shortcut uniqueness by `bin/wiki ui --check`; `ticket:4567713c`).
+  Commands also carry optional chrome metadata (`:menu`, `:toolbar`, `:label`, `:symbol`,
+  `:keys`, `:sheet`, `:order`) so native ports render both menu bar and toolbar actions from
+  one table. After one that changes the state the
   viewer asks for the UI again in the new state (`GET /api/ui/<name>?state={…}`) and
   swaps in only the views whose markup differs. The state is also in the address
   (`/ui/authors?author=example-author`), so a view of a UI can be linked to and the back
@@ -2045,4 +2049,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#0c6968a5]] (this documentation came with the tool)
+- [[facts#3337b36e]] (this documentation came with the tool)

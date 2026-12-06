@@ -170,7 +170,7 @@
 (client/effect! "show-page"       (fn [[a] _] (show-page (str (plain a))) false))
 (client/effect! "show-graph"      (fn [_ _] (js/showGraph) false))
 ;; a query explored: the explorer's address for it
-(client/effect! "explore"
+(client/effect! "wiki/explore-query"
                 (fn [[a b] _]
                   (set! (.-href js/location)
                         (str js/WIKI_BASE (mv/explorer-href (value-text a) (if (seq (value-text b)) [(value-text b)] []) "graph")))

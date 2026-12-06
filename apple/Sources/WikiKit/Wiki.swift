@@ -55,6 +55,7 @@ public final class WikiReader {
     public var described: Described?
 
     private static var fallbackCore: Core?
+    private static var cachedDefaultTable: JSON?
 
     /// Ask `wiki-core.js` via `session`'s core when available, else one shared core with
     /// the built-in default `namespaces.json`.
@@ -62,6 +63,15 @@ public final class WikiReader {
         if let out = session?.offered(name, args) { return out }
         if fallbackCore == nil { fallbackCore = try? Core(script: try coreScript()) }
         return try? fallbackCore?.offered(name, args)
+    }
+
+    /// The wiki's built-in command table (`wiki-core.js`), used before a session's first
+    /// pane tree arrives.
+    static var defaultCommandTable: JSON {
+        if let cachedDefaultTable { return cachedDefaultTable }
+        let parsed = wikiOffered("command-table", []).flatMap { try? JSON.parse(Data($0.utf8)) } ?? [:]
+        cachedDefaultTable = parsed
+        return parsed
     }
 
     /// Everything a port asks of `ref` (`wiki.views/describe-ref` in `wiki-core.js`).
@@ -243,13 +253,15 @@ public final class WikiReader {
         m.markdown.inline("ann-close") { _, _ in AttributedString() }
         // the place a note marks, where its card's "show the passage" scrolls
         m.markdown.anchor("ann-open") { node in node.markdownAttrs["id"]?.string.map(WikiReader.markAnchor) }
-        // a passage selected on the page: annotated or highlighted, as the toolbar's menu
-        // does with what is selected (the page's commands, the passage proposed)
-        m.selectionActions = ["annotate": "pencil.and.scribble", "highlight": "highlighter"].sorted { $0.key < $1.key }
-            .map { command, symbol in
-                SelectionAction(
-                    command == "annotate" ? "Annotate" : "Highlight",
-                    systemImage: symbol,
+        // a passage selected on the page: annotated or highlighted, driven by the
+        // `:toolbar "annotate"` commands in the Clojure command table
+        m.selectionActions = TableCommand.toolbarGroup("annotate", in: WikiReader.defaultCommandTable)
+            .map { cmd in
+                let command = cmd.name
+                let shortTitle = cmd.title.split(separator: " ").first.map(String.init) ?? cmd.title
+                return SelectionAction(
+                    shortTitle,
+                    systemImage: cmd.symbol ?? "pencil.and.scribble",
                     isEnabled: { ctx in WikiReader.annotatable(in: ctx.session) != nil },
                     run: { passage, ctx in
                         guard let page = WikiReader.annotatable(in: ctx.session) else { return }
@@ -365,6 +377,7 @@ public struct WikiBrowser: View {
     func barItems(compact: Bool) -> [BarItem] {
         let historyPlacement: BarItem.Placement = compact ? .bottom : .navigation
         let reader = self.reader
+        let table = reader.session.commandTable ?? WikiReader.defaultCommandTable
         var items: [BarItem] = [
             .button(
                 id: "wiki.back",
@@ -382,15 +395,21 @@ public struct WikiBrowser: View {
                 enabled: !reader.session.forwardList.isEmpty,
                 key: BarShortcut("]")
             ) { Task { await reader.session.goForward() } },
-            .button(
-                id: "wiki.ask",
-                title: "Ask",
-                systemImage: "questionmark.bubble",
-                placement: .primary,
-                key: BarShortcut("k")
-            ) { Task { await reader.session.run(["ask-model"]) } },
         ]
-        let writing = pageActionEntries()
+        for cmd in TableCommand.toolbarGroup("primary", in: table) {
+            let name = cmd.name
+            let itemID = name == "ask-model" ? "wiki.ask" : "wiki." + name
+            items.append(
+                .button(
+                    id: itemID,
+                    title: cmd.title,
+                    systemImage: cmd.symbol ?? "circle",
+                    placement: .primary,
+                    key: cmd.barShortcut
+                ) { Task { await reader.session.run([.string(name)]) } }
+            )
+        }
+        let writing = pageActionEntries(in: table)
         if compact {
             var more: [BarMenuEntry] = []
             if !writing.isEmpty {
@@ -420,42 +439,30 @@ public struct WikiBrowser: View {
     }
 
     @MainActor
-    private func pageActionEntries() -> [BarMenuEntry] {
+    private func pageActionEntries(in table: JSON) -> [BarMenuEntry] {
         let reader = self.reader
         var entries: [BarMenuEntry] = []
         if reader.annotatable != nil {
-            entries.append(
-                .button(
-                    title: "Annotate a Passage…",
-                    systemImage: "pencil.and.scribble",
-                    key: BarShortcut("m", modifiers: [.command, .shift])
-                ) { Task { await reader.mark("annotate") } }
-            )
-            entries.append(
-                .button(
-                    title: "Highlight a Passage…",
-                    systemImage: "highlighter",
-                    key: BarShortcut("h", modifiers: [.command, .shift])
-                ) { Task { await reader.mark("highlight") } }
-            )
+            for cmd in TableCommand.toolbarGroup("annotate", in: table) {
+                let name = cmd.name
+                entries.append(
+                    .button(title: cmd.menuTitle, systemImage: cmd.symbol, key: cmd.barShortcut) {
+                        Task { await reader.mark(name) }
+                    }
+                )
+            }
         }
         if reader.page != nil {
-            if !entries.isEmpty { entries.append(.divider) }
-            entries.append(
-                .button(title: "Edit Page…", systemImage: "square.and.pencil", key: BarShortcut("e")) {
-                    Task { await reader.session.run(["edit-current"]) }
-                }
-            )
-            entries.append(
-                .button(title: "Share Page…", systemImage: "square.and.arrow.up") {
-                    Task { await reader.session.run(["share-current"]) }
-                }
-            )
-            entries.append(
-                .button(title: "Refine Page…", systemImage: "wand.and.stars") {
-                    Task { await reader.session.run(["refine-current"]) }
-                }
-            )
+            let pageCmds = TableCommand.toolbarGroup("page", in: table)
+            if !entries.isEmpty && !pageCmds.isEmpty { entries.append(.divider) }
+            for cmd in pageCmds {
+                let name = cmd.name
+                entries.append(
+                    .button(title: cmd.menuTitle, systemImage: cmd.symbol, key: cmd.barShortcut) {
+                        Task { await reader.session.run([.string(name)]) }
+                    }
+                )
+            }
         }
         return entries
     }

@@ -1371,6 +1371,16 @@ order:
     `:ann/on` Datalog query from one place. Added `:pane` to `:annotate-selection` and
     `PaneTree.behaviour(_:)` so `WikiReader.annotatable` and `SelectionAction.isEnabled` follow
     whatever UI document declares `[:annotate-selection]` instead of hardcoding `["page", "source"]`.
+  - **Clojure-driven toolbar actions, shortcuts, and typed effects** (`ticket:4567713c`,
+    `moldable/ui.cljc`, `store.clj`, `wiki/ui.cljc`, `Commands.swift`, `Wiki.swift`,
+    `Explorer.swift`): added `:toolbar`, `:symbol`, `:sheet`, and `:order` metadata to Clojure
+    command definitions so `TableCommand` drives both `MoldableCommands` (menu bar, with
+    automatic `…` ellipses on 0-arg `:sheet true` commands like `Edit Page…`, `Share Page…`,
+    `Refine Page…`) and `WikiBrowser` toolbar / `More` page actions and `SelectionAction` symbols
+    without Swift button duplication or shortcut collisions (`⇧⌘L` on `highlight`, `⇧⌘H` on
+    `show-home`, `⌘E` on `edit-current`). Replaced overloaded `"explore"` with namespaced
+    1-arg `:moldable/explore` and 2-arg `:wiki/explore-query`, and added effect-arity, `:toolbar`
+    `:symbol`, and shortcut-uniqueness validation to `bin/wiki ui --check`.
 
 ## Open questions
 
@@ -1388,4 +1398,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#0c6968a5]] (this documentation came with the tool)
+- [[facts#3337b36e]] (this documentation came with the tool)
