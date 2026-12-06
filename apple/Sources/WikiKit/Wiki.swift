@@ -157,8 +157,8 @@ public final class WikiReader {
 
     /// A reader of the wiki served at `base`, with the token given (nil: none).
     static func reader(at base: URL, token: String?) -> WikiReader? {
-        let transport = HTTPTransport(base: base, token: token)
-        return session(transport, cache: OfflineCache.forServer(base)).map(WikiReader.init(session:))
+        let conn = WikiConnectionPool.httpConnection(base: base, token: token)
+        return session(conn.transport, cache: conn.cache).map(WikiReader.init(session:))
     }
 
     /// Open an address in the system's browser.

@@ -1302,6 +1302,20 @@ order:
       what a device shows. Moved out: Ask's answer streamed over Iroh, which the bridge
       cannot carry yet (`ticket:62533cf1`).
     - **Launch asks for the listing beside the first page**, not before it.
+  - **Answers asked for again by their version** (`ticket:ed8c1113`, the author's instruction):
+    - The bridge gives every successful GET an ETag (a hash of its body, unless the
+      handler gave one) and answers 304 with nothing more when the request holds it
+      (`co.fwoar.moldable-native.iroh/validated`). The handler still runs: what it would
+      answer is how the version is known, so this saves bytes, not the server's work.
+    - MoldableCore's `RevalidatingExchange` keeps each GET answered with an ETag on disk
+      (keyed by address and authorization, the last 400), asks with If-None-Match, and
+      answers a 304 from what it kept. WikiKit puts it in front of both carriers, in the
+      offline copy's `http/` folder; over HTTPS the server sends no ETag yet, so it keeps
+      nothing there. Exchanges now hand over headers (`HTTPAnswer`, `respond`).
+    - `GET /api/ui?sources=1` adds every UI's EDN source to the listing; the offline
+      copy takes them in one request (`Transport.sources()`), not one per UI.
+    - Not yet: the pages' texts sent only when new, and the snapshot is kept twice on
+      the device (in the copy and in `http/`).
 - **Raw PDFs via Quartz (`PDFKit`)** (`ticket:0d74ef4f`; the author's instruction): `:raw-frame`
   currently emits `:render` only (`<iframe src="/raw/…">`), which on native ports falls back
   to an HTML island without a Bearer capability token or an Iroh stream (`ticket:910ba191`).
@@ -1338,4 +1352,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#d957c1ee]] (this documentation came with the tool)
+- [[facts#8e7ea9d6]] (this documentation came with the tool)

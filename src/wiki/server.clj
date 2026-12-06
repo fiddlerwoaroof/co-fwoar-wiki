@@ -40,6 +40,8 @@
     POST /api/save-page        {ref, text, base_mtime?, materialized?}: writes the page
                                and reindexes; enforces the annotation invariants (400),
                                returns warnings; a base_mtime mismatch is a 409
+    GET  /api/ui[?sources=1]   the UIs, the components, their sources (a renderer's
+                               library); with sources=1 also every UI's EDN source
     GET  /api/ui/<name>?format=panes[&texts=1]: a UI's pane tree, for a port that draws
                                natively; with texts=1 also the pages' texts it read
     POST /api/ui-panes         {name, state}: a UI's pane tree, as GET /api/ui/<name>?format=panes
@@ -993,10 +995,17 @@
         ;; reader of the whole graph
         (and (= name "") (not may-graph?))
         (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
-        (= name "")      (respond-json 200 {"uis" (ui-store/listing)
-                                            "components" (web/->json (ui-store/vocabulary))
-                                            ;; for a renderer that is not this server (wiki.ui.local)
-                                            "library" (ui-store/library-sources)})
+        (= name "")      (respond-json 200 (cond-> {"uis" (ui-store/listing)
+                                                    "components" (web/->json (ui-store/vocabulary))
+                                                    ;; for a renderer that is not this server (wiki.ui.local)
+                                                    "library" (ui-store/library-sources)}
+                                             ;; ?sources=1: every UI's source too, in one answer —
+                                             ;; what a device copies to draw them offline
+                                             (= "1" (query-param request "sources"))
+                                             (assoc "sources" (into (sorted-map)
+                                                                    (for [n (ui-store/names)
+                                                                          :let [s (ui-store/source n)] :when s]
+                                                                      [n s])))))
         :else
         (let [given (let [v (some-> (not-empty (query-param request "state")) json/read-str)]
                       (if (map? v) v {}))]

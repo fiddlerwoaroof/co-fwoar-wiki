@@ -100,3 +100,9 @@ extension WikiReader {
         await copyForOffline()
     }
 }
+
+extension OfflineCache {
+    /// Where the answers a reader was sent are kept, to be asked for again by their
+    /// version (`RevalidatingExchange`): beside the copy, and let go with it.
+    var http: URL { directory.appendingPathComponent("http", isDirectory: true) }
+}

@@ -83,16 +83,25 @@ public final class WikiConnectionPool {
         cached.removeAll()
     }
 
-    /// Build a connection over Iroh using `RelayMemory` and the server's offline cache.
+    /// Build a connection over HTTP(S) using `RevalidatingExchange` and the server's offline cache.
+    nonisolated static func httpConnection(base: URL, token: String?) -> SharedConnection {
+        let cache = OfflineCache.forServer(base)
+        let transport = HTTPTransport(
+            base: base, token: token, exchange: RevalidatingExchange(inner: URLSessionExchange(), directory: cache.http))
+        return SharedConnection(transport: transport, cache: cache)
+    }
+
+    /// Build a connection over Iroh using `RelayMemory`, `RevalidatingExchange`, and the server's offline cache.
     nonisolated static func irohConnection(server: IrohServer, key: Data) -> SharedConnection {
         let memory = RelayMemory()
         let id = server.id
-        let transport = IrohTransport.make(server: memory.reach(server), key: key) { relay in
+        var transport = IrohTransport.make(server: memory.reach(server), key: key) { relay in
             memory.remember(relay, for: id)
         }
-        // Warm the shared connection once when created while the offline copy opens.
-        Task { await transport.warm() }
         let cache = OfflineCache.forServer(URL(string: "iroh://\(server.id)")!)
+        transport.exchange = RevalidatingExchange(inner: transport.exchange, directory: cache.http)
+        // Warm the shared connection once when created while the offline copy opens.
+        Task { [transport] in await transport.warm() }
         return SharedConnection(transport: transport, cache: cache)
     }
 
@@ -102,7 +111,7 @@ public final class WikiConnectionPool {
         switch address {
         case .http(let base):
             let token = await Task.detached { tokenOverride ?? TokenStore.token(for: base) }.value
-            return SharedConnection(transport: HTTPTransport(base: base, token: token), cache: OfflineCache.forServer(base))
+            return httpConnection(base: base, token: token)
         case .iroh(let server):
             guard let key = await Task.detached(operation: { try? WikiReader.deviceKey() }).value else { return nil }
             return irohConnection(server: server, key: key)
