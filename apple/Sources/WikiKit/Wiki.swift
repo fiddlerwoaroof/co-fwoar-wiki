@@ -262,7 +262,6 @@ public struct WikiBrowser: View {
     @State private var started = false
     @State private var choosing = false
     @State private var leaving = false
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     public init(reader: WikiReader, start: String? = nil, changeWiki: (() -> Void)? = nil) {
         self.reader = reader
@@ -270,24 +269,18 @@ public struct WikiBrowser: View {
         self.changeWiki = changeWiki
     }
 
-    var compact: Bool { sizeClass == .compact }
     var title: String { reader.pageTitle ?? reader.session.tree?.title ?? "Wiki" }
+    var subtitle: String { reader.shownRef.map(WikiReader.kicker) ?? (reader.session.offline ? "Offline" : "") }
 
     public var body: some View {
-        Group {
-            if reader.session.frameTree?.root != nil {
-                // the page in the shell, as the browser shows it: the sidebar beside it
-                FramedView(session: reader.session, manager: reader.manager, otherwise: "article", title: title) {
-                    bar
-                }
-            } else {
-                NavigationStack {
-                    MoldableView(session: reader.session, manager: reader.manager)
-                        .navigationTitle(title)
-                        .toolbar { bar }
-                }
-            }
-        }
+        FramedView(
+            session: reader.session,
+            manager: reader.manager,
+            otherwise: "article",
+            title: title,
+            subtitle: subtitle,
+            bar: barItems(compact:)
+        )
         .describing(reader)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await reader.choose(urls) } }
@@ -308,118 +301,138 @@ public struct WikiBrowser: View {
         }
     }
 
-    @ToolbarContentBuilder var bar: some ToolbarContent {
-        ToolbarItemGroup(placement: historyPlacement) {
-            Button {
-                Task { await reader.session.goBack() }
-            } label: {
-                Label("Back", systemImage: "chevron.backward")
-            }
-            .keyboardShortcut("[", modifiers: .command)
-            .disabled(reader.session.backList.isEmpty)
-            Button {
-                Task { await reader.session.goForward() }
-            } label: {
-                Label("Forward", systemImage: "chevron.forward")
-            }
-            .keyboardShortcut("]", modifiers: .command)
-            .disabled(reader.session.forwardList.isEmpty)
-        }
-        ToolbarItem(placement: .primaryAction) {
-            // a question for the wiki: asked, with the model to ask, in a sheet
-            Button {
-                Task { await reader.session.run(["ask-model"]) }
-            } label: {
-                Label("Ask", systemImage: "questionmark.bubble")
-            }
-            .keyboardShortcut("k", modifiers: .command)
-        }
+    @MainActor
+    func barItems(compact: Bool) -> [BarItem] {
+        let historyPlacement: BarItem.Placement = compact ? .bottom : .navigation
+        let reader = self.reader
+        var items: [BarItem] = [
+            .button(
+                id: "wiki.back",
+                title: "Back",
+                systemImage: "chevron.backward",
+                placement: historyPlacement,
+                enabled: !reader.session.backList.isEmpty,
+                key: BarShortcut("[")
+            ) { Task { await reader.session.goBack() } },
+            .button(
+                id: "wiki.forward",
+                title: "Forward",
+                systemImage: "chevron.forward",
+                placement: historyPlacement,
+                enabled: !reader.session.forwardList.isEmpty,
+                key: BarShortcut("]")
+            ) { Task { await reader.session.goForward() } },
+            .button(
+                id: "wiki.ask",
+                title: "Ask",
+                systemImage: "questionmark.bubble",
+                placement: .primary,
+                key: BarShortcut("k")
+            ) { Task { await reader.session.run(["ask-model"]) } },
+        ]
+        let writing = pageActionEntries()
         if compact {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    if reader.annotatable != nil { pageActions }
-                    Divider()
-                    goTo
-                    Divider()
-                    wikiActions
-                } label: {
-                    Label("More", systemImage: "ellipsis.circle")
-                }
+            var more: [BarMenuEntry] = []
+            if !writing.isEmpty {
+                more.append(contentsOf: writing)
+                more.append(.divider)
             }
+            more.append(goToSubmenu())
+            more.append(.divider)
+            more.append(contentsOf: wikiActionEntries(includeUpload: true))
+            items.append(.menu(id: "wiki.more", title: "More", systemImage: "ellipsis.circle", items: more))
         } else {
-            if reader.annotatable != nil {
-                ToolbarItem {
-                    Menu {
-                        pageActions
-                    } label: {
-                        Label("Annotate", systemImage: "pencil.and.scribble")
-                    }
-                }
+            if !writing.isEmpty {
+                items.append(
+                    .menu(id: "wiki.annotate", title: "Annotate", systemImage: "pencil.and.scribble", items: writing)
+                )
             }
-            ToolbarItem {
-                Button {
+            items.append(
+                .button(id: "wiki.upload", title: "Upload for Ingest", systemImage: "square.and.arrow.up.on.square") {
                     choosing = true
-                } label: {
-                    Label("Upload for Ingest", systemImage: "square.and.arrow.up.on.square")
                 }
-            }
-            ToolbarItem {
-                Menu {
-                    goTo
-                    Divider()
-                    Button("Copy for Offline", systemImage: "arrow.down.circle") { Task { await reader.copyForOffline() } }
-                        .disabled(reader.session.offline)
-                    if changeWiki != nil { Button("Change Wiki…", systemImage: "server.rack") { leaving = true } }
-                } label: {
-                    Label("Go to", systemImage: "list.bullet")
-                }
-            }
+            )
+            var goMenu: [BarMenuEntry] = [goToSubmenu(), .divider]
+            goMenu.append(contentsOf: wikiActionEntries(includeUpload: false))
+            items.append(.menu(id: "wiki.goto", title: "Go to", systemImage: "list.bullet", items: goMenu))
         }
+        return items
     }
 
-    var historyPlacement: ToolbarItemPlacement {
-        #if os(iOS)
-        compact ? .bottomBar : .navigation
-        #else
-        .navigation
-        #endif
-    }
-
-    /// The page's writing: a passage marked (what is selected proposed), and the browser's
-    /// top bar — each its command, run through the table.
-    @ViewBuilder var pageActions: some View {
+    @MainActor
+    private func pageActionEntries() -> [BarMenuEntry] {
+        let reader = self.reader
+        var entries: [BarMenuEntry] = []
         if reader.annotatable != nil {
-            Button("Annotate a Passage…", systemImage: "pencil.and.scribble") { Task { await reader.mark("annotate") } }
-                .keyboardShortcut("m", modifiers: [.command, .shift])
-            Button("Highlight a Passage…", systemImage: "highlighter") { Task { await reader.mark("highlight") } }
-                .keyboardShortcut("h", modifiers: [.command, .shift])
+            entries.append(
+                .button(
+                    title: "Annotate a Passage…",
+                    systemImage: "pencil.and.scribble",
+                    key: BarShortcut("m", modifiers: [.command, .shift])
+                ) { Task { await reader.mark("annotate") } }
+            )
+            entries.append(
+                .button(
+                    title: "Highlight a Passage…",
+                    systemImage: "highlighter",
+                    key: BarShortcut("h", modifiers: [.command, .shift])
+                ) { Task { await reader.mark("highlight") } }
+            )
         }
-        // a wiki page's own: its text edited, shared, refined
         if reader.page != nil {
-            if reader.annotatable != nil { Divider() }
-            Button("Edit Page…", systemImage: "square.and.pencil") { Task { await reader.session.run(["edit-current"]) } }
-                .keyboardShortcut("e", modifiers: .command)
-            Button("Share Page…", systemImage: "square.and.arrow.up") { Task { await reader.session.run(["share-current"]) } }
-            Button("Refine Page…", systemImage: "wand.and.stars") { Task { await reader.session.run(["refine-current"]) } }
+            if !entries.isEmpty { entries.append(.divider) }
+            entries.append(
+                .button(title: "Edit Page…", systemImage: "square.and.pencil", key: BarShortcut("e")) {
+                    Task { await reader.session.run(["edit-current"]) }
+                }
+            )
+            entries.append(
+                .button(title: "Share Page…", systemImage: "square.and.arrow.up") {
+                    Task { await reader.session.run(["share-current"]) }
+                }
+            )
+            entries.append(
+                .button(title: "Refine Page…", systemImage: "wand.and.stars") {
+                    Task { await reader.session.run(["refine-current"]) }
+                }
+            )
         }
+        return entries
     }
 
-    /// The wiki's places, through the route table, as a link would: each is an address.
-    @ViewBuilder var goTo: some View {
-        Menu("Go To", systemImage: "list.bullet") {
-            Button("Index") { Task { await reader.session.follow("/") } }
-            ForEach(reader.session.uis.filter { $0.name != "page" && $0.name != "shell" }) { ui in
-                Button(ui.title) { Task { await reader.session.follow("/ui/" + ui.name) } }
-            }
+    @MainActor
+    private func goToSubmenu() -> BarMenuEntry {
+        let reader = self.reader
+        var destinations: [BarMenuEntry] = [
+            .button(title: "Index") { Task { await reader.session.follow("/") } }
+        ]
+        for ui in reader.session.uis where ui.name != "page" && ui.name != "shell" {
+            let name = ui.name
+            destinations.append(.button(title: ui.title) { Task { await reader.session.follow("/ui/" + name) } })
         }
+        return .submenu(title: "Go To", systemImage: "list.bullet", items: destinations)
     }
 
-    /// What is done to the wiki rather than a page (a phone's menu).
-    @ViewBuilder var wikiActions: some View {
-        Button("Upload for Ingest…", systemImage: "square.and.arrow.up.on.square") { choosing = true }
-        Button("Copy for Offline", systemImage: "arrow.down.circle") { Task { await reader.copyForOffline() } }
-            .disabled(reader.session.offline)
-        if changeWiki != nil { Button("Change Wiki…", systemImage: "server.rack") { leaving = true } }
+    @MainActor
+    private func wikiActionEntries(includeUpload: Bool) -> [BarMenuEntry] {
+        let reader = self.reader
+        var entries: [BarMenuEntry] = []
+        if includeUpload {
+            entries.append(
+                .button(title: "Upload for Ingest…", systemImage: "square.and.arrow.up.on.square") { choosing = true }
+            )
+        }
+        entries.append(
+            .button(
+                title: "Copy for Offline",
+                systemImage: "arrow.down.circle",
+                enabled: !reader.session.offline
+            ) { Task { await reader.copyForOffline() } }
+        )
+        if changeWiki != nil {
+            entries.append(.button(title: "Change Wiki…", systemImage: "server.rack") { leaving = true })
+        }
+        return entries
     }
 }
 

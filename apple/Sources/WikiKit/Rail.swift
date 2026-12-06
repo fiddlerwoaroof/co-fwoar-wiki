@@ -58,7 +58,7 @@ struct ContentsPane: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .fingerSized()
+                    .fingerSized(alignment: .leading)
                     .accessibilityAddTraits(here ? .isSelected : [])
                 }
             }
@@ -91,7 +91,7 @@ struct NoteIndexPane: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .fingerSized()
+                    .fingerSized(alignment: .leading)
                 }
             }
         }

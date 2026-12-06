@@ -1,3 +1,4 @@
+import Foundation
 import MoldableCore
 import MoldableSwiftUI
 import SwiftUI
@@ -9,7 +10,26 @@ import SwiftUI
 @MainActor
 func registerShell(_ m: FrameManager) {
     m.register("wordmark") { p, c in AnyView(Wordmark(pane: p, ctx: c)) }
+    m.registerSidebarTitle("wordmark") { p in p["title"]?.string ?? "Wiki" }
     m.register("search-box") { p, c in AnyView(SearchBox(pane: p, ctx: c)) }
+    m.registerSidebarSearch("search-box") { p in
+        SidebarSearch(placeholder: p["placeholder"]?.string ?? "Search") { query, ctx in
+            try await searchWiki(query: query, in: ctx)
+        }
+    }
+    m.registerSidebar("links") { p in
+        let items: [SidebarItem] = (p.props["items"]?.array ?? []).compactMap { entry in
+            guard let label = entry[0]?.string, let address = entry[1]?.string else { return nil }
+            let route = entry[2]?.string ?? ""
+            return SidebarItem(
+                title: AttributedString(label),
+                systemImage: wikiLinkSymbol(route: route, address: address),
+                address: address,
+                alternates: address == "/index" ? ["/"] : []
+            )
+        }
+        return items.isEmpty ? [] : [SidebarSection(title: "", items: items)]
+    }
     m.register("catalog-drawers") { p, c in AnyView(CatalogDrawers(pane: p, ctx: c)) }
     // in the sidebar: a section for each drawer, a row for each page
     m.registerSidebar("catalog-drawers") { p in
@@ -19,14 +39,65 @@ func registerShell(_ m: FrameManager) {
                 items: (drawer["pages"]?.array ?? []).compactMap { page in
                     guard let href = page["href"]?.string else { return nil }
                     return SidebarItem(title: inlineMarkdown(page["title"]?.string ?? page["ref"]?.string ?? ""), address: href)
-                })
+                }
+            )
         }
     }
     m.register("catalog-toggle") { _, _ in AnyView(EmptyView()) }
+    m.registerSidebar("catalog-toggle") { _ in [] }
     m.register("doc-actions") { _, _ in AnyView(EmptyView()) }
     m.register("ui-gallery") { p, c in AnyView(UIGallery(pane: p, ctx: c)) }
     registerRail(m)
     registerListings(m)
+}
+
+private struct OfflineSearchError: LocalizedError {
+    var errorDescription: String? { "Search needs the server: this device is reading the offline copy." }
+}
+
+@MainActor
+private func searchWiki(query: String, in ctx: PaneContext) async throws -> [SidebarSearchHit] {
+    guard let http = ctx.session.transport as? HTTPTransport else {
+        throw OfflineSearchError()
+    }
+    do {
+        let found = try await http.get(
+            "/api/search",
+            [URLQueryItem(name: "q", value: query), URLQueryItem(name: "n", value: "16")]
+        )
+        return (found["hits"]?.array ?? []).compactMap { hit in
+            guard let ref = hit["ref"]?.string else { return nil }
+            let heading = hit["chunk"]?["heading"]?.string
+            return SidebarSearchHit(
+                title: hit["title"]?.string ?? ref,
+                subtitle: (heading?.isEmpty == false) ? heading : nil,
+                address: "/" + ref
+            )
+        }
+    } catch {
+        if ctx.session.offline { throw OfflineSearchError() }
+        throw error
+    }
+}
+
+private func wikiLinkSymbol(route: String, address: String) -> String {
+    switch route {
+    case "route:index": return "books.vertical"
+    case "route:log": return "clock"
+    case "route:facts": return "quote.bubble"
+    case "route:graph": return "point.3.connected.trianglepath.dotted"
+    case "route:ui": return "rectangle.grid.2x2"
+    case "route:ingest": return "tray.and.arrow.down"
+    default:
+        switch address {
+        case "/", "/index": return "books.vertical"
+        case "/log": return "clock"
+        case "/facts": return "quote.bubble"
+        case "/graph": return "point.3.connected.trianglepath.dotted"
+        case "/ui": return "rectangle.grid.2x2"
+        default: return "link"
+        }
+    }
 }
 
 /// The wiki's UIs, each opened by its address (what /ui shows in the browser).

@@ -1184,6 +1184,31 @@ order:
     (`plain-doc` beside the browser's `plain-pages`, which is unchanged): each page
     under its divider, its text a `pre` marked `"text": true`, which a port draws as
     prose to read, select and annotate (with its notes' marks), not as code.
+  - **The window's shell is UIKit's and AppKit's, driven one-way by the session**
+    (the author's instruction, `ticket:f7c046bf`, `ticket:f7f4e120`): even after routing and
+    `Session.navigation` were narrowed, `NavigationSplitView(preferredCompactColumn:)` still
+    reconciled its `$column` binding back to `.detail` whenever `FramedView.body` re-evaluated
+    during UIKit's pop animation (for instance as `MarkdownBlock` reported scroll-heading
+    geometry into `session.reading`), snapping the phone back onto the page. `FramedView` and
+    `MoldableBrowser` now mount `NativeShellHost` (`ShellModel.swift`, `UIKitShell.swift`,
+    `UIKitSidebar.swift`, `UIKitSearchResults.swift`, `AppKitShell.swift`,
+    `AppKitSidebar.swift`, `AppKitSidebarViews.swift`) laid out according to each platform's
+    Human Interface Guidelines (the author's instruction): `FrameManager` translates `<aside>` parts
+    into native sidebar chrome (`registerSidebarTitle`, `registerSidebarSearch`,
+    `registerSidebar` with SF Symbols and route alternates), leaving zero web fallback panes
+    in `ui/shell.edn`. On iOS and iPadOS, `UISplitViewController` (`.doubleColumn`) pairs a
+    large-title `.sidebar` `UICollectionView` (`UIListContentConfiguration.sidebarCell()`,
+    integrated `UISearchController` + `UIKitSearchResultsController` with
+    `UIContentUnavailableConfiguration`) with an inline-titled `UINavigationController` detail
+    column, inline regular-width inspector, and compact `UISheetPresentationController` for "On
+    this page"; on macOS, `NSSplitViewController` pairs a `.sourceList` `NSOutlineView`
+    (`NSTableCellView` rows with automatic selection inversion and a pinned `NSSearchField` on
+    `⌥⌘F`), main column and `NSSplitViewItem` inspector under a unified `NSToolbar` with
+    `NSTrackingSeparatorToolbarItem`, `isNavigational` history buttons to the left of
+    `window.title` + `window.subtitle`, and `window.contentLayoutRect` KVO insets
+    (the author's instruction). `ShellNavigationGate` calls `show(.secondary)` on a collapsed split
+    view only when `Session.navigation` advances (`ShellTests`, `ShellBarTests`), which the
+    operator confirmed fixed `ticket:f7c046bf` on the phone.
   - **Seen on the simulator:** the page with its bars, on an iPhone 17 Pro and an iPhone 16e,
     in light and dark mode and at the largest text size.
   - **Not yet seen:** the sidebar, the More menu, the sheets and the scanner, since this
@@ -1209,4 +1234,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#d4d4bf1b]] (this documentation came with the tool)
+- [[facts#3ddacdba]] (this documentation came with the tool)
