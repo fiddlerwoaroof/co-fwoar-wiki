@@ -404,7 +404,7 @@ public struct WikiBrowser: View {
                     title: cmd.title,
                     systemImage: cmd.symbol ?? "circle",
                     placement: .primary,
-                    key: cmd.barShortcut
+                    key: cmd.toolbarShortcut
                 ) { Task { await reader.session.run([.string(name)]) } }
             )
         }
@@ -445,7 +445,7 @@ public struct WikiBrowser: View {
             for cmd in TableCommand.toolbarGroup("annotate", in: table) {
                 let name = cmd.name
                 entries.append(
-                    .button(title: cmd.menuTitle, systemImage: cmd.symbol, key: cmd.barShortcut) {
+                    .button(title: cmd.menuTitle, systemImage: cmd.symbol, key: cmd.toolbarShortcut) {
                         Task { await reader.mark(name) }
                     }
                 )
@@ -457,7 +457,7 @@ public struct WikiBrowser: View {
             for cmd in pageCmds {
                 let name = cmd.name
                 entries.append(
-                    .button(title: cmd.menuTitle, systemImage: cmd.symbol, key: cmd.barShortcut) {
+                    .button(title: cmd.menuTitle, systemImage: cmd.symbol, key: cmd.toolbarShortcut) {
                         Task { await reader.session.run([.string(name)]) }
                     }
                 )

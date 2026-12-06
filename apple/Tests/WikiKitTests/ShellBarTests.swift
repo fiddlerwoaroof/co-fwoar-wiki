@@ -79,5 +79,19 @@ final class ShellBarTests: XCTestCase {
                 BarShortcut("m", modifiers: [.command, .shift]),
                 BarShortcut("l", modifiers: [.command, .shift]),
             ])
+        // each chord bound once: what a menu holds, the toolbar binds no key for
+        var chords: [String: [String]] = [:]
+        for menu in TableCommand.menus(in: reader.session.commandTable) {
+            for c in menu.items { if let k = c.barShortcut { chords["\(k)", default: []].append("menu \(c.name)") } }
+        }
+        for group in ["primary", "page", "annotate"] {
+            for c in TableCommand.toolbarGroup(group, in: reader.session.commandTable) {
+                if let k = c.toolbarShortcut { chords["\(k)", default: []].append("toolbar \(c.name)") }
+            }
+        }
+        XCTAssertEqual(chords.filter { $0.value.count > 1 }, [:])
+        XCTAssertNil(
+            TableCommand.toolbarGroup("primary", in: reader.session.commandTable).first { $0.name == "ask-model" }?
+                .toolbarShortcut)
     }
 }

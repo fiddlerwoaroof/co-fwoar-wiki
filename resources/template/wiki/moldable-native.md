@@ -1381,6 +1381,10 @@ order:
     `show-home`, `⌘E` on `edit-current`). Replaced overloaded `"explore"` with namespaced
     1-arg `:moldable/explore` and 2-arg `:wiki/explore-query`, and added effect-arity, `:toolbar`
     `:symbol`, and shortcut-uniqueness validation to `bin/wiki ui --check`.
+    A command both in a menu and on the toolbar has its key bound once, by the menu bar: the
+    toolbar takes `TableCommand.toolbarShortcut`, none for a command with a `:menu`, so ⌘E and
+    ⌘K are not listed twice on an iPad nor taken by the Mac's toolbar before its menu
+    (`ticket:ac85f046`, the author's instruction).
   - **One `:prepare` model per component, native `:reply` and `:facts`, and `:kind :island` enforcement**
     (`ticket:17691f8c`, `moldable/ui.cljc`, `store.clj`, `wiki/ui.cljc`, `FrameManager.swift`,
     `Gadget.swift`, `Editors.swift`, `Listings.swift`): extended `register!` with `{:prepare -> data,
@@ -1421,4 +1425,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#8299a216]] (this documentation came with the tool)
+- [[facts#7ac99566]] (this documentation came with the tool)
