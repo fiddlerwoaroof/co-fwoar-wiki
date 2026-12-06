@@ -189,8 +189,10 @@ public final class WikiReader {
         // a note's mark: a marker that opens the note (its address, /ann:<id>); the span
         // it marks is not set apart yet
         m.markdown.inline("ann-open") { node, _ in
-            // at the text's size, not a superscript: a target a finger can find
+            // at the text's size, not a superscript: a target a finger can find; marked
+            // synthetic so passage selection omits it by construction
             var s = AttributedString(" ✎")
+            s[SourceTextAttribute.self] = ""
             if let id = node.markdownAttrs["id"]?.string, let url = URL(string: "/ann:" + id) { s.link = url }
             return s
         }

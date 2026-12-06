@@ -21,5 +21,5 @@ func registerMath(_ m: FrameManager) {
 private func figure(_ node: JSON, display: Bool, _ ctx: MarkdownContext) -> InlineFigure? {
     let tex = node.markdownText.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !tex.isEmpty, let mathml = ctx.pane.session.offered("mathml", [tex, display ? "block" : "inline"]) else { return nil }
-    return MathFigure.figure(mathml: mathml, size: MathFigure.bodySize * (display ? 1.1 : 1))
+    return MathFigure.figure(mathml: mathml, size: MathFigure.bodySize(for: ctx.typeSize) * (display ? 1.1 : 1))
 }

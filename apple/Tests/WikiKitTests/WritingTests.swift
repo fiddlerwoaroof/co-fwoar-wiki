@@ -68,6 +68,14 @@ final class WritingTests: XCTestCase {
         let mctx = MarkdownContext(pane: ctx, extensions: reader.manager.markdown, notes: [:])
         let para: [JSON] = ["see ", ["em", [:], ["ann-open", ["id": "n1"]], "this"], ["ann-close", ["id": "n1"]]]
         XCTAssertEqual(mctx.anchors(para), ["mark:n1"])
+        let rendered = mctx.inline(para)
+        XCTAssertEqual(String(rendered.characters), "see  ✎this")
+        let attached = ProseSource.attributedWithAttachments(rendered)
+        XCTAssertEqual(
+            ProseSource.passage(in: attached, range: NSRange(location: 0, length: attached.length)),
+            "see this",
+            "synthetic ✎ markers are excluded from passage quotes by construction"
+        )
     }
 
     /// The page's own writing: its source edited in a sheet and saved against what it
