@@ -1308,8 +1308,10 @@ order:
       (`co.fwoar.moldable-native.iroh/validated`). The handler still runs: what it would
       answer is how the version is known, so this saves bytes, not the server's work.
     - MoldableCore's `RevalidatingExchange` keeps each GET answered with an ETag on disk
-      (keyed by address and authorization, the last 400), asks with If-None-Match, and
-      answers a 304 from what it kept. WikiKit puts it in front of both carriers, in the
+      (keyed by address and authorization, the last 400, each ETag and body written together
+      in one atomic `.entry` file so concurrent answers never cross-pair; `ticket:8be80801`),
+      asks with If-None-Match, and answers a 304 from what it kept. WikiKit puts it in front
+      of both carriers, in the
       offline copy's `http/` folder; over HTTPS the server sends no ETag yet, so it keeps
       nothing there. Exchanges now hand over headers (`HTTPAnswer`, `respond`).
     - `GET /api/ui?sources=1` adds every UI's EDN source to the listing; the offline
@@ -1425,4 +1427,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#8d5d9248]] (this documentation came with the tool)
+- [[facts#161895df]] (this documentation came with the tool)
