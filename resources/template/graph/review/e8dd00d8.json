@@ -1,0 +1,15 @@
+{
+ ":node/ref": "review:e8dd00d8",
+ ":node/title": "Should the native apps draw a page from the device's copy of the graph first, replacing i…",
+ ":review/question": "Should the native apps draw a page from the device's copy of the graph first, replacing it with the server's drawing when that arrives?",
+ ":review/detail": "Part of ticket:4c33258d. Today the server draws every page and the copy is used only when the server cannot be reached. Drawing locally first makes a tap instant when the copy is current, but changes what is seen first (a page drawn from a copy up to an hour old, corrected a moment later). Precondition: the core fast enough on iPhone (ticket:8029fd8a).",
+ ":review/kind": "question",
+ ":review/about": [
+  [
+   ":node/ref",
+   "moldable-native"
+  ]
+ ],
+ ":review/status": "open",
+ ":review/raised": "2026-12-05"
+}

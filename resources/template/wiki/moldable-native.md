@@ -1217,6 +1217,66 @@ order:
   their conformance is checked in the browser: `wiki.ui.local/panes` (`uiLocalPanes`) makes
   each document's pane tree, and `test/ui/run.sh` requires it to equal the server's for
   all 29; and in the wiki's own core (`wiki.native-test`, above).
+- **Responsiveness over Iroh** (`ticket:f3544c7d`; the author's instruction,
+  the author's instruction, the author's instruction, the author's instruction): a plan in six parts, each a
+  ticket — measure; per-request work that grows with the graph; the Iroh transport (a
+  connection made once and warmed, gzip, streamed answers, writes never sent twice);
+  fetching ahead what the graph says the reader will open next; conditional requests;
+  drawing from the device's copy first (a default the operator decides, in the review
+  queue).
+  - **Per-request work cut** (`ticket:8029fd8a`, the author's instruction). Profiled over this
+    wiki's graph (107,570 datoms): the core spent about 30% of a page's drawing in
+    datascript, much of it in two queries of the "in the graph" panel that matched
+    `[?x ?a ?e]` with the attribute unbound — datascript compares such a pattern with every
+    datom, and an attribute bound by `ground` or an input does not help, only one written
+    in the pattern. The panel's counts and neighbourhood, and `g/relations`, now read the
+    indexes attribute by attribute (`:eavt` out, `:avet` in); the explorer is still given
+    the same query. About 24% went to `type-lattice`, made twice for every object
+    presented: it is now made once for each graph (`co.fwoar.moldable.graph`, kept for the
+    last four by identity). About 29% went to parsing the page's Markdown again on every
+    drawing: `wiki.markdown.wiki/parse` keeps the trees of the last 64 texts. The server
+    also read and parsed every composite component on every request: `store/library` now
+    reads them again only when a file, the application's components or the code
+    components change. Drawings of 146 pages, pane trees and HTML, are byte for byte what
+    they were. Measured (`iroh`, repeated draws): the server 11.5 → 3.1 ms; the core in
+    node 131 → 13 ms, and without a JIT (as a stand-in for JavaScriptCore on iOS)
+    293 → 51 ms; `moldable-native`, the longest page, 1,480 → 373 ms without a JIT.
+  - **Measuring** (`ticket:3dfe4b8e`, the author's instruction, the author's instruction). Three
+    instruments:
+    - `clojure -M:test -m wiki.native-bench [--doubled] [--repeat N] [PAGE ...]` draws
+      the same documents (pages, the index, the frame) on the server and in the wiki's
+      core in node (`test/native/bench.mjs`, the bundle evaluated as `core.mjs` evaluates
+      it), with a JIT and without one (`--jitless`, standing in for JavaScriptCore in an
+      iOS app, which has none), and prints each one's first drawing and the mean of the
+      rest. `--doubled` does it again over the graph with every entity of the content
+      copied (unique values marked, references made to the copies), so work that grows
+      with the graph shows. First run: pages no longer grow with the graph; the frame
+      does (its sidebar lists every page: 187 → 356 ms without a JIT, `ticket:3161a967`);
+      and the index — `index.md` drawn as Markdown — takes 540 ms without a JIT, 1.3 s the
+      first time (`ticket:0aeb1665`).
+    - **The server says what drawing took**: a pane tree or page from `/api/ui/<name>`
+      carries `Server-Timing: draw;dur=…, encode;dur=…` (milliseconds).
+    - **The apps time every request**: MoldableCore's `RequestLog` keeps the last 200
+      `RequestTiming`s and logs each (subsystem `co.fwoar.moldable`, category
+      `requests`): method, path, status, bytes, the whole wait, the server's account
+      (its `Server-Timing`) and, over Iroh, the time spent making the connection when a
+      request made it, whether the connection is direct or relayed (the selected path
+      of `Connection.paths()`) and its round-trip time. Each call into the core is a
+      signpost interval named by the call (category `core`; Instruments' os_signpost
+      track), and so is evaluating its script. Read them with
+      `log stream --predicate 'subsystem == "co.fwoar.moldable"' --info`.
+    Still to do: the baseline measured on an iPhone and over a relay, and a view in
+    the apps that shows the recent requests.
+- **Raw PDFs via Quartz (`PDFKit`)** (`ticket:0d74ef4f`; the author's instruction): `:raw-frame`
+  currently emits `:render` only (`<iframe src="/raw/…">`), which on native ports falls back
+  to an HTML island without a Bearer capability token or an Iroh stream (`ticket:910ba191`).
+  Adding `:pane` to `:raw-frame` (`crumbs`, `path`, `ref`, media `kind`) and a raw `bytes`
+  fetch on `Transport` lets `HTTPTransport` fetch `/raw/<path>` identically over HTTPS and
+  `IrohExchange`, cache downloaded PDFs in `OfflineCache`, and display them natively in
+  `WikiKit` with Quartz-backed `PDFKit` (`PDFView` + `PDFDocument(data:)` on macOS and
+  iOS/iPadOS) — supporting `#page=N` deep links (`go(to:)`), `PDFOutline` and
+  `PDFThumbnailView` navigation, in-document find, and `currentSelection?.string` wired into
+  `FrameManager.selectionActions` for stand-off annotations and highlights.
 
 ## Open questions
 
@@ -1234,4 +1294,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#3ddacdba]] (this documentation came with the tool)
+- [[facts#6b00b62a]] (this documentation came with the tool)
