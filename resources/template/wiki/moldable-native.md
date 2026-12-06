@@ -1265,8 +1265,43 @@ order:
       signpost interval named by the call (category `core`; Instruments' os_signpost
       track), and so is evaluating its script. Read them with
       `log stream --predicate 'subsystem == "co.fwoar.moldable"' --info`.
-    Still to do: the baseline measured on an iPhone and over a relay, and a view in
-    the apps that shows the recent requests.
+    - **The first measurements on an iPhone** (2026-12-05): every connection direct,
+      over Wi-Fi and over cellular alike. On Wi-Fi a request costs 20–50 ms beyond
+      the server's drawing, and launch ~460 ms before the frame (232 ms making the
+      connection). On cellular the wait is the bytes: about 60–90 ms a request plus
+      3–5 Mbit/s, so launch took ~2.3 s — connecting 448 ms, the frame (81 KB) 517 ms,
+      the listing (74 KB) 233 ms, the index (430 KB: its pane tree 289 KB, the text of
+      `index.md` 131 KB) 1,078 ms. Gzipped they are 21, 17 and 122 KB.
+    - **What the first measurements lacked, added**: the bridge puts the server's whole
+      handling time first in `Server-Timing` (`handle`, beside a handler's `draw` and
+      `encode`), so a request's wait splits into the server's overhead, its drawing and
+      the network; a request's line names the UI state it asked for; over Iroh the RTT
+      and congestion window are the selected path's (`PathSnapshot`: the connection's
+      `rtt()` said 0 on any network); and each tree drawn is logged (category `drawing`):
+      how long asking for it took (the request and decoding the answer), until it was
+      shown, and since the tap or address that began it.
+    Still to do: a relayed path (a network that refuses direct UDP), and a view in the
+    apps that shows the recent requests.
+  - **The Iroh carrier** (`ticket:203f4656`, the author's instruction):
+    - **Compressed answers.** `IrohExchange` asks for gzip (not for a stream of events)
+      and the bridge (`co.fwoar.moldable-native.iroh/compressed`) gzips an answer of a
+      kilobyte or more that is not already encoded; MoldableCore's HTTP/1 codec reads it
+      (`Gzip`: Foundation inflates the DEFLATE, the gzip wrapper is read by hand). The
+      launch's frame, listing and index go from 81, 74 and 430 KB to 21, 17 and 122 KB.
+    - **One connection made at a time.** Requests asked while a connection is being
+      made wait on that one (`making`), rather than each binding an endpoint of its own.
+    - **Made before it is needed.** `Transport.warm()` (to `HTTPExchange.warm()`, nothing
+      for URLSession) makes the connection: WikiKit asks as a reader over Iroh is made —
+      while the offline copy is opened — and as the app comes back to the foreground.
+    - **Asked again only when it only reads.** A request whose answer did not come back
+      is sent a second time only if it is a GET or HEAD: a note filed is never filed
+      twice. And making the connection running out of time (25 s) is not tried a second
+      time, which had doubled the wait before the offline copy was drawn.
+    - Kept: a failure still lets the endpoint go as well as the connection, as it was
+      written for iOS closing a suspended app's sockets; reusing the endpoint waits on
+      what a device shows. Moved out: Ask's answer streamed over Iroh, which the bridge
+      cannot carry yet (`ticket:62533cf1`).
+    - **Launch asks for the listing beside the first page**, not before it.
 - **Raw PDFs via Quartz (`PDFKit`)** (`ticket:0d74ef4f`; the author's instruction): `:raw-frame`
   currently emits `:render` only (`<iframe src="/raw/…">`), which on native ports falls back
   to an HTML island without a Bearer capability token or an Iroh stream (`ticket:910ba191`).
@@ -1277,6 +1312,15 @@ order:
   iOS/iPadOS) — supporting `#page=N` deep links (`go(to:)`), `PDFOutline` and
   `PDFThumbnailView` navigation, in-document find, and `currentSelection?.string` wired into
   `FrameManager.selectionActions` for stand-off annotations and highlights.
+- **Correct-by-construction deduplication** (`ticket:ea0d6afe`; the author's instruction):
+  - **One connection pool and server setup model** (`ticket:7e5d9212`, `ConnectionPool.swift`,
+    `ConnectionPoolTests`): `WikiConnectionPool` caches only `(HTTPTransport, OfflineCache)`
+    with single-flight connection creation and warms Iroh once per server, minting a dedicated
+    `WikiReader` and `Session` per `WikiWindowSlot` on both iOS/iPadOS and macOS — so blank
+    iPad windows never share a `Session` and multiple Mac windows never spin up duplicate Iroh
+    endpoints. `ServerSetupModel` unifies HTTP token saving and Iroh pairing across iOS
+    `ServerForm` and macOS `WikiSettings`, invalidating the pool, advancing `serverRevision`
+    even when re-pairing the current server, and formatting failures with `plainly(error)`.
 
 ## Open questions
 
@@ -1294,4 +1338,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#6b00b62a]] (this documentation came with the tool)
+- [[facts#d957c1ee]] (this documentation came with the tool)

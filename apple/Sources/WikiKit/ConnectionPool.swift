@@ -90,6 +90,8 @@ public final class WikiConnectionPool {
         let transport = IrohTransport.make(server: memory.reach(server), key: key) { relay in
             memory.remember(relay, for: id)
         }
+        // Warm the shared connection once when created while the offline copy opens.
+        Task { await transport.warm() }
         let cache = OfflineCache.forServer(URL(string: "iroh://\(server.id)")!)
         return SharedConnection(transport: transport, cache: cache)
     }

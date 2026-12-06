@@ -225,13 +225,16 @@ public final class WikiReader {
         // federated wiki's) is read from them, and the copy that brings them may not be
         // made yet
         await keepNamespaces(unlessKept: true)
-        await session.refreshListing()
+        // the listing (the other UIs) beside the first page, not before it: the page does
+        // not need it
+        async let listed: Void = session.refreshListing()
         if session.frame != nil {
             await session.follow(address)
         } else {
             // no route table, not even a copy: the index, as the page UI shows it
             await open("index", from: session)
         }
+        await listed
         // opened online: the copy to read offline made, or made again when it is old
         await copyIfOld()
     }
@@ -262,6 +265,7 @@ public struct WikiBrowser: View {
     @State private var started = false
     @State private var choosing = false
     @State private var leaving = false
+    @Environment(\.scenePhase) private var phase
 
     public init(reader: WikiReader, start: String? = nil, changeWiki: (() -> Void)? = nil) {
         self.reader = reader
@@ -298,6 +302,11 @@ public struct WikiBrowser: View {
         }
         .onChange(of: reader.session.address) { _, now in
             if let now { kept = Kept.text(now, in: reader.wiki) }
+        }
+        // back in the foreground: the connection made again now if it was let go (iOS
+        // closes a suspended app's sockets), not by the next tap
+        .onChange(of: phase) { _, now in
+            if now == .active { Task { await reader.session.transport.warm() } }
         }
     }
 
