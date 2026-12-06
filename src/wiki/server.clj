@@ -871,7 +871,8 @@
   tree itself when the server is out of reach (wiki.native)."
   [request name given panes?]
   (await-rebuild!)
-  (let [{:keys [may-read?]} (read-authority request)
+  (let [t0 (System/nanoTime)
+        {:keys [may-read?]} (read-authority request)
         snapshot (reader-snapshot request)
         read     (when (and panes? (= "1" (query-param request "texts"))) (atom (sorted-map)))
         text     (let [t (page-text may-read?)]
@@ -884,7 +885,13 @@
                                                                    :semantic? (:may-embed? (read-authority request))
                                                                    :snapshot snapshot}))]
                    ((if panes? ui-store/panes ui-store/page) snapshot name given (search/grant may-read?)))]
-      (respond-json 200 (cond-> out read (assoc "texts" @read)))
+      (let [t1   (System/nanoTime)
+            resp (respond-json 200 (cond-> out read (assoc "texts" @read)))
+            ms   (fn [a b] (String/format java.util.Locale/ROOT "%.1f" (object-array [(/ (- b a) 1e6)])))]
+        ;; what drawing it took, and writing it out, for a client to tell from the
+        ;; network's share of the wait (MoldableCore's request timings)
+        (assoc-in resp [:headers "Server-Timing"]
+                  (str "draw;dur=" (ms t0 t1) ", encode;dur=" (ms t1 (System/nanoTime)))))
       (respond-json 404 {"error" (str "no UI named " name)}))))
 
 (defn- handle-get* [path request]
