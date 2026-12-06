@@ -257,8 +257,9 @@ the device never holds a bearer token (the author's instruction, the author's in
   server's ticket and a **pairing token**. The token allows only `pair`, expires in about 10
   minutes (`before`) and can be used once (a new library caveat). The phone connects and
   presents it once. The server records the phone's `remoteId()`, mints the device's own
-  narrower token (for example `read annotate reply`, never `design` or `edit` unless the
-  operator says so) into the registry, and marks the pairing token used. A route without a QR
+  narrower token into the registry — with the operations the operator named, and none by
+  default: `--allow` is required, and a device reads only if `read` is among them
+  (the author's instruction) — and marks the pairing token used. A route without a QR
   code: the phone shows its id, and the operator approves it with
   `wiki device add <id> --allow …`.
   A device paired already can pair again with a new code: the pairing address is asked
@@ -266,6 +267,15 @@ the device never holds a bearer token (the author's instruction, the author's in
   `pair`), and the new pairing replaces its token. A code past its ten minutes is refused
   as expired, saying to run `wiki pair` again (both had answered a bare
   403).
+- **Nothing is read over Iroh without `read` granted** (the author's instruction,
+  the author's instruction). Besides the bridge refusing an endpoint it does not know, the
+  server refuses (403), before anything is read or drawn, any request over Iroh whose token
+  does not allow `read` — one with no token at all (only `/api/pair` is asked without a
+  device's own), or a device paired without it. The anonymous capability (read, by default,
+  for HTTP) is never given over Iroh.
+  Planned: the HTML wiki browsed over Iroh from a desktop browser, through dumbpipe or a
+  local proxy, authorized by a capability token or the client-endpoint scheme
+  (`ticket:27718226`; the author's instruction, the author's instruction).
 - **The keys are the credentials now.** The phone keeps its secret key in the Keychain with a
   `…ThisDeviceOnly` accessibility, so the key is not carried into backups or onto another
   device; a Face ID gate can be added on top. The server keeps its own key in `.wiki-iroh`
@@ -907,8 +917,9 @@ order:
     tinted, bold presentation, the accessibility trait *selected*), and the browser
     opens on its newest column and brings each new one into view. A column is 340
     points, grown with the text size and never wider than the browser; on a phone it is
-    the screen's width and the columns snap. The browser asks for the window's whole
-    width (`WantsWholeWidth`), where a page keeps its 900-point measure. Its controls
+    the screen's width and the columns snap. Every UI, the browser and a page
+    alike, is given the window's whole width: the frame imposes no measure, and one is
+    the document's or its components' to set the author's instruction. The Markdown component fills its container; a measure or a margin comes from the structure that holds it the author's instruction. Its controls
     are drawn as controls: a `choose` with no title is a labelled menu, not a panel
     headed by its source's name, a menu takes its share of a row rather than the width
     of its longest option, and a text area has its label above it, a border and its
@@ -1437,4 +1448,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#48b7895e]] (this documentation came with the tool)
+- [[facts#65f28a5b]] (this documentation came with the tool)

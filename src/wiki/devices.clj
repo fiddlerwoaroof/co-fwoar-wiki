@@ -34,10 +34,13 @@
            (java.nio.file.attribute PosixFilePermissions)
            (java.time Instant)))
 
-(def default-ops
-  "What a paired device may do unless the operator says otherwise: read, and note or
-  reply (never edit or design unless asked)."
-  ["read" "annotate"])
+(defn- granted
+  "The operations a device is given: those the operator names, and none by default —
+  a device reads only if `read` is granted explicitly (`--allow read,annotate`)."
+  [ops]
+  (or (seq ops)
+      (throw (ex-info "name what the device may do: --allow read (and annotate, edit … as wanted)"
+                      {:wiki/error true :status 400}))))
 
 (defn- registry-file [] (nss/file ".wiki-devices"))
 
@@ -72,7 +75,7 @@
   [endpoint-id {:keys [ops name]}]
   (when-not (endpoint-id? endpoint-id)
     (throw (ex-info "an endpoint id is 64 hexadecimal characters" {:status 400})))
-  (let [ops   (vec (or (seq ops) default-ops))
+  (let [ops   (vec (granted ops))
         unknown (remove (set cap/ops) ops)]
     (when (seq unknown) (throw (ex-info (str "no such operation: " (str/join ", " unknown)) {:status 400})))
     (when (some #{"pair"} ops) (throw (ex-info "a device is not given `pair`" {:status 400})))
@@ -97,7 +100,7 @@
   "A token that pairs one device, once, before `expires` (an Instant), with `ops`."
   [{:keys [ops expires]}]
   (cap/mint ["allow pair" "once" (str "before " (or expires (.plusSeconds (Instant/now) 600)))
-             (str "mode device " (str/join "," (or (seq ops) default-ops))) "note pairing"]))
+             (str "mode device " (str/join "," (granted ops))) "note pairing"]))
 
 (defn pair!
   "The device at `endpoint-id` presents a pairing token -> what is recorded of it.
@@ -178,7 +181,7 @@
   (json/write-str {"ticket" ticket "pair" (pairing-token opts)}))
 
 (defn pair-command
-  "wiki pair [--allow OPS] [--expires WHEN] [--text]: a QR code, on the operator's own
+  "wiki pair --allow OPS [--expires WHEN] [--text]: a QR code, on the operator's own
   screen, for a device to pair with this server; with --text, the code's text as well,
   to paste where there is no camera (the Mac app's --pair, the iOS app's paste field)."
   [args]

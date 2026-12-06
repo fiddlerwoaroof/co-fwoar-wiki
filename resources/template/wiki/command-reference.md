@@ -369,7 +369,7 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
   discovery; capabilities must be on. A paired device's requests carry its own token; an
   endpoint not paired reaches only `/api/pair`. Only the operator starts it, as any tunnel —
   and its port mapper asks the local router for a mapping.
-- `bin/wiki pair [--allow OPS] [--expires WHEN] [--text]` — a QR code, drawn in the terminal on
+- `bin/wiki pair --allow OPS [--expires WHEN] [--text]` — a QR code, drawn in the terminal on
   the operator's own screen, holding the server's ticket and a pairing token (`allow pair`,
   `once`, ten minutes by default): it pairs one device, while `serve --iroh` runs. The ticket
   names the relay the server was last at home on (`.wiki-iroh-relay`, which `serve --iroh`
@@ -523,4 +523,4 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 ## Sources
 
-- [[facts#48b7895e]] (this documentation came with the tool)
+- [[facts#65f28a5b]] (this documentation came with the tool)

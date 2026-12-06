@@ -134,10 +134,10 @@
                        :args "mint|attenuate|inspect|revoke [TOKEN] [--allow OPS] [--ns NAMES] [--ref REFS] [--model IDS] [--expires WHEN] [--note TEXT]"
                        :doc  "capability tokens (macaroons) for the server: mint, narrow, inspect, revoke"}
    "pair"             {:run  devices/pair-command
-                       :args "[--allow OPS] [--expires WHEN] [--text]"
+                       :args "--allow OPS [--expires WHEN] [--text]"
                        :doc  "a QR code, on your own screen, that pairs one device with this server over Iroh (needs `serve --iroh`)"}
    "device"           {:run  devices/run
-                       :args "list | add ENDPOINT-ID [--allow OPS] [--name NAME] | remove ENDPOINT-ID"
+                       :args "list | add ENDPOINT-ID --allow OPS [--name NAME] | remove ENDPOINT-ID"
                        :doc  "the devices paired over Iroh: each endpoint's own capability, kept in .wiki-devices"}
    "summaries"        {:run  summaries/run
                        :args "list [--all] [--limit N] | show|approve|regen|delete REF | edit REF \"text\" | export|import FILE"

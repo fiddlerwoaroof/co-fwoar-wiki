@@ -175,6 +175,13 @@
   [request]
   (:co.fwoar.moldable/endpoint request))
 
+(defn- anonymous-ops
+  "What a request with no token may do: the anonymous capability over HTTP, and
+  nothing over Iroh — a device is given exactly its own token, so a request over Iroh
+  without one (an unpaired endpoint, on the one open path) reads nothing anonymously."
+  [request]
+  (if (request-endpoint request) #{} (:anonymous @auth)))
+
 (defn- refuse [status & msg]
   (throw (ex-info (apply str msg) {:status status})))
 
@@ -194,7 +201,7 @@
              (refuse 403 "this token does not allow '" op "'"
                    (when (:ns ctx) (str " on " (:ns ctx) " pages"))
                    (when (:model ctx) (str " with model " (:model ctx)))))))
-       (when-not (contains? (:anonymous @auth) op)
+       (when-not (contains? (anonymous-ops request) op)
          (refuse 403 "this needs the '" op "' capability — sign in with a token (see `wiki cap mint`)"))))))
 
 (defn- permitted?
@@ -205,7 +212,7 @@
       (if-let [token (presented-token request)]
         (let [t (cap/decode token)]
           (boolean (and t (cap/authentic? t) (cap/permits? t (assoc ctx :op op :endpoint (request-endpoint request))))))
-        (contains? (:anonymous @auth) op))))
+        (contains? (anonymous-ops request) op))))
 
 (defn- page-text
   "What a drawing may read of a Markdown document's text, under a reader's
@@ -239,7 +246,7 @@
         snapshot (web/load-snapshot)]
     (if may-graph?
       snapshot
-      (share/readable-db (or (presented-token request) [:anonymous (sort (:anonymous @auth))])
+      (share/readable-db (or (presented-token request) [:anonymous (sort (anonymous-ops request))])
                          may-read? snapshot))))
 
 (defn- session-info [request]
@@ -249,7 +256,7 @@
      "signed_in" valid?
      "ops" (cond (not (:enabled @auth)) cap/ops
                  valid? (cap/allowed-ops (:caveats t))
-                 :else (filterv (:anonymous @auth) cap/ops))}))
+                 :else (filterv (anonymous-ops request) cap/ops))}))
 
 (defn- session-cookie [request token max-age]
   (str "wiki_cap=" token "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" max-age
@@ -1513,7 +1520,17 @@
 (defn handler [request]
   (let [path  (decode (:uri request))
         rel   (-> path (str/replace #"^/+" "") (str/replace #"^s/[^/]+/" "")) ; a share's files cache as their own
-        resp  (case (:request-method request)
+        resp  (cond
+                ;; over Iroh nothing is anonymous, and nothing is read but by a grant: a
+                ;; request whose token does not allow `read` (an endpoint not paired, a
+                ;; device not given it) is refused before anything is read or drawn —
+                ;; only pairing is asked without a device's own token
+                (and (request-endpoint request) (not= path "/api/pair") (not (permitted? request "read" nil)))
+                (respond-json 403 {"error" (if (presented-token request)
+                                             "this device is not given 'read' — pair it again with `wiki pair --allow read,…`"
+                                             "this device is not paired with this server")})
+                :else
+                (case (:request-method request)
                 (:get :head) (handle-get path request)
                 :post (handle-post path request)
                 :delete (cond
@@ -1522,7 +1539,7 @@
                           (assoc-in (respond-json 200 {"signed_in" false})
                                     [:headers "Set-Cookie"] (session-cookie request "" 0))
                           :else {:status 405})
-                {:status 405})
+                {:status 405}))
         resp  (if (and (map? resp) (:status resp))
                 (-> resp
                     ;; no-transform: Cloudflare (the share tunnel) must deliver bytes
