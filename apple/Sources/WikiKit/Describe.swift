@@ -27,7 +27,7 @@ extension WikiReader {
                 let tree = try await s.panes("describe", state: ["object": .string(object)])
                 guard let root = tree.root else { return false }
                 self?.described = Described(
-                    object: object, title: arg?["title"]?.string ?? WikiReader.title(of: object), root: root)
+                    object: object, title: arg?["title"]?.string ?? WikiReader.title(of: object, in: s), root: root)
             } catch {
                 s.say("Couldn't describe \(object). \(plainly(error))")
             }

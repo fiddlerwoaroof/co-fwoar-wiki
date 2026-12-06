@@ -19,6 +19,7 @@
             [co.fwoar.moldable.live :as live]
             [co.fwoar.moldable.plugins :as plugins]
             [wiki.ui.page :as page]
+            [wiki.views :as views]
             [co.fwoar.moldable.route :as route]
             [co.fwoar.moldable.views :as mv]))
 
@@ -258,64 +259,51 @@
 
 ;; ------------------------------------------------------------ what an address shows
 
+(defn- describe-ref [ref]
+  (binding [views/*namespaces* (or (some-> (unchecked-get js/window "NS")
+                                           (unchecked-get "registry")
+                                           not-empty
+                                           (js->clj :keywordize-keys true))
+                                   views/default-namespaces)]
+    (views/describe-ref ref)))
+
+(defn- catalog-title [path]
+  (or (some-> (unchecked-get js/state "idx") (unchecked-get "docs") (unchecked-get path)
+              (unchecked-get "title"))
+      path))
+
 (defn- shown-as
-  "How the viewer shows a ref by its view: the UI document that draws it, and
-  what the viewer is told is showing (app.js state.current, the kicker, the
-  title) — as the hand-written view of that namespace says it."
-  [ref]
-  (cond
-    ;; the index and the log: documents with no page of their own
-    (#{"index" "log"} ref)
-    (let [path (str ref ".md")]
-      {:ui "document" :path path :active [ref nil]
-       :title (or (some-> (unchecked-get js/state "idx") (unchecked-get "docs") (unchecked-get path)
-                          (unchecked-get "title"))
-                  path)
-       :current {:kind ref :path path :ns nil :rest nil :ref nil :view "page"}})
+  "How the viewer shows a ref by its view: derived from `wiki.views/describe-ref`
+  plus the browser's catalog title and scroll arrival."
+  [raw]
+  (let [{:strs [ref kind ns rest ui path kicker annotatable]} (describe-ref raw)
+        ns-obj (when ns (js-invoke js/NS "byName" ns))]
+    (case kind
+      ("index" "log")
+      {:ui ui :path kicker :active [kind nil] :title (catalog-title path)
+       :current {:kind kind :path path :ns nil :rest nil :ref nil :view "page"}}
 
-    (= "facts" ref)
-    {:ui "facts" :path "facts.md" :title "Facts" :active ["facts" nil]
-     :current {:kind "facts" :view "page"}
-     ;; a fact named in the address (#<id>) is brought into view and flashed
-     :arrive (fn [] (js/scrollToLocationHash (fn [id] (str "fact-" id)) #js {:behavior "smooth" :block "center"} true))}
+      "facts"
+      {:ui ui :path kicker :title "Facts" :active ["facts" nil]
+       :current {:kind "facts" :view "page"}
+       ;; a fact named in the address (#<id>) is brought into view and flashed
+       :arrive (fn [] (js/scrollToLocationHash (fn [id] (str "fact-" id)) #js {:behavior "smooth" :block "center"} true))}
 
-    ;; a federated wiki's page: its title is known once it is drawn
-    (unchecked-get (unchecked-get (js-invoke js/NS "parse" ref) "ns") "federated")
-    (let [parsed (js-invoke js/NS "parse" ref)
-          ns     (unchecked-get parsed "ns")
-          slug   (unchecked-get parsed "rest")
-          path   (js-invoke ns "filePath" slug)]
-      {:ui "federated" :path path :title nil :active [nil nil]
-       :current {:kind "federated" :ns ns :rest slug :ref ref :path path :view "page"}})
+      "federated"
+      {:ui ui :path kicker :title nil :active [nil nil]
+       :current {:kind "federated" :ns ns-obj :rest rest :ref ref :path path :view "page"}}
 
-    (str/starts-with? ref "raw:")
-    (let [path  (subs ref 4)
-          ns    (js-invoke js/NS "byName" "raw")
-          file? (re-find #"\.[A-Za-z0-9]+$" (or (last (str/split path #"/")) ""))
-          ;; a PDF or a web page is shown in a frame: there is no text of it to reach
-          frame? (re-find #"(?i)\.(pdf|html?)$" path)]
-      {:ui (cond frame? "frame" file? "source" :else "folder")
-       :path (if (seq path) (str "raw/" path) "raw/") :title (str "raw/" path) :active [nil nil]
-       :current {:kind "raw" :ns ns :rest path :ref ref :path (str "raw/" path)
-                 ;; a file's text can be annotated; a folder's listing and a frame cannot
-                 :annotatable (boolean (and file? (not frame?))) :view "page"}})
+      "raw"
+      {:ui ui :path kicker :title path :active [nil nil]
+       :current {:kind "raw" :ns ns-obj :rest rest :ref ref :path path
+                 :annotatable annotatable :view "page"}}
 
-    (str/starts-with? ref "source:")
-    (let [name  (subs ref 7)
-          ns    (js-invoke js/NS "byName" "source")
-          file? (re-find #"\.[A-Za-z0-9]+$" (or (last (str/split name #"/")) ""))]
-      {:ui (if file? "source" "folder")
-       :path (cond file? (str "sources/" name) (seq name) (str "sources/" name "/") :else "sources/")
-       :title (if file? name (str "sources/" name)) :active [nil nil]
-       :current {:kind "source" :ns ns :rest name :ref ref :path (str "sources/" name) :view "page"}})
+      "source"
+      {:ui ui :path kicker :title (if (= "source" ui) rest path) :active [nil nil]
+       :current {:kind "source" :ns ns-obj :rest rest :ref ref :path path :view "page"}}
 
-    :else
-    (let [path (str "wiki/" ref ".md")]
-      {:ui "page" :path path :active ["page" ref]
-       :title (or (some-> (unchecked-get js/state "idx") (unchecked-get "docs") (unchecked-get path)
-                          (unchecked-get "title"))
-                  path)
-       :current {:kind "page" :path path :ns (js-invoke js/NS "byName" "wiki") :rest ref :ref ref :view "page"}})))
+      {:ui ui :path kicker :active ["page" ref] :title (catalog-title path)
+       :current {:kind "page" :path path :ns ns-obj :rest rest :ref ref :view "page"}})))
 
 (defn- adopt-page!
   "A page drawn by its UI document (ui/page.edn, ui/source.edn), in the viewer's
@@ -391,7 +379,7 @@
                          (unchecked-get (str "annotations/" id ".md")) (unchecked-get "pages") (aget 0))]
     (if-not page-ref
       (js/showLost (str "ann:" id))
-      (do (.replaceState js/history nil "" (js/annotationHref id))
+      (do (.replaceState js/history nil "" (get (describe-ref (str page-ref "#ann:" id)) "href"))
           (show-page page-ref)))))
 
 (defn- no-view!
@@ -415,13 +403,8 @@
   page's own address) and put in the shell's places. A page there is nothing to
   draw of is said to be missing."
   [ref]
-  (let [;; a federated page's title is its slug with underscores; a file's path has no slash at its ends
-        ref (cond
-              (unchecked-get (unchecked-get (js-invoke js/NS "parse" ref) "ns") "federated") (str/replace ref " " "_")
-              (re-find #"^(raw|source):" ref) (str/replace ref #"^((?:raw|source):)/*(.*?)/*$" "$1$2")
-              :else ref)
-        art ($ "#article")
-        {ui-name :ui} (shown-as ref)]
+  (let [{:strs [ref] ui-name "ui"} (describe-ref ref)
+        art ($ "#article")]
     (if (some #{".."} (str/split ref #"[:/]"))
       (js/showLost ref) ; no path climbs out of its folder
     (if (= ref (.getAttribute art "data-drawn"))

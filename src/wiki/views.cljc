@@ -40,21 +40,55 @@
 (def explorer-href mv/explorer-href)
 (def block mv/block)
 
+(def default-namespaces
+  "The built-in namespace registry (template/namespaces.json, keywordized): what
+  ClojureScript falls back to before a knowledge base's own namespaces.json is loaded."
+  [{:name "wp" :prefix "wp:" :directory "wikipedia" :suffix ".wikitext"
+    :annotatable true :standoff true :federated true
+    :api "https://en.wikipedia.org/w/api.php"
+    :page_url "https://en.wikipedia.org/wiki/{title}"}
+   {:name "rldev" :prefix "rldev:" :directory "rldev" :suffix ".wikitext"
+    :annotatable true :standoff true :federated true
+    :api "https://roguebasin.com/api.php"
+    :page_url "https://roguebasin.com/index.php/{title}"}
+   {:name "osdev" :prefix "osdev:" :directory "osdev" :suffix ".wikitext"
+    :annotatable true :standoff true :federated true
+    :api "https://wiki.osdev.org/api.php"
+    :page_url "https://wiki.osdev.org/{title}"}
+   {:name "lm" :prefix "lm:" :directory "lm" :suffix ".wikitext"
+    :annotatable true :standoff true :federated true :expand true
+    :api "https://www.logicmuseum.com/w/api.php"
+    :page_url "https://www.logicmuseum.com/wiki/{title}"}
+   {:name "source" :prefix "source:" :directory "sources" :suffix ""
+    :annotatable true :standoff true}
+   {:name "raw" :prefix "raw:" :directory "raw" :suffix ""
+    :annotatable true :standoff true}
+   {:name "ann" :prefix "ann:" :directory "annotations" :suffix ".md"
+    :annotatable false :standoff false}
+   {:name "wiki" :prefix "" :directory "wiki" :suffix ".md"
+    :annotatable true :standoff false}])
+
 (def ^:dynamic *namespaces*
   "ClojureScript only: the namespace registry (namespaces.json, keywordized), for
-  href. The JVM reads it through wiki.namespaces."
+  href and describe-ref; nil falls back to `default-namespaces`. The JVM reads it
+  through wiki.namespaces."
   nil)
+
+(defn- namespaces-list []
+  #?(:clj (nss/all) :cljs (or *namespaces* default-namespaces)))
 
 (defn- split-ref
   "[namespace rest] for a ref, as wiki.namespaces/split-ref."
   [ref]
   #?(:clj (nss/split-ref ref)
-     :cljs (let [ref (str/trim ref)]
+     :cljs (let [ref (str/trim ref)
+                 nss (namespaces-list)]
              (or (some (fn [ns]
                          (when (and (seq (:prefix ns)) (str/starts-with? ref (:prefix ns)))
                            [ns (str/trim (subs ref (count (:prefix ns))))]))
-                       *namespaces*)
-                 [{:name "wiki" :prefix ""} ref]))))
+                       nss)
+                 [(or (first (filter #(= "wiki" (:name %)) nss)) {:name "wiki" :prefix "" :directory "wiki" :suffix ".md"})
+                  ref]))))
 
 (defn- enc
   "A string as one URL component, as the viewer's encodeURIComponent writes it:
@@ -99,29 +133,35 @@
   wiki.namespaces/resolve-rel; nil when it names none."
   [ref]
   #?(:clj (nss/resolve-rel ref)
-     :cljs (let [base (first (str/split (str/trim (str ref)) #"#" 2))]
+     :cljs (let [base (first (str/split (str/trim (str ref)) #"#" 2))
+                 nss  (namespaces-list)]
              (or ({"index" "index.md" "log" "log.md" "facts" "facts.md"} base)
                  (let [[ns rest] (split-ref base)
-                       ns   (if (:directory ns) ns (first (filter #(= "wiki" (:name %)) *namespaces*)))
-                       rest (if (:federated ns) (str/replace rest " " "_") rest)]
-                   (when (and ns (not (str/starts-with? rest "/")))
-                     (str (:directory ns) "/" rest (:suffix ns))))))))
+                       ns   (if (:directory ns) ns (first (filter #(= "wiki" (:name %)) nss)))
+                       rest (cond
+                              (:federated ns)             (str/replace rest " " "_")
+                              (= "raw" (:name ns))        (str/replace rest #"^/+|/+$" "")
+                              :else                       rest)
+                       tail (str rest (:suffix ns))]
+                   (when (and ns (not (str/starts-with? tail "/")))
+                     (->> (concat (str/split (:directory ns) #"/")
+                                  (str/split tail #"/"))
+                          (remove #{"" "."})
+                          (str/join "/"))))))))
 
 (defn- ref-of-path
   "The ref of a file, as wiki.namespaces/ref-for-path; nil when no namespace holds it."
   [path]
   #?(:clj (nss/ref-for-path path)
-     :cljs (let [wiki (first (filter #(= "wiki" (:name %)) *namespaces*))]
+     :cljs (let [nss  (namespaces-list)
+                 wiki (first (filter #(= "wiki" (:name %)) nss))]
              (some (fn [ns]
                      (let [prefix (str (:directory ns) "/")
                            suffix (or (:suffix ns) "")]
                        (when (and (str/starts-with? path prefix)
                                   (or (= "" suffix) (str/ends-with? path suffix)))
                          (str (:prefix ns) (subs path (count prefix) (- (count path) (count suffix)))))))
-                   (cons wiki (filter #(seq (:prefix %)) *namespaces*))))))
-
-(defn- namespaces-list []
-  #?(:clj (nss/all) :cljs *namespaces*))
+                   (cons wiki (filter #(seq (:prefix %)) nss))))))
 
 (defn- strip-wikitext-lite
   "Wikitext made readable enough for a search snippet: templates, references,
@@ -188,6 +228,14 @@
                :ranks (get h "ranks")
                :facet (facet ref (some? ann))}))}))
 
+(defn- enc-anchor
+  "A URL fragment: `ann:<id>` keeps its `ann:` prefix unescaped (as annotationHref
+  and the router's fragment matching write it); anything else is URI-encoded."
+  [anchor]
+  (if (str/starts-with? anchor "ann:")
+    (str "ann:" (enc (subs anchor 4)))
+    (enc anchor)))
+
 (defn href
   "The viewer's clean URL for a ref (NS.href)."
   [ref]
@@ -212,6 +260,72 @@
       ref
       (let [[ns rest] (split-ref ref)]
         (if (#{"wiki" "raw"} (:name ns)) rest (str/replace rest "_" " "))))))
+
+(defn describe-ref
+  "Everything a port or shell asks of a ref, from one place (`*namespaces*`, or
+  `default-namespaces` before a knowledge base's own is loaded):
+  {\"ref\" (canonical: federated spaces as underscores, raw/source slashes trimmed)
+   \"kind\" (\"index\" | \"log\" | \"facts\" | \"federated\" | \"raw\" | \"source\" | \"ann\" | \"page\")
+   \"ns\" (the namespace's name, or nil for specials)
+   \"rest\" (the namespace-local part, or nil for specials)
+   \"ui\" (the UI document `shown-by` chooses)
+   \"href\" (the viewer's clean URL, preserving any #anchor)
+   \"path\" (the repo-relative path, as `state.current.path` carries it)
+   \"kicker\" (where the page lives, as the viewer's #kicker shows it)
+   \"label\" (the default link label: underscores kept on wiki and raw, spaces elsewhere)
+   \"title\" (what the ref is called where no heading says: \"Index\" / \"Log\" / \"Facts\",
+             else the last path segment with underscores kept on wiki and raw)
+   \"annotatable\" (whether passages of this ref can be annotated)}."
+  [raw]
+  (let [raw           (str/trim (str raw))
+        [base anchor] (str/split raw #"#" 2)
+        special       ({"index" ["index.md" "Index"]
+                        "log"   ["log.md"   "Log"]
+                        "facts" ["facts.md" "Facts"]} base)]
+    (if-let [[path title] special]
+      {"ref"         base
+       "kind"        base
+       "ns"          nil
+       "rest"        nil
+       "ui"          (shown-by base)
+       "href"        (str (href base) (when anchor (str "#" (enc-anchor anchor))))
+       "path"        path
+       "kicker"      path
+       "label"       (label raw)
+       "title"       title
+       "annotatable" false}
+      (let [[ns rest0] (split-ref base)
+            ns-name    (:name ns)
+            rest       (cond
+                         (:federated ns)             (str/replace rest0 " " "_")
+                         (#{"raw" "source"} ns-name) (str/replace rest0 #"^/+|/+$" "")
+                         :else                       rest0)
+            canon      (str (:prefix ns) rest)
+            ui         (shown-by canon)
+            path       (if (#{"raw" "source"} ns-name)
+                         (str (:directory ns) "/" rest)
+                         (path-of-ref canon))
+            kicker     (if (and (= "source" ns-name) (= "folder" ui) (seq rest))
+                         (str path "/")
+                         path)
+            seg        (or (last (remove str/blank? (str/split rest #"/")))
+                           (:directory ns)
+                           canon)
+            title      (if (#{"wiki" "raw"} ns-name)
+                         seg
+                         (str/replace seg "_" " "))
+            ann?       (boolean (and (:annotatable ns) (#{"page" "source" "federated"} ui)))]
+        {"ref"         canon
+         "kind"        (cond (:federated ns) "federated" (= "wiki" ns-name) "page" :else ns-name)
+         "ns"          ns-name
+         "rest"        rest
+         "ui"          ui
+         "href"        (str (href canon) (when anchor (str "#" (enc-anchor anchor))))
+         "path"        path
+         "kicker"      kicker
+         "label"       (label canon)
+         "title"       title
+         "annotatable" ann?}))))
 
 ;; ------------------------------------------------- a page's place in the graph
 

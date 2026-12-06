@@ -9,6 +9,36 @@ import AppKit
 import UIKit
 #endif
 
+/// Everything a port asks of a ref, as `wiki.views/describe-ref` computes it from
+/// `namespaces.json` (falling back to the built-in default namespaces).
+public struct RefDescription: Equatable, Sendable {
+    public let ref: String
+    public let kind: String
+    public let ns: String?
+    public let rest: String?
+    public let ui: String
+    public let href: String
+    public let path: String?
+    public let kicker: String
+    public let label: String
+    public let title: String
+    public let annotatable: Bool
+
+    init(_ json: JSON) {
+        ref = json["ref"]?.string ?? ""
+        kind = json["kind"]?.string ?? "page"
+        ns = json["ns"]?.string
+        rest = json["rest"]?.string
+        ui = json["ui"]?.string ?? "page"
+        href = json["href"]?.string ?? "/"
+        path = json["path"]?.string
+        kicker = json["kicker"]?.string ?? ""
+        label = json["label"]?.string ?? ""
+        title = json["title"]?.string ?? ""
+        annotatable = json["annotatable"]?.bool ?? false
+    }
+}
+
 /// A reader of one wiki: a MoldableKit session over the wiki's server with what the
 /// wiki adds. A page is the `page` UI in the state {page: ref}; a link is followed
 /// through the shell's route table (ui/shell.edn), by the core, so an address shows
@@ -24,16 +54,30 @@ public final class WikiReader {
     /// An object described (`describe`), shown in a sheet until it is closed.
     public var described: Described?
 
-    /// Where a page lives, as the browser's kicker says it over the page: a wiki page's
-    /// file, a source's or a raw file's path, a federated page's ref.
-    public nonisolated static func kicker(_ ref: String) -> String {
-        guard let colon = ref.firstIndex(of: ":") else { return "wiki/\(ref).md" }
-        let rest = String(ref[ref.index(after: colon)...])
-        switch ref[..<colon] {
-        case "source": return "sources/" + rest
-        case "raw": return "raw/" + rest
-        default: return ref
+    private static var fallbackCore: Core?
+
+    /// Ask `wiki-core.js` via `session`'s core when available, else one shared core with
+    /// the built-in default `namespaces.json`.
+    static func wikiOffered(_ name: String, _ args: [String], in session: Session? = nil) -> String? {
+        if let out = session?.offered(name, args) { return out }
+        if fallbackCore == nil { fallbackCore = try? Core(script: try coreScript()) }
+        return try? fallbackCore?.offered(name, args)
+    }
+
+    /// Everything a port asks of `ref` (`wiki.views/describe-ref` in `wiki-core.js`).
+    public static func describeRef(_ ref: String, in session: Session? = nil) -> RefDescription {
+        if let raw = wikiOffered("describe-ref", [ref], in: session),
+            let json = try? JSON.parse(Data(raw.utf8))
+        {
+            return RefDescription(json)
         }
+        return RefDescription(["ref": .string(ref), "kicker": .string(ref), "title": .string(ref)])
+    }
+
+    /// Where a page lives, as the browser's kicker says it over the page: resolved by
+    /// `wiki.views/describe-ref` from `namespaces.json`.
+    public static func kicker(_ ref: String, in session: Session? = nil) -> String {
+        describeRef(ref, in: session).kicker
     }
 
     /// Which wiki this reads: the name of its offline copy's directory, one per server.
@@ -46,22 +90,22 @@ public final class WikiReader {
     /// a federated page …): its ref.
     public var shownRef: String? { session.state["page"]?.string }
 
-    /// What a passage can be marked in: a page, or a source's text (annotated stand-off,
-    /// as in the browser).
-    public var annotatable: String? { ["page", "source"].contains(session.name ?? "") ? shownRef : nil }
+    /// The object a session's current pane tree declares annotatable via
+    /// `[:annotate-selection {:object …}]` -> nil where the document did not ask for it.
+    public static func annotatable(in session: Session) -> String? {
+        guard let tree = session.tree, let pane = tree.behaviour("annotate-selection") else { return nil }
+        let raw = pane["object"]?.string ?? tree.resolvedProp("object", in: pane)?.string ?? session.state["page"]?.string
+        return raw.flatMap { $0.isEmpty ? nil : $0 }
+    }
 
-    /// What a ref is called where nothing shown says: the index, the log and the facts
-    /// by name, a file or a folder by its own name, a federated page by its title.
-    nonisolated static func title(of ref: String) -> String {
-        switch ref {
-        case "index": return "Index"
-        case "log": return "Log"
-        case "facts": return "Facts"
-        default: break
-        }
-        let path = ref.split(separator: ":", maxSplits: 1).last.map(String.init) ?? ref
-        let name = path.split(separator: "/").last.map(String.init) ?? path
-        return name.replacingOccurrences(of: "_", with: " ")
+    /// What a passage can be marked in: whatever the shown UI's `[:annotate-selection]`
+    /// behaviour names (`page.edn`, `source.edn`, `federated.edn`, or any custom UI).
+    public var annotatable: String? { WikiReader.annotatable(in: session) }
+
+    /// What a ref is called where nothing shown says (`wiki.views/describe-ref`):
+    /// underscores preserved on `wiki` and `raw`, converted to spaces elsewhere.
+    public static func title(of ref: String, in session: Session? = nil) -> String {
+        describeRef(ref, in: session).title
     }
 
     /// What the thing shown is called: its document's first heading (a heading presents
@@ -82,7 +126,8 @@ public final class WikiReader {
             default: return nil
             }
         }
-        return session.tree?.root.flatMap(heading).flatMap { $0.isEmpty ? nil : $0 } ?? WikiReader.title(of: page)
+        return session.tree?.root.flatMap(heading).flatMap { $0.isEmpty ? nil : $0 }
+            ?? WikiReader.title(of: page, in: session)
     }
 
     public init(session: Session) {
@@ -124,11 +169,10 @@ public final class WikiReader {
             }
             guard mine == s.navigation else { return true }  // overtaken: the later one is shown
             // its page drawn unless it is the one shown (the note is then pointed at)
-            if s.state["page"]?.string != page { await self?.open(page, from: s) }
+            let canonicalPage = WikiReader.describeRef(page, in: s).ref
+            if s.state["page"]?.string != canonicalPage { await self?.open(canonicalPage, from: s) }
             guard mine == s.navigation else { return true }
-            let fragment = "ann:" + id
-            let path = page.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? page
-            s.shown(at: "/" + path + "#" + (fragment.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? fragment))
+            s.shown(at: WikiReader.describeRef(canonicalPage + "#ann:" + id, in: s).href)
             return true
         }
         // a note brought to attention: its card, scrolled to
@@ -203,12 +247,15 @@ public final class WikiReader {
         // does with what is selected (the page's commands, the passage proposed)
         m.selectionActions = ["annotate": "pencil.and.scribble", "highlight": "highlighter"].sorted { $0.key < $1.key }
             .map { command, symbol in
-                SelectionAction(command == "annotate" ? "Annotate" : "Highlight", systemImage: symbol) { passage, ctx in
-                    // a page, or a source's text (annotated stand-off, as in the browser)
-                    guard ["page", "source"].contains(ctx.session.name ?? ""), let page = ctx.session.state["page"]?.string
-                    else { return }
-                    ctx.run([.string(command), .string(page), .string("=" + passage)])
-                }
+                SelectionAction(
+                    command == "annotate" ? "Annotate" : "Highlight",
+                    systemImage: symbol,
+                    isEnabled: { ctx in WikiReader.annotatable(in: ctx.session) != nil },
+                    run: { passage, ctx in
+                        guard let page = WikiReader.annotatable(in: ctx.session) else { return }
+                        ctx.run([.string(command), .string(page), .string("=" + passage)])
+                    }
+                )
             }
         registerShell(m)
         registerAskPanes(m)
@@ -245,8 +292,8 @@ public final class WikiReader {
     /// source, a folder, the facts, the index or the log, a federated page, a frame — as
     /// the server chooses it (`wiki.views/shown-by`, asked of the wiki's core).
     public func open(_ ref: String, from session: Session) async {
-        let ui = session.offered("shown-by", [ref]) ?? "page"
-        await session.show(ui, state: ["page": .string(ref)])
+        let desc = WikiReader.describeRef(ref, in: session)
+        await session.show(desc.ui, state: ["page": .string(desc.ref)])
     }
 }
 
@@ -276,7 +323,9 @@ public struct WikiBrowser: View {
     }
 
     var title: String { reader.pageTitle ?? reader.session.tree?.title ?? "Wiki" }
-    var subtitle: String { reader.shownRef.map(WikiReader.kicker) ?? (reader.session.offline ? "Offline" : "") }
+    var subtitle: String {
+        reader.shownRef.map { WikiReader.kicker($0, in: reader.session) } ?? (reader.session.offline ? "Offline" : "")
+    }
 
     public var body: some View {
         FramedView(

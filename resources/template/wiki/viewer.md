@@ -244,10 +244,14 @@ side's own functions:
   contiguously against the raw file, or only as a subsequence — source:/raw: `.txt` vs. `.md`/
   wikitext) and `markdown-file?` (used by `bin/wiki bulk-highlight` to decide whether to strip
   markdown link syntax before matching).
+- `wiki.views` (portable `.cljc`, with `default-namespaces` baked in for ClojureScript before
+  a knowledge base's own `namespaces.json` is loaded) defines `describe-ref` — returning
+  canonical `ref`, `kind`, `ns`, `rest`, `ui` (`shown-by`), `href`, `path`, `kicker`, `label`,
+  fallback `title`, and `annotatable` — called alike by `wiki.ui.shell` (`shown-as`,
+  `show-page`, `show-annotation`) and by `WikiKit` via `wiki-core.js` (`ticket:5b983ddd`).
 - `libs/wiki/resources/viewer/namespaces.js`'s `NS.init()` fetches the same JSON once during the viewer's boot
   (awaited before anything else touches `NS.registry`) and merges in `href` / `filePath` /
-  `label` / `exists` / `show` per namespace — a small hand-maintained table for source/raw/ann/
-  wiki, and one shared shape for all four federated wikis (parameterized by name/directory).
+  `label` / `exists` per namespace (which `wiki.ui.shell` binds into `wiki.views/*namespaces*`).
 
 A new namespace (or federated wiki) is a `namespaces.json` entry plus, on the JS side only, its
 `href`/`filePath`/`label`/`exists`/`show` behavior (federated ones need none — they reuse the
@@ -675,4 +679,4 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
-- [[facts#9bcec54a]] (this documentation came with the tool)
+- [[facts#0c6968a5]] (this documentation came with the tool)

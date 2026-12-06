@@ -21,9 +21,14 @@
     annotation-page(id)                the page a note is on (its ref), from the graph
                                        loaded, or null: what a note's own address
                                        (/ann:<id>) shows, as the browser finds it
+    annotation-page-args(id)           the JSON [query, \"ann:<id>\"] for /api/graph?fn=q
+                                       when the offline snapshot is not loaded yet
     shown-by(ref)                      the UI document that shows a ref, by its
                                        namespace and kind (wiki.views/shown-by, the
                                        server's rule)
+    describe-ref(ref)                  everything a port asks of a ref (canonical ref,
+                                       ui, href, path, kicker, label, title, ns, rest,
+                                       annotatable), as JSON (wiki.views/describe-ref)
     explore-object(ref)                its neighbourhood as the explorer runs it, as
                                        JSON {query, inputs} (the graph panel's
                                        \"explore neighbourhood\"), or null where the
@@ -54,16 +59,20 @@
           (reset! namespaces [text read])
           read)))))
 
+(defn- active-namespaces []
+  (or (namespaces-now) views/default-namespaces))
+
 (api/configure!
  {:given  (fn [snapshot]
             {:text   (fn [ref] (let [t (api/host "text" ref)] (when (string? t) t)))
              :schema (fn [] (views/schema-view snapshot))})
   :around (fn [draw]
-            (if-let [nss (namespaces-now)]
-              (binding [views/*namespaces* nss] (draw))
-              (draw)))})
+            (binding [views/*namespaces* (active-namespaces)] (draw)))})
 
 (api/offer! "mathml" (fn [tex display] (math/html tex (= display "block"))))
+
+(def annotation-page-query
+  "[:find [?r ...] :in $ ?a :where [?e :node/ref ?a] [?e :ann/on ?p] [?p :node/ref ?r]]")
 
 (defn annotation-page
   "The page the annotation `id` is on (the first, by ref, of those it annotates) in
@@ -76,7 +85,16 @@
 
 (api/offer! "annotation-page" (fn [id] (annotation-page (api/snapshot) id)))
 
-(api/offer! "shown-by" (fn [ref] (binding [views/*namespaces* (namespaces-now)] (views/shown-by ref))))
+(api/offer! "annotation-page-args"
+            (fn [id] (js/JSON.stringify #js [annotation-page-query (str "ann:" id)])))
+
+(api/offer! "shown-by"
+            (fn [ref] (binding [views/*namespaces* (active-namespaces)] (views/shown-by ref))))
+
+(api/offer! "describe-ref"
+            (fn [ref]
+              (binding [views/*namespaces* (active-namespaces)]
+                (js/JSON.stringify (clj->js (views/describe-ref ref))))))
 
 (api/offer! "explore-object"
             (fn [ref]

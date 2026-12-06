@@ -1361,6 +1361,16 @@ order:
     with `MarkdownContext.typeSize`, and unified all iOS paragraphs onto `SelectableProse` with
     iPad `UIPointerInteraction` link hover popovers, Moldable presentation command menus, and
     native external-link menus.
+  - **One portable `describe-ref` and behaviour-driven annotatability** (`ticket:5b983ddd`,
+    `wiki.views`, `wiki.native`, `wiki.ui`, `shell.cljs`, `PaneTree.swift`, `Wiki.swift`,
+    `Offline.swift`): baked the default `namespaces.json` registry into `wiki.views` and exposed
+    `describe-ref` and `annotation-page-args` from `wiki-core.js`, so both the browser shell
+    (`shown-as`, `show-page`, `show-annotation`) and `WikiKit` (`WikiReader.describeRef`,
+    `kicker`, `title(of:)`, `open`, `show-annotation`, `annotationPage`) resolve canonical refs,
+    UI dispatch, federated `_` hrefs, kickers, underscore-preserving `wiki`/`raw` titles, and the
+    `:ann/on` Datalog query from one place. Added `:pane` to `:annotate-selection` and
+    `PaneTree.behaviour(_:)` so `WikiReader.annotatable` and `SelectionAction.isEnabled` follow
+    whatever UI document declares `[:annotate-selection]` instead of hardcoding `["page", "source"]`.
 
 ## Open questions
 
@@ -1378,4 +1388,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#9bcec54a]] (this documentation came with the tool)
+- [[facts#0c6968a5]] (this documentation came with the tool)

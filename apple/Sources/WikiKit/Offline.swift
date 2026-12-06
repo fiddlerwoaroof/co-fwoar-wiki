@@ -91,11 +91,10 @@ extension WikiReader {
     /// neither has it.
     static func annotationPage(_ id: String, in s: Session) async -> String? {
         if let page = s.offered("annotation-page", [id]) { return page }
-        let query = "[:find [?r ...] :in $ ?a :where [?e :node/ref ?a] [?e :ann/on ?p] [?p :node/ref ?r]]"
-        let args: JSON = [.string(query), .string("ann:" + id)]
         guard
+            let args = WikiReader.wikiOffered("annotation-page-args", [id], in: s),
             let out = try? await s.transport.read(
-                "/api/graph", [URLQueryItem(name: "fn", value: "q"), URLQueryItem(name: "args", value: args.serialized)])
+                "/api/graph", [URLQueryItem(name: "fn", value: "q"), URLQueryItem(name: "args", value: args)])
         else { return nil }
         return (out["result"]?.array ?? []).compactMap(\.string).sorted().first
     }

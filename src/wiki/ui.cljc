@@ -892,6 +892,7 @@
   {:kind :behaviour
    :doc "invisible: text selected in the page raises the viewer's toolbar — annotate, highlight — and what is filed from it appears in place: its mark, its card, its row"
    :props {:object {:type :object :required true :doc "the page annotated: a ref, or [:state slot] for the one a slot holds"}}
+   :pane (fn [_ {:keys [object]} _] (cond-> {} (some? object) (assoc "object" (str object))))
    :render (fn [_ {:keys [object]} _] (behaviour-mark "annotate-selection" {:page object}))})
 
 (def ^:private note-props

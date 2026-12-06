@@ -88,6 +88,7 @@ final class RecordedWiki: Transport, @unchecked Sendable {
         // a note's page (show-annotation, with no copy of the graph): one note on example-concept
         case "q":
             let args = query.first { $0.name == "args" }?.value ?? ""
+            if args.contains("\"ann:on-turing\"") { return ["result": ["wp:Alan Turing"]] }
             return ["result": args.contains("\"ann:on-concept\"") ? ["example-concept"] : []]
         default:
             return [
@@ -174,8 +175,11 @@ final class WikiTests: XCTestCase {
     func testWhatIsNotAPageIsCalledByWhatItIs() {
         XCTAssertEqual(WikiReader.title(of: "index"), "Index")
         XCTAssertEqual(WikiReader.title(of: "log"), "Log")
-        XCTAssertEqual(WikiReader.title(of: "source:notes/2024/scan.txt"), "scan.txt")
+        XCTAssertEqual(WikiReader.title(of: "facts"), "Facts")
+        XCTAssertEqual(WikiReader.title(of: "my_wiki_page"), "my_wiki_page")
+        XCTAssertEqual(WikiReader.title(of: "source:notes/2024/scan_one.txt"), "scan one.txt")
         XCTAssertEqual(WikiReader.title(of: "raw:notes/2024"), "2024")
+        XCTAssertEqual(WikiReader.title(of: "raw:notes/my_raw_file.txt"), "my_raw_file.txt")
         XCTAssertEqual(WikiReader.title(of: "wp:Ada_Lovelace"), "Ada Lovelace")
     }
 
@@ -328,7 +332,7 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(WikiReader.kicker("example-concept"), "wiki/example-concept.md")
         XCTAssertEqual(WikiReader.kicker("source:a/b.txt"), "sources/a/b.txt")
         XCTAssertEqual(WikiReader.kicker("raw:x.pdf"), "raw/x.pdf")
-        XCTAssertEqual(WikiReader.kicker("wp:Alan_Turing"), "wp:Alan_Turing")
+        XCTAssertEqual(WikiReader.kicker("wp:Alan_Turing"), "wikipedia/Alan_Turing.wikitext")
 
         // drawn: a rail as a page with headings and a note has it
         let ctx = PaneContext(session: reader.session, manager: reader.manager)
@@ -441,5 +445,43 @@ extension WikiTests {
         let (reader, _) = try reader()
         await reader.start(at: "example-concept")
         XCTAssertEqual(reader.pageTitle, "Slow reading (an example)")
+    }
+
+    /// Federated annotation redirects use `_` for spaces (not `%20`), and any UI document
+    /// declaring `[:annotate-selection]` is annotatable without hardcoding UI names.
+    func testFederatedAnnotationAddressAndBehaviourDrivenAnnotatability() async throws {
+        let (reader, _) = try reader()
+        await reader.start(at: "/example-concept")
+        XCTAssertEqual(reader.annotatable, "example-concept")
+
+        // Custom UI document declaring [:annotate-selection] is annotatable by construction:
+        reader.session.present(
+            PaneTree([
+                "title": "Custom",
+                "state": ["target": "source:custom.md"],
+                "root": [
+                    "tag": "stack", "kind": "container",
+                    "children": [
+                        [
+                            "tag": "annotate-selection", "kind": "behaviour",
+                            "props": ["object": ["state", "target"]],
+                            "object": "source:custom.md",
+                        ]
+                    ],
+                ],
+            ])
+        )
+        XCTAssertEqual(reader.annotatable, "source:custom.md")
+        let ctx = PaneContext(session: reader.session, manager: reader.manager)
+        XCTAssertTrue(reader.manager.selectionActions.allSatisfy { $0.isEnabled(ctx) })
+
+        // A screen without [:annotate-selection] disables selection actions:
+        reader.session.present(PaneTree(["title": "Gallery", "root": ["tag": "ui-gallery", "kind": "control"]]))
+        XCTAssertNil(reader.annotatable)
+        XCTAssertTrue(reader.manager.selectionActions.allSatisfy { !$0.isEnabled(ctx) })
+
+        // Federated note redirect encodes spaces as `_` (`views/href`), never `%20`:
+        await reader.session.follow("/ann:on-turing")
+        XCTAssertEqual(reader.session.address, "/wp:Alan_Turing#ann:on-turing")
     }
 }
