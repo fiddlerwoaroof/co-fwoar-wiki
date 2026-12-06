@@ -1297,6 +1297,16 @@ order:
       is sent a second time only if it is a GET or HEAD: a note filed is never filed
       twice. And making the connection running out of time (25 s) is not tried a second
       time, which had doubled the wait before the offline copy was drawn.
+    - **A failure lets go only of the connection it failed on** (`ticket:3e0a8f2d`,
+      the author's instruction). Each making of the endpoint and connection is an `epoch`; a
+      request remembers the one it used. Several requests failing on one dead connection
+      had each let go of it again, closing the connection another had just made, until
+      all said the server was out of reach. Now only a failure on the current one lets go;
+      one that failed before anything was sent, waiting on a connection another request
+      let go of, asks again without counting (a write too: nothing of it was sent). An
+      endpoint bound after it was let go of is closed, not kept beside a newer one with
+      the same key. An answer that came back but cannot be read is no longer taken for a
+      dead connection.
     - Kept: a failure still lets the endpoint go as well as the connection, as it was
       written for iOS closing a suspended app's sockets; reusing the endpoint waits on
       what a device shows. Moved out: Ask's answer streamed over Iroh, which the bridge
@@ -1427,4 +1437,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#161895df]] (this documentation came with the tool)
+- [[facts#48b7895e]] (this documentation came with the tool)
