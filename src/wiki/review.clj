@@ -180,16 +180,24 @@
   (when-let [a (seq (get e ":review/answer"))] (println (str "  answered by: " (str/join " " (map second a)))))
   (when-let [r (get e ":review/resolution")] (println (str "  resolved " (get e ":review/resolved") ": " r))))
 
+(def usage
+  "usage: wiki review [list [--open|--answered|--resolved|--all]] | add \"question\" [--about REF]... [--kind K] [--detail T] | show ID | reply ID \"text\" | resolve ID \"what was done\"")
+
 (defn- options
-  "Split args into [positional {flag [values]}] for the flags that take a value."
-  [args valued]
-  (loop [args args pos [] opts {}]
-    (if-let [[a & more] (seq args)]
-      (if (valued a)
-        (do (when (empty? more) (fail a " needs a value"))
-            (recur (rest more) pos (update opts a (fnil conj []) (first more))))
-        (recur more (conj pos a) opts))
-      [pos opts])))
+  "Split args into [positional {flag [values]}] for valued and boolean flags,
+  refusing unknown options (unless preceded by `--`)."
+  ([args valued] (options args valued #{}))
+  ([args valued flags]
+   (loop [args args pos [] opts {}]
+     (if-let [[a & more] (seq args)]
+       (cond
+         (= "--" a)             [(into pos more) opts]
+         (valued a)             (do (when (empty? more) (fail a " needs a value"))
+                                    (recur (rest more) pos (update opts a (fnil conj []) (first more))))
+         (flags a)              (recur more pos (assoc opts a [true]))
+         (str/starts-with? a "-") (fail "unknown option " a "\n" usage)
+         :else                  (recur more (conj pos a) opts))
+       [pos opts]))))
 
 (defn command
   "wiki review [list [--open|--answered|--resolved|--all]] | add \"question\"
@@ -197,33 +205,38 @@
   resolve ID \"what was done\""
   [args]
   (let [[sub & more] args]
-    (case (or sub "list")
-      "list"
-      (let [want (cond (some #{"--all"} more) nil
-                       (some #{"--answered"} more) #{"answered"}
-                       (some #{"--resolved"} more) #{"resolved"}
-                       (some #{"--open"} more) #{"open"}
-                       :else #{"open" "answered"})
-            es   (filter #(or (nil? want) (want (get % ":review/status"))) (items))]
-        (doseq [e es] (print-item e) (println))
-        (println (str (count es) " item(s)"
-                      (when want (str " (" (str/join ", " (sort want)) ")")))))
+    (if (or (#{"--help" "-h"} sub) (some #{"--help" "-h"} more))
+      (println usage)
+      (case (or sub "list")
+        "list"
+        (let [[pos opts] (options more #{} #{"--all" "--answered" "--resolved" "--open"})
+              _    (when (seq pos) (fail "unexpected argument " (first pos) "\n" usage))
+              want (cond (opts "--all")      nil
+                         (opts "--answered") #{"answered"}
+                         (opts "--resolved") #{"resolved"}
+                         (opts "--open")     #{"open"}
+                         :else #{"open" "answered"})
+              es   (filter #(or (nil? want) (want (get % ":review/status"))) (items))]
+          (doseq [e es] (print-item e) (println))
+          (println (str (count es) " item(s)"
+                        (when want (str " (" (str/join ", " (sort want)) ")")))))
 
-      "add"
-      (let [[pos opts] (options more #{"--about" "--kind" "--detail"})
-            e (add! {:question (first pos)
-                     :about    (opts "--about")
-                     :kind     (first (opts "--kind"))
-                     :detail   (first (opts "--detail"))})]
-        (println (get e ":node/ref")))
+        "add"
+        (let [[pos opts] (options more #{"--about" "--kind" "--detail"})
+              _ (when (> (count pos) 1) (fail "unexpected argument " (second pos) "\n" usage))
+              e (add! {:question (first pos)
+                       :about    (opts "--about")
+                       :kind     (first (opts "--kind"))
+                       :detail   (first (opts "--detail"))})]
+          (println (get e ":node/ref")))
 
-      "show"  (print-item (or (read-item (first more)) (fail "no review item " (first more))))
+        "show"  (print-item (or (read-item (first more)) (fail "no review item " (first more))))
 
-      "reply" (let [{:keys [fact]} (reply! (first more) (second more))]
-                (println (str "[[facts#" fact "]]")))
+        "reply" (let [{:keys [fact]} (reply! (first more) (second more))]
+                  (println (str "[[facts#" fact "]]")))
 
-      "resolve" (do (resolve! (first more) (or (second more) (fail "say what was done")))
-                    (println "resolved"))
+        "resolve" (do (resolve! (first more) (or (second more) (fail "say what was done")))
+                      (println "resolved"))
 
-      (fail "usage: wiki review [list [--open|--answered|--resolved|--all]] | add \"question\" [--about REF]... [--kind K] [--detail T] | show ID | reply ID \"text\" | resolve ID \"what was done\""))
+        (fail usage)))
     0))

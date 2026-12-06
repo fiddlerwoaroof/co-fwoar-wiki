@@ -50,7 +50,9 @@ bin/wiki ticket show ID
 ```
 
 Work asked for that outlasts a session is filed with `--cites` naming the fact that asked
-for it; closing it names the commits.
+for it; closing it names the commits. `--help` (or `-h`) at any subcommand prints the usage
+line without writing a ticket, and unknown `-` flags fail with usage rather than being taken
+as a title (`ticket:d5ca1cc9`, part of `ticket:f09e6a1e`).
 
 ## The board
 
@@ -95,4 +97,4 @@ tracker's own ticket) is there in a new knowledge base, and nothing else of the 
 ## Sources
 
 - `libs/wiki/src/wiki/tickets.clj`; the documents `tickets`, `ticket-brief` and `ticket-card` in `libs/wiki/resources/wiki/ui/`
-- [[facts#f20cb887]] (this documentation came with the tool)
+- [[facts#ad0c17c8]] (this documentation came with the tool)
