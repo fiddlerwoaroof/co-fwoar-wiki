@@ -802,6 +802,15 @@
             (str/split (or (:query-string request) "") #"&"))
       ""))
 
+(defn- query-params
+  "Every value of a query-string parameter, in order."
+  [request name]
+  (vec (for [pair (str/split (or (:query-string request) "") #"&")
+             :when (seq pair)
+             :let [[k v] (str/split pair #"=" 2)]
+             :when (= name (URLDecoder/decode k StandardCharsets/UTF_8))]
+         (URLDecoder/decode (or v "") StandardCharsets/UTF_8))))
+
 (defn- as-int [x default]
   (cond (integer? x) (if (zero? x) default x)
         (and (string? x) (re-matches #"\s*-?\d+\s*" x)) (parse-long (str/trim x))
@@ -883,10 +892,14 @@
 (defn- texts-not-held
   "The texts a drawing read, less those the request says it holds already
   (texts-held=REF:VERSION,…, `text-version`): a page re-drawn because something around
-  it changed — a backlink, a note — is not sent its unchanged text again."
+  it changed — a backlink, a note — is not sent its unchanged text again. Entries may
+  be repeated query parameters or separated after a 16-hex version, so a ref containing
+  commas or colons is kept whole."
   [request texts]
-  (let [held (into {} (for [pair  (some-> (query-param request "texts-held") (str/split #","))
-                            :let  [i (str/last-index-of pair ":")] :when (and i (pos? i))]
+  (let [held (into {} (for [raw  (query-params request "texts-held")
+                            pair (str/split raw #"(?<=:[0-9a-f]{16}),|\n")
+                            :let [i (str/last-index-of pair ":")]
+                            :when (and i (pos? i))]
                         [(subs pair 0 i) (subs pair (inc i))]))]
     (into (sorted-map) (remove (fn [[ref text]] (= (held ref) (text-version text)))) texts)))
 

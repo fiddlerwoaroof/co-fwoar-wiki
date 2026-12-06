@@ -1340,9 +1340,15 @@ order:
     - **A page's text is sent only when new.** A tree asked for with texts=1 names the
       version of the page's text the device holds (`texts-held=REF:VERSION`, the first
       16 hex digits of its SHA-256: `wiki.server/text-version`, WikiKit's
-      `textVersion`), and the server leaves that text out — a page re-drawn because a
+      `textVersion`, keeping refs with commas or colons intact; `ticket:095815f5`), and the
+      server leaves that text out — a page re-drawn because a
       backlink or a note changed is not sent its text again. A page's text is often as
       large as its tree (108 KB for this page).
+    - **HTTP/1.1 and Gzip decoding over Iroh** (`ticket:095815f5`): `HTTP1.decode` refuses
+      invalid or truncated `Content-Length` bodies (so `RevalidatingExchange` never caches a
+      cut-off 200), `Gzip.decompress` verifies the IEEE 802.3 CRC-32 alongside `ISIZE`, and
+      `IrohExchange` treats oversized (`readToEnd` `"too long"`) and malformed responses as
+      `HTTP1.Malformed` / `Gzip.Malformed` outside its carrier `Failed` retry/reset path.
     - **The snapshot is asked for by its version and kept once.** The copy keeps the
       snapshot's ETag beside it (`OfflineCache.snapshotVersion`); `sync` asks with it
       (`Transport.snapshot(holding:)`), and an unchanged snapshot (4.6 MB) is not sent
@@ -1453,4 +1459,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#fcee4ea4]] (this documentation came with the tool)
+- [[facts#01307834]] (this documentation came with the tool)
