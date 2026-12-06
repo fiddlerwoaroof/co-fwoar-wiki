@@ -437,7 +437,8 @@ together; `ui/authors.edn` uses all of it.
   `[:moldable/explore x]`, `[:set slot x]`, `[:clear slot]` (and `[:drill slot x]`, `[:inspect x]`,
   the routed `show-*`, and the gadgets' `assign`, `unassign`, `tab`, `sort`, `explain`, below:
   `co.fwoar.moldable.ui/effect-specs`, each with its `:doc` and `:arity`, checked alongside
-  `:toolbar` `:symbol`s and shortcut uniqueness by `bin/wiki ui --check`; `ticket:4567713c`).
+  `:toolbar` `:symbol`s, shortcut uniqueness and renamed effects like `:explore` → `:moldable/explore`
+  by `bin/wiki ui --check`; `ticket:4567713c`, `ticket:01020e32`).
   Commands also carry optional chrome metadata (`:menu`, `:toolbar`, `:label`, `:symbol`,
   `:keys`, `:sheet`, `:order`) so native ports render both menu bar and toolbar actions from
   one table. After one that changes the state the
@@ -727,7 +728,8 @@ edits a working copy of a document that is written nowhere until **Save**.
 - **Prompts.** The bar under the title asks a model for a change — "add a timeline of
   people by birth year", "make this a list" (about the selected component). The model
   does not write the document: `POST /api/ui-prompt` gives it the document, its layout
-  by path, the selection, the component vocabulary, the designer's command table and
+  by path, the selection, the component vocabulary, the command effects from
+  `effect-specs`, the designer's command table and
   the graph's schema, and it answers with **commands**. They are applied to a copy and
   the result is checked and *drawn* — a problem it introduces, or a query of its that
   fails, goes back to the model once, with why. What comes back is a **proposal**: the
@@ -1671,7 +1673,7 @@ The client and the designer were first written as plain JavaScript and then port
   relation's entities as presentations, the statistics and history, the neighbourhood as
   nodes (the page first) and edges for the port to lay out, and as `explore` the command
   **`explore-graph`** (a query and its input) that opens it in the explorer — in the
-  browser its effect `explore` goes to the explorer's address.
+  browser its effect `:wiki/explore-query` goes to the explorer's address.
 - **`:link-preview`** — what a link to a page shows before it is followed, the viewer's
   link card: its type, category and date, its title, its catalog summary, its opening
   (`wiki.ui/excerpt`: the blocks before its Sources, without headings, code, footnotes or
@@ -2055,4 +2057,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#ad0c17c8]] (this documentation came with the tool)
+- [[facts#8299a216]] (this documentation came with the tool)
