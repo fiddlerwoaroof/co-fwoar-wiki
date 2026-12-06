@@ -49,6 +49,7 @@ func registerShell(_ m: FrameManager) {
     m.register("ui-gallery") { p, c in AnyView(UIGallery(pane: p, ctx: c)) }
     registerRail(m)
     registerListings(m)
+    registerRawFrame(m)
 }
 
 private struct OfflineSearchError: LocalizedError {

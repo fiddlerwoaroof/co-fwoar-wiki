@@ -1124,7 +1124,7 @@ order:
     index and the log no longer carry a page's Edit and Annotate, a source is drawn with its
     breadcrumbs and stand-off notes (and a passage selected on it can be annotated), and a
     folder lists. The facts, a federated page and a frame are drawn by components with no
-    native pane yet (`:facts`, `:wikitext`, `:raw-frame`): islands, as `ticket:910ba191`'s.
+    native pane yet (`:facts`, `:wikitext`): islands, as `ticket:910ba191`'s (`:raw-frame` has one since `ticket:0d74ef4f`).
   - **A window's address is kept with its wiki; a new token connects again**
     (`ticket:e6d56938`): a window's `@SceneStorage` address is the
     window's, not the wiki's, so after Change Wiki (iOS) or another server in Settings
@@ -1350,15 +1350,20 @@ order:
       no-store`, which `RevalidatingExchange` leaves alone, as it does any request that
       names its own version.
 - **Raw PDFs via Quartz (`PDFKit`)** (`ticket:0d74ef4f`; the author's instruction): `:raw-frame`
-  currently emits `:render` only (`<iframe src="/raw/…">`), which on native ports falls back
-  to an HTML island without a Bearer capability token or an Iroh stream (`ticket:910ba191`).
-  Adding `:pane` to `:raw-frame` (`crumbs`, `path`, `ref`, media `kind`) and a raw `bytes`
-  fetch on `Transport` lets `HTTPTransport` fetch `/raw/<path>` identically over HTTPS and
-  `IrohExchange`, cache downloaded PDFs in `OfflineCache`, and display them natively in
-  `WikiKit` with Quartz-backed `PDFKit` (`PDFView` + `PDFDocument(data:)` on macOS and
-  iOS/iPadOS) — supporting `#page=N` deep links (`go(to:)`), `PDFOutline` and
-  `PDFThumbnailView` navigation, in-document find, and `currentSelection?.string` wired into
-  `FrameManager.selectionActions` for stand-off annotations and highlights.
+  is now a `:prepare` component, no longer an island: the browser's frame is drawn as before,
+  and a port is given the path back (`crumbs`, `leaf`, `title`), the file's address on the
+  server (`path`, `/raw/<encoded>`), its `ref` and its `kind` (`pdf`, `html`, `file`).
+  `Transport.bytes(path, query)` fetches a file as it is — `HTTPTransport` the same over HTTPS
+  and over Iroh, the token presented as for any request (and, over Iroh, only with `read`
+  granted) — and `OfflineCache.keep(_:_:data:)` keeps it, so a file read once opens again
+  without the server. WikiKit's `RawFramePane` (`RawFrame.swift`) draws a PDF with PDFKit
+  (`PDFView` over `PDFDocument(data:)`, on the Mac and on iOS): thumbnails along the bottom
+  (`PDFThumbnailView`), a *Contents* menu from the outline, a find field stepping through
+  matches (and, on iOS, the system find interaction), and `#page=N` in the address opening at
+  that page, as a browser's PDF viewer reads it. A saved web page is drawn in a web view with
+  scripts off, as the browser's sandboxed frame; any other file is named with its size.
+  Not done: annotating a passage of a PDF — the server anchors notes only in text pages, in the
+  browser as natively.
 - **Correct-by-construction deduplication** (`ticket:ea0d6afe`; the author's instruction):
   - **One connection pool and server setup model** (`ticket:7e5d9212`, `ConnectionPool.swift`,
     `ConnectionPoolTests`): `WikiConnectionPool` caches only `(HTTPTransport, OfflineCache)`
@@ -1448,4 +1453,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#65f28a5b]] (this documentation came with the tool)
+- [[facts#fcee4ea4]] (this documentation came with the tool)

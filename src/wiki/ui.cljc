@@ -822,18 +822,27 @@
    :render (fn [_ _ _] "")})
 
 (register! :raw-frame
-  {:kind :island
+  {:kind :control
    :doc "a raw file that is not text, as the viewer shows it: the path back, and the file itself in a frame — a PDF in the browser's own viewer, a web page sandboxed"
    :props {:object {:type :object :required true :doc "the raw file: a raw: ref, or [:state slot] for the one a slot holds"}}
-   :render (fn [_ {:keys [object]} _]
-             (let [path (str/replace (str object) #"^raw:" "")
-                   segs (vec (remove str/blank? (str/split path #"/")))
-                   page? (re-find #"(?i)\.html?$" path)]
-               ;; a PDF's frame has no sandbox: sandboxing disables the browser's PDF viewer
-               (str (crumbs-html (crumbs-data "raw:" "raw" segs) (last segs))
-                    "\n        <iframe class=\"raw-frame\" src=\"/raw/"
-                    (esc (str/join "/" (map views/url-encode segs)))
-                    "\" title=\"" (esc (str (last segs))) "\"" (when page? " sandbox") "></iframe>")))})
+   ;; what a port needs to draw it itself: the path back, the file's address on the
+   ;; server and what kind of file it is (a PDF a port draws natively)
+   :prepare (fn [_ {:keys [object]} _]
+              (let [path (str/replace (str object) #"^raw:" "")
+                    segs (vec (remove str/blank? (str/split path #"/")))]
+                {"ref"    (str object)
+                 "crumbs" (crumbs-data "raw:" "raw" segs)
+                 "leaf"   (last segs)
+                 "title"  (str (last segs))
+                 "path"   (str "/raw/" (str/join "/" (map views/url-encode segs)))
+                 "kind"   (cond (re-find #"(?i)\.pdf$" path)   "pdf"
+                                (re-find #"(?i)\.html?$" path) "html"
+                                :else                           "file")}))
+   :html (fn [{:strs [crumbs leaf title path kind]} _ _ _]
+           ;; a PDF's frame has no sandbox: sandboxing disables the browser's PDF viewer
+           (str (crumbs-html crumbs leaf)
+                "\n        <iframe class=\"raw-frame\" src=\"" (esc path)
+                "\" title=\"" (esc title) "\"" (when (= "html" kind) " sandbox") "></iframe>"))})
 
 (register! :source-title
   {:kind :control
