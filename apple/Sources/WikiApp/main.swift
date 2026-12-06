@@ -21,39 +21,27 @@ let startedWith: String? =
 
 let defaultServer = "http://127.0.0.1:8788"
 
-/// A reader of the wiki `text` names, its secret read from the Keychain off the main
-/// thread (`WikiReader.opening`: a rebuilt app may be asked whether to allow it).
-@MainActor
-func makeReader(_ text: String) async -> WikiReader? {
-    guard let address = WikiAddress(text) else { return nil }
-    // WIKI_TOKEN is for the wiki the app was started with, and no other (a server
-    // chosen in Settings has the Keychain's token for it)
-    let token = text == startedWith ? ProcessInfo.processInfo.environment["WIKI_TOKEN"] : nil
-    return await WikiReader.opening(address, token: token)
-}
-
-/// The window: the wiki chosen, reconnected when Settings chooses another. A window
-/// opened on an object (Open in New Window) starts at its address; every window opens
-/// again where it was (`WikiBrowser` keeps it with the window).
+/// The window: the wiki chosen, reconnected when Settings chooses another. Every window
+/// gets its own `WikiReader` and `Session` from `WikiConnectionPool` over the wiki's
+/// shared HTTP/Iroh transport and offline copy.
 struct WikiWindow: View {
     /// Where the window opens, if it was opened on something.
     var start: String?
     @Environment(\.openWindow) private var openWindow
     @AppStorage("server") private var server = ""
     /// Raised by Settings when what the wiki is opened with changes but not which
-    /// wiki (a token saved for it): the window connects again.
+    /// wiki (a token saved for it, or the device re-paired): the window connects again.
     @AppStorage("serverRevision") private var revision = 0
-    @State private var reader: WikiReader?
-    @State private var opened: String?
+    @State private var slot = WikiWindowSlot()
 
     var chosen: String { startedWith ?? (server.isEmpty ? defaultServer : server) }
     var connection: String { "\(chosen)#\(revision)" }
 
     var body: some View {
         Group {
-            if let reader {
-                WikiBrowser(reader: reader, start: start).id(opened)
-            } else if opened != connection {
+            if let reader = slot.reader {
+                WikiBrowser(reader: reader, start: start).id(slot.openedKey)
+            } else if slot.openedKey != connection {
                 // the Keychain asked for the wiki's secret: it may be waiting on the
                 // system's prompt to allow it
                 ProgressView("Connecting…")
@@ -72,13 +60,16 @@ struct WikiWindow: View {
         }
         .frame(minWidth: 640, minHeight: 480)
         .task(id: connection) {
-            guard opened != connection else { return }
-            reader = nil
-            let made = await makeReader(chosen)
-            reader = made
-            // an object opened in a new window: a window of this group, at its address
-            reader?.session.openWindow = { [openWindow] address in openWindow(value: address) }
-            opened = connection
+            // WIKI_TOKEN is for the wiki the app was started with, and no other (a server
+            // chosen in Settings has the Keychain's token for it)
+            let token = chosen == startedWith ? ProcessInfo.processInfo.environment["WIKI_TOKEN"] : nil
+            let open = openWindow
+            await slot.connect(
+                key: connection,
+                address: WikiAddress(chosen),
+                tokenOverride: token,
+                openWindow: { address in open(value: address) }
+            )
         }
     }
 }

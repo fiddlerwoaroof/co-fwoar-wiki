@@ -54,28 +54,16 @@ extension WikiReader {
     /// keychain's permission names the app's signature, which a rebuild changes), and
     /// the window must not freeze while it does.
     public static func opening(_ address: WikiAddress, token: String? = nil) async -> WikiReader? {
-        switch address {
-        case .http(let base):
-            let token = await Task.detached { token ?? TokenStore.token(for: base) }.value
-            return reader(at: base, token: token)
-        case .iroh(let server):
-            guard let key = await Task.detached(operation: { try? deviceKey() }).value else { return nil }
-            return reader(of: server, key: key)
+        guard let conn = await WikiConnectionPool.liveConnection(for: address, tokenOverride: token) else {
+            return nil
         }
+        return session(conn.transport, cache: conn.cache).map(WikiReader.init(session:))
     }
 
     /// A reader of the wiki `server` serves over Iroh, reached with this device's `key`.
     static func reader(of server: IrohServer, key: Data) -> WikiReader? {
-        // the server gives this device's requests its own token: none is kept here. It
-        // is reached first by way of the relay it was last reached by, which a good
-        // connection remembers (its home relay may have moved since its ticket)
-        let memory = RelayMemory()
-        let id = server.id
-        let transport = IrohTransport.make(server: memory.reach(server), key: key) { relay in
-            memory.remember(relay, for: id)
-        }
-        let cache = OfflineCache.forServer(URL(string: "iroh://\(server.id)")!)
-        return session(transport, cache: cache).map(WikiReader.init(session:))
+        let conn = WikiConnectionPool.irohConnection(server: server, key: key)
+        return session(conn.transport, cache: conn.cache).map(WikiReader.init(session:))
     }
 
     /// Pair this device with the wiki a code from `wiki pair` names -> what the server

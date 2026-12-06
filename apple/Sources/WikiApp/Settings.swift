@@ -31,19 +31,21 @@ struct ServerSettings: View {
     let defaultServer: String
     @AppStorage("server") private var server = ""
     @AppStorage("serverRevision") private var revision = 0
-    @State private var draft = ""
-    @State private var token = ""
-    @State private var said: String?
+    @State private var setup = ServerSetupModel()
 
-    var address: WikiAddress? { WikiAddress(draft.isEmpty ? defaultServer : draft) }
+    var address: WikiAddress? { setup.resolvedAddress(defaultServer: defaultServer) }
 
     var body: some View {
         Form {
             Section {
-                TextField("Wiki", text: $draft, prompt: Text(defaultServer))
+                TextField("Wiki", text: $setup.draft, prompt: Text(defaultServer))
                     .onSubmit(use)
                 if case .http? = address {
-                    SecureField("Token", text: $token, prompt: Text(hasToken ? "kept in the Keychain" : "none"))
+                    SecureField(
+                        "Token",
+                        text: $setup.token,
+                        prompt: Text(setup.hasSavedToken(defaultServer: defaultServer) ? "kept in the Keychain" : "none")
+                    )
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -55,7 +57,8 @@ struct ServerSettings: View {
                         Text("This time the app was started with “\(startedWith)”, which comes first.")
                             .foregroundStyle(.orange)
                     }
-                    if let said { Text(said) }
+                    if let problem = setup.problem { Text(problem).foregroundStyle(.red) }
+                    if let status = setup.status { Text(status) }
                 }
                 .font(.footnote).foregroundStyle(.secondary)
             }
@@ -66,48 +69,33 @@ struct ServerSettings: View {
                     .disabled(address == nil)
             }
         }
-        .onAppear { draft = server }
-    }
-
-    var hasToken: Bool {
-        if case .http(let base)? = address { return TokenStore.token(for: base) != nil }
-        return false
+        .onAppear { setup.draft = server }
     }
 
     func use() {
-        guard let address else {
-            said = "Neither an address nor an Iroh server."
-            return
+        if let applied = setup.openServer(defaultServer: defaultServer) {
+            applied.commit(server: &server, revision: &revision)
         }
-        if case .http(let base) = address, !token.isEmpty {
-            TokenStore.save(token, for: base)
-            token = ""
-            // the window connects again, with it, even when the wiki is the one open
-            revision += 1
-        }
-        server = draft.isEmpty ? "" : address.text
-        said = "Reading \(draft.isEmpty ? defaultServer : address.text)."
     }
 }
 
 /// This Mac over Iroh: its endpoint id (for `wiki device add`), or pairing with the code
-/// `wiki pair` shows, pasted; a pairing that succeeds makes that server the wiki read.
+/// `wiki pair` shows, pasted; a pairing that succeeds makes that server the wiki read and
+/// bumps `serverRevision` so existing windows reconnect even when re-pairing the same server.
 struct PairingSettings: View {
     @AppStorage("server") private var server = ""
-    @State private var code = ""
-    @State private var pairing = false
-    @State private var said: String?
-    @State private var id: String?
+    @AppStorage("serverRevision") private var revision = 0
+    @State private var setup = ServerSetupModel()
 
     var body: some View {
         Form {
             Section("This Mac") {
                 LabeledContent("Endpoint id") {
                     HStack {
-                        Text(id ?? "no key: the Keychain refused one")
+                        Text(setup.deviceID ?? "no key: the Keychain refused one")
                             .font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
                             .lineLimit(2)
-                        if let id {
+                        if let id = setup.deviceID {
                             Button("Copy") {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(id, forType: .string)
@@ -117,13 +105,22 @@ struct PairingSettings: View {
                 }
             }
             Section {
-                TextField("Pairing code", text: $code, prompt: Text("the text of the code `wiki pair` shows"), axis: .vertical)
-                    .lineLimit(3...6)
+                TextField(
+                    "Pairing code",
+                    text: $setup.pairingCode,
+                    prompt: Text("the text of the code `wiki pair` shows"),
+                    axis: .vertical
+                )
+                .lineLimit(3...6)
                 HStack {
-                    if let said { Text(said).font(.footnote).foregroundStyle(.secondary) }
+                    if let problem = setup.problem {
+                        Text(problem).font(.footnote).foregroundStyle(.red)
+                    } else if let status = setup.status {
+                        Text(status).font(.footnote).foregroundStyle(.secondary)
+                    }
                     Spacer()
-                    if pairing { ProgressView().controlSize(.small) }
-                    Button("Pair", action: pair).disabled(code.isEmpty || pairing)
+                    if setup.isPairing { ProgressView().controlSize(.small) }
+                    Button("Pair", action: pair).disabled(setup.pairingCode.isEmpty || setup.isPairing)
                 }
             } header: {
                 Text("Pair")
@@ -132,25 +129,14 @@ struct PairingSettings: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .task { id = WikiReader.deviceID() }
+        .task { setup.refreshDeviceID() }
     }
 
     func pair() {
-        guard let parsed = try? PairingCode(code) else {
-            said = "Not a pairing code."
-            return
-        }
-        pairing = true
         Task {
-            do {
-                _ = try await WikiReader.pair(parsed, name: Host.current().localizedName ?? "Mac")
-                server = parsed.server.text
-                code = ""
-                said = "Paired; reading it."
-            } catch {
-                said = "Not paired: \(error.localizedDescription)"
+            if let applied = await setup.pair(deviceName: Host.current().localizedName ?? "Mac") {
+                applied.commit(server: &server, revision: &revision)
             }
-            pairing = false
         }
     }
 }

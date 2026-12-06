@@ -10,15 +10,16 @@ import WikiKit
 @main
 struct WikiApp: App {
     @AppStorage("server") private var server = ""
+    @AppStorage("serverRevision") private var revision = 0
 
     var body: some Scene {
         // a window opened on an object (Open in New Window, on an iPad) starts at its
-        // address; every window opens again where it was
+        // address; every window opens again where it was, over a session of its own
         WindowGroup(for: String.self) { $start in
             if let address = WikiAddress(server) {
-                WikiScene(address: address, start: start) { server = "" }
+                WikiScene(address: address, revision: revision, start: start) { server = "" }
             } else {
-                ServerForm(server: $server)
+                ServerForm(server: $server, revision: $revision)
             }
         }
         // the command table's menus: on an iPad, its keys too (held ⌘ lists them)
@@ -26,84 +27,50 @@ struct WikiApp: App {
     }
 }
 
-/// One window's wiki: the first window reads with the wiki's reader; a window opened on
-/// an object has a session of its own over the same connection, so what each shows and
-/// its way back are its own. Where there are several windows (an iPad), an object
-/// opened in a new window gets one.
+/// One window's wiki: every window gets its own `WikiReader` and `Session` from
+/// `WikiConnectionPool` over the wiki's shared transport and offline copy, so blank
+/// windows opened via Stage Manager / App Exposé never mutate each other.
 struct WikiScene: View {
     let address: WikiAddress
+    let revision: Int
     let start: String?
     let changeWiki: () -> Void
-    /// This window's reader, made once for the window.
-    @State private var box = ReaderBox()
+    @State private var slot = WikiWindowSlot()
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var multiple
 
+    private var connectionKey: String { "\(address.text)#\(revision)" }
+
     var body: some View {
-        let reader = box.reader(for: address, start: start)
         Group {
-            if let reader {
+            if let reader = slot.reader {
                 WikiBrowser(reader: reader, start: start, changeWiki: changeWiki)
+                    .id(slot.openedKey)
+            } else if slot.openedKey != connectionKey {
+                ProgressView("Connecting…")
             } else {
                 ContentUnavailableView(
                     "No wiki", systemImage: "books.vertical", description: Text("The wiki could not be opened."))
             }
         }
-        .onChange(of: multiple, initial: true) { _, many in wire(reader, many) }
-    }
-
-    /// Where several windows can be open, an object opened in a new window gets one.
-    private func wire(_ reader: WikiReader?, _ many: Bool) {
-        guard let session = reader?.session else { return }
-        if many {
-            let open = openWindow
-            session.openWindow = { address in open(value: address) }
-        } else {
-            session.openWindow = nil
+        .task(id: connectionKey) {
+            await slot.connect(key: connectionKey, address: address, openWindow: windowOpener(multiple))
         }
-    }
-}
-
-/// A window's reader, made the first time it is asked for: the wiki's own for the first
-/// window, another over its connection for a window opened on an object.
-@MainActor
-final class ReaderBox {
-    private var made: WikiReader?
-
-    func reader(for address: WikiAddress, start: String?) -> WikiReader? {
-        if let made { return made }
-        guard let shared = Readers.shared.reader(for: address) else { return nil }
-        made = start == nil ? shared : (shared.another() ?? shared)
-        return made
-    }
-}
-
-/// One reader per wiki, made once.
-@MainActor
-final class Readers {
-    static let shared = Readers()
-    private var made: [WikiAddress: WikiReader] = [:]
-
-    func reader(for address: WikiAddress) -> WikiReader? {
-        if let r = made[address] { return r }
-        let r = WikiReader.connect(address)
-        made[address] = r
-        return r
+        .onChange(of: multiple) { _, many in slot.updateOpenWindow(windowOpener(many)) }
     }
 
-    /// Connect afresh next time: what the wiki is opened with changed (a token saved, the
-    /// device paired again), not which wiki.
-    func forget(_ address: WikiAddress) { made[address] = nil }
+    private func windowOpener(_ many: Bool) -> ((String) -> Void)? {
+        guard many else { return nil }
+        let open = openWindow
+        return { target in open(value: target) }
+    }
 }
 
 struct ServerForm: View {
     @Binding var server: String
-    @State private var typed = "http://"
-    @State private var token = ""
+    @Binding var revision: Int
+    @State private var setup = ServerSetupModel(draft: "http://")
     @State private var scanning = false
-    @State private var pasted = ""
-    @State private var pairing = false
-    @State private var problem: String?
 
     var body: some View {
         NavigationStack {
@@ -111,13 +78,13 @@ struct ServerForm: View {
                 Section {
                     Button("Scan the code from `wiki pair`") { scanning = true }
                         .disabled(!DataScannerViewController.isSupported)
-                    TextField("or paste the code", text: $pasted, axis: .vertical)
+                    TextField("or paste the code", text: $setup.pairingCode, axis: .vertical)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .lineLimit(1...3)
-                    Button("Pair") { pair(pasted) }.disabled(pasted.isEmpty || pairing)
-                    if pairing { ProgressView() }
-                    if let problem { Text(problem).foregroundStyle(.red).font(.footnote) }
+                    Button("Pair") { pair(nil) }.disabled(setup.pairingCode.isEmpty || setup.isPairing)
+                    if setup.isPairing { ProgressView() }
+                    if let problem = setup.problem { Text(problem).foregroundStyle(.red).font(.footnote) }
                 } header: {
                     Text("Over Iroh")
                 } footer: {
@@ -131,7 +98,7 @@ struct ServerForm: View {
                     }
                 }
                 Section {
-                    if let id = WikiReader.deviceID() {
+                    if let id = setup.deviceID {
                         Text(id).font(.caption.monospaced()).textSelection(.enabled)
                     }
                 } header: {
@@ -140,14 +107,14 @@ struct ServerForm: View {
                     Text("Without a code: the wiki's operator runs `wiki device add` with this id; then open the server by its id below.")
                 }
                 Section {
-                    TextField("http://host:8788, or a server's Iroh id", text: $typed)
+                    TextField("http://host:8788, or a server's Iroh id", text: $setup.draft)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                    SecureField("token (over HTTP, if the wiki asks for one)", text: $token)
+                    SecureField("token (over HTTP, if the wiki asks for one)", text: $setup.token)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Button("Open") { open() }.disabled(WikiAddress(typed) == nil)
+                    Button("Open") { open() }.disabled(setup.resolvedAddress() == nil)
                 } header: {
                     Text("Open a wiki")
                 } footer: {
@@ -165,29 +132,15 @@ struct ServerForm: View {
     }
 
     private func open() {
-        guard let address = WikiAddress(typed) else { return }
-        if case .http(let base) = address, !token.isEmpty {
-            TokenStore.save(token, for: base)
-            Readers.shared.forget(address)
+        if let applied = setup.openServer() {
+            applied.commit(server: &server, revision: &revision)
         }
-        server = address.text
     }
 
-    private func pair(_ text: String) {
-        problem = nil
-        guard let code = try? PairingCode(text) else {
-            problem = "That is not a code from `wiki pair`."
-            return
-        }
-        pairing = true
+    private func pair(_ scanned: String?) {
         Task {
-            defer { pairing = false }
-            do {
-                _ = try await WikiReader.pair(code, name: UIDevice.current.name)
-                Readers.shared.forget(.iroh(code.server))
-                server = code.server.text
-            } catch {
-                problem = "The server didn't pair this device. \(plainly(error))"
+            if let applied = await setup.pair(from: scanned, deviceName: UIDevice.current.name) {
+                applied.commit(server: &server, revision: &revision)
             }
         }
     }
