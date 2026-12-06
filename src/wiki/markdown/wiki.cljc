@@ -350,7 +350,18 @@
   gives each the id `headings` lists for it)."
   {:heading-id (fn [node] (slug (md/text-of node)))})
 
-(defn parse "Markdown text -> its tree, in the wiki's dialect." [text] (md/parse text dialect))
+(def ^:private parsed
+  "The trees of the texts parsed lately, by their text: every component that draws
+  from a page's text parses it, on every drawing, and a tree is a value."
+  (atom {}))
+
+(defn parse
+  "Markdown text -> its tree, in the wiki's dialect."
+  [text]
+  (or (get @parsed text)
+      (let [tree (md/parse text dialect)]
+        (swap! parsed (fn [m] (assoc (if (< (count m) 64) m {}) text tree)))
+        tree)))
 
 (defn with-heading-ids
   "A tree with each heading's id, as `headings` lists it, in its attributes (:id):

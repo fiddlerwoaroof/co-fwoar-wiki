@@ -186,16 +186,16 @@
   per-page panel. -> {:eid, :rels [{:attr :dir \"out\"|\"in\" :eid}]}."
   ([db ref] (relations db ref nil))
   ([db ref {:keys [skip]}]
-   (let [attrs (vec (remove (set skip) (ref-attrs db)))
+   ;; read from the indexes, attribute by attribute: a query's pattern with the
+   ;; attribute a variable ([?v ?a ?e]) is matched against every datom in the graph
+   (let [attrs (sort (remove (set skip) (ref-attrs db)))
          eid   (eid-of db ref)]
      (if (nil? eid)
        {:eid nil :rels []}
        {:eid  eid
         :rels (into
-               (mapv (fn [[a v]] {:attr a :dir "out" :eid v})
-                     (d/q '[:find ?a ?v :in $ ?e [?a ...] :where [?e ?a ?v]] db eid attrs))
-               (map (fn [[a v]] {:attr a :dir "in" :eid v}))
-               (d/q '[:find ?a ?v :in $ ?e [?a ...] :where [?v ?a ?e]] db eid attrs))}))))
+               (vec (for [a attrs dt (d/datoms db :eavt eid a)] {:attr a :dir "out" :eid (:v dt)}))
+               (for [a attrs dt (d/datoms db :avet a eid)] {:attr a :dir "in" :eid (:e dt)}))}))))
 
 (defn llm-facts
   "Each ref's current LLM-layer facts, {ref {attr [value | ref]}} — the \"what the

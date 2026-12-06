@@ -294,9 +294,12 @@
                                  (conj acc [l [(:eid r)]]))))
                            []
                            (sort-by (juxt #(if (= "out" (:dir %)) 0 1) (comp str :attr) :eid) rels))
-            ;; citations, then annotations (a set's own order is the platform's)
-            counts (sort-by #(if (= ":node/cites" (str (first %))) 0 1)
-                            (g/run-query db "[:find ?a (count ?x) :in $ ?e :where (or [?e ?a ?x] [?x ?a ?e]) [(contains? #{:node/cites :ann/on} ?a)]]" eid))
+            ;; citations, then annotations, each way, counted from the indexes
+            counts (for [a [:node/cites :ann/on]
+                         :let [n (count (distinct (concat (map :v (d/datoms db :eavt eid a))
+                                                          (map :e (d/datoms db :avet a eid)))))]
+                         :when (pos? n)]
+                     [a n])
             history (->> (g/run-query db "[:find ?seq ?date ?op ?title :in $ ?e :where [?l :log/mentions ?e] [?l :log/seq ?seq] [?l :log/date ?date] [?l :log/op ?op] [?l :log/title ?title]]" eid)
                          (sort-by first #(compare %2 %1))
                          (take 6))
@@ -313,7 +316,7 @@
                         " [(contains? #{" (str/join " " ego-attrs) "} ?rel)]\n"
                         " [?a :node/ns \"wiki\"]\n [?b :node/ns \"wiki\"]]")]
         {:ctx ctx :eid eid :p p :many many :there? there? :groups groups
-         :history history :ego-q ego-q
+         :history history :ego-q ego-q :ego-attrs (mapv g/kw ego-attrs)
          :stats (vec (concat
                        (remove nil?
                                [(when (there? (:node/category p)) (str (:node/category p)))
@@ -355,6 +358,17 @@
                        (:html (render snapshot ego-q [ref] "graph"
                                       {:height 300 :focus eid :distance 90 :labels true})))}}))
 
+(defn- ego-triples
+  "What `ego-q` finds for the page `eid`, read from the indexes: [a rel b] for each
+  of `attrs` from or to the page, both ends wiki pages, sorted. (The query matches
+  [?a ?rel ?p] against every datom in the graph: the explorer is given it to change
+  and run again, the panel is not drawn by it.)"
+  [db eid attrs]
+  (let [wiki? (fn [e] (boolean (seq (d/datoms db :eavt e :node/ns "wiki"))))]
+    (when (wiki? eid)
+      (vec (sort (distinct (concat (for [a attrs dt (d/datoms db :eavt eid a) :when (wiki? (:v dt))] [eid a (:v dt)])
+                                   (for [a attrs dt (d/datoms db :avet a eid) :when (wiki? (:e dt))] [(:e dt) a eid]))))))))
+
 (defn page-panel-data
   "What the graph says of a page, as data for a port (the \"in the graph\" panel
   drawn natively) -> nil where the graph has no such node, else
@@ -366,9 +380,9 @@
      \"label\"} ...] (indexes into nodes), \"explore\" (its query and inputs, for the
      explorer)}} — the neighbourhood laid out by the port."
   [{:keys [db schema] :as snapshot} ref]
-  (when-let [{:keys [ctx eid p many there? groups stats history ego-q]} (panel-parts snapshot ref)]
+  (when-let [{:keys [ctx eid p many there? groups stats history ego-q ego-attrs]} (panel-parts snapshot ref)]
     (let [present (fn [e] (mv/presentation snapshot e))
-          triples (when (seq groups) (g/run-query db ego-q ref))
+          triples (when (seq groups) (ego-triples db eid ego-attrs))
           others  (->> triples (mapcat (fn [[a _ b]] [a b])) (remove #{eid}) distinct
                        (sort-by #(title-of ctx %) natural-compare)
                        (take 59)) ; a panel's worth; the explorer has the rest
