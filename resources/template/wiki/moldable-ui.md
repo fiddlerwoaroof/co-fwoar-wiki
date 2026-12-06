@@ -85,7 +85,7 @@ components are registered through the same call, so a new one is a new namespace
 | `:stack` | container | children one under another |
 | `:row` | container | children side by side (`:ratio [1 2]`); they wrap, then stack, as their box narrows |
 | `:section` | container | a titled group |
-| `:heading`, `:text` | text | a heading; a paragraph per string |
+| `:heading`, `:text`, `:label` | text | a heading; a paragraph per string; a short text set small beside what it names. Each takes its text written, or from a `:source` too: the first column's values follow what is written — an entity the query binds as its title, any other value (a ref asked for) as itself (the author's instruction, the author's instruction, the author's instruction) |
 | `:table`, `:graph`, `:timeline`, `:tree` | view | the four views of [[graph-views]] |
 | `:list` | view | one item per row: the first column, the rest as a note; `:presents` types its plain values |
 | `:stat` | view | one big value: the first column of the first row |
@@ -1081,7 +1081,8 @@ The client and the designer were first written as plain JavaScript and then port
   - **Markdown is the framework's** (the author's instruction: "Moldable should depend on markdown for the
     markdown component"). The `:markdown` component is the library's: it draws the text an
     object's ref names (`:object`, through the `:page` capability) or a piece of text given as
-    it is (`:text`, through `:markdown`), and is a data source of its headings, its sections
+    it is (`:text`, through `:markdown`) — and, with no object, the values a `:source` reads,
+    each a block of its own after any `:text` (the author's instruction) — and is a data source of its headings, its sections
     and what is marked in it. The library's own capabilities read an object's text from
     whoever draws (`render`'s `:text`) and draw it with `co.fwoar.markdown` in GitHub's
     dialect, a heading's id its slug. The wiki registers both capabilities again with its
@@ -2054,4 +2055,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#5cbe5ae3]] (this documentation came with the tool)
+- [[facts#ca6482df]] (this documentation came with the tool)

@@ -293,8 +293,8 @@ What the SwiftUI frame manager resolves each abstract pane to:
 
 | Abstract pane | Concrete pane |
 |---|---|
-| `:stack` `:row` `:section` | `VStack`, a wrapping layout honouring `:ratio` and `:align`, `GroupBox` |
-| `:heading` `:text` `:stat` `:value` | `Text` with dynamic type; a ✕ button for `:value` |
+| `:stack` `:row` `:section` | `VStack`; `RatioRow`, side by side by `:ratio` (and `:align`) where the width given leaves each child 220 pt, else one under another — decided by the width given, never by what the children would like (the author's instruction); `GroupBox` |
+| `:heading` `:text` `:label` `:stat` `:value` | `Text` with dynamic type (a paragraph per string for `:text`; small and secondary for `:label`); a ✕ button for `:value` |
 | `:table` | SwiftUI `Table` (sortable) on macOS and wide iPad, a list of rows on a phone; long results paged with the `offset` that `render` already takes |
 | `:list` `:choose` | `List`, `Picker` / `Menu` |
 | `:timeline` | Swift Charts |
@@ -1409,4 +1409,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#5cbe5ae3]] (this documentation came with the tool)
+- [[facts#ca6482df]] (this documentation came with the tool)
