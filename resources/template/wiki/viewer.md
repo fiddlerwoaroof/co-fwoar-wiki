@@ -83,6 +83,14 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
     `\mathbf{1}`; the extension replaces such a letter with its Unicode character (ℝ, 𝟏).
   - The server's own rendering (`wiki.render`: what a crawler or a reader without scripts gets)
     leaves the TeX as written.
+- **How wide the text runs is the document's, not the stylesheet's** (the author's instruction,
+  the author's instruction). The main column (`#main`) is a grid of the reading column, which
+  takes what the rail leaves, and the rail; a page's document (`page.edn`, and the
+  source, document, federated, folder and frame views) sets its article and backlinks
+  in a `:measure {:width "56rem"}`, whose rule is in `/measures.css`, a stylesheet the
+  server makes from the UI documents ([[moldable-ui]]). A UI that fills none of a page's
+  places arrives whole in the article (its `.ui-root` there), and then has the whole
+  width: the rail and the margin are not shown.
 - The **right rail** (`#rail`) is a sticky column holding two stacked panels — the section
   heading index and, under it, this page's note index. Each is a self-contained panel: a fixed
   `.rail-label` header (title, count, collapse button) over a `.rail-scroll` list that carries
@@ -679,4 +687,4 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
-- [[facts#01307834]] (this documentation came with the tool)
+- [[facts#bea90443]] (this documentation came with the tool)

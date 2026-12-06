@@ -919,7 +919,7 @@ order:
     points, grown with the text size and never wider than the browser; on a phone it is
     the screen's width and the columns snap. Every UI, the browser and a page
     alike, is given the window's whole width: the frame imposes no measure, and one is
-    the document's or its components' to set the author's instruction. The Markdown component fills its container; a measure or a margin comes from the structure that holds it the author's instruction. Its controls
+    the document's or its components' to set the author's instruction. The Markdown component fills its container; a measure or a margin comes from the structure that holds it the author's instruction. A `:measure` is that structure: the core gives its length taken apart (`amount`, `unit`), and the port caps the pane's width (a rem or an em is the body text's size, grown with it; a percentage is of its container) the author's instruction. Its controls
     are drawn as controls: a `choose` with no title is a labelled menu, not a panel
     headed by its source's name, a menu takes its share of a row rather than the width
     of its longest option, and a text area has its label above it, a border and its
@@ -1459,4 +1459,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#01307834]] (this documentation came with the tool)
+- [[facts#bea90443]] (this documentation came with the tool)

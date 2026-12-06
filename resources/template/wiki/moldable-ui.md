@@ -84,6 +84,7 @@ components are registered through the same call, so a new one is a new namespace
 |---|---|---|
 | `:stack` | container | children one under another |
 | `:row` | container | children side by side (`:ratio [1 2]`); they wrap, then stack, as their box narrows |
+| `:measure` | container | its children no wider than `:width`, a length (`"56rem"`; units `rem em ch px %`, the prop type `:length`), and narrower where its box is; what is in it fills it. How wide a text runs is the document's to say and nothing else's — the frame and the components set no measure of their own (the author's instruction, the author's instruction, the author's instruction). The width is drawn as a class (`ui-measure-56rem`) whose rule is in a stylesheet made from the documents (`co.fwoar.moldable.ui/stylesheet`; served as `/measures.css`), never as a style on an element or by a script (the author's instruction); a native port caps the pane's width, a rem or an em being the body text's size |
 | `:section` | container | a titled group |
 | `:heading`, `:text`, `:label` | text | a heading; a paragraph per string; a short text set small beside what it names. Each takes its text written, or from a `:source` too: the first column's values follow what is written — an entity the query binds as its title, any other value (a ref asked for) as itself (the author's instruction, the author's instruction, the author's instruction) |
 | `:table`, `:graph`, `:timeline`, `:tree` | view | the four views of [[graph-views]] |
@@ -2051,10 +2052,17 @@ moldable tool needs beyond components and commands
 7. **Done:** prompts — a model answers a request with designer commands, drawn as a
    proposal to accept or discard; and a model's explanation of any view's query.
 8. Sharing a UI with a snapshot of its data (low priority).
+9. **Next** — the component list (the author's instruction): its gaps and duplication filled
+   in; one component that draws an object through the one of its type's views the
+   document names, chosen at design time, not by the reader (the author's instruction), in
+   place of listing each view (`ticket:b93611b3`); `id` and `class` props on every
+   component, put on its semantically main element, not necessarily its outermost
+   (the author's instruction, the author's instruction; `ticket:1a0c87c2`); and `:el` replaced by
+   semantic components (`ticket:3e684d50`).
 
 ## Sources
 
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#01307834]] (this documentation came with the tool)
+- [[facts#bea90443]] (this documentation came with the tool)
