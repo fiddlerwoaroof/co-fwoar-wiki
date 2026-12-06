@@ -1381,6 +1381,17 @@ order:
     `show-home`, `⌘E` on `edit-current`). Replaced overloaded `"explore"` with namespaced
     1-arg `:moldable/explore` and 2-arg `:wiki/explore-query`, and added effect-arity, `:toolbar`
     `:symbol`, and shortcut-uniqueness validation to `bin/wiki ui --check`.
+  - **One `:prepare` model per component, native `:reply` and `:facts`, and `:kind :island` enforcement**
+    (`ticket:17691f8c`, `moldable/ui.cljc`, `store.clj`, `wiki/ui.cljc`, `FrameManager.swift`,
+    `Gadget.swift`, `Editors.swift`, `Listings.swift`): extended `register!` with `{:prepare -> data,
+    :html -> string}` so `ui/panes` emits `:prepare` directly and `:render` formats that same map,
+    eliminating HTML/pane drift across leaf views and gadget/form controls. Composed `:reply` over
+    `m/submit-form` + `m/form-html` (`FormView` / `Gadget.sending` on iOS and macOS, clearing
+    `form:*` live entries on redraw), added native `DialogPane` and `FactsPane` (aligning `/facts#<id>`
+    and `fact-<id>` anchors), marked intentional HTML-only components (`:import`, `:grid`, `:wikitext`,
+    `:ask`, `:ask-actions`, `:raw-frame`, `:upload`) as `:kind :island`, and taught `bin/wiki ui --check`
+    (`check-components`) to fail on any non-behaviour component lacking pane data unless marked
+    `:kind :island`.
 
 ## Open questions
 
@@ -1398,4 +1409,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#3337b36e]] (this documentation came with the tool)
+- [[facts#5cbe5ae3]] (this documentation came with the tool)

@@ -823,7 +823,7 @@
   },
   ":moldable/component-kind": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "Of a component: container, view, text, control or behaviour."
+    ":graph/doc": "Of a component: container, view, text, control, island or behaviour."
   },
   ":moldable/presents": {
     ":graph/layer": "pipeline",

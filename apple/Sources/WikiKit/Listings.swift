@@ -10,6 +10,10 @@ func registerListings(_ m: FrameManager) {
     m.register("folder") { p, c in AnyView(FolderPane(pane: p, ctx: c)) }
     m.register("search-results") { p, c in AnyView(SearchResultsPane(pane: p, ctx: c)) }
     m.register("source-title") { p, c in AnyView(SourceTitle(pane: p, ctx: c)) }
+    m.register("facts") { p, c in AnyView(FactsPane(pane: p, ctx: c)) }
+    m.register("reply") { p, c in
+        p["hidden"]?.bool == true ? AnyView(EmptyView()) : AnyView(FormView(form: p["form"] ?? .null, ctx: c))
+    }
 }
 
 /// The path back through a folder's or a file's folders: a link to each.
@@ -149,6 +153,75 @@ private struct HitCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8).fill(.background.secondary))
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// The facts file (`facts.md`), drawn natively: each recorded prompt with its id
+/// (matching `/facts#<id>` fragment arrival and `fact-<id>` anchors), timestamp,
+/// and Markdown body.
+struct FactsPane: View {
+    let pane: JSON
+    let ctx: PaneContext
+
+    private struct Item: Identifiable {
+        let id: String
+        let fact: JSON
+    }
+
+    var body: some View {
+        if pane["waiting"] != nil {
+            ProgressView().frame(maxWidth: .infinity)
+        } else {
+            let items = (pane["facts"]?.array ?? []).enumerated().map { i, f in
+                Item(id: f["id"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? "row-\(i)", fact: f)
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                Text(pane["title"]?.string ?? "Facts")
+                    .font(.title.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if let note = pane["note"]?.string {
+                    Text(note).font(.callout).foregroundStyle(.secondary)
+                }
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(items) { item in
+                        FactRow(fact: item.fact, ctx: ctx)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct FactRow: View {
+    let fact: JSON
+    let ctx: PaneContext
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let anchor = fact["anchor"]?.string, !anchor.isEmpty {
+                Color.clear.frame(height: 0).id(anchor)
+            }
+            HStack(spacing: 8) {
+                Text(fact["cite"]?.string ?? "")
+                    .fontWeight(.medium)
+                Text(fact["time"]?.string ?? "")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.caption.monospaced())
+            .textSelection(.enabled)
+            if let doc = fact["doc"] {
+                ctx.draw(["tag": "markdown", "kind": "control", "doc": doc])
+                    .font(.callout)
+            } else {
+                Text(fact["text"]?.string ?? "")
+                    .font(.callout)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(.background.secondary))
     }
 }
 

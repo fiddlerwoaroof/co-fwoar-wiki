@@ -95,4 +95,4 @@ tracker's own ticket) is there in a new knowledge base, and nothing else of the 
 ## Sources
 
 - `libs/wiki/src/wiki/tickets.clj`; the documents `tickets`, `ticket-brief` and `ticket-card` in `libs/wiki/resources/wiki/ui/`
-- [[facts#3337b36e]] (this documentation came with the tool)
+- [[facts#5cbe5ae3]] (this documentation came with the tool)

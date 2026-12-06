@@ -877,7 +877,12 @@ The client and the designer were first written as plain JavaScript and then port
     documents, the designer's editing commands, and the basic components (`:stack :row
     :section :heading :text :el :links :region :router :dialog :field :grid :menu :table
     :graph :list :stat :value :input :button :choose :inspector :columns`).
-    `co.fwoar.moldable.interact` — the applicability test. **Where this page says `wiki.ui/…`
+    `co.fwoar.moldable.interact` — the applicability test. Leaf views and gadget/form controls
+    register `{:prepare -> data, :html -> string}` (with `gadget-html`, `submit-form`, and
+    `form-html` sharing one definition across HTML and native ports, including `:reply` and
+    `:facts`), while intentional HTML-only components declare `:kind :island` and `ui --check`
+    (`check-components`) rejects any other non-behaviour component lacking pane data. **Where this
+    page says `wiki.ui/…`
     of the renderer (`register!`, `render`, `check`, `edit`, `vocabulary`, `view->doc`,
     `format-query`, `global-table` …) or `wiki.ui.interact/…`, the function is now the
     library's, under the same name.**
@@ -2049,4 +2054,4 @@ moldable tool needs beyond components and commands
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#3337b36e]] (this documentation came with the tool)
+- [[facts#5cbe5ae3]] (this documentation came with the tool)

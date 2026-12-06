@@ -56,10 +56,22 @@ final class WritingTests: XCTestCase {
         await s.confirm()
         XCTAssertEqual(wiki.written.last?.0, "/api/trash-annotation")
 
-        // a reply: both its arguments reach the effect
-        await s.run(["reply", "example-concept", "=well said"])
+        // a reply: both its arguments reach the effect, and the native reply form gadget
+        // sends what its live field holds and clears it on redraw
+        XCTAssertTrue(reader.manager.draws("reply"))
+        XCTAssertTrue(reader.manager.draws("facts"))
+        let replySend = Gadget([
+            "class": "push-button", "label": "Record answer",
+            "activate": ["reply", "review:40e2afa3"],
+            "submit": "form:reply:review:40e2afa3/text",
+        ])
+        await s.run(try XCTUnwrap(replySend.sending { s.live[$0] }))
+        XCTAssertEqual(s.notice, "write a reply first")
+        s.setLive("form:reply:review:40e2afa3/text", "well said")
+        await s.run(try XCTUnwrap(replySend.sending { s.live[$0] }))
         XCTAssertEqual(wiki.written.last?.0, "/api/reply")
-        XCTAssertEqual(wiki.written.last?.1, ["object": "example-concept", "text": "well said"])
+        XCTAssertEqual(wiki.written.last?.1, ["object": "review:40e2afa3", "text": "well said"])
+        XCTAssertNil(s.live["form:reply:review:40e2afa3/text"], "form live state resets after redraw")
 
         // the passage a note marks: the block it is in, scrolled to
         await s.run(["note-mark", "example-concept--a-note"])
