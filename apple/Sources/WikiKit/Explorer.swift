@@ -21,9 +21,6 @@ public final class Explorer {
     public internal(set) var running = false
     public internal(set) var presets: [JSON] = []
 
-    /// The explorer each session shows.
-    static var shown: [ObjectIdentifier: Explorer] = [:]
-
     init(query: String = "", input: String = "", asGraph: Bool = true) {
         self.query = query
         self.input = input
@@ -123,12 +120,12 @@ extension WikiReader {
     }
 
     func explore(_ explorer: Explorer) {
-        let s = session
-        Explorer.shown[ObjectIdentifier(s)] = explorer
-        s.present(
+        session.present(
             PaneTree([
                 "title": "Graph", "root": ["tag": "graph-explorer", "kind": "control"],
-            ]))
+            ]),
+            model: explorer
+        )
     }
 }
 
@@ -137,7 +134,7 @@ func registerExplorerPanes(_ m: FrameManager) {
     m.register("graph-explorer") { _, c in
         AnyView(
             Group {
-                if let e = Explorer.shown[ObjectIdentifier(c.session)] {
+                if let e = c.session.customModel(as: Explorer.self) {
                     ExplorerView(explorer: e, ctx: c)
                 } else {
                     Text("Nothing is being explored.").foregroundStyle(.secondary)

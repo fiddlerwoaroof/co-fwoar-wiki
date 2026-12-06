@@ -29,9 +29,6 @@ public final class AskRun {
     /// The answer drawn (a pane), once it is all in.
     public internal(set) var drawn: JSON?
 
-    /// The run each session shows (a window asks one question at a time).
-    static var shown: [ObjectIdentifier: AskRun] = [:]
-
     init(question: String, model: String, draftRef: String? = nil) {
         self.question = question
         self.model = model
@@ -104,7 +101,7 @@ extension WikiReader {
         }
         // the answer in hand saved as a page, then shown
         session.handle(arguments: "ask-file") { [weak self] s, args in
-            guard let self, let run = AskRun.shown[ObjectIdentifier(s)], run.done, !run.answer.isEmpty else { return false }
+            guard let self, let run = s.customModel(as: AskRun.self), run.done, !run.answer.isEmpty else { return false }
             let ref = WikiReader.plain(args.first).trimmingCharacters(in: .whitespaces)
             guard !ref.isEmpty else { return false }
             let title = ref.replacingOccurrences(of: "-", with: " ")
@@ -129,12 +126,13 @@ extension WikiReader {
     /// coming in.
     func ask(_ run: AskRun, _ body: JSON) {
         let s = session
-        AskRun.shown[ObjectIdentifier(s)] = run
         // (with the commands of what it replaces: what is done with the answer is one of them)
         s.present(
             PaneTree([
                 "title": "Ask", "root": ["tag": "ask-run", "kind": "control"],
-            ]))
+            ]),
+            model: run
+        )
         var body = body.object ?? [:]
         body["model"] = .string(run.model)
         let request = JSON.object(body)
@@ -165,7 +163,7 @@ struct AskPane: View {
     let ctx: PaneContext
 
     var body: some View {
-        if let run = AskRun.shown[ObjectIdentifier(ctx.session)] {
+        if let run = ctx.session.customModel(as: AskRun.self) {
             AskRunView(run: run, ctx: ctx)
         } else {
             Text("Nothing has been asked.").foregroundStyle(.secondary)

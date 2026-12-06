@@ -20,7 +20,7 @@ extension WikiTests {
         XCTAssertTrue(wiki.asked.contains("describe"))
         await reader.session.run(["explore", "object"], given: ["object": concept])
         XCTAssertNotNil(reader.session.notice, "no graph loaded here: said, not a query of its ref")
-        XCTAssertNil(Explorer.shown[ObjectIdentifier(reader.session)].map(\.query).flatMap { $0 == "example-concept" ? $0 : nil })
+        XCTAssertNil(reader.session.customModel(as: Explorer.self))
         XCTAssertEqual(reader.session.address, at.0)
         XCTAssertEqual(reader.session.backList, at.1)
         XCTAssertEqual(reader.session.navigation, at.2, "neither is routing")

@@ -46,7 +46,7 @@ final class GraphTests: XCTestCase {
         // "explore neighbourhood": the query and the page, run in the explorer
         await s.run(try XCTUnwrap(panel["explore"]))
         XCTAssertEqual(s.tree?.root?.tag, "graph-explorer")
-        let explorer = try XCTUnwrap(Explorer.shown[ObjectIdentifier(s)])
+        let explorer = try XCTUnwrap(s.customModel(as: Explorer.self))
         XCTAssertEqual(explorer.input, "example-concept")
         XCTAssertTrue(explorer.query.hasPrefix("[:find ?a ?rel ?b"))
         XCTAssertEqual(wiki.graphCalls.last?.0, "cells")
@@ -59,9 +59,18 @@ final class GraphTests: XCTestCase {
 
         // /graph: the explorer, its examples offered
         await s.follow("/graph")
-        let fresh = try XCTUnwrap(Explorer.shown[ObjectIdentifier(s)])
-        XCTAssertTrue(fresh.query.isEmpty)
-        XCTAssertEqual(fresh.presets.first?["name"]?.string, "Typed relations")
+        weak var weakExplorer: Explorer?
+        do {
+            let fresh = try XCTUnwrap(s.customModel(as: Explorer.self))
+            XCTAssertTrue(fresh.query.isEmpty)
+            XCTAssertEqual(fresh.presets.first?["name"]?.string, "Typed relations")
+            weakExplorer = fresh
+        }
+
+        // Navigating back to a document atomically drops the custom Explorer model.
+        await s.follow("/example-concept")
+        XCTAssertNil(s.customModel(as: Explorer.self))
+        XCTAssertNil(weakExplorer, "custom screen models are released when another screen replaces them")
     }
 
     private func first(tag: String, in pane: JSON) -> JSON? {

@@ -17,7 +17,7 @@ final class AskTests: XCTestCase {
     /// Wait for the run shown to be done (its stream is read in a task of its own).
     func finished(_ s: Session) async throws -> AskRun {
         for _ in 0..<200 {
-            if let run = AskRun.shown[ObjectIdentifier(s)], run.done { return run }
+            if let run = s.customModel(as: AskRun.self), run.done { return run }
             try await Task.sleep(for: .milliseconds(10))
         }
         throw XCTSkip("the answer never finished")
