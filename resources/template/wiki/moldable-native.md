@@ -1443,7 +1443,10 @@ order:
     `co.fwoar.moldable-native.loop`; replaced string `'='` command-argument prefixes across the
     command-loop boundary with tagged JSON (`{"value": text}` vs `{"object": ref, "type": type, …}`)
     decoded into Swift's `BoundArg` enum so user values starting with `'='` pass through sheets and
-    effects intact without manual `hasPrefix("=")` / `"=" +` string surgery; and shared
+    effects intact without manual `hasPrefix("=")` / `"=" +` string surgery (including text typed
+    into search, Ask, or any text gadget, while checking `"object"` before `"value"` in `bound-arg`
+    and `gather` so inline value presentations keep their object rather than binding `"true"`;
+    `ticket:3d5d6251`); and shared
     `co.fwoar.moldable.graph/load-snapshot` and `co.fwoar.moldable.ui/load-library` between
     `moldable-native.api` and `wiki.ui.local`.
 
@@ -1463,4 +1466,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#ab74f0b0]] (this documentation came with the tool)
+- [[facts#28c21bda]] (this documentation came with the tool)

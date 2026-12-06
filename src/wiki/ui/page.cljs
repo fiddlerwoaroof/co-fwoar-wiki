@@ -484,7 +484,9 @@
     (let [resting (atom nil)
           issue-text! (fn [gadget attr]
                         (when-let [run @run-command]
-                          (run (conj (js->clj (js/JSON.parse (.getAttribute gadget attr))) (.-value gadget)) gadget)))]
+                          (run (conj (js->clj (js/JSON.parse (.getAttribute gadget attr)))
+                                     {"value" (.-value gadget)})
+                               gadget)))]
       (.addEventListener
        js/document "input"
        (fn [ev]
