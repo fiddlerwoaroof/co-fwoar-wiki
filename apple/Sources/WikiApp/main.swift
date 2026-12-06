@@ -54,23 +54,28 @@ struct WikiWindow: View {
                             + "give its secret, or the core could not be started."
                     )
                 } actions: {
+                    Button("Try Again") { Task { await reconnect() } }
                     SettingsLink { Text("Settings…") }
                 }
             }
         }
         .frame(minWidth: 640, minHeight: 480)
         .task(id: connection) {
-            // WIKI_TOKEN is for the wiki the app was started with, and no other (a server
-            // chosen in Settings has the Keychain's token for it)
-            let token = chosen == startedWith ? ProcessInfo.processInfo.environment["WIKI_TOKEN"] : nil
-            let open = openWindow
-            await slot.connect(
-                key: connection,
-                address: WikiAddress(chosen),
-                tokenOverride: token,
-                openWindow: { address in open(value: address) }
-            )
+            await reconnect()
         }
+    }
+
+    private func reconnect() async {
+        // WIKI_TOKEN is for the wiki the app was started with, and no other (a server
+        // chosen in Settings has the Keychain's token for it)
+        let token = chosen == startedWith ? ProcessInfo.processInfo.environment["WIKI_TOKEN"] : nil
+        let open = openWindow
+        await slot.connect(
+            key: connection,
+            address: WikiAddress(chosen),
+            tokenOverride: token,
+            openWindow: { address in open(value: address) }
+        )
     }
 }
 

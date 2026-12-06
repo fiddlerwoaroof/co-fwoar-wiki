@@ -30,7 +30,9 @@ public final class WikiConnectionPool {
 
     private let makeConnection: @Sendable (WikiAddress, String?) async -> SharedConnection?
     private var cached: [Key: SharedConnection] = [:]
-    private var inflight: [Key: (generation: UInt64, task: Task<SharedConnection?, Never>)] = [:]
+    private var inflight: [Key: (epoch: UInt64, task: Task<SharedConnection?, Never>)] = [:]
+    private var leases: [Key: Set<UUID>] = [:]
+    private var epochs: [Key: UInt64] = [:]
     private var generation: UInt64 = 0
 
     public init(
@@ -41,19 +43,75 @@ public final class WikiConnectionPool {
         self.makeConnection = makeConnection
     }
 
+    private func epoch(for key: Key) -> UInt64 {
+        generation &+ epochs[key, default: 0]
+    }
+
+    private func closeLater(_ conn: SharedConnection?) {
+        guard let conn else { return }
+        Task { await conn.transport.exchange.close() }
+    }
+
+    func retain(_ address: WikiAddress, tokenOverride: String?, by owner: UUID) {
+        let key = Key(address: address, tokenOverride: tokenOverride)
+        leases[key, default: []].insert(owner)
+    }
+
+    func release(_ address: WikiAddress, tokenOverride: String?, by owner: UUID) {
+        let key = Key(address: address, tokenOverride: tokenOverride)
+        guard var holders = leases[key] else { return }
+        holders.remove(owner)
+        if holders.isEmpty {
+            leases.removeValue(forKey: key)
+            epochs[key, default: 0] &+= 1
+            closeLater(cached.removeValue(forKey: key))
+            if let entry = inflight.removeValue(forKey: key) {
+                entry.task.cancel()
+            }
+        } else {
+            leases[key] = holders
+        }
+    }
+
+    func releaseAll(by owner: UUID) {
+        for key in Array(leases.keys) where leases[key]?.contains(owner) == true {
+            release(key.address, tokenOverride: key.tokenOverride, by: owner)
+        }
+    }
+
+    func evictUnleased(except keep: WikiAddress) {
+        for key in Array(cached.keys) where key.address != keep && (leases[key]?.isEmpty ?? true) {
+            epochs[key, default: 0] &+= 1
+            closeLater(cached.removeValue(forKey: key))
+        }
+        for (key, entry) in inflight where key.address != keep && (leases[key]?.isEmpty ?? true) {
+            epochs[key, default: 0] &+= 1
+            entry.task.cancel()
+            inflight.removeValue(forKey: key)
+        }
+    }
+
     /// Shared transport + offline copy for `address`, constructed at most once across
-    /// concurrent window launches until `forget` invalidates it.
+    /// concurrent window launches until `forget` invalidates it or all windows release it.
     public func connection(for address: WikiAddress, tokenOverride: String? = nil) async -> SharedConnection? {
         let key = Key(address: address, tokenOverride: tokenOverride)
         if let existing = cached[key] { return existing }
-        if let pending = inflight[key] { return await pending.task.value }
-        let gen = generation
+        if let pending = inflight[key] {
+            let pendingEpoch = pending.epoch
+            let made = await pending.task.value
+            return pendingEpoch == epoch(for: key) ? made : nil
+        }
+        let begun = epoch(for: key)
         let build = makeConnection
         let task = Task { await build(address, tokenOverride) }
-        inflight[key] = (gen, task)
+        inflight[key] = (begun, task)
         let made = await task.value
-        if inflight[key]?.generation == gen { inflight[key] = nil }
-        if gen == generation, let made { cached[key] = made }
+        if inflight[key]?.epoch == begun { inflight[key] = nil }
+        guard begun == epoch(for: key) else {
+            closeLater(made)
+            return nil
+        }
+        if let made { cached[key] = made }
         return made
     }
 
@@ -67,8 +125,15 @@ public final class WikiConnectionPool {
     /// Drop any cached or in-flight connection for `address` (after saving a token or
     /// re-pairing so reconnecting windows pick up the new credentials).
     public func forget(_ address: WikiAddress) {
-        generation &+= 1
-        for key in cached.keys where key.address == address { cached.removeValue(forKey: key) }
+        let matching = Set(cached.keys.filter { $0.address == address })
+            .union(inflight.keys.filter { $0.address == address })
+            .union([Key(address: address, tokenOverride: nil)])
+        for key in matching {
+            epochs[key, default: 0] &+= 1
+        }
+        for key in Array(cached.keys) where key.address == address {
+            closeLater(cached.removeValue(forKey: key))
+        }
         for (key, entry) in inflight where key.address == address {
             entry.task.cancel()
             inflight.removeValue(forKey: key)
@@ -80,7 +145,10 @@ public final class WikiConnectionPool {
         generation &+= 1
         for entry in inflight.values { entry.task.cancel() }
         inflight.removeAll()
+        let evicted = Array(cached.values)
         cached.removeAll()
+        leases.removeAll()
+        for conn in evicted { closeLater(conn) }
     }
 
     /// Build a connection over HTTP(S) using `RevalidatingExchange` and the server's offline cache.
@@ -127,9 +195,28 @@ public final class WikiWindowSlot {
     public private(set) var reader: WikiReader?
     public private(set) var openedKey: String?
     private let pool: WikiConnectionPool
+    private let slotID = UUID()
+    private var connectEpoch: UInt64 = 0
+    private var leased: (address: WikiAddress, tokenOverride: String?)?
 
     public init(pool: WikiConnectionPool? = nil) {
         self.pool = pool ?? .shared
+    }
+
+    deinit {
+        let pool = self.pool
+        let owner = self.slotID
+        Task { @MainActor in pool.releaseAll(by: owner) }
+    }
+
+    private func replaceLease(with next: (address: WikiAddress, tokenOverride: String?)?) {
+        if leased?.address == next?.address && leased?.tokenOverride == next?.tokenOverride {
+            if let next { pool.retain(next.address, tokenOverride: next.tokenOverride, by: slotID) }
+            return
+        }
+        if let next { pool.retain(next.address, tokenOverride: next.tokenOverride, by: slotID) }
+        if let old = leased { pool.release(old.address, tokenOverride: old.tokenOverride, by: slotID) }
+        leased = next
     }
 
     public func connect(
@@ -138,15 +225,37 @@ public final class WikiWindowSlot {
         tokenOverride: String? = nil,
         openWindow: ((String) -> Void)?
     ) async {
-        guard openedKey != key else { return }
+        // A live reader already serving `key` needs nothing; a nil reader (`openedKey == key`
+        // after a failed Keychain read before first unlock) may always be retried.
+        guard reader == nil || openedKey != key else { return }
+        connectEpoch &+= 1
+        let myEpoch = connectEpoch
         reader = nil
+        openedKey = nil
         guard let address else {
+            guard myEpoch == connectEpoch, !Task.isCancelled else { return }
+            replaceLease(with: nil)
             openedKey = key
             return
         }
+        pool.retain(address, tokenOverride: tokenOverride, by: slotID)
         let made = await pool.reader(for: address, tokenOverride: tokenOverride)
-        made?.session.openWindow = openWindow
-        reader = made
+        guard myEpoch == connectEpoch, !Task.isCancelled else {
+            if leased?.address != address || leased?.tokenOverride != tokenOverride {
+                pool.release(address, tokenOverride: tokenOverride, by: slotID)
+            }
+            return
+        }
+        if let made {
+            replaceLease(with: (address, tokenOverride))
+            made.session.openWindow = openWindow
+            reader = made
+        } else {
+            if leased?.address != address || leased?.tokenOverride != tokenOverride {
+                pool.release(address, tokenOverride: tokenOverride, by: slotID)
+            }
+            replaceLease(with: nil)
+        }
         openedKey = key
     }
 
@@ -241,6 +350,7 @@ public final class ServerSetupModel {
             pool.forget(address)
             changed = true
         }
+        pool.evictUnleased(except: address)
         let stored = (trimmed.isEmpty && defaultServer != nil) ? "" : address.text
         status = "Reading \(address.text)."
         return AppliedServer(storedServer: stored, displayServer: address.text, credentialsChanged: changed)
@@ -264,6 +374,7 @@ public final class ServerSetupModel {
             _ = try await pairDevice(parsed, deviceName)
             let target = WikiAddress.iroh(parsed.server)
             pool.forget(target)
+            pool.evictUnleased(except: target)
             if text == nil { pairingCode = "" }
             status = "Paired; reading it."
             return AppliedServer(storedServer: target.text, displayServer: target.text, credentialsChanged: true)

@@ -38,6 +38,7 @@ struct WikiScene: View {
     @State private var slot = WikiWindowSlot()
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var multiple
+    @Environment(\.scenePhase) private var scenePhase
 
     private var connectionKey: String { "\(address.text)#\(revision)" }
 
@@ -49,12 +50,25 @@ struct WikiScene: View {
             } else if slot.openedKey != connectionKey {
                 ProgressView("Connecting…")
             } else {
-                ContentUnavailableView(
-                    "No wiki", systemImage: "books.vertical", description: Text("The wiki could not be opened."))
+                ContentUnavailableView {
+                    Label("No wiki", systemImage: "books.vertical")
+                } description: {
+                    Text("The wiki could not be opened.")
+                } actions: {
+                    Button("Try Again") {
+                        Task { await slot.connect(key: connectionKey, address: address, openWindow: windowOpener(multiple)) }
+                    }
+                    Button("Change Wiki…", action: changeWiki)
+                }
             }
         }
         .task(id: connectionKey) {
             await slot.connect(key: connectionKey, address: address, openWindow: windowOpener(multiple))
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, slot.reader == nil {
+                Task { await slot.connect(key: connectionKey, address: address, openWindow: windowOpener(multiple)) }
+            }
         }
         .onChange(of: multiple) { _, many in slot.updateOpenWindow(windowOpener(many)) }
     }

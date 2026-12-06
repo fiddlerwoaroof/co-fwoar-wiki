@@ -9,4 +9,4 @@ The first chapter of [[example-work|*On Slow Reading*]], an invented treatise by
 
 ## Sources
 
-- [[facts#bea90443]] (this documentation came with the tool)
+- [[facts#ab74f0b0]] (this documentation came with the tool)

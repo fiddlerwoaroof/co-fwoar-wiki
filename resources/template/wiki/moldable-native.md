@@ -1379,6 +1379,10 @@ order:
     endpoints. `ServerSetupModel` unifies HTTP token saving and Iroh pairing across iOS
     `ServerForm` and macOS `WikiSettings`, invalidating the pool, advancing `serverRevision`
     even when re-pairing the current server, and formatting failures with `plainly(error)`.
+    Per-window leases evict and close (`HTTPExchange.close()`) any server's connection as soon
+    as no window uses it, per-slot connect epochs discard slow Keychain builds superseded by a
+    token save or switch, and a nil `reader` (e.g. Keychain locked before first unlock) retries
+    on foregrounding or *Try Again* without needing a revision bump (`ticket:f08f772e`).
   - **One `DisplayedScreen` sum type on `Session`** (`ticket:41bd0524`, `Session+Displayed.swift`,
     `OfflineTests`, `GraphTests`): replaced `Session`'s parallel mutable per-screen fields
     (`name`, `state`, `tree`, `offline`, `tested`, `fragment`, `reading`, `headingTops`) and
@@ -1459,4 +1463,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#bea90443]] (this documentation came with the tool)
+- [[facts#ab74f0b0]] (this documentation came with the tool)
