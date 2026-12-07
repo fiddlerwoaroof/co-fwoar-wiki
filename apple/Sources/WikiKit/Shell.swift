@@ -25,7 +25,8 @@ func registerShell(_ m: FrameManager) {
                 title: AttributedString(label),
                 systemImage: wikiLinkSymbol(route: route, address: address),
                 address: address,
-                alternates: address == "/index" ? ["/"] : []
+                alternates: address == "/index" ? ["/"] : [],
+                prefixes: address == "/ui" ? ["/ui/"] : []
             )
         }
         return items.isEmpty ? [] : [SidebarSection(title: "", items: items)]
