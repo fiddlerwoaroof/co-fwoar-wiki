@@ -547,6 +547,7 @@
 
 (def ^:private graph-rebuild (atom nil))
 (def ^:private graph-pending (atom nil)) ; the latest background rebuild (a future)
+(def ^:private graph-asked (atom nil))   ; when the latest rebuild was asked for (ms)
 
 (defn reindex!
   "Rebuild the graph store and then the search index (its document records come
@@ -555,6 +556,7 @@
   await-rebuild!), so the next request still sees the edit."
   []
   (let [mine (Object.)]
+    (reset! graph-asked (System/currentTimeMillis))
     (reset! graph-rebuild mine)
     (reset! graph-pending
      (future
@@ -570,9 +572,26 @@
                (catch Exception exc
                  (binding [*out* *err*] (println "rebuild failed:" (ex-message exc)))))))))))
 
-(defn- await-rebuild!
-  "Wait (briefly) for a pending rebuild, so a generated file reflects the last write."
+(def ^:private journals
+  "The directories of what the command line writes while a server runs (`wiki ticket`,
+  `wiki review`: each a file moved into place, so the directory's own time says when)."
+  [tickets/dir review/dir])
+
+(defn- notice-journals!
+  "Rebuild when a ticket or a review item was written after the graph was last built
+  (or a rebuild last asked for): the command line writes those files and nothing else,
+  and a view that reads the graph must not lag what `ticket list` reads."
   []
+  (let [built  (or @graph-asked (.lastModified (derived/snapshot-file)))
+        newest (reduce max 0 (map #(.lastModified (nss/file %)) journals))]
+    (when (and (pos? built) (> newest built))
+      (reindex!))))
+
+(defn- await-rebuild!
+  "Wait (briefly) for a pending rebuild, so a generated file reflects the last write —
+  the server's own, or one the command line made (notice-journals!)."
+  []
+  (notice-journals!)
   (when-let [p @graph-pending] (deref p 30000 nil)))
 
 (defn- serve-derived
