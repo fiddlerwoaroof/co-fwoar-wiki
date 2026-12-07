@@ -1333,9 +1333,27 @@ order:
         (`co.fwoar.moldable.views/records`) no longer finds computed types.
       What is left: the frame still grows with the number of pages (about 170 µs a
       page without a JIT) — to be rid of that the app keeps the frame's tree with its
-      offline copy (`ticket:07a5daee`); and a long page's drawings after the first spend
-      most of their time on its graph panel and on walking its tree for headings and
-      marks (`ticket:d61ebeeb`).
+      offline copy (`ticket:07a5daee`).
+      **A long page's drawings after the first** (`ticket:d61ebeeb`, 2026-12-07, without
+      a JIT, the mean of the drawings after the first): this page 138 → 42 ms, the index
+      54 → 33 ms (with a JIT 25 → 9 and 9 → 5 ms; the first drawing is as it was).
+      Profiled the same way; none of it changes what is drawn:
+      - *The graph panel sorted a page's neighbours by title with a comparator that
+        found each title, and read it for its order, at every comparison.* Each title
+        is now found and read once (`wiki.views`' `by-title`, `natural-key`); an
+        entity in a group and in the neighbourhood is presented once, from the
+        context that already described it for its title
+        (`co.fwoar.moldable.views/presentation-in`); and what the same graph says of
+        the same page is kept (`page-panel-data`, as `docs` is: one graph's only).
+      - *The kept tree was walked four times at every drawing* for its headings, its
+        marks, their texts and its own text. What is read off a tree is kept with it
+        (`wiki.ui`'s `read-tree`, by the tree itself).
+      - *The whole pane tree was made into objects again for its JSON*, though most of
+        a new tree is the same values as the last (the page's own tree, the panel).
+        The core keeps the object made of a large part, weakly, by the part
+        (`co.fwoar.moldable-native.api`'s `object-of`).
+      What is left of a drawing after the first is the panes themselves, their
+      queries asked again; of a first drawing, the parse (`ticket:b28fdd08`).
     - **The server says what drawing took**: a pane tree or page from `/api/ui/<name>`
       carries `Server-Timing: draw;dur=…, encode;dur=…` (milliseconds).
     - **The apps time every request**: MoldableCore's `RequestLog` keeps the last 200
@@ -1561,4 +1579,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#ab57433f]] (this documentation came with the tool)
+- [[facts#bfa9f733]] (this documentation came with the tool)
