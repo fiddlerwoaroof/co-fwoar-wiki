@@ -29,6 +29,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [wiki.cap :as cap]
+            [wiki.cli :as cli]
             [wiki.namespaces :as nss])
   (:import (java.nio.file Files LinkOption)
            (java.nio.file.attribute PosixFilePermissions)
@@ -172,7 +173,29 @@
   (let [{r "relay" i "id"} (try (json/read-str (slurp (relay-file))) (catch Exception _ nil))]
     (when (and (= id i) (string? r) (seq r)) r)))
 
-(defn- flag [args f] (second (drop-while #(not= f %) args)))
+(def pair-spec
+  "Structured CLI specification for `wiki pair`."
+  {:doc "a QR code, on your own screen, that pairs one device with this server over Iroh (needs `serve --iroh`)"
+   :positionals []
+   :options [{:long "--allow" :arg "OPS" :doc "comma-separated operations granted to the device"}
+             {:long "--expires" :arg "WHEN" :doc "expiry interval or ISO instant (default: 10m)"}
+             {:long "--text" :doc "also print the pairing code payload as text"}]})
+
+(def cli-spec
+  "Structured CLI specification for `wiki device`."
+  {:doc "the devices paired over Iroh: each endpoint's own capability, kept in .wiki-devices"
+   :subcommands
+   [["list"   {:default? true
+               :doc "list paired devices"
+               :positionals []
+               :options []}]
+    ["add"    {:doc "pair an endpoint id directly"
+               :positionals [{:name "ENDPOINT-ID" :required true :doc "64-hex endpoint id"}]
+               :options [{:long "--allow" :arg "OPS" :doc "comma-separated operations"}
+                         {:long "--name" :arg "NAME" :doc "human-readable device label"}]}]
+    ["remove" {:doc "unpair a device and revoke its token"
+               :positionals [{:name "ENDPOINT-ID" :required true :doc "64-hex endpoint id"}]
+               :options []}]]})
 
 (defn pairing-code
   "What `wiki pair` shows: the server's ticket and a pairing token, as the JSON text
@@ -181,40 +204,48 @@
   (json/write-str {"ticket" ticket "pair" (pairing-token opts)}))
 
 (defn pair-command
-  "wiki pair --allow OPS [--expires WHEN] [--text]: a QR code, on the operator's own
-  screen, for a device to pair with this server; with --text, the code's text as well,
-  to paste where there is no camera (the Mac app's --pair, the iOS app's paste field)."
+  "wiki pair --allow OPS [--expires WHEN] [--text]."
   [args]
-  (let [ops     (some-> (flag args "--allow") (str/split #","))
-        expires (some-> (flag args "--expires") cap/expiry)
-        id      (server-id)
-        via     (relay id)
-        ticket  ((iroh 'id-ticket) id via)
-        payload (pairing-code ticket {:ops ops :expires expires})]
-    (run! println (qr-lines payload))
-    (println)
-    (when (some #{"--text"} args)
-      (println "The code as text (it pairs a device just as the QR code does):")
-      (println payload)
-      (println))
-    (println "Scan this with the wiki's app to pair it with this server (endpoint" (subs id 0 10) "…).")
-    (println (if via
-               (str "It names the relay the server was last at home on, " via ", so a device reaches it from anywhere.")
-               "It names no relay (`wiki serve --iroh` has not run yet): a device finds the server by discovery."))
-    (println "It pairs one device, once, within" (if expires (str "until " expires) "ten minutes")
-             "— and only while `wiki serve --iroh` is running. Keep it off screens others can see.")
-    0))
+  (cli/handle!
+   "pair" pair-spec args
+   (fn [{:keys [opts]}]
+     (let [ops     (some-> (opts "--allow") (str/split #","))
+           expires (some-> (opts "--expires") cap/expiry)
+           id      (server-id)
+           via     (relay id)
+           ticket  ((iroh 'id-ticket) id via)
+           payload (pairing-code ticket {:ops ops :expires expires})]
+       (run! println (qr-lines payload))
+       (println)
+       (when (opts "--text")
+         (println "The code as text (it pairs a device just as the QR code does):")
+         (println payload)
+         (println))
+       (println "Scan this with the wiki's app to pair it with this server (endpoint" (subs id 0 10) "…).")
+       (println (if via
+                  (str "It names the relay the server was last at home on, " via ", so a device reaches it from anywhere.")
+                  "It names no relay (`wiki serve --iroh` has not run yet): a device finds the server by discovery."))
+       (println "It pairs one device, once, within" (if expires (str "until " expires) "ten minutes")
+                "— and only while `wiki serve --iroh` is running. Keep it off screens others can see.")
+       0))))
 
 (defn run
-  "wiki device list | add ID [--allow OPS] [--name NAME] | remove ID"
-  [[sub id & more]]
-  (case sub
-    ("list" nil)
-    (do (doseq [[id {:strs [name ops added]}] (sort-by key (all))]
-          (println (subs id 0 16) "…" name (str "[" (str/join "," ops) "]") added))
-        (when (empty? (all)) (println "no paired devices"))
-        0)
-    "add" (do (println (pr-str (add! id {:ops (some-> (flag more "--allow") (str/split #",")) :name (flag more "--name")})))
-              0)
-    "remove" (if (remove! id) (do (println "removed, and its token revoked") 0) (do (println "no such device") 1))
-    (do (println "usage: wiki device list | add ID [--allow OPS] [--name NAME] | remove ID") 2)))
+  "wiki device — see `cli-spec`."
+  [args]
+  (cli/handle!
+   "device" cli-spec args
+   (fn [{:keys [sub pos opts]}]
+     (case sub
+       "list"
+       (do (doseq [[id {:strs [name ops added]}] (sort-by key (all))]
+             (println (subs id 0 16) "…" name (str "[" (str/join "," ops) "]") added))
+           (when (empty? (all)) (println "no paired devices"))
+           0)
+       "add"
+       (do (println (pr-str (add! (first pos) {:ops (some-> (opts "--allow") (str/split #","))
+                                               :name (opts "--name")})))
+           0)
+       "remove"
+       (if (remove! (first pos))
+         (do (println "removed, and its token revoked") 0)
+         (do (println "no such device") 1))))))

@@ -22,6 +22,7 @@
   with BLAS, whose summation order is not reproduced here)."
   (:require [clojure.string :as str]
             [wiki.annotations :as ann]
+            [wiki.cli :as cli]
             [wiki.embed :as e]
             [wiki.graph.store :as store]
             [wiki.namespaces :as nss]
@@ -135,14 +136,29 @@
           (binding [*out* *err*]
             (println (str "wrote " (count nodes) " nodes, " (count edges) " edges -> " path)))))))
 
-(defn- parse-args [args valued]
-  (loop [xs args, opts {}, pos []]
-    (if-let [a (first xs)]
-      (cond
-        (valued a)                (recur (drop 2 xs) (assoc opts a (second xs)) pos)
-        (str/starts-with? a "--") (recur (rest xs) (assoc opts a true) pos)
-        :else                     (recur (rest xs) opts (conj pos a)))
-      [opts pos])))
+(def cli-spec
+  "Structured CLI specification for `wiki connections`."
+  {:doc "per wiki page, the most similar documents, flagging unlinked pairs"
+   :positionals []
+   :options [{:long "--page" :arg "REF" :doc "inspect links for one page ref"}
+             {:short "-n" :arg "N" :type :long :default 6 :doc "neighbours per page"}
+             {:long "--min" :arg "S" :type :double :default 0.35 :doc "minimum cosine similarity"}
+             {:long "--unlinked-only" :doc "omit already-linked neighbours"}
+             {:long "--sources" :doc "include source/raw documents"}
+             {:long "--dot" :arg "PATH" :doc "write Graphviz .dot graph to PATH"}
+             {:long "--discover" :doc "list sources/raw sorted by lowest max similarity to any wiki page"}
+             {:long "--raw" :doc "use uncentered raw cosine similarity"}
+             {:long "--center-n" :arg "N" :type :long :default 200 :doc "local neighbourhood size for centering"}
+             {:long "--graph" :doc "annotate pairs with typed relation / hop distance"}
+             {:long "--min-hops" :arg "H" :type :long :default 0 :doc "keep unlinked pairs >= H hops apart"}]})
+
+(def distance-spec
+  "Structured CLI specification for `wiki distance`."
+  {:doc "similarity between two documents, raw and centered"
+   :positionals [{:name "REF_A" :required true :doc "first document ref"}
+                 {:name "REF_B" :required true :doc "second document ref"}]
+   :options [{:long "--center-n" :arg "N" :type :long :default 200 :doc "local neighbourhood size for centering"}
+             {:long "--raw" :doc "print only raw cosine"}]})
 
 (defn- fail [& msg]
   (binding [*out* *err*] (println (apply str msg)))
@@ -173,16 +189,16 @@
         0))))
 
 (defn run
-  "The connections command: [--page REF] [-n N] [--min S] [--unlinked-only]
-  [--sources] [--dot PATH] [--discover] [--raw] [--center-n N] [--graph]
-  [--min-hops H]. -> exit code."
+  "The connections command — see `cli-spec`. -> exit code."
   [args]
-  (let [[opts _] (parse-args args #{"--page" "-n" "--min" "--center-n" "--dot" "--min-hops"})
-        n        (parse-long (get opts "-n" "6"))
-        min-sim  (float (parse-double (get opts "--min" "0.35")))
-        center-n (parse-long (get opts "--center-n" "200"))
-        min-hops (parse-long (get opts "--min-hops" "0"))
-        graph    (when (or (opts "--graph") (pos? min-hops)) (graph-index))]
+  (cli/handle!
+   "connections" cli-spec args
+   (fn [{:keys [opts]}]
+     (let [n        (or (opts "-n") 6)
+           min-sim  (float (or (opts "--min") 0.35))
+           center-n (or (opts "--center-n") 200)
+           min-hops (or (opts "--min-hops") 0)
+           graph    (when (or (opts "--graph") (pos? min-hops)) (graph-index))]
     (if-let [{:keys [manifest] dm :docs} (e/load-index)]
       (let [docs  (get manifest "docs")
             raw-row-of (fn [i] (npy/mat-vec dm (npy/row dm i)))
@@ -254,40 +270,36 @@
                 (when (opts "--dot")
                   (write-dot (opts "--dot") (mapv (fn [en] [(key en) (val en)]) edges) docs))
                 0)))))
-      (fail "no embeddings/ index — run build-embeddings first"))))
+      (fail "no embeddings/ index — run build-embeddings first"))))))
 
 (defn distance
-  "The distance command: REF_A REF_B [--center-n N] [--raw]. Cosine similarity
-  between two documents: raw, and target-anchored centered from each ref's own
-  neighbourhood (asymmetric, so both directions and their average). -> exit code."
+  "The distance command — see `distance-spec`. -> exit code."
   [args]
-  (let [[opts [ref-a ref-b]] (parse-args args #{"--center-n"})
-        center-n (parse-long (get opts "--center-n" "200"))]
-    (cond
-      (not (and ref-a ref-b))
-      (fail "usage: wiki distance REF_A REF_B [--center-n N] [--raw]")
-
-      :else
-      (if-let [{:keys [manifest] dm :docs} (e/load-index)]
-        (let [docs (get manifest "docs")
-              idx  (into {} (map-indexed (fn [i d] [(get d "ref") i])) docs)
-              find-doc (fn [raw] (or (idx (canon raw)) raw))
-              ia (find-doc ref-a)
-              ib (find-doc ref-b)
-              missing (first (filter string? [ia ib]))]
-          (if missing
-            (fail "no document with ref " (py-repr missing) " (resolved to "
-                  (py-repr (canon missing)) ") in the index")
-            (let [^floats raw-a (npy/mat-vec dm (npy/row dm ia))
-                  ^floats raw-b (npy/mat-vec dm (npy/row dm ib))]
-              (println (str "A  [[" (get (nth docs ia) "ref") "]]  " (get (nth docs ia) "title")))
-              (println (str "B  [[" (get (nth docs ib) "ref") "]]  " (get (nth docs ib) "title")))
-              (println (format "\nraw cosine:             %.4f" (aget raw-a (long ib))))
-              (when-not (opts "--raw")
-                (let [sa (double (aget (target-row dm raw-a ia center-n) (long ib)))
-                      sb (double (aget (target-row dm raw-b ib center-n) (long ia)))]
-                  (println (format "centered, A-anchored:   %.4f   (using A's own neighbourhood)" sa))
-                  (println (format "centered, B-anchored:   %.4f   (using B's own neighbourhood)" sb))
-                  (println (format "centered, average:      %.4f" (/ (+ sa sb) 2.0)))))
-              0)))
-        (fail "no embeddings/ index — run build-embeddings first")))))
+  (cli/handle!
+   "distance" distance-spec args
+   (fn [{:keys [pos opts]}]
+     (let [[ref-a ref-b] pos
+           center-n (or (opts "--center-n") 200)]
+       (if-let [{:keys [manifest] dm :docs} (e/load-index)]
+         (let [docs (get manifest "docs")
+               idx  (into {} (map-indexed (fn [i d] [(get d "ref") i])) docs)
+               find-doc (fn [raw] (or (idx (canon raw)) raw))
+               ia (find-doc ref-a)
+               ib (find-doc ref-b)
+               missing (first (filter string? [ia ib]))]
+           (if missing
+             (fail "no document with ref " (py-repr missing) " (resolved to "
+                   (py-repr (canon missing)) ") in the index")
+             (let [^floats raw-a (npy/mat-vec dm (npy/row dm ia))
+                   ^floats raw-b (npy/mat-vec dm (npy/row dm ib))]
+               (println (str "A  [[" (get (nth docs ia) "ref") "]]  " (get (nth docs ia) "title")))
+               (println (str "B  [[" (get (nth docs ib) "ref") "]]  " (get (nth docs ib) "title")))
+               (println (format "\nraw cosine:             %.4f" (aget raw-a (long ib))))
+               (when-not (opts "--raw")
+                 (let [sa (double (aget (target-row dm raw-a ia center-n) (long ib)))
+                       sb (double (aget (target-row dm raw-b ib center-n) (long ia)))]
+                   (println (format "centered, A-anchored:   %.4f   (using A's own neighbourhood)" sa))
+                   (println (format "centered, B-anchored:   %.4f   (using B's own neighbourhood)" sb))
+                   (println (format "centered, average:      %.4f" (/ (+ sa sb) 2.0)))))
+               0)))
+         (fail "no embeddings/ index — run build-embeddings first"))))))

@@ -19,6 +19,7 @@
   again."
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.journal :as journal]
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson])
@@ -193,62 +194,73 @@
     (when-let [a (seq (get e k))] (println (str "  " label ": " (str/join " " (map second a))))))
   (when-let [o (get e ":ticket/outcome")] (println (str "  " (get e ":ticket/status") " " (get e ":ticket/closed") ": " o))))
 
-(def usage
-  (str "usage: wiki ticket [list [--open|--doing|--done|--all]] | add \"title\" [--kind K] [--about REF]..."
-       " [--after ID]... [--part-of ID] [--cites facts#ID]... [--detail T] | show ID | start ID"
-       " | done ID \"what was done\" | drop ID \"why\" | reopen ID"))
-
-(defn- options
-  "Split args into [positional {flag [values]}] for valued and boolean flags,
-  refusing unknown options (unless preceded by `--`)."
-  ([args valued] (options args valued #{}))
-  ([args valued flags]
-   (loop [args args pos [] opts {}]
-     (if-let [[a & more] (seq args)]
-       (cond
-         (= "--" a)             [(into pos more) opts]
-         (valued a)             (do (when (empty? more) (fail a " needs a value"))
-                                    (recur (rest more) pos (update opts a (fnil conj []) (first more))))
-         (flags a)              (recur more pos (assoc opts a [true]))
-         (str/starts-with? a "-") (fail "unknown option " a "\n" usage)
-         :else                  (recur more (conj pos a) opts))
-       [pos opts]))))
+(def cli-spec
+  "Structured CLI specification for `wiki ticket`."
+  {:doc "tickets: the work on the knowledge base and its tool, tracked in it"
+   :subcommands
+   [["list"   {:default? true
+               :doc "list tickets (open and in-progress by default)"
+               :positionals []
+               :options [{:long "--open" :doc "show only open tickets"}
+                         {:long "--doing" :doc "show only in-progress tickets"}
+                         {:long "--done" :doc "show done and dropped tickets"}
+                         {:long "--all" :doc "show all tickets"}]}]
+    ["add"    {:doc "open a new ticket"
+               :positionals [{:name "TITLE" :required true :doc "short imperative title"}]
+               :options [{:long "--kind" :arg "K" :doc "ticket kind"}
+                         {:long "--about" :arg "REF" :repeat true :doc "related page ref"}
+                         {:long "--after" :arg "ID" :repeat true :doc "dependency ticket id"}
+                         {:long "--part-of" :arg "ID" :doc "parent ticket id"}
+                         {:long "--cites" :arg "facts#ID" :repeat true :doc "supporting fact"}
+                         {:long "--detail" :arg "TEXT" :doc "detailed description"}]}]
+    ["show"   {:doc "show a ticket's full details"
+               :positionals [{:name "ID" :required true}]
+               :options []}]
+    ["start"  {:doc "mark a ticket doing"
+               :positionals [{:name "ID" :required true}]
+               :options []}]
+    ["done"   {:doc "mark a ticket done with a closing outcome"
+               :positionals [{:name "ID" :required true}
+                             {:name "OUTCOME" :required true :doc "what was done"}]
+               :options []}]
+    ["drop"   {:doc "drop a ticket with a reason"
+               :positionals [{:name "ID" :required true}
+                             {:name "REASON" :required true :doc "why it was dropped"}]
+               :options []}]
+    ["reopen" {:doc "reopen a closed ticket"
+               :positionals [{:name "ID" :required true}]
+               :options []}]]})
 
 (defn command
-  "wiki ticket — see `usage`."
+  "wiki ticket — see `cli-spec`."
   [args]
-  (let [[sub & more] args]
-    (if (or (#{"--help" "-h"} sub) (some #{"--help" "-h"} more))
-      (println usage)
-      (case (or sub "list")
-        "list"
-        (let [[pos opts] (options more #{} #{"--all" "--done" "--doing" "--open"})
-              _    (when (seq pos) (fail "unexpected argument " (first pos) "\n" usage))
-              want (cond (opts "--all")   nil
-                         (opts "--done")  #{"done" "dropped"}
-                         (opts "--doing") #{"doing"}
-                         (opts "--open")  #{"open"}
-                         :else #{"open" "doing"})
-              es   (filter #(or (nil? want) (want (get % ":ticket/status"))) (tickets))]
-          (doseq [e es] (print-ticket e) (println))
-          (println (str (count es) " ticket(s)" (when want (str " (" (str/join ", " (sort want)) ")")))))
+  (cli/handle!
+   "ticket" cli-spec args
+   (fn [{:keys [sub pos opts]}]
+     (case sub
+       "list"
+       (let [want (cond (opts "--all")   nil
+                        (opts "--done")  #{"done" "dropped"}
+                        (opts "--doing") #{"doing"}
+                        (opts "--open")  #{"open"}
+                        :else #{"open" "doing"})
+             es   (filter #(or (nil? want) (want (get % ":ticket/status"))) (tickets))]
+         (doseq [e es] (print-ticket e) (println))
+         (println (str (count es) " ticket(s)" (when want (str " (" (str/join ", " (sort want)) ")")))))
 
-        "add"
-        (let [[pos opts] (options more #{"--about" "--kind" "--detail" "--after" "--part-of" "--cites"})
-              _ (when (> (count pos) 1) (fail "unexpected argument " (second pos) "\n" usage))
-              e (add! {:title   (first pos)
-                       :about   (opts "--about")
-                       :after   (opts "--after")
-                       :part-of (first (opts "--part-of"))
-                       :cites   (map #(if (str/starts-with? % "facts#") % (str "facts#" %)) (opts "--cites"))
-                       :kind    (first (opts "--kind"))
-                       :detail  (first (opts "--detail"))})]
-          (println (get e ":node/ref")))
+       "add"
+       (let [e (add! {:title   (first pos)
+                      :about   (opts "--about")
+                      :after   (opts "--after")
+                      :part-of (opts "--part-of")
+                      :cites   (map #(if (str/starts-with? % "facts#") % (str "facts#" %)) (opts "--cites"))
+                      :kind    (opts "--kind")
+                      :detail  (opts "--detail")})]
+         (println (get e ":node/ref")))
 
-        "show"   (print-ticket (the-ticket (first more)))
-        "start"  (do (start! (first more)) (println "doing"))
-        "done"   (do (done! (first more) (second more)) (println "done"))
-        "drop"   (do (drop! (first more) (second more)) (println "dropped"))
-        "reopen" (do (reopen! (first more)) (println "open"))
-        (fail usage)))
-    0))
+       "show"   (print-ticket (the-ticket (first pos)))
+       "start"  (do (start! (first pos)) (println "doing"))
+       "done"   (do (done! (first pos) (second pos)) (println "done"))
+       "drop"   (do (drop! (first pos) (second pos)) (println "dropped"))
+       "reopen" (do (reopen! (first pos)) (println "open")))
+     0)))

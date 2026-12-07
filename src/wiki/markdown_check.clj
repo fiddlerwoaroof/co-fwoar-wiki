@@ -14,6 +14,7 @@
   a word before comparing, since only one of the two knows them."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.markdown.wiki :as markdown]
             [wiki.namespaces :as nss]
             [wiki.text :as text])
@@ -63,20 +64,29 @@
                      (not (some (fn [^String part] (str/starts-with? part ".")) (str/split (str %) #"/")))))
        (sort-by str)))
 
+(def cli-spec
+  "Structured CLI specification for `wiki markdown-check`."
+  {:doc "compare the program's Markdown parser with commonmark-java on every Markdown file: the files whose structure differs"
+   :positionals [{:name "DIR" :repeat true :doc "directories to scan (default: wiki sources raw)"}]
+   :options []})
+
 (defn run
   "wiki markdown-check [DIR ...] — default wiki, sources and raw. Exit code 0:
   it reports, it does not judge (some differences are meant)."
   [args]
-  (let [root (str (.getPath (io/file (str nss/*root*))) "/")]
-    (doseq [dir (or (seq args) ["wiki" "sources" "raw"])]
-      (let [files (markdown-files dir)
-            diffs (for [^File f files
-                        :let [d (try (compare-text (text/read-text f))
-                                     (catch Exception e {"error" [(or (ex-message e) (str e)) ""]}))]
-                        :when d]
-                    [(str/replace-first (str f) root "") d])]
-        (println (str dir ": " (count files) " Markdown file(s), " (- (count files) (count diffs))
-                      " with the same structure from both"))
-        (doseq [[f d] diffs]
-          (println (str "  " f "  " (str/join ", " (for [[t [a b]] d] (str t " " a "→" b))))))))
-    0))
+  (cli/handle!
+   "markdown-check" cli-spec args
+   (fn [{:keys [pos]}]
+     (let [root (str (.getPath (io/file (str nss/*root*))) "/")]
+       (doseq [dir (or (seq pos) ["wiki" "sources" "raw"])]
+         (let [files (markdown-files dir)
+               diffs (for [^File f files
+                           :let [d (try (compare-text (text/read-text f))
+                                        (catch Exception e {"error" [(or (ex-message e) (str e)) ""]}))]
+                           :when d]
+                       [(str/replace-first (str f) root "") d])]
+           (println (str dir ": " (count files) " Markdown file(s), " (- (count files) (count diffs))
+                         " with the same structure from both"))
+           (doseq [[f d] diffs]
+             (println (str "  " f "  " (str/join ", " (for [[t [a b]] d] (str t " " a "→" b))))))))
+       0))))

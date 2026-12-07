@@ -22,6 +22,7 @@
             [clojure.string :as str]
             [datascript.core :as d]
             [wiki.annotations :as ann]
+            [wiki.cli :as cli]
             [wiki.embed :as embed]
             [wiki.embeddings :as embeddings]
             [wiki.files :refer [children stem suffix walk]]
@@ -640,22 +641,33 @@
                           :escape-slash false))
     {:stats stats :warnings warnings :db db}))
 
+(def cli-spec
+  "Structured CLI specification for `wiki build-graph`."
+  {:doc "extract the deterministic graph (graph/transactions.json) and snapshot graph/db.json"
+   :positionals []
+   :options [{:long "--no-snapshot" :doc "write graph/transactions.json without snapshotting graph/db.json"}
+             {:long "--strict" :doc "exit non-zero on graph warnings"}
+             {:long "--quiet" :doc "suppress warnings on stderr"}]})
+
 (defn run
   "The build-graph command. -> exit code."
   [args]
-  (let [txs   (build)
-        times (write! txs)]
-    (println (str "wrote graph/transactions.json: " (count txs) " transactions, "
-                  (reduce + (map #(dec (count %)) txs)) " entities"))
-    (if (some #{"--no-snapshot"} args)
-      0
-      (let [{:keys [stats warnings]} (snapshot! txs times)]
-        (when-not (some #{"--quiet"} args)
-          (binding [*out* *err*]
-            (doseq [w warnings] (println (str "warning: " w)))))
-        (println (str "wrote graph/db.json: " (stats "datoms") " datoms, " (stats "nodes")
-                      " nodes; " (stats "typed_pages") "/" (stats "wiki_pages")
-                      " wiki pages typed by the LLM layer (" (stats "llm_txs") " LLM tx"
-                      (when (not= 1 (stats "llm_txs")) "s") ", " (count warnings) " warning"
-                      (when (not= 1 (count warnings)) "s") ")"))
-        (if (and (some #{"--strict"} args) (seq warnings)) 1 0)))))
+  (cli/handle!
+   "build-graph" cli-spec args
+   (fn [{:keys [opts]}]
+     (let [txs   (build)
+           times (write! txs)]
+       (println (str "wrote graph/transactions.json: " (count txs) " transactions, "
+                     (reduce + (map #(dec (count %)) txs)) " entities"))
+       (if (opts "--no-snapshot")
+         0
+         (let [{:keys [stats warnings]} (snapshot! txs times)]
+           (when-not (opts "--quiet")
+             (binding [*out* *err*]
+               (doseq [w warnings] (println (str "warning: " w)))))
+           (println (str "wrote graph/db.json: " (stats "datoms") " datoms, " (stats "nodes")
+                         " nodes; " (stats "typed_pages") "/" (stats "wiki_pages")
+                         " wiki pages typed by the LLM layer (" (stats "llm_txs") " LLM tx"
+                         (when (not= 1 (stats "llm_txs")) "s") ", " (count warnings) " warning"
+                         (when (not= 1 (count warnings)) "s") ")"))
+           (if (and (opts "--strict") (seq warnings)) 1 0)))))))

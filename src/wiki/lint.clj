@@ -9,6 +9,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [wiki.annotations :as ann]
+            [wiki.cli :as cli]
             [wiki.files :as files]
             [wiki.graph.checks :as checks]
             [wiki.graph.store :as store]
@@ -277,14 +278,23 @@
     (let [[graph-lines graph-errors] (graph-report)]
       {:lines (into @out graph-lines) :problems (count @out) :graph-errors graph-errors})))
 
+(def check-spec
+  "Structured CLI specification for `wiki check-links`."
+  {:doc "lint: broken links, orphans, missing citations, annotation anchors, graph health"
+   :positionals []
+   :options [{:long "--graph-strict" :doc "treat graph errors as lint failures"}]})
+
 (defn check-command
   "check-links [--graph-strict]. -> exit code (non-zero on problems)."
   [args]
-  (let [{:keys [lines problems graph-errors]} (check)
-        problems (+ problems (if (some #{"--graph-strict"} args) graph-errors 0))]
-    (run! println lines)
-    (println (if (pos? problems) (str problems " problem(s)") "ok"))
-    (if (pos? problems) 1 0)))
+  (cli/handle!
+   "check-links" check-spec args
+   (fn [{:keys [opts]}]
+     (let [{:keys [lines problems graph-errors]} (check)
+           problems (+ problems (if (opts "--graph-strict") graph-errors 0))]
+       (run! println lines)
+       (println (if (pos? problems) (str problems " problem(s)") "ok"))
+       (if (pos? problems) 1 0)))))
 
 ;; ---------------------------------------------------------------- linkify-raw
 
@@ -335,23 +345,32 @@
         s (outside protected convert s)]
     [s @changes]))
 
+(def linkify-spec
+  "Structured CLI specification for `wiki linkify-raw`."
+  {:doc "convert plain raw/ path citations in wiki pages to [[raw:...]] links"
+   :positionals []
+   :options [{:long "--write" :doc "apply conversions in place (dry-run by default)"}]})
+
 (defn linkify-command
   "linkify-raw [--write]: dry-run by default, exiting non-zero if conversions are
   pending (so it doubles as a check). -> exit code."
   [args]
-  (let [write? (boolean (some #{"--write"} args))
-        pending (reduce
-                 (fn [pending name]
-                   (let [f (nss/file "wiki" name)
-                         [new changes] (linkify (text/read-text f))]
-                     (when (seq changes)
-                       (println (str "wiki/" name ": " (count changes) " conversion(s)"))
-                       (doseq [[old link] changes] (println (str "  " old "  ->  " link)))
-                       (when write? (spit f new)))
-                     (+ pending (count changes))))
-                 0
-                 (filter #(str/ends-with? % ".md") (files/children "wiki")))]
-    (println (if (pos? pending)
-               (str (if write? "wrote" "would write") " " pending " conversion(s)")
-               "nothing to convert"))
-    (if (or write? (zero? pending)) 0 1)))
+  (cli/handle!
+   "linkify-raw" linkify-spec args
+   (fn [{:keys [opts]}]
+     (let [write? (boolean (opts "--write"))
+           pending (reduce
+                    (fn [pending name]
+                      (let [f (nss/file "wiki" name)
+                            [new changes] (linkify (text/read-text f))]
+                        (when (seq changes)
+                          (println (str "wiki/" name ": " (count changes) " conversion(s)"))
+                          (doseq [[old link] changes] (println (str "  " old "  ->  " link)))
+                          (when write? (spit f new)))
+                        (+ pending (count changes))))
+                    0
+                    (filter #(str/ends-with? % ".md") (files/children "wiki")))]
+       (println (if (pos? pending)
+                  (str (if write? "wrote" "would write") " " pending " conversion(s)")
+                  "nothing to convert"))
+       (if (or write? (zero? pending)) 0 1)))))

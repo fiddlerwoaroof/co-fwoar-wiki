@@ -10,6 +10,7 @@
 
   Ports of scripts/append_fact.py and scripts/append_log.py."
   (:require [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.namespaces :as nss]
             [wiki.text :as text])
   (:import (java.nio.charset StandardCharsets)
@@ -69,20 +70,36 @@
 (defn- stdin-text []
   (if (System/console) "" (slurp *in*)))
 
+(def fact-spec
+  "Structured CLI specification for `wiki append-fact`."
+  {:doc "append a timestamped fact to facts.md; prints its [[facts#id]]"
+   :positionals [{:name "PROMPT" :repeat true :doc "prompt text (or read from stdin when omitted)"}]
+   :options []})
+
+(def log-spec
+  "Structured CLI specification for `wiki append-log`."
+  {:doc "append an entry to log.md (op: init, ingest, query, lint, schema)"
+   :positionals [{:name "OP" :required true :doc "operation name"}
+                 {:name "TITLE" :required true :doc "entry title"}
+                 {:name "BODY" :doc "entry body (or read from stdin when omitted)"}]
+   :options []})
+
 (defn fact-command
   "append-fact \"the prompt, verbatim\" (or the prompt on stdin); prints the
   citable [[facts#<id>]]. -> exit code."
   [args]
-  (println (str "[[facts#" (append-fact! (if (seq args) (str/join " " args) (slurp *in*))) "]]"))
-  0)
+  (cli/handle!
+   "append-fact" fact-spec args
+   (fn [{:keys [pos]}]
+     (println (str "[[facts#" (append-fact! (if (seq pos) (str/join " " pos) (slurp *in*))) "]]"))
+     0)))
 
 (defn log-command
   "append-log <op> \"<title>\" [\"body\"] (or the body on stdin). -> exit code."
-  [[op title body :as args]]
-  (if (< (count args) 2)
-    (do (binding [*out* *err*]
-          (println "usage: wiki append-log <op> \"<title>\" [\"body\"]")
-          (println (str "       <op> is one of: " (str/join ", " ops))))
-        2)
-    (do (println (append-log! op title (or body (stdin-text))))
-        0)))
+  [args]
+  (cli/handle!
+   "append-log" log-spec args
+   (fn [{:keys [pos]}]
+     (let [[op title body] pos]
+       (println (append-log! op title (or body (stdin-text))))
+       0))))

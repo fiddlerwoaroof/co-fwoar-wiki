@@ -47,17 +47,21 @@
   A plugin that fails to load is reported and skipped: the program still runs."
   (:require [co.fwoar.moldable.models :as models]
             [co.fwoar.moldable.plugin :as plug]
+            [wiki.cli :as cli]
             [wiki.env :as env]
             [wiki.namespaces :as nss]))
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
 
 (defn command!
-  "Register the command `wiki <name>`: {:run (fn [args] -> exit code) :args :doc}."
+  "Register the command `wiki <name>`: {:run (fn [args] -> exit code) :doc ...}
+  plus structured CLI spec keys (:options, :positionals, :subcommands, :usage)
+  or legacy :args string."
   [name {:keys [run] :as spec}]
   (when-not (and (string? name) (re-matches #"[a-z][a-z0-9-]*" name)) (fail "a command's name is lower-case words joined by hyphens: " (pr-str name)))
   (when-not (ifn? run) (fail "the command " name " has no :run function"))
-  (plug/register! :command name spec "command"))
+  (let [spec (assoc spec :args (or (:args spec) (cli/args-synopsis spec)))]
+    (plug/register! :command name spec "command")))
 
 (defn assets!
   "Register a directory of files the viewer is served over its own — a *theme*:

@@ -9,11 +9,13 @@ and [[share-edge-mirror]].
 
 ## Commands
 
-The wiki's tooling is one binary, run as `bin/wiki <command>` (`bin/wiki` alone lists the
-commands; `clojure -M:run <command>` from a source checkout, or `java -jar target/wiki.jar
-[--root DIR] <command>` after `clojure -T:build uber`, are the same thing). Only two
-host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.py`
-(`uv run python …`; their one dependency, PyYAML, is in pyproject.toml).
+The wiki's tooling is one binary, run as `bin/wiki <command>` (`bin/wiki` or `bin/wiki --help`
+lists the commands; `<command> --help` / `-h` prints deterministic help for any command or
+subcommand generated from its structured CLI specification in `wiki.cli`; `clojure -M:run
+<command>` from a source checkout, or `java -jar target/wiki.jar [--root DIR] <command>`
+after `clojure -T:build uber`, are the same thing). Only two host-only Python tools remain,
+`scripts/doc_to_md.py` and `scripts/export_print.py` (`uv run python …`; their one dependency,
+PyYAML, is in pyproject.toml).
 
 **Index, graph and lint**
 
@@ -523,4 +525,4 @@ host-only Python tools remain, `scripts/doc_to_md.py` and `scripts/export_print.
 
 ## Sources
 
-- [[facts#b3d4d5d5]] (this documentation came with the tool)
+- [[facts#29618a96]] (this documentation came with the tool)

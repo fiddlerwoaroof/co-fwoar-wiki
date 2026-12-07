@@ -12,6 +12,7 @@
   string comparison here, by the JavaScript locale's collation there."
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.graph.checks :as checks]
             [co.fwoar.moldable.graph :as mg]
             [wiki.graph.core :as g]
@@ -47,23 +48,45 @@
 (defn- vocab []
   (g/vocabulary (json/read-str (slurp (nss/file "graph" "schema.json")))))
 
+(def query-spec
+  "Structured CLI specification for `wiki graph-query`."
+  {:doc "Datalog over the graph snapshot"
+   :usage "'<datalog>' [--in V]... [-n N] [--json] | --preset NAME | --presets | --test-presets | --facts REF... | --neighbors SEED..."
+   :positionals [{:name "QUERY" :repeat true :doc "Datalog query, or refs/seeds for --facts / --neighbors"}]
+   :options [{:long "--in" :arg "V" :repeat true :doc "query input value (repeatable)"}
+             {:short "-n" :long "--limit" :arg "N" :type :long :default 200 :doc "maximum rows"}
+             {:long "--json" :doc "emit JSON"}
+             {:long "--preset" :arg "NAME" :doc "run a named preset query"}
+             {:long "--presets" :doc "list preset queries"}
+             {:long "--test-presets" :doc "verify all preset queries succeed"}
+             {:long "--facts" :doc "show LLM facts about one or more refs"}
+             {:long "--neighbors" :doc "show graph neighbours of seed refs"}]})
+
+(def check-spec
+  "Structured CLI specification for `wiki graph-check`."
+  {:doc "the graph health report"
+   :positionals []
+   :options [{:long "--json" :doc "emit JSON report"}
+             {:long "--only" :arg "ID,..." :doc "comma-separated check ids"}
+             {:long "--refs" :doc "print affected refs only"}
+             {:long "--strict" :doc "exit 1 when graph errors are present"}
+             {:short "-n" :arg "N" :type :long :default 12 :doc "items per check"}]})
+
 (defn- parse-query-args [args]
-  (loop [xs (seq args)
-         o  {:inputs [] :json false :limit 200 :query nil :preset nil :mode :query}]
-    (if-not xs
-      o
-      (let [a (first xs), more (next xs)]
-        (cond
-          (= a "--in")           (recur (next more) (update o :inputs conj (first more)))
-          (= a "--json")         (recur more (assoc o :json true))
-          (#{"-n" "--limit"} a)  (recur (next more) (assoc o :limit (parse-long (first more))))
-          (= a "--preset")       (recur (next more) (assoc o :preset (first more)))
-          (= a "--presets")      (recur more (assoc o :mode :list))
-          (= a "--test-presets") (recur more (assoc o :mode :test))
-          (= a "--facts")        (recur more (assoc o :mode :facts))
-          (= a "--neighbors")    (recur more (assoc o :mode :neighbors))
-          (#{:facts :neighbors} (:mode o)) (recur more (update o :inputs conj a))
-          :else                  (recur more (assoc o :query a)))))))
+  (let [{:keys [pos opts]} (cli/parse "graph-query" query-spec args)]
+    {:inputs (vec (cond
+                    (or (opts "--facts") (opts "--neighbors")) pos
+                    :else (opts "--in")))
+     :json   (boolean (opts "--json"))
+     :limit  (or (opts "--limit") 200)
+     :query  (first pos)
+     :preset (opts "--preset")
+     :mode   (cond
+               (opts "--presets")      :list
+               (opts "--test-presets") :test
+               (opts "--facts")        :facts
+               (opts "--neighbors")    :neighbors
+               :else                   :query)}))
 
 (defn- cell
   "One result value as text; entity columns print as their :node/ref."
@@ -158,21 +181,18 @@
 
 (def ^:private mark {"error" "ERROR" "warn" "warn " "info" "info "})
 
-(defn- opt [args f]
-  (second (drop-while #(not= f %) args)))
-
 (defn- check* [args]
-  (let [flag?   (fn [f] (boolean (some #{f} args)))
-        only    (some-> (opt args "--only") (str/split #","))
-        limit   (parse-long (or (opt args "-n") "12"))
+  (let [{:keys [opts]} (cli/parse "graph-check" check-spec args)
+        only    (some-> (opts "--only") (str/split #","))
+        limit   (or (opts "-n") 12)
         results (checks/run (snapshot) {:only only})
         total   (fn [level] (reduce + (for [r results :when (= level (:level r))] (count (:items r)))))]
     (cond
-      (flag? "--refs")
+      (opts "--refs")
       (let [refs (distinct (mapcat #(map :ref (:items %)) results))]
-        (println (if (flag? "--json") (to-json refs) (str/join "\n" refs))))
+        (println (if (opts "--json") (to-json refs) (str/join "\n" refs))))
 
-      (flag? "--json") (println (to-json results))
+      (opts "--json") (println (to-json results))
 
       :else
       (do
@@ -184,12 +204,11 @@
           (when (> (count (:items r)) limit)
             (println (str "      … " (- (count (:items r)) limit) " more (-n N)"))))
         (println (str "graph: " (total "error") " error(s), " (total "warn") " warning(s)"))
-        (when (and (flag? "--strict") (pos? (total "error"))) (fail 1))))))
+        (when (and (opts "--strict") (pos? (total "error"))) (fail 1))))))
 
-(defn- run* [f args]
+(defn- run* [f spec cmd-name args]
   (try
-    (f args)
-    0
+    (cli/handle! cmd-name spec args (fn [_] (f args) 0))
     (catch clojure.lang.ExceptionInfo e
       (if-let [code (:exit (ex-data e))]
         (do (when (seq (ex-message e))
@@ -197,5 +216,5 @@
             code)
         (throw e)))))
 
-(defn query [args] (run* query* args))
-(defn check [args] (run* check* args))
+(defn query [args] (run* query* query-spec "graph-query" args))
+(defn check [args] (run* check* check-spec "graph-check" args))

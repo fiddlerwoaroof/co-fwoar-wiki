@@ -15,6 +15,7 @@
             [clojure.string :as str]
             ;; (the wiki's graph: loaded for the host it gives the framework's)
             [wiki.graph.core]
+            [wiki.cli :as cli]
             [wiki.namespaces :as nss]
             [wiki.views :as views]
             [co.fwoar.moldable.builtin :as builtin]
@@ -196,58 +197,67 @@
   [snapshot source opts grant]
   (drawing snapshot (store/prompt snapshot source opts grant (requiring-resolve 'wiki.ui-prompt/propose))))
 
+(def cli-spec
+  "Structured CLI specification for `wiki ui`."
+  {:doc "moldable UIs (ui/*.edn): list them, draw one as HTML, check them, list the components"
+   :usage "[NAME [--state JSON] [--panes] | NAME --prompt TEXT [--model ID] [--write]] | --check | --vocabulary"
+   :positionals [{:name "NAME" :doc "UI document name"}]
+   :options [{:long "--state" :arg "JSON" :doc "initial state JSON map"}
+             {:long "--panes" :doc "emit native pane tree JSON instead of HTML"}
+             {:long "--prompt" :arg "TEXT" :doc "ask designer model for edits"}
+             {:long "--model" :arg "ID" :doc "designer model id"}
+             {:long "--write" :doc "save proposed changes to ui/"}
+             {:long "--check" :doc "validate every UI document and composite component"}
+             {:long "--vocabulary" :doc "print component vocabulary as JSON"}]})
+
 (defn run
-  "The ui command: no arguments lists the documents; NAME prints one's HTML
-  (--state JSON draws it in that state; --panes prints its pane tree as JSON
-  instead, co.fwoar.moldable.ui/panes); NAME --prompt TEXT [--model ID]
-  [--write] asks a model for designer commands that carry the request out and
-  prints the resulting document (commands and a summary on stderr); --check reports every document's and
-  component's problems, drawing each well-formed document over the graph as a
-  test (exit 1 if any); --vocabulary prints the components as JSON."
+  "The ui command — see `cli-spec`. -> exit code."
   [args]
-  (binding [*text* file-text *listing* folder-listing ; the operator's own command line reads any page
-            ;; …and searches the whole knowledge base (resolved when asked: the search loads the indexes)
-            *search* (fn [q mode]
-                       ((requiring-resolve 'wiki.web/search-view) q
-                        {:mode mode :snapshot ((requiring-resolve 'wiki.web/load-snapshot))}))]
-  (let [snapshot (delay ((requiring-resolve 'wiki.web/load-snapshot)))
-        value    (fn [flag] (second (drop-while #(not= flag %) args)))]
-    (cond
-      (some #{"--vocabulary"} args)
-      (do (println (json/write-str (vocabulary) :key-fn #(subs (str %) 1) :value-fn (fn [_ v] (if (keyword? v) (subs (str v) 1) v))))
-          0)
+  (cli/handle!
+   "ui" cli-spec args
+   (fn [{:keys [pos opts]}]
+     (binding [*text* file-text *listing* folder-listing ; the operator's own command line reads any page
+               ;; …and searches the whole knowledge base (resolved when asked: the search loads the indexes)
+               *search* (fn [q mode]
+                          ((requiring-resolve 'wiki.web/search-view) q
+                           {:mode mode :snapshot ((requiring-resolve 'wiki.web/load-snapshot))}))]
+       (let [snapshot (delay ((requiring-resolve 'wiki.web/load-snapshot)))
+             name     (first pos)]
+         (cond
+           (opts "--vocabulary")
+           (do (println (json/write-str (vocabulary) :key-fn #(subs (str %) 1) :value-fn (fn [_ v] (if (keyword? v) (subs (str v) 1) v))))
+               0)
 
-      (some #{"--check"} args)
-      (let [{:keys [components]} (library)
-            found (drawing @snapshot (doall (store/check @snapshot)))]
-        (doseq [{:keys [file path message]} found]
-          (println (str file ": " (str/join " " (map pr-str path)) " — " message)))
-        (println (str (count (names)) " UI document(s), " (count components) " composite component(s), "
-                      (count found) " problem(s)"))
-        (if (seq found) 1 0))
+           (opts "--check")
+           (let [{:keys [components]} (library)
+                 found (drawing @snapshot (doall (store/check @snapshot)))]
+             (doseq [{:keys [file path message]} found]
+               (println (str file ": " (str/join " " (map pr-str path)) " — " message)))
+             (println (str (count (names)) " UI document(s), " (count components) " composite component(s), "
+                           (count found) " problem(s)"))
+             (if (seq found) 1 0))
 
-      ;; NAME --prompt TEXT: a model's proposal, printed (and with --write, saved)
-      (and (seq args) (not (str/starts-with? (first args) "--")) (value "--prompt"))
-      (let [name (first args)
-            text (or (source name) (throw (ex-info (str "no UI named " name) {:wiki/error true})))
-            out  (prompt @snapshot text {:request (value "--prompt") :model (value "--model") :state {}} nil)]
-        (binding [*out* *err*]
-          (doseq [q (get out "looked")] (println "looked:" q))
-          (doseq [c (get out "commands")] (println (json/write-str c)))
-          (when-let [e (get out "error")] (println "could not be applied:" e) (println (get out "reply")))
-          (println (str (count (get out "commands")) " command(s), " (count (get out "problems")) " problem(s)")))
-        (println (get out "source"))
-        (when (and (some #{"--write"} args) (not (get out "error")))
-          (save! name (get out "source"))
-          (binding [*out* *err*] (println (str "wrote ui/" name ".edn"))))
-        (if (get out "error") 1 0))
+           ;; NAME --prompt TEXT: a model's proposal, printed (and with --write, saved)
+           (and name (opts "--prompt"))
+           (let [text (or (source name) (throw (ex-info (str "no UI named " name) {:wiki/error true})))
+                 out  (prompt @snapshot text {:request (opts "--prompt") :model (opts "--model") :state {}} nil)]
+             (binding [*out* *err*]
+               (doseq [q (get out "looked")] (println "looked:" q))
+               (doseq [c (get out "commands")] (println (json/write-str c)))
+               (when-let [e (get out "error")] (println "could not be applied:" e) (println (get out "reply")))
+               (println (str (count (get out "commands")) " command(s), " (count (get out "problems")) " problem(s)")))
+             (println (get out "source"))
+             (when (and (opts "--write") (not (get out "error")))
+               (save! name (get out "source"))
+               (binding [*out* *err*] (println (str "wrote ui/" name ".edn"))))
+             (if (get out "error") 1 0))
 
-      (and (seq args) (not (str/starts-with? (first args) "--")))
-      (if-let [out ((if (some #{"--panes"} args) panes page)
-                    @snapshot (first args) (some-> (value "--state") json/read-str) nil)]
-        (do (println (if (some #{"--panes"} args) (json/write-str out) (get out "html"))) 0)
-        (throw (ex-info (str "no UI named " (first args) " (ui/" (first args) ".edn)") {:wiki/error true})))
+           name
+           (if-let [out ((if (opts "--panes") panes page)
+                         @snapshot name (some-> (opts "--state") json/read-str) nil)]
+             (do (println (if (opts "--panes") (json/write-str out) (get out "html"))) 0)
+             (throw (ex-info (str "no UI named " name " (ui/" name ".edn)") {:wiki/error true})))
 
-      :else
-      (do (doseq [{:strs [name title]} (listing)] (println (str name "\t" title)))
-          0)))))
+           :else
+           (do (doseq [{:strs [name title]} (listing)] (println (str name "\t" title)))
+               0)))))))

@@ -14,6 +14,7 @@
   same code the viewer's highlight button runs, so marker-anchored (wiki page)
   and stand-off (source:/raw:/wp:) targets are both handled."
   (:require [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.edit :as edit]
             [wiki.embed :as e]
             [wiki.embeddings :as embeddings]
@@ -116,55 +117,60 @@
   (let [c (str/lower-case (str/trim (or (read-line) "q")))]
     (if (#{"y" "n" "s" "q"} c) c "n")))
 
+(def cli-spec
+  "Structured CLI specification for `wiki bulk-highlight`."
+  {:doc "file highlights in bulk from \\n\\n-delimited text, located by hybrid search; asks before each"
+   :positionals [{:name "PARAGRAPHS.txt" :required true :doc "blank-line-delimited paragraphs file"}]
+   :options [{:long "--top" :arg "N" :type :long :default 8 :doc "candidate pages per paragraph"}
+             {:long "--threshold" :arg "T" :type :double :default 0.7 :doc "minimum alignment ratio"}]})
+
 (defn run
   "The bulk-highlight command. -> exit code."
   [args]
-  (let [[opts [file]] (loop [xs args, o {}, pos []]
-                        (cond (empty? xs) [o pos]
-                              (#{"--top" "--threshold"} (first xs)) (recur (drop 2 xs) (assoc o (first xs) (second xs)) pos)
-                              :else (recur (rest xs) o (conj pos (first xs)))))
-        top       (parse-long (get opts "--top" "8"))
-        threshold (parse-double (get opts "--threshold" "0.7"))]
-    (if-not file
-      (do (binding [*out* *err*] (println "usage: wiki bulk-highlight PARAGRAPHS.txt [--top N] [--threshold T]")) 2)
-      (let [paragraphs (->> (str/split (slurp file :encoding "UTF-8") #"\n\s*\n") (map str/trim) (remove str/blank?))]
-        (if (empty? paragraphs)
-          (do (binding [*out* *err*] (println "no paragraphs found (expected \\n\\n-delimited text)")) 1)
-          (let [idx (search/load-index)
-                emb (e/load-index)]
-            (when-not emb
-              (binding [*out* *err*] (println "no embeddings/ index — falling back to lexical-only search")))
-            (loop [paras paragraphs, made 0, skipped 0]
-              (if (empty? paras)
-                (do (println (str "\ndone: " made " highlight(s) made, " skipped " skipped")) 0)
-                (let [para (first paras)
-                      outcome
-                      (loop [paths (candidate-pages para idx emb top)]
-                        (if (empty? paths)
-                          :none
-                          (let [path (first paths)
-                                ref  (nss/ref-for-path path)
-                                [ns local] (when ref (nss/split-ref ref))
-                                f    (when ref (nss/file path))
-                                found (when (and ref (:annotatable ns) (.isFile ^java.io.File f))
-                                        (fuzzy-locate para (text/read-text f) threshold (nss/markdown-file? ns local)))]
-                            (if-not found
-                              (recur (rest paths))
-                              (let [[quote start match-text] found
-                                    c (prompt para ref quote)]
-                                (case c
-                                  "q" :quit
-                                  "s" :skipped
-                                  "n" (recur (rest paths))
-                                  "y" (let [occ (if (:standoff ns) (edit/occurrence-at match-text quote start) 1)
-                                            res (try (edit/create-annotation! ref quote "" occ "highlight")
-                                                     (catch Exception ex (println (str "  -> failed: " (ex-message ex) " (trying next candidate)")) nil))]
-                                        (if res
-                                          (do (println (str "  -> highlighted as " (get res "id"))) :made)
-                                          (recur (rest paths))))))))))]
-                  (case outcome
-                    :quit (do (println (str "\nstopped early: " made " highlight(s) made, " skipped " skipped")) 0)
-                    :made (recur (rest paras) (inc made) skipped)
-                    :skipped (recur (rest paras) made (inc skipped))
-                    :none (do (println (str "\nno match found for: " (clip para 80)))
-                              (recur (rest paras) made (inc skipped)))))))))))))
+  (cli/handle!
+   "bulk-highlight" cli-spec args
+   (fn [{:keys [pos opts]}]
+     (let [file       (first pos)
+           top        (or (opts "--top") 8)
+           threshold  (or (opts "--threshold") 0.7)
+           paragraphs (->> (str/split (slurp file :encoding "UTF-8") #"\n\s*\n") (map str/trim) (remove str/blank?))]
+       (if (empty? paragraphs)
+         (do (binding [*out* *err*] (println "no paragraphs found (expected \\n\\n-delimited text)")) 1)
+         (let [idx (search/load-index)
+               emb (e/load-index)]
+           (when-not emb
+             (binding [*out* *err*] (println "no embeddings/ index — falling back to lexical-only search")))
+           (loop [paras paragraphs, made 0, skipped 0]
+             (if (empty? paras)
+               (do (println (str "\ndone: " made " highlight(s) made, " skipped " skipped")) 0)
+               (let [para (first paras)
+                     outcome
+                     (loop [paths (candidate-pages para idx emb top)]
+                       (if (empty? paths)
+                         :none
+                         (let [path (first paths)
+                               ref  (nss/ref-for-path path)
+                               [ns local] (when ref (nss/split-ref ref))
+                               f    (when ref (nss/file path))
+                               found (when (and ref (:annotatable ns) (.isFile ^java.io.File f))
+                                       (fuzzy-locate para (text/read-text f) threshold (nss/markdown-file? ns local)))]
+                           (if-not found
+                             (recur (rest paths))
+                             (let [[quote start match-text] found
+                                   c (prompt para ref quote)]
+                               (case c
+                                 "q" :quit
+                                 "s" :skipped
+                                 "n" (recur (rest paths))
+                                 "y" (let [occ (if (:standoff ns) (edit/occurrence-at match-text quote start) 1)
+                                           res (try (edit/create-annotation! ref quote "" occ "highlight")
+                                                    (catch Exception ex (println (str "  -> failed: " (ex-message ex) " (trying next candidate)")) nil))]
+                                       (if res
+                                         (do (println (str "  -> highlighted as " (get res "id"))) :made)
+                                         (recur (rest paths))))))))))]
+                 (case outcome
+                   :quit (do (println (str "\nstopped early: " made " highlight(s) made, " skipped " skipped")) 0)
+                   :made (recur (rest paras) (inc made) skipped)
+                   :skipped (recur (rest paras) made (inc skipped))
+                   :none (do (println (str "\nno match found for: " (clip para 80)))
+                             (recur (rest paras) made (inc skipped)))))))))))))

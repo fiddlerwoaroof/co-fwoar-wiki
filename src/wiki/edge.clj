@@ -23,6 +23,7 @@
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
             [wiki.cap :as cap]
+            [wiki.cli :as cli]
             [wiki.namespaces :as nss])
   (:import (java.net URI)
            (java.net.http HttpClient HttpRequest HttpRequest$BodyPublishers HttpResponse$BodyHandlers)
@@ -119,34 +120,48 @@
   (frequencies (for [n (live-shares)]
                  (try (notify! n "sync") (catch Exception _ :failed)))))
 
+(def cli-spec
+  "Structured CLI specification for `wiki edge`."
+  {:doc "the share edge mirror: a Cloudflare Worker that keeps share links readable while this machine sleeps"
+   :subcommands
+   [["setup"  {:doc "mint a sync base and record Worker configuration in .wiki-edge"
+               :positionals []
+               :options [{:long "--worker" :arg "URL" :doc "Worker HTTPS URL"}]}]
+    ["base"   {:doc "print the sync base capability token"
+               :positionals []
+               :options []}]
+    ["notify" {:doc "notify the Worker of updated or revoked shares"
+               :positionals [{:name "NAME" :repeat true :doc "share name"}]
+               :options [{:long "--revoke" :doc "revoke instead of sync"}
+                         {:long "--all" :doc "notify all live shares"}]}]]})
+
 (defn run
-  "The edge command (see the namespace docstring). -> exit code."
-  [[sub & args]]
-  (case sub
-    "setup"
-    (let [worker (second (drop-while #(not= "--worker" %) args))]
-      (when-not (and worker (re-find #"^https?://" worker)) (fail "usage: wiki edge setup --worker https://…"))
-      (save-config! {"worker" (str/replace worker #"/+$" "")
-                     "base" (or (get (config) "base") (cap/mint ["allow sync" "note edge mirror sync base"]))})
-      (binding [*out* *err*]
-        (println "recorded in .wiki-edge; give the Worker its sync base with:")
-        (println "  bin/wiki edge base | wrangler secret put SYNC_BASE -c edge/wrangler.toml"))
-      0)
+  "The edge command (see `cli-spec`). -> exit code."
+  [args]
+  (cli/handle!
+   "edge" cli-spec args
+   (fn [{:keys [sub pos opts]}]
+     (case sub
+       "setup"
+       (let [worker (opts "--worker")]
+         (when-not (and worker (re-find #"^https?://" worker)) (fail "usage: wiki edge setup --worker https://…"))
+         (save-config! {"worker" (str/replace worker #"/+$" "")
+                        "base" (or (get (config) "base") (cap/mint ["allow sync" "note edge mirror sync base"]))})
+         (binding [*out* *err*]
+           (println "recorded in .wiki-edge; give the Worker its sync base with:")
+           (println "  bin/wiki edge base | wrangler secret put SYNC_BASE -c edge/wrangler.toml"))
+         0)
 
-    "base"
-    (do (println (get (or (config) (fail "the edge mirror is not set up (wiki edge setup --worker URL)")) "base"))
-        0)
+       "base"
+       (do (println (get (or (config) (fail "the edge mirror is not set up (wiki edge setup --worker URL)")) "base"))
+           0)
 
-    "notify"
-    (let [revoke? (some #{"--revoke"} args)
-          names   (if (some #{"--all"} args) (live-shares) (remove #(str/starts-with? % "--") args))]
-      (when (empty? names) (fail "usage: wiki edge notify NAME... [--revoke] | --all"))
-      (reduce (fn [code n]
-                (let [status (notify! n (if revoke? "revoke" "sync"))]
-                  (println (str n ": HTTP " status))
-                  (if (<= 200 status 299) code 1)))
-              0 names))
-
-    (do (binding [*out* *err*]
-          (println "usage: wiki edge setup --worker URL | base | notify NAME... [--revoke] | --all"))
-        2)))
+       "notify"
+       (let [revoke? (opts "--revoke")
+             names   (if (opts "--all") (live-shares) pos)]
+         (when (empty? names) (fail "usage: wiki edge notify NAME... [--revoke] | --all"))
+         (reduce (fn [code n]
+                   (let [status (notify! n (if revoke? "revoke" "sync"))]
+                     (println (str n ": HTTP " status))
+                     (if (<= 200 status 299) code 1)))
+                 0 names))))))

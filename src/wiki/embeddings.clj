@@ -12,6 +12,7 @@
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
             [wiki.annotations :as ann]
+            [wiki.cli :as cli]
             [wiki.embed :as e]
             [wiki.files :as files]
             [wiki.index :as index]
@@ -103,10 +104,36 @@
                                         "preview" (e/preview t)))
                            texts))}))))
 
+(def build-spec
+  "Structured CLI specification for `wiki build-embeddings`."
+  {:doc "build the semantic embedding index (embeddings/); incremental by content hash"
+   :positionals []
+   :options [{:long "--rebuild" :doc "re-embed every document instead of reusing cached vectors"}]})
+
+(def semantic-spec
+  "Structured CLI specification for `wiki semantic-search`."
+  {:doc "dense-vector (cosine) search over chunks, or whole documents"
+   :positionals [{:name "QUERY" :required true :repeat true :doc "query terms"}]
+   :options [{:short "-n" :arg "N" :type :long :default 8 :doc "maximum hits"}
+             {:long "--docs" :doc "rank whole documents instead of chunks"}]})
+
+(def hybrid-spec
+  "Structured CLI specification for `wiki hybrid-search`."
+  {:doc "fuse BM25 and embedding rankings with Reciprocal Rank Fusion"
+   :positionals [{:name "QUERY" :required true :repeat true :doc "query terms"}]
+   :options [{:short "-n" :arg "N" :type :long :default 10 :doc "maximum hits"}
+             {:long "--k" :arg "K" :type :long :default 60 :doc "RRF smoothing constant"}
+             {:long "--w-lexical" :arg "W" :type :double :default 1.0 :doc "lexical (BM25) weight"}
+             {:long "--w-semantic" :arg "W" :type :double :default 1.0 :doc "semantic cosine weight"}
+             {:long "--candidates" :arg "C" :type :long :default 100 :doc "candidates drawn from each ranker"}]})
+
 (defn build!
   "The build-embeddings command: [--rebuild]. -> exit code."
   [args]
-  (let [cache  (if (some #{"--rebuild"} args) {} (load-cache))
+  (cli/handle!
+   "build-embeddings" build-spec args
+   (fn [{:keys [opts]}]
+     (let [cache  (if (opts "--rebuild") {} (load-cache))
         budget (e/chunk-token-budget)
         docs   (gather)
         total  (count docs)
@@ -136,29 +163,18 @@
                                         "n_tokens" (reduce + (map #(get % "n_tokens") meta)))))))))
          {:docs [] :chunks [] :doc-rows [] :chunk-rows [] :reused 0 :embedded 0}
          (map-indexed (fn [i d] [(inc i) d]) docs))]
-    (e/save-index!
-     (array-map "model" (e/model) "dim" e/dim "max_ctx" e/max-ctx "chunk_token_budget" budget
-                "doc_prefix" e/doc-prefix "query_prefix" e/query-prefix
-                "n_docs" (count (:docs built)) "n_chunks" (count (:chunks built))
-                "docs" (:docs built) "chunks" (:chunks built))
-     (npy/vstack e/dim (:doc-rows built))
-     (npy/vstack e/dim (:chunk-rows built)))
-    (println (str "\n" (count (:docs built)) " docs · " (count (:chunks built)) " chunks ("
-                  (:embedded built) " embedded, " (:reused built) " reused) -> embeddings/"))
-    0))
+     (e/save-index!
+      (array-map "model" (e/model) "dim" e/dim "max_ctx" e/max-ctx "chunk_token_budget" budget
+                 "doc_prefix" e/doc-prefix "query_prefix" e/query-prefix
+                 "n_docs" (count (:docs built)) "n_chunks" (count (:chunks built))
+                 "docs" (:docs built) "chunks" (:chunks built))
+      (npy/vstack e/dim (:doc-rows built))
+      (npy/vstack e/dim (:chunk-rows built)))
+     (println (str "\n" (count (:docs built)) " docs · " (count (:chunks built)) " chunks ("
+                   (:embedded built) " embedded, " (:reused built) " reused) -> embeddings/"))
+     0))))
 
 ;; --------------------------------------------------------------------- search
-
-(defn- parse-args
-  "Split args into [options positional]; `valued` names the options taking a value."
-  [args valued]
-  (loop [xs args, opts {}, pos []]
-    (if-let [a (first xs)]
-      (cond
-        (valued a)                 (recur (drop 2 xs) (assoc opts a (second xs)) pos)
-        (str/starts-with? a "--")  (recur (rest xs) (assoc opts a true) pos)
-        :else                      (recur (rest xs) opts (conj pos a)))
-      [opts pos])))
 
 (defn- no-index []
   (binding [*out* *err*]
@@ -169,24 +185,26 @@
   "The semantic-search command: \"query\" [-n N] [--docs]. Ranks chunks (or whole
   documents) by cosine similarity to the query. -> exit code."
   [args]
-  (let [[opts words] (parse-args args #{"-n"})
-        n (parse-long (get opts "-n" "8"))]
-    (if-let [{:keys [manifest docs chunks]} (e/load-index)]
-      (let [qv    (e/embed-query (str/join " " words))
-            m     (if (opts "--docs") docs chunks)
-            sims  (npy/mat-vec m qv)
-            order (take n (npy/argsort-desc sims))]
-        (doseq [[rank i] (map-indexed vector order)]
-          (if (opts "--docs")
-            (let [d (nth (get manifest "docs") i)]
-              (println (format "%2d. %.3f  [[%s]]  %s" (inc rank) (aget sims i) (get d "ref") (get d "title"))))
-            (let [c (nth (get manifest "chunks") i)]
-              (println (format "%2d. %.3f  [[%s]]%s" (inc rank) (aget sims i) (get c "ref")
-                               (if (seq (get c "heading")) (str " › " (get c "heading")) "")))
-              (println (str "      " (get c "title")))
-              (println (str "      " (get c "preview") "\n")))))
-        0)
-      (no-index))))
+  (cli/handle!
+   "semantic-search" semantic-spec args
+   (fn [{:keys [opts] words :pos}]
+     (let [n (or (opts "-n") 8)]
+       (if-let [{:keys [manifest docs chunks]} (e/load-index)]
+         (let [qv    (e/embed-query (str/join " " words))
+               m     (if (opts "--docs") docs chunks)
+               sims  (npy/mat-vec m qv)
+               order (take n (npy/argsort-desc sims))]
+           (doseq [[rank i] (map-indexed vector order)]
+             (if (opts "--docs")
+               (let [d (nth (get manifest "docs") i)]
+                 (println (format "%2d. %.3f  [[%s]]  %s" (inc rank) (aget sims i) (get d "ref") (get d "title"))))
+               (let [c (nth (get manifest "chunks") i)]
+                 (println (format "%2d. %.3f  [[%s]]%s" (inc rank) (aget sims i) (get c "ref")
+                                  (if (seq (get c "heading")) (str " › " (get c "heading")) "")))
+                 (println (str "      " (get c "title")))
+                 (println (str "      " (get c "preview") "\n")))))
+           0)
+         (no-index))))))
 
 (defn semantic-doc-ranking
   "Rank documents by their best chunk -> [paths, {path best-chunk}]. A long query
@@ -231,35 +249,37 @@
   "The hybrid-search command: \"query\" [-n N] [--k K] [--w-lexical W]
   [--w-semantic W] [--candidates C]. -> exit code."
   [args]
-  (let [[opts words] (parse-args args #{"-n" "--k" "--w-lexical" "--w-semantic" "--candidates"})
-        query      (str/join " " words)
-        n          (parse-long (get opts "-n" "10"))
-        candidates (parse-long (get opts "--candidates" "100"))
-        idx        (search/load-index)]
-    (if-let [{:keys [manifest chunks]} (e/load-index)]
-      (let [lexical  (mapv first (take candidates (search/bm25 query idx)))
-            [semantic best] (semantic-doc-ranking query manifest chunks candidates)
-            fused    (rrf [lexical semantic]
-                          [(parse-double (get opts "--w-lexical" "1.0"))
-                           (parse-double (get opts "--w-semantic" "1.0"))]
-                          (parse-long (get opts "--k" "60")))
-            rank-of  (fn [ranking] (into {} (map-indexed (fn [r p] [p r]) ranking)))
-            lex-rank (rank-of lexical)
-            sem-rank (rank-of semantic)
-            docmeta  (into {} (map (juxt #(get % "path") identity)) (get manifest "docs"))]
-        (doseq [[rank [path score]] (map-indexed vector (take n (sort-by (fn [[_ s]] (- (double s))) fused)))]
-          (let [meta  (get docmeta path {})
-                ref   (or (not-empty (get meta "ref")) (e/ref-of path))
-                title (or (not-empty (get meta "title")) (get-in idx ["docs" path "title"] path))
-                tags  (cond-> []
-                        (lex-rank path) (conj (str "bm25 #" (inc (lex-rank path))))
-                        (sem-rank path) (conj (str "vec #" (inc (sem-rank path)))))]
-            (println (format "%2d. %.4f  [[%s]]  (%s)" (inc rank) score ref (str/join ", " tags)))
-            (println (str "      " title))
-            (when-let [chunk (best path)]
-              (when (seq (get chunk "heading"))
-                (println (str "      › " (get chunk "heading"))))
-              (println (str "      " (get chunk "preview"))))
-            (println)))
-        0)
-      (no-index))))
+  (cli/handle!
+   "hybrid-search" hybrid-spec args
+   (fn [{:keys [opts] words :pos}]
+     (let [query      (str/join " " words)
+           n          (or (opts "-n") 10)
+           candidates (or (opts "--candidates") 100)
+           idx        (search/load-index)]
+       (if-let [{:keys [manifest chunks]} (e/load-index)]
+         (let [lexical  (mapv first (take candidates (search/bm25 query idx)))
+               [semantic best] (semantic-doc-ranking query manifest chunks candidates)
+               fused    (rrf [lexical semantic]
+                             [(or (opts "--w-lexical") 1.0)
+                              (or (opts "--w-semantic") 1.0)]
+                             (or (opts "--k") 60))
+               rank-of  (fn [ranking] (into {} (map-indexed (fn [r p] [p r]) ranking)))
+               lex-rank (rank-of lexical)
+               sem-rank (rank-of semantic)
+               docmeta  (into {} (map (juxt #(get % "path") identity)) (get manifest "docs"))]
+           (doseq [[rank [path score]] (map-indexed vector (take n (sort-by (fn [[_ s]] (- (double s))) fused)))]
+             (let [meta  (get docmeta path {})
+                   ref   (or (not-empty (get meta "ref")) (e/ref-of path))
+                   title (or (not-empty (get meta "title")) (get-in idx ["docs" path "title"] path))
+                   tags  (cond-> []
+                           (lex-rank path) (conj (str "bm25 #" (inc (lex-rank path))))
+                           (sem-rank path) (conj (str "vec #" (inc (sem-rank path)))))]
+               (println (format "%2d. %.4f  [[%s]]  (%s)" (inc rank) score ref (str/join ", " tags)))
+               (println (str "      " title))
+               (when-let [chunk (best path)]
+                 (when (seq (get chunk "heading"))
+                   (println (str "      › " (get chunk "heading"))))
+                 (println (str "      " (get chunk "preview"))))
+               (println)))
+           0)
+         (no-index))))))

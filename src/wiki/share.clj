@@ -50,6 +50,7 @@
             [clojure.string :as str]
             [datascript.core :as d]
             [wiki.cap :as cap]
+            [wiki.cli :as cli]
             [wiki.edge :as edge]
             [wiki.graph.derived :as derived]
             [wiki.graph.pipeline :as pipeline]
@@ -531,54 +532,59 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
          (catch Exception exc
            (binding [*out* *err*] (println (str "edge mirror: not notified: " (ex-message exc))))))))
 
+(def cli-spec
+  "Structured CLI specification for `wiki share`."
+  {:doc "a link, named in five words, to one wiki page or to the sub-wiki within N links of it"
+   :usage "REF [--mode page|viewer] [--depth N] [--without REFS] [--expires WHEN] [--note TEXT] [--base URL] | --list | --revoke NAME"
+   :positionals [{:name "REF" :doc "page ref to share"}]
+   :options [{:long "--mode" :arg "page|viewer" :doc "share single page or viewer sub-wiki"}
+             {:long "--depth" :arg "N" :type :long :default 0 :doc "link hop depth"}
+             {:long "--without" :arg "REFS" :doc "comma-separated refs to exclude"}
+             {:long "--expires" :arg "WHEN" :doc "expiry interval or ISO instant"}
+             {:long "--note" :arg "TEXT" :doc "human-readable note"}
+             {:long "--base" :arg "URL" :doc "public base URL"}
+             {:long "--list" :doc "list active share links"}
+             {:long "--revoke" :arg "NAME" :doc "revoke a share link by name"}]})
+
 (defn run
-  "The share command (see the namespace docstring). -> exit code."
+  "The share command (see `cli-spec`). -> exit code."
   [args]
-  (let [opts (loop [xs args, o {:refs []}]
-               (if-let [a (first xs)]
-                 (cond
-                   (#{"--depth" "--expires" "--note" "--base" "--revoke" "--mode" "--without"} a)
-                   (recur (drop 2 xs) (assoc o a (or (second xs) (fail a " needs a value"))))
-                   (= a "--list") (recur (rest xs) (assoc o a true))
-                   (str/starts-with? a "--") (fail "unknown option " a)
-                   :else (recur (rest xs) (update o :refs conj a)))
-                 o))
-        ref   (first (:refs opts))
-        depth (or (some-> (opts "--depth") parse-long) 0)]
-    (cond
-      (opts "--list")
-      (do (doseq [[n t] (sort (shares))]
-            (println (str (base-url (opts "--base")) "/s/" n "/  " (describe t))))
-          0)
+  (cli/handle!
+   "share" cli-spec args
+   (fn [{:keys [pos opts]}]
+     (let [ref   (first pos)
+           depth (or (opts "--depth") 0)]
+       (cond
+         (opts "--list")
+         (do (doseq [[n t] (sort (shares))]
+               (println (str (base-url (opts "--base")) "/s/" n "/  " (describe t))))
+             0)
 
-      (opts "--revoke")
-      (let [n (last (remove #(= "" %) (str/split (opts "--revoke") #"/")))
-            t (or (get (shares) n) (fail "no share named '" n "' (see share --list)"))]
-        (cap/run ["revoke" t])
-        (save-shares! (dissoc (shares) n))
-        (notify-edge! n "revoke")
-        0)
+         (opts "--revoke")
+         (let [n (last (remove #(= "" %) (str/split (opts "--revoke") #"/")))
+               t (or (get (shares) n) (fail "no share named '" n "' (see share --list)"))]
+           (cap/run ["revoke" t])
+           (save-shares! (dissoc (shares) n))
+           (notify-edge! n "revoke")
+           0)
 
-      (or (nil? ref) (next (:refs opts)))
-      (do (binding [*out* *err*]
-            (println "usage: wiki share REF [--depth N] [--mode page|viewer] [--without REFS] [--expires WHEN] [--note TEXT] [--base URL]")
-            (println "       wiki share --list | --revoke NAME"))
-          2)
+         (nil? ref)
+         (cli/fail (cli/command-help "share" cli-spec))
 
-      :else
-      (let [{:strs [name path base mode pages until]}
-            (create! {:ref ref :depth depth :mode (opts "--mode") :expires (opts "--expires")
-                      :note (opts "--note") :base (opts "--base")
-                      :without (some-> (opts "--without") (str/split #",") (->> (map str/trim)))})]
-        (binding [*out* *err*]
-          (println (str (if (= mode "page")
-                          (str "sharing " ref " on its own, as a plain page")
-                          (str "sharing " ref " and " (dec (count pages)) " other page(s), in the viewer"))
-                        (if until (str ", until " until) ", with no expiry")
-                        "; anyone with this link can read "
-                        (if (= 1 (count pages)) "it" "them") ":"))
-          (when-not base
-            (println "(no public address is known: this is the path on whatever address reaches the server)")))
-        (println (str base path))
-        (notify-edge! name "sync")
-        0))))
+         :else
+         (let [{:strs [name path base mode pages until]}
+               (create! {:ref ref :depth depth :mode (opts "--mode") :expires (opts "--expires")
+                         :note (opts "--note") :base (opts "--base")
+                         :without (some-> (opts "--without") (str/split #",") (->> (map str/trim)))})]
+           (binding [*out* *err*]
+             (println (str (if (= mode "page")
+                             (str "sharing " ref " on its own, as a plain page")
+                             (str "sharing " ref " and " (dec (count pages)) " other page(s), in the viewer"))
+                           (if until (str ", until " until) ", with no expiry")
+                           "; anyone with this link can read "
+                           (if (= 1 (count pages)) "it" "them") ":"))
+             (when-not base
+               (println "(no public address is known: this is the path on whatever address reaches the server)")))
+           (println (str base path))
+           (notify-edge! name "sync")
+           0))))))

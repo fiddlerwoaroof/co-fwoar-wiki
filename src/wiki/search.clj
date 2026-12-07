@@ -8,6 +8,7 @@
   Port of scripts/search.py; the same ranking, scores and tie order."
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.fold :as fold]
             [wiki.namespaces :as nss])
   (:import (java.util Collections LinkedHashMap)))
@@ -106,19 +107,22 @@
              (mapv (fn [[path score]] [path (double score)])))
         [])))}))
 
+(def cli-spec
+  "Structured CLI specification for `wiki search`."
+  {:doc "BM25 search with subword matching over the search index"
+   :positionals [{:name "QUERY" :required true :repeat true :doc "search terms"}]
+   :options [{:short "-n" :long "--limit" :arg "N" :type :long :default 10 :doc "maximum hits"}]})
+
 (defn run
   "The search command: search \"query terms\" [-n N]. -> exit code."
   [args]
-  (let [[query limit] (loop [xs args, q nil, n 10]
-                        (if-let [a (first xs)]
-                          (if (= a "-n")
-                            (recur (drop 2 xs) q (parse-long (second xs)))
-                            (recur (rest xs) a n))
-                          [q n]))]
-    (if-not query
-      (do (binding [*out* *err*] (println "usage: wiki search \"query terms\" [-n N]")) 2)
-      (let [idx    (load-index)
-            ranked (take limit (bm25 query idx))]
+  (cli/handle!
+   "search" cli-spec args
+   (fn [{:keys [pos opts]}]
+     (let [query  (str/join " " pos)
+           limit  (or (opts "--limit") 10)
+           idx    (load-index)
+           ranked (take limit (bm25 query idx))]
         (if (empty? ranked)
           (println "no results")
           (doseq [[doc score] ranked]

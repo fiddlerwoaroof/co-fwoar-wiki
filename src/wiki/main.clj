@@ -18,6 +18,7 @@
             [wiki.env :as env]
             [wiki.bulk-highlight :as bulk-highlight]
             [wiki.cap :as cap]
+            [wiki.cli :as cli]
             [wiki.devices :as devices]
             [wiki.edge :as edge]
             [wiki.connections :as connections]
@@ -78,120 +79,60 @@
       (build-index []))))
 
 (def core-commands
-  "The program's own commands: name -> {:run (args -> exit code) :args :doc}."
-  {"init"        {:run  init-command
-                  :args "[--from DIR] | --export DIR [--from DIR]"
-                  :doc  "make the directory a knowledge base: the schema, the graph's vocabulary, the namespaces, the UIs and the tool's documentation as wiki pages (nothing that is there is written over); --export writes the template a build bundles"}
-   "build-index" {:run  build-index
-                  :args "[--no-graph]"
-                  :doc  "rebuild the graph store (which answers catalog.json and backlinks.json), then search-index.json"}
-   "search"      {:run  search/run
-                  :args "\"query terms\" [-n N]"
-                  :doc  "BM25 search with subword matching over the search index"}
-   "build-embeddings" {:run  embeddings/build!
-                       :args "[--rebuild]"
-                       :doc  "build the semantic embedding index (embeddings/); incremental by content hash"}
-   "semantic-search"  {:run  embeddings/semantic-search
-                       :args "\"query\" [-n N] [--docs]"
-                       :doc  "dense-vector (cosine) search over chunks, or whole documents"}
-   "hybrid-search"    {:run  embeddings/hybrid-search
-                       :args "\"query\" [-n N] [--k K] [--w-lexical W] [--w-semantic W] [--candidates C]"
-                       :doc  "fuse BM25 and embedding rankings with Reciprocal Rank Fusion"}
-   "connections"      {:run  connections/run
-                       :args "[--page REF] [-n N] [--min S] [--unlinked-only] [--sources] [--dot PATH] [--discover] [--raw] [--center-n N] [--graph] [--min-hops H]"
-                       :doc  "per wiki page, the most similar documents, flagging unlinked pairs"}
-   "distance"         {:run  connections/distance
-                       :args "REF_A REF_B [--center-n N] [--raw]"
-                       :doc  "similarity between two documents, raw and centered"}
-   "check-links"      {:run  lint/check-command
-                       :args "[--graph-strict]"
-                       :doc  "lint: broken links, orphans, missing citations, annotation anchors, graph health"}
-   "linkify-raw"      {:run  lint/linkify-command
-                       :args "[--write]"
-                       :doc  "convert plain raw/ path citations in wiki pages to [[raw:...]] links"}
-   "append-fact"      {:run  journal/fact-command
-                       :args "\"prompt\""
-                       :doc  "append a timestamped fact to facts.md; prints its [[facts#id]]"}
-   "append-log"       {:run  journal/log-command
-                       :args "<op> \"<title>\" [\"body\"]"
-                       :doc  "append an entry to log.md (op: init, ingest, query, lint, schema)"}
-   "graph-query"      {:run  graph/query
-                       :args "'<datalog>' [--in V]... [-n N] [--json] | --preset NAME | --presets | --test-presets | --facts REF... | --neighbors SEED..."
-                       :doc  "Datalog over the graph snapshot"}
-   "draft-graph-tx"   {:run  draft/run
-                       :args "[REF...] [--stale] [--untyped] [--notes] [--max N] [--model ID | --response FILE|-] [--write] [--label T] [--slug S] [--cite facts#ID] [--chars N]"
-                       :doc  "draft, validate and file an LLM-layer graph transaction"}
-   "graph-check"      {:run  graph/check
-                       :args "[--json] [--only ID,...] [--refs] [--strict] [-n N]"
-                       :doc  "the graph health report"}
-   "ask"              {:run  ask/run
-                       :args "\"question\" [--model ID] [--list-models] [--draft REF|FILE] [--instruction T] [-n N] [--no-tools] [--no-schema] [--no-stream] [--hide-reasoning] ..."
-                       :doc  "the Query operation: a model works through the wiki and streams a cited answer (read-only)"}
-   "serve"            {:run  server/run
-                       :args "[port] [--viewer DIR] [--anonymous OPS|none] [--no-auth] [--nrepl-port N] [--no-nrepl] [--share-port N] [--share-base URL] [--share-tunnel tailscale|cloudflared] [--iroh]"
-                       :doc  "serve the viewer and its APIs (default port 8788), with an nREPL server on localhost"}
-   "cap"              {:run  cap/run
-                       :args "mint|attenuate|inspect|revoke [TOKEN] [--allow OPS] [--ns NAMES] [--ref REFS] [--model IDS] [--expires WHEN] [--note TEXT]"
-                       :doc  "capability tokens (macaroons) for the server: mint, narrow, inspect, revoke"}
-   "pair"             {:run  devices/pair-command
-                       :args "--allow OPS [--expires WHEN] [--text]"
-                       :doc  "a QR code, on your own screen, that pairs one device with this server over Iroh (needs `serve --iroh`)"}
-   "device"           {:run  devices/run
-                       :args "list | add ENDPOINT-ID --allow OPS [--name NAME] | remove ENDPOINT-ID"
-                       :doc  "the devices paired over Iroh: each endpoint's own capability, kept in .wiki-devices"}
-   "summaries"        {:run  summaries/run
-                       :args "list [--all] [--limit N] | show|approve|regen|delete REF | edit REF \"text\" | export|import FILE"
-                       :doc  "review the lazily generated page summaries used in link previews"}
-   "review"           {:run  review/command
-                       :args "[list [--open|--answered|--resolved|--all]] | add \"question\" [--about REF]... [--kind K] [--detail T] | show ID | reply ID \"text\" | resolve ID \"what was done\""
-                       :doc  "the review queue: questions for the operator that the sources do not settle"}
-   "ticket"           {:run  tickets/command
-                       :args "[list [--open|--doing|--done|--all]] | add \"title\" [--kind K] [--about REF]... [--after ID]... [--part-of ID] [--cites facts#ID]... [--detail T] | show ID | start ID | done ID \"what was done\" | drop ID \"why\" | reopen ID"
-                       :doc  "tickets: the work on the knowledge base and its tool, tracked in it"}
-   "ingest-queue"     {:run  ingest/command
-                       :args "[list [--all]] | wait [--timeout SECONDS] | start ID | done ID"
-                       :doc  "sources the operator uploaded at /ui/ingest, waiting to be ingested; `wait` blocks until there is one"}
-   "markdown-check"   {:run  markdown-check/run
-                       :args "[DIR ...]"
-                       :doc  "compare the program's Markdown parser with commonmark-java on every Markdown file: the files whose structure differs"}
-   "render-page"      {:run  render/run
-                       :args "REF"
-                       :doc  "a wiki page's server-rendered article HTML"}
-   "ui"               {:run  ui-store/run
-                       :args "[NAME [--state JSON] [--panes] | NAME --prompt TEXT [--model ID] [--write]] | --check | --vocabulary"
-                       :doc  "moldable UIs (ui/*.edn): list them, draw one as HTML, check them, list the components"}
-   "bulk-highlight"   {:run  bulk-highlight/run
-                       :args "PARAGRAPHS.txt [--top N] [--threshold T]"
-                       :doc  "file highlights in bulk from \\n\\n-delimited text, located by hybrid search; asks before each"}
-   "extract"          {:run  extract/run
-                       :args "FILE [first [last]] [--all]"
-                       :doc  "text of a PDF (with page markers), HTML, Word or other document, for sources/"}
-   "pdf-render"       {:run  extract/render
-                       :args "FILE OUTDIR [first [last]] [--scale N]"
-                       :doc  "render PDF pages to PNG, for scanned PDFs with no text layer"}
-   "share"            {:run  share/run
-                       :args "REF [--mode page|viewer] [--depth N] [--without REFS] [--expires WHEN] [--note TEXT] [--base URL] | --list | --revoke NAME"
-                       :doc  "a link, named in five words, to one wiki page or to the sub-wiki within N links of it"}
-   "edge"             {:run  edge/run
-                       :args "setup --worker URL | base | notify NAME... [--revoke] | --all"
-                       :doc  "the share edge mirror: a Cloudflare Worker that keeps share links readable while this machine sleeps"}
-   "fetch-wiki"       {:run  fetch/run
-                       :args "<wiki> \"Page Title\" [more...]"
-                       :doc  "fetch a federated wiki page into its local cache (only on the operator's request)"}
+  "The program's own commands: name -> {:run (args -> exit code) :doc ... plus
+  structured CLI specs (:options :positionals :subcommands :usage)}."
+  {"init"             (assoc init/cli-spec :run init-command)
+   "build-index"      {:run  build-index
+                       :positionals []
+                       :options [{:long "--no-graph" :doc "reuse existing graph snapshot instead of rebuilding"}]
+                       :doc  "rebuild the graph store (which answers catalog.json and backlinks.json), then search-index.json"}
+   "search"           (assoc search/cli-spec :run search/run)
+   "build-embeddings" (assoc embeddings/build-spec :run embeddings/build!)
+   "semantic-search"  (assoc embeddings/semantic-spec :run embeddings/semantic-search)
+   "hybrid-search"    (assoc embeddings/hybrid-spec :run embeddings/hybrid-search)
+   "connections"      (assoc connections/cli-spec :run connections/run)
+   "distance"         (assoc connections/distance-spec :run connections/distance)
+   "check-links"      (assoc lint/check-spec :run lint/check-command)
+   "linkify-raw"      (assoc lint/linkify-spec :run lint/linkify-command)
+   "append-fact"      (assoc journal/fact-spec :run journal/fact-command)
+   "append-log"       (assoc journal/log-spec :run journal/log-command)
+   "graph-query"      (assoc graph/query-spec :run graph/query)
+   "draft-graph-tx"   (assoc draft/cli-spec :run draft/run)
+   "graph-check"      (assoc graph/check-spec :run graph/check)
+   "ask"              (assoc ask/cli-spec :run ask/run)
+   "serve"            (assoc server/serve-spec :run server/run)
+   "cap"              (assoc cap/cli-spec :run cap/run)
+   "pair"             (assoc devices/pair-spec :run devices/pair-command)
+   "device"           (assoc devices/cli-spec :run devices/run)
+   "summaries"        (assoc summaries/cli-spec :run summaries/run)
+   "review"           (assoc review/cli-spec :run review/command)
+   "ticket"           (assoc tickets/cli-spec :run tickets/command)
+   "ingest-queue"     (assoc ingest/cli-spec :run ingest/command)
+   "markdown-check"   (assoc markdown-check/cli-spec :run markdown-check/run)
+   "render-page"      (assoc render/cli-spec :run render/run)
+   "ui"               (assoc ui-store/cli-spec :run ui-store/run)
+   "bulk-highlight"   (assoc bulk-highlight/cli-spec :run bulk-highlight/run)
+   "extract"          (assoc extract/extract-spec :run extract/run)
+   "pdf-render"       (assoc extract/render-spec :run extract/render)
+   "share"            (assoc share/cli-spec :run share/run)
+   "edge"             (assoc edge/cli-spec :run edge/run)
+   "fetch-wiki"       (assoc fetch/cli-spec :run fetch/run)
    "plugins"          {:run  plugin/run
-                       :args ""
+                       :positionals []
+                       :options []
                        :doc  "the knowledge base's plugins (plugins/*.clj) with the commands and model providers each adds"}
-   "build-graph" {:run  pipeline/run
-                  :args "[--no-snapshot] [--strict] [--quiet]"
-                  :doc  "extract the deterministic graph (graph/transactions.json) and snapshot graph/db.json"}})
+   "build-graph"      (assoc pipeline/cli-spec :run pipeline/run)})
 
 (doseq [[name spec] core-commands] (plugin/command! name spec))
 
 (defn- usage []
   (str "usage: wiki [--root DIR] <command> [args]\n\ncommands:\n"
-       (apply str (for [[name {:keys [args doc plugin]}] (sort (plugin/commands))]
-                    (str "  " name " " args "\n      " doc
-                         (when plugin (str "  [plugin: " plugin "]")) "\n")))))
+       (apply str (for [[name spec] (sort-by first (plugin/commands))
+                        :let [args (cli/args-synopsis spec)
+                              doc  (:doc spec)
+                              plug (:plugin spec)]]
+                    (str "  " name (when (seq args) (str " " args)) "\n      " doc
+                         (when plug (str "  [plugin: " plug "]")) "\n")))))
 
 (defn run
   "Run a command line; -> exit code."
@@ -204,39 +145,58 @@
     ;; set for every thread (the server's workers included), not just this one
     (when root
       (alter-var-root #'nss/*root* (constantly (.getCanonicalFile (io/file root)))))
-    ;; init makes the directory if need be
-    (when (= cmd "init") (.mkdirs nss/*root*))
-    ;; a directory that is not yet a knowledge base is made one before anything is run
-    ;; in it — when it is empty (nothing in it but dot-files: there is nothing to
-    ;; mistake it for), or wherever that is asked for ($WIKI_INIT=auto: the container
-    ;; image, whose volume may not be quite empty). $WIKI_INIT=never: not at all.
-    (when (and (not= cmd "init") (some? cmd)
-               (.isDirectory nss/*root*) (not (init/initialized? nss/*root*))
-               (case (env/get "WIKI_INIT")
-                 "auto"  true
-                 "never" false
-                 (every? #(.startsWith (.getName ^java.io.File %) ".") (.listFiles nss/*root*))))
-      (binding [*out* *err*]
-        (println (str "wiki: " nss/*root* " is not a knowledge base yet — initializing it")))
-      (let [code (binding [*out* *err*] (init-command []))]
-        (when-not (zero? code)
-          (binding [*out* *err*] (println "wiki: could not initialize the knowledge base")))))
-    (cond
-      (not (.isDirectory nss/*root*))
-      (do (binding [*out* *err*] (println (str "wiki: no such directory: " nss/*root*))) 2)
+    ;; the knowledge base's plugins add their commands before one is looked up
+    (when (.isDirectory nss/*root*)
+      (plugin/ensure-loaded!))
+    (let [cmds (plugin/commands)
+          spec (get cmds cmd)]
+      (cond
+        ;; top-level help: print generated command list without initializing an empty directory
+        (contains? #{"--help" "-h"} cmd)
+        (do (print (usage)) (flush) 0)
 
-      ;; the knowledge base's plugins add their commands before one is looked up
-      (contains? (do (plugin/ensure-loaded!) (plugin/commands)) cmd)
-      (try
-        ((:run ((plugin/commands) cmd)) more)
-        (catch clojure.lang.ExceptionInfo e
-          ;; an expected failure (e.g. the embedding server is down): say so plainly
-          (if (:wiki/error (ex-data e))
-            (do (binding [*out* *err*] (println (str "wiki " cmd ": " (ex-message e)))) 1)
-            (throw e))))
+        ;; per-command help: works for every command (and subcommand) before side effects
+        (and spec (cli/help-requested? more))
+        (do (print (cli/command-help cmd spec more)) (flush) 0)
 
-      :else
-      (do (binding [*out* *err*] (print (usage)) (flush)) 2))))
+        :else
+        (do
+          ;; init makes the directory if need be
+          (when (= cmd "init") (.mkdirs nss/*root*))
+          ;; a directory that is not yet a knowledge base is made one before anything is run
+          ;; in it — when it is empty (nothing in it but dot-files: there is nothing to
+          ;; mistake it for), or wherever that is asked for ($WIKI_INIT=auto: the container
+          ;; image, whose volume may not be quite empty). $WIKI_INIT=never: not at all.
+          (when (and (not= cmd "init") (some? cmd)
+                     (.isDirectory nss/*root*) (not (init/initialized? nss/*root*))
+                     (case (env/get "WIKI_INIT")
+                       "auto"  true
+                       "never" false
+                       (every? #(.startsWith (.getName ^java.io.File %) ".") (.listFiles nss/*root*))))
+            (binding [*out* *err*]
+              (println (str "wiki: " nss/*root* " is not a knowledge base yet — initializing it")))
+            (let [code (binding [*out* *err*] (init-command []))]
+              (when-not (zero? code)
+                (binding [*out* *err*] (println "wiki: could not initialize the knowledge base")))))
+          (cond
+            (not (.isDirectory nss/*root*))
+            (do (binding [*out* *err*] (println (str "wiki: no such directory: " nss/*root*))) 2)
+
+            spec
+            (try
+              (when (cli/structured? spec)
+                (cli/parse cmd spec more))
+              ((:run spec) more)
+              (catch clojure.lang.ExceptionInfo e
+                ;; an expected failure (CLI parse error, missing index, embedding server down)
+                (if (or (:wiki/error (ex-data e)) (:exit (ex-data e)))
+                  (do (when (seq (ex-message e))
+                        (binding [*out* *err*] (println (str "wiki " cmd ": " (ex-message e)))))
+                      (or (:exit (ex-data e)) 1))
+                  (throw e))))
+
+            :else
+            (do (binding [*out* *err*] (print (usage)) (flush)) 2)))))))
 
 (defn -main
   "The entry point: the one place the process's environment is read (wiki.env

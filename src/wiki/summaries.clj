@@ -25,6 +25,7 @@
             [clojure.data.json :as json]
             [clojure.string :as str]
             [wiki.ask :as ask]
+            [wiki.cli :as cli]
             [wiki.embed :as e]
             [wiki.models :as models]
             [wiki.namespaces :as nss]
@@ -267,54 +268,79 @@
 (defn- fmt-score [s] (if (nil? s) "  —  " (format "%+.3f" (double s))))
 (defn- py-str [v] (cond (nil? v) "None" :else (str v)))
 
+(def cli-spec
+  "Structured CLI specification for `wiki summaries`."
+  {:doc "review the lazily generated page summaries used in link previews"
+   :subcommands
+   [["list"    {:doc "list summaries, worst cosine score first"
+                :positionals []
+                :options [{:long "--all" :doc "include reviewed summaries"}
+                          {:long "--limit" :arg "N" :type :long :default 50 :doc "maximum entries"}]}]
+    ["show"    {:doc "show a page's summary metadata and text"
+                :positionals [{:name "REF" :required true}]
+                :options []}]
+    ["approve" {:doc "mark a summary reviewed"
+                :positionals [{:name "REF" :required true}]
+                :options []}]
+    ["edit"    {:doc "set and pin a summary manually"
+                :positionals [{:name "REF" :required true} {:name "TEXT" :required true}]
+                :options []}]
+    ["regen"   {:doc "delete and regenerate a page's summary"
+                :positionals [{:name "REF" :required true}]
+                :options []}]
+    ["delete"  {:doc "delete a summary file"
+                :positionals [{:name "REF" :required true}]
+                :options []}]
+    ["import"  {:doc "import summary rows from JSON"
+                :positionals [{:name "FILE" :required true}]
+                :options []}]]})
+
 (defn run
-  "The summaries command:
-    summaries list [--all] [--limit N]    the review queue (unreviewed, worst score first)
-    summaries show REF | approve REF | edit REF \"text\" | regen REF | delete REF
-    summaries import FILE                 load rows from JSON (the old store's export)
-  -> exit code."
-  [[sub & args]]
-  (let [ref (first args)
-        missing (fn [] (str "no summary for '" ref "'"))
-        fail (fn [msg] (binding [*out* *err*] (println msg)) 1)]
-    (case sub
-      "list" (let [all?  (some #{"--all"} args)
-                   limit (or (some-> (second (drop-while #(not= "--limit" %) args)) parse-long) 50)
-                   rows  (take limit (cond->> (all-summaries "score") (not all?) (filter #(zero? (get % "reviewed")))))]
-               (if (empty? rows)
-                 (println (if all? "no summaries yet." "nothing to review."))
-                 (do (println (format "%7s  %3s %2s  ref" "score" "rev" "ed"))
-                     (doseq [r rows]
-                       (println (format "%7s  %3s  %s" (fmt-score (get r "score"))
-                                        (str (if (= 1 (get r "reviewed")) "✓" " ") (if (= 1 (get r "edited")) " E" "  "))
-                                        (get r "ref")))
-                       (println (str "           " (text/cp-take (or (get r "summary") "") 100))))))
-               0)
-      "show" (if-let [r (get-summary ref)]
-               (do (doseq [k ["ref" "title" "model" "score" "reviewed" "edited"]]
-                     (println (format "%10s: %s" k (py-str (get r k)))))
-                   (println (format "%10s: %s" "updated" (or (get r "updated_at") "—")))
-                   (println (str "\n" (or (get r "summary") "")))
-                   0)
-               (fail (missing)))
-      "approve" (do (println (if (set-reviewed! ref true) "approved." (missing))) 0)
-      "edit" (if-let [r (set-summary! ref (second args))]
-               (do (println (str "saved (score " (fmt-score (get r "score")) ", pinned as edited).")) 0)
-               (fail (str "'" ref "' is not a wiki page")))
-      "regen" (do (delete! ref)
-                  (if-let [r (ensure! ref)]
-                    (do (println (str "regenerated (score " (fmt-score (get r "score")) "):\n\n" (get r "summary"))) 0)
-                    (fail (str "'" ref "' is not a wiki page"))))
-      "delete" (do (println (if (delete! ref) "deleted." (missing))) 0)
-      "import" (let [iso  (fn [t] (if (number? t) ; the old store's epoch seconds
-                                    (str (.truncatedTo (java.time.Instant/ofEpochMilli (long (* 1000 (double t))))
-                                                       java.time.temporal.ChronoUnit/SECONDS))
-                                    t))
-                     rows (json/read-str (slurp ref))]
-                 (doseq [r rows]
-                   (write-row! (-> (select-keys r (cons "ref" (map first attrs)))
-                                   (update "created_at" iso)
-                                   (update "updated_at" iso))))
-                 (println (str "imported " (count rows) " summaries from " ref " into " dir "/"))
-                 0)
-      (fail "usage: wiki summaries list|show|approve|edit|regen|delete|import ..."))))
+  "The summaries command — see `cli-spec`. -> exit code."
+  [args]
+  (cli/handle!
+   "summaries" cli-spec args
+   (fn [{:keys [sub pos opts]}]
+     (let [ref     (first pos)
+           missing (fn [] (str "no summary for '" ref "'"))
+           fail    (fn [msg] (binding [*out* *err*] (println msg)) 1)]
+       (case sub
+         "list" (let [all?  (opts "--all")
+                      limit (or (opts "--limit") 50)
+                      rows  (take limit (cond->> (all-summaries "score") (not all?) (filter #(zero? (get % "reviewed")))))]
+                  (if (empty? rows)
+                    (println (if all? "no summaries yet." "nothing to review."))
+                    (do (println (format "%7s  %3s %2s  ref" "score" "rev" "ed"))
+                        (doseq [r rows]
+                          (println (format "%7s  %3s  %s" (fmt-score (get r "score"))
+                                           (str (if (= 1 (get r "reviewed")) "✓" " ") (if (= 1 (get r "edited")) " E" "  "))
+                                           (get r "ref")))
+                          (println (str "           " (text/cp-take (or (get r "summary") "") 100))))))
+                  0)
+         "show" (if-let [r (get-summary ref)]
+                  (do (doseq [k ["ref" "title" "model" "score" "reviewed" "edited"]]
+                        (println (format "%10s: %s" k (py-str (get r k)))))
+                      (println (format "%10s: %s" "updated" (or (get r "updated_at") "—")))
+                      (println (str "\n" (or (get r "summary") "")))
+                      0)
+                  (fail (missing)))
+         "approve" (do (println (if (set-reviewed! ref true) "approved." (missing))) 0)
+         "edit" (if-let [r (set-summary! ref (second pos))]
+                  (do (println (str "saved (score " (fmt-score (get r "score")) ", pinned as edited).")) 0)
+                  (fail (str "'" ref "' is not a wiki page")))
+         "regen" (do (delete! ref)
+                     (if-let [r (ensure! ref)]
+                       (do (println (str "regenerated (score " (fmt-score (get r "score")) "):\n\n" (get r "summary"))) 0)
+                       (fail (str "'" ref "' is not a wiki page"))))
+         "delete" (do (println (if (delete! ref) "deleted." (missing))) 0)
+         "import" (let [iso  (fn [t] (if (number? t) ; the old store's epoch seconds
+                                       (str (.truncatedTo (java.time.Instant/ofEpochMilli (long (* 1000 (double t))))
+                                                          java.time.temporal.ChronoUnit/SECONDS))
+                                       t))
+                        rows (json/read-str (slurp ref))]
+                    (doseq [r rows]
+                      (write-row! (-> (select-keys r (cons "ref" (map first attrs)))
+                                      (update "created_at" iso)
+                                      (update "updated_at" iso))))
+                    (println (str "imported " (count rows) " summaries from " ref " into " dir "/"))
+                    0))))))

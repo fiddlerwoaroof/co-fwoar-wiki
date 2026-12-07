@@ -34,6 +34,7 @@
             [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.embed :as e]
             [wiki.embeddings :as embeddings]
             [wiki.graph.commands :as graph]
@@ -681,23 +682,34 @@
 ;; ------------------------------------------------------------------------ CLI
 
 (def ^:private value-flags
-  {"--model" :model "--draft" :draft "--instruction" :instruction "--prior-model" :prior-model
-   "-n" :top "--top" :top "--per-doc-chars" :per-doc-chars "--max-tokens" :max-tokens
-   "--temperature" :temperature "--max-tool-steps" :max-tool-steps
-   "--api-base" :api-base "--api-key" :api-key})
+  [{:long "--model" :key :model :arg "ID" :doc "model id from models.json"}
+   {:long "--draft" :key :draft :arg "REF|FILE" :doc "review/improve a draft page or file"}
+   {:long "--instruction" :key :instruction :arg "T" :doc "review instruction"}
+   {:long "--prior-model" :key :prior-model :arg "L" :doc "label of draft's author"}
+   {:short "-n" :long "--top" :key :top :arg "N" :type :long :doc "seed candidate limit"}
+   {:long "--per-doc-chars" :key :per-doc-chars :arg "C" :type :long :doc "max characters per read page"}
+   {:long "--max-tool-steps" :key :max-tool-steps :arg "K" :type :long :doc "max tool-calling turns"}
+   {:long "--max-tokens" :key :max-tokens :arg "M" :type :long :doc "max completion tokens"}
+   {:long "--temperature" :key :temperature :arg "T" :type :double :doc "sampling temperature"}
+   {:long "--api-base" :key :api-base :arg "URL" :doc "OpenAI-compatible base URL"}
+   {:long "--api-key" :key :api-key :arg "K" :doc "API key override"}])
 
-(def ^:private flags
-  {"--list-models" :list-models "--no-stream" :no-stream "--no-schema" :no-schema
-   "--no-tools" :no-tools "--hide-reasoning" :hide-reasoning})
+(def ^:private bool-flags
+  [{:long "--list-models" :key :list-models :doc "list available models"}
+   {:long "--no-tools" :key :no-tools :doc "answer from seed and catalog without tool calls"}
+   {:long "--no-schema" :key :no-schema :doc "omit wiki schema/catalog prefix"}
+   {:long "--no-stream" :key :no-stream :doc "wait for full response instead of streaming"}
+   {:long "--hide-reasoning" :key :hide-reasoning :doc "do not print reasoning/commentary to stderr"}])
+
+(def cli-spec
+  "Structured CLI specification for `wiki ask`."
+  {:doc "the Query operation: a model works through the wiki and streams a cited answer (read-only)"
+   :positionals [{:name "QUESTION" :repeat true :doc "question to ask"}]
+   :options (vec (concat value-flags bool-flags))})
 
 (defn- parse-cli [args]
-  (loop [xs args, o {:question []}]
-    (if-let [a (first xs)]
-      (cond
-        (value-flags a) (recur (drop 2 xs) (assoc o (value-flags a) (second xs)))
-        (flags a)       (recur (rest xs) (assoc o (flags a) true))
-        :else           (recur (rest xs) (update o :question conj a)))
-      o)))
+  (let [{:keys [pos opts]} (cli/parse "ask" cli-spec args)]
+    (assoc opts :question pos)))
 
 (defn- py-repr [v]
   (cond (string? v) (str "'" v "'") (nil? v) "None" (true? v) "True" (false? v) "False" :else (str v)))
@@ -736,7 +748,7 @@
       (do (warn "usage: wiki ask \"question\" [options]: a question is required (or use --list-models)") 2)
 
       :else
-      (let [num   (fn [k parse] (when-let [v (get o k)] (parse v)))
+      (let [num   (fn [k parse] (when-let [v (get o k)] (if (string? v) (parse v) v)))
             [draft draft-ref] (when (:draft o) (load-draft (:draft o)))
             opts  (cond-> (cond
                             (and (:model o) (models/model-id? (:model o))) (models/ask-options (:model o))

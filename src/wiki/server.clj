@@ -107,6 +107,7 @@
             [nrepl.server :as nrepl]
             [wiki.ask :as ask]
             [wiki.cap :as cap]
+            [wiki.cli :as cli]
             [wiki.devices :as devices]
             [wiki.catalog :as catalog]
             [wiki.edge :as edge]
@@ -1686,29 +1687,42 @@
                   "; `wiki pair` shows a code to pair another"))
     server))
 
+(def serve-spec
+  "Structured CLI specification for `wiki serve`."
+  {:doc "serve the viewer and its APIs (default port 8788), with an nREPL server on localhost"
+   :positionals [{:name "port" :doc "HTTP port (default 8788)"}]
+   :options [{:long "--viewer" :arg "DIR" :doc "serve static viewer assets from DIR"}
+             {:long "--anonymous" :arg "OPS|none" :doc "operations allowed without a token"}
+             {:long "--no-auth" :doc "disable capability checks"}
+             {:long "--nrepl-port" :arg "N" :type :long :doc "pin localhost nREPL port"}
+             {:long "--no-nrepl" :doc "do not start nREPL"}
+             {:long "--share-port" :arg "N" :type :long :doc "share-only localhost port"}
+             {:long "--share-base" :arg "URL" :doc "public URL recorded for share links"}
+             {:long "--share-tunnel" :arg "tailscale|cloudflared" :doc "tunnel program for share listener"}
+             {:long "--iroh" :doc "also serve over Iroh"}]})
+
 (defn- parse-args
   "The serve command's arguments -> an options map for `start!`."
   [args]
-  (let [value  (fn [flag] (second (drop-while #(not= flag %) args)))
-        dir    (value "--viewer")
-        tunnel (value "--share-tunnel")]
-    {:port        (or (some->> args
-                               (remove (set ["--viewer" dir "--nrepl-port" (value "--nrepl-port") "--no-nrepl"
-                                             "--no-auth" "--anonymous" (value "--anonymous")
-                                             "--share-port" (value "--share-port") "--share-tunnel" tunnel
-                                             "--share-base" (value "--share-base") "--iroh"]))
-                               first parse-long)
-                      8788)
-     :viewer      dir
-     :auth?       (not (some #{"--no-auth"} args))
-     :anonymous   (value "--anonymous")
-     :nrepl?      (not (some #{"--no-nrepl"} args))
-     :nrepl-port  (some-> (value "--nrepl-port") parse-long)
-     :share-port  (or (some-> (value "--share-port") parse-long)
-                      (when (or tunnel (value "--share-base")) 8789))
-     :share-base  (value "--share-base")
+  (let [{:keys [pos opts]} (cli/parse "serve" serve-spec args)
+        port-raw (first pos)
+        port     (if port-raw
+                   (or (parse-long port-raw)
+                       (cli/fail "port must be an integer, got " (pr-str port-raw) "\n"
+                                 (cli/command-help "serve" serve-spec)))
+                   8788)
+        tunnel   (opts "--share-tunnel")]
+    {:port         port
+     :viewer       (opts "--viewer")
+     :auth?        (not (opts "--no-auth"))
+     :anonymous    (opts "--anonymous")
+     :nrepl?       (not (opts "--no-nrepl"))
+     :nrepl-port   (opts "--nrepl-port")
+     :share-port   (or (opts "--share-port")
+                       (when (or tunnel (opts "--share-base")) 8789))
+     :share-base   (opts "--share-base")
      :share-tunnel tunnel
-     :iroh?       (boolean (some #{"--iroh"} args))}))
+     :iroh?        (boolean (opts "--iroh"))}))
 
 (defn start!
   "Start the server -> a running system map, to hand to `stop!`. `opts` (all
@@ -1771,9 +1785,10 @@
   nil)
 
 (defn run
-  "The serve command: [port] [--viewer DIR] [--anonymous OPS|none] [--no-auth]
-  [--nrepl-port N] [--no-nrepl] [--share-port N] [--share-tunnel tailscale|cloudflared]
-  [--share-base URL] [--iroh]. Serves until interrupted."
+  "The serve command — see `serve-spec`. Serves until interrupted."
   [args]
-  (start! (parse-args args))
-  @(promise))
+  (cli/handle!
+   "serve" serve-spec args
+   (fn [_]
+     (start! (parse-args args))
+     @(promise))))

@@ -25,6 +25,7 @@
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.edit :as edit]
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson])
@@ -199,23 +200,40 @@
   (when-let [n (get r "note")] (println (str "  the operator's note: " n)))
   (when-let [u (get r "uncommitted")] (println (str "  not committed: " u))))
 
+(def cli-spec
+  "Structured CLI specification for `wiki ingest-queue`."
+  {:doc "sources the operator uploaded at /ui/ingest, waiting to be ingested; `wait` blocks until there is one"
+   :subcommands
+   [["list"  {:default? true
+              :doc "list queued upload requests"
+              :positionals []
+              :options [{:long "--all" :doc "include done requests"}]}]
+    ["wait"  {:doc "block until a pending upload arrives"
+              :positionals []
+              :options [{:long "--timeout" :arg "SECONDS" :type :long :doc "maximum seconds to wait"}]}]
+    ["start" {:doc "mark an upload request as in progress"
+              :positionals [{:name "ID" :required true}]
+              :options []}]
+    ["done"  {:doc "mark an upload request as done"
+              :positionals [{:name "ID" :required true}]
+              :options []}]]})
+
 (defn command
-  "wiki ingest-queue [list [--all]] | wait [--timeout SECONDS] | start ID | done ID"
+  "wiki ingest-queue — see `cli-spec`."
   [args]
-  (let [[sub & more] args
-        show (fn [rs]
-               (doseq [r rs] (print-request r) (println))
-               (println (str (count rs) " ingest request(s)")))]
-    (case (or sub "list")
-      "list" (show (if (some #{"--all"} more) (requests) (open-requests)))
-      "wait" (let [timeout (when (= "--timeout" (first more))
-                             (or (some-> (second more) parse-long) (fail "--timeout needs seconds")))
-                   ps      (wait! timeout)]
-               (if (seq ps)
-                 (do (println "Sources the operator uploaded, to ingest (wiki ingest-queue start ID, then done ID):\n")
-                     (show ps))
-                 (println "nothing to ingest yet")))
-      "start" (do (start! (or (first more) (fail "which request?"))) (println "ingesting"))
-      "done" (do (done! (or (first more) (fail "which request?"))) (println "done"))
-      (fail "usage: wiki ingest-queue [list [--all]] | wait [--timeout SECONDS] | start ID | done ID"))
-    0))
+  (cli/handle!
+   "ingest-queue" cli-spec args
+   (fn [{:keys [sub pos opts]}]
+     (let [show (fn [rs]
+                  (doseq [r rs] (print-request r) (println))
+                  (println (str (count rs) " ingest request(s)")))]
+       (case sub
+         "list"  (show (if (opts "--all") (requests) (open-requests)))
+         "wait"  (let [ps (wait! (opts "--timeout"))]
+                   (if (seq ps)
+                     (do (println "Sources the operator uploaded, to ingest (wiki ingest-queue start ID, then done ID):\n")
+                         (show ps))
+                     (println "nothing to ingest yet")))
+         "start" (do (start! (first pos)) (println "ingesting"))
+         "done"  (do (done! (first pos)) (println "done")))
+       0))))

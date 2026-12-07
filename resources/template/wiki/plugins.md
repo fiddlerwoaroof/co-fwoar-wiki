@@ -110,7 +110,7 @@ The program's own commands register the same way, and **its model providers are 
 
 | Function | Registers | Contract |
 |---|---|---|
-| `plugin/command!` | a `wiki <name>` command | `{:run (fn [args] -> exit code) :args "…" :doc "…"}`; throw `(ex-info msg {:wiki/error true})` for an expected failure |
+| `plugin/command!` | a `wiki <name>` command | `{:run (fn [args] -> exit code) :doc "…" :options [...] :positionals [...] :subcommands [...]}` (or a legacy `:args "…"` string); `wiki.cli/handle!` parses options/positionals strictly, rejects unknown flags with exit code `2`, and answers `--help`/`-h`; throw `(ex-info msg {:wiki/error true})` for an expected failure |
 | `plugin/provider!` | a model provider | `{:api? (fn [api-base] -> bool) :chat-stream (fn [opts on-delta]) :doc "…"}`, the contract of `wiki.ask/chat-stream`: the options `:api-base :model :api-key :messages :temperature :max-tokens :tools :extra-body :tool-choice`, and deltas `["reasoning" text]`, `["content" text]`, `["toolcall" calls]`, `["usage" map]` |
 | `co.fwoar.moldable.import/reader!` | a kind of file to import, by its extension | `{:read (fn [text] -> {:columns [...] :rows [[[column text] ...] ...]}) :doc "…"}`; a cell of several values holds them joined by `import/many-sep`. The example is the calendar reader, `libs/moldable/examples/plugins/ical.clj` (ical4j; [[moldable-ui]], the author's instruction) |
 | `plugin/assets!` | a **theme**: a directory of files served over the viewer's own | `{:dir "plugins/my_theme" :doc "…"}` — a directory of the knowledge base. A file there is served in place of the viewer's of the same path (`theme.css`, which the page reads last and the program ships empty), and what the viewer has no file for is served beside it (`fonts/`). A share and its mirror are given them with the viewer's files (the author's instruction) |
@@ -222,4 +222,4 @@ serves no plugins. Embedding models are configured by environment variables, not
 
 - `libs/wiki/src/wiki/plugin.clj`, `libs/wiki/src/wiki/main.clj`, `libs/wiki/src/wiki/anthropic.clj`, `plugins/*.clj`
   (the code described)
-- [[facts#b3d4d5d5]] (this documentation came with the tool)
+- [[facts#29618a96]] (this documentation came with the tool)

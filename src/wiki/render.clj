@@ -17,6 +17,7 @@
   the same document structure, text and links, but not byte-identical markup."
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.namespaces :as nss]
             [wiki.text :as text]
             [wiki.views :as views])
@@ -93,18 +94,29 @@
                             (fn [target label] (str "[" label "](/" (str/replace target " " "%20") ")"))
                             (fn [lang body] (views/block snapshot body lang ref)))))))))
 
+(def cli-spec
+  "Structured CLI specification for `wiki render-page`."
+  {:doc "a wiki page's server-rendered article HTML"
+   :usage "REF | --all"
+   :positionals [{:name "REF" :doc "wiki page ref"}]
+   :options [{:long "--all" :doc "render all wiki pages as JSON"}]})
+
 (defn run
   "The render-page command: REF -> the page's article HTML on stdout; --all -> a
   JSON object of every wiki page's HTML by ref. -> exit code."
-  [[ref]]
-  (if (= ref "--all")
-    (do (println (json/write-str
-                  (into {} (for [^java.io.File f (.listFiles (nss/file "wiki"))
-                                 :let [n (.getName f)]
-                                 :when (str/ends-with? n ".md")
-                                 :let [r (subs n 0 (- (count n) 3))]]
-                             [r (html-for-ref r)]))))
-        0)
-    (if-let [html (some-> ref html-for-ref)]
-      (do (print html) (flush) 0)
-      (do (binding [*out* *err*] (println "usage: wiki render-page <wiki ref> | --all")) 1))))
+  [args]
+  (cli/handle!
+   "render-page" cli-spec args
+   (fn [{:keys [pos opts]}]
+     (if (opts "--all")
+       (do (println (json/write-str
+                     (into {} (for [^java.io.File f (.listFiles (nss/file "wiki"))
+                                    :let [n (.getName f)]
+                                    :when (str/ends-with? n ".md")
+                                    :let [r (subs n 0 (- (count n) 3))]]
+                                [r (html-for-ref r)]))))
+           0)
+       (let [ref (first pos)]
+         (if-let [html (some-> ref html-for-ref)]
+           (do (print html) (flush) 0)
+           (do (binding [*out* *err*] (println (cli/command-help "render-page" cli-spec))) 1)))))))

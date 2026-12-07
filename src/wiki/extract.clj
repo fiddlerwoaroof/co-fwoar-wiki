@@ -29,6 +29,7 @@
   Replaces scripts/pdf_text.py, html_text.py, pdf_render.py and doc_text.sh."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.text :as text])
   (:import (java.io File)
            (javax.imageio ImageIO)
@@ -432,31 +433,46 @@
 
 ;; ------------------------------------------------------------------- commands
 
+(def extract-spec
+  "Structured CLI specification for `wiki extract`."
+  {:doc "text of a PDF (with page markers), HTML, Word or other document, for sources/"
+   :positionals [{:name "FILE" :required true :doc "document file to extract"}
+                 {:name "first" :type :long :doc "first PDF page (1-based)"}
+                 {:name "last" :type :long :doc "last PDF page"}]
+   :options [{:long "--all" :doc "for HTML, keep the whole body instead of main content"}]})
+
+(def render-spec
+  "Structured CLI specification for `wiki pdf-render`."
+  {:doc "render PDF pages to PNG, for scanned PDFs with no text layer"
+   :positionals [{:name "FILE" :required true :doc "PDF file"}
+                 {:name "OUTDIR" :required true :doc "directory for PNGs"}
+                 {:name "first" :doc "first page (1-based)"}
+                 {:name "last" :doc "last page"}]
+   :options [{:long "--scale" :arg "N" :type :double :default 2.0 :doc "render scale"}]})
+
 (defn run
   "The extract command: FILE [first [last]] -> text on stdout. -> exit code."
   [args]
-  (let [all? (some #{"--all"} args)
-        [path first-page last-page] (remove #{"--all"} args)]
-  (if-not path
-    (do (binding [*out* *err*] (println "usage: wiki extract FILE [first [last]] [--all]")) 2)
-    (let [f (existing path)]
-      (case (extension f)
-        "pdf" (print (pdf-text f (or (some-> first-page parse-long) 1) (some-> last-page parse-long)))
-        ("html" "htm") (println (html-markdown (text/read-text f) all?))
-        (println (tika-markdown f)))
-      (flush)
-      0))))
+  (cli/handle!
+   "extract" extract-spec args
+   (fn [{:keys [pos opts]}]
+     (let [[path first-page last-page] pos
+           f (existing path)]
+       (case (extension f)
+         "pdf" (print (pdf-text f (or (some-> first-page parse-long) 1) (some-> last-page parse-long)))
+         ("html" "htm") (println (html-markdown (text/read-text f) (boolean (opts "--all"))))
+         (println (tika-markdown f)))
+       (flush)
+       0))))
 
 (defn render
   "The pdf-render command: FILE OUTDIR [first [last]] [--scale N]. -> exit code."
   [args]
-  (let [scale (or (some->> args (keep #(second (re-matches #"--scale=(.+)" %))) first parse-double)
-                  (some-> (second (drop-while #(not= "--scale" %) args)) parse-double)
-                  2.0)
-        scale-value (second (drop-while #(not= "--scale" %) args))
-        [path outdir first-page last-page] (remove #(or (str/starts-with? % "--") (= % scale-value)) args)]
-    (if-not (and path outdir)
-      (do (binding [*out* *err*] (println "usage: wiki pdf-render FILE OUTDIR [first [last]] [--scale N]")) 2)
-      (do (run! println (pdf-render! (existing path) (io/file outdir)
-                                     (or (some-> first-page parse-long) 1) (some-> last-page parse-long) scale))
-          0))))
+  (cli/handle!
+   "pdf-render" render-spec args
+   (fn [{:keys [pos opts]}]
+     (let [[path outdir first-page last-page] pos
+           scale (or (opts "--scale") 2.0)]
+       (run! println (pdf-render! (existing path) (io/file outdir)
+                                  (or (some-> first-page parse-long) 1) (some-> last-page parse-long) scale))
+       0))))

@@ -33,6 +33,7 @@
             [clojure.string :as str]
             [wiki.annotations :as ann]
             [wiki.ask :as ask]
+            [wiki.cli :as cli]
             [wiki.files :as files]
             [wiki.graph.checks :as checks]
             [wiki.graph.core :as g]
@@ -51,24 +52,25 @@
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
 (defn- note [& xs] (binding [*out* *err*] (println (apply str xs))))
 
+(def cli-spec
+  "Structured CLI specification for `wiki draft-graph-tx`."
+  {:doc "draft, validate and file an LLM-layer graph transaction"
+   :positionals [{:name "REF" :repeat true :doc "target refs"}]
+   :options [{:long "--stale" :key :stale :doc "include stale wiki pages"}
+             {:long "--untyped" :key :untyped :doc "include untyped wiki pages"}
+             {:long "--notes" :key :notes :doc "include untyped annotations"}
+             {:long "--max" :key :max :arg "N" :type :long :default 12 :doc "maximum targets"}
+             {:long "--model" :key :model :arg "ID" :doc "model id"}
+             {:long "--response" :key :response :arg "FILE|-" :doc "read JSON reply from file or stdin"}
+             {:long "--write" :key :write :doc "write validated transaction to graph/llm/"}
+             {:long "--label" :key :label :arg "T" :doc ":tx/label value"}
+             {:long "--slug" :key :slug :arg "S" :doc "transaction filename slug"}
+             {:long "--cite" :key :cite :arg "facts#ID" :repeat true :doc "supporting fact ref (repeatable)"}
+             {:long "--chars" :key :chars :arg "N" :type :long :default 12000 :doc "character limit per target"}]})
+
 (defn- parse-args [args]
-  (loop [xs args, o {:refs [] :max 12 :cite [] :chars 12000}]
-    (if-let [a (first xs)]
-      (let [v (second xs)]
-        (case a
-          "--stale"    (recur (rest xs) (assoc o :stale true))
-          "--untyped"  (recur (rest xs) (assoc o :untyped true))
-          "--notes"    (recur (rest xs) (assoc o :notes true))
-          "--write"    (recur (rest xs) (assoc o :write true))
-          "--max"      (recur (drop 2 xs) (assoc o :max (parse-long v)))
-          "--chars"    (recur (drop 2 xs) (assoc o :chars (parse-long v)))
-          "--model"    (recur (drop 2 xs) (assoc o :model v))
-          "--response" (recur (drop 2 xs) (assoc o :response v))
-          "--label"    (recur (drop 2 xs) (assoc o :label v))
-          "--slug"     (recur (drop 2 xs) (assoc o :slug v))
-          "--cite"     (recur (drop 2 xs) (update o :cite conj v))
-          (recur (rest xs) (update o :refs conj a))))
-      o)))
+  (let [{:keys [pos opts]} (cli/parse "draft-graph-tx" cli-spec args)]
+    (assoc opts :refs pos :cite (vec (:cite opts)))))
 
 (defn- pick-targets
   "The explicit refs, then those the chosen health checks report; deduplicated and capped."

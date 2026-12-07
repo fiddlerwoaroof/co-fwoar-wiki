@@ -30,6 +30,7 @@
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.env :as env]
             [wiki.journal :as journal]
             [wiki.namespaces :as nss]
@@ -359,16 +360,26 @@
         (journal/append-log! "init" (get cfg "log_title") (get cfg "log_text"))))
     result))
 
+(def cli-spec
+  "Structured CLI specification for `wiki init`."
+  {:doc "make the directory a knowledge base: the schema, the graph's vocabulary, the namespaces, the UIs and the tool's documentation as wiki pages (nothing that is there is written over); --export writes the template a build bundles"
+   :usage "[--from DIR] | --export DIR [--from DIR]"
+   :positionals []
+   :options [{:long "--from" :arg "DIR" :doc "template source directory"}
+             {:long "--export" :arg "DIR" :doc "write a template without initializing"}]})
+
 (defn run
   "wiki init [--from DIR] | --export DIR [--from DIR] -> exit code."
   [args]
-  (let [opt  (fn [k] (second (drop-while #(not= k %) args)))
-        from (opt "--from")]
-    (if-let [dir (opt "--export")]
-      (do (println (str "wrote a template of " (export! from (io/file dir)) " file(s) to " dir))
-          0)
-      (let [root nss/*root*
-            {:keys [wrote kept]} (init! root (template from))]
-        (println (str "initialized " root ": " (count wrote) " file(s) written"
-                      (when (seq kept) (str ", " (count kept) " already there and left as they were"))))
-        0))))
+  (cli/handle!
+   "init" cli-spec args
+   (fn [{:keys [opts]}]
+     (let [from (opts "--from")]
+       (if-let [dir (opts "--export")]
+         (do (println (str "wrote a template of " (export! from (io/file dir)) " file(s) to " dir))
+             0)
+         (let [root nss/*root*
+               {:keys [wrote kept]} (init! root (template from))]
+           (println (str "initialized " root ": " (count wrote) " file(s) written"
+                         (when (seq kept) (str ", " (count kept) " already there and left as they were"))))
+           0))))))

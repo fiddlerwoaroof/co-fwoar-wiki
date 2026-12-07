@@ -22,6 +22,7 @@
   (:require [wiki.env :as env]
             [clojure.data.json :as json]
             [clojure.string :as str]
+            [wiki.cli :as cli]
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson]
             [wiki.text :as text])
@@ -136,23 +137,25 @@
           (str (pyjson/indented (dissoc info "wikitext") {:indent 2 :ascii? true}) "\n"))
     info))
 
+(def cli-spec
+  "Structured CLI specification for `wiki fetch-wiki`."
+  {:doc "fetch a federated wiki page into its local cache (only on the operator's request)"
+   :positionals [{:name "wiki" :required true :doc "federated wiki name"}
+                 {:name "title" :required true :repeat true :doc "page title or slug"}]
+   :options []})
+
 (defn run
   "The fetch-wiki command: <wiki> \"Page Title\" [more...]. -> exit code."
-  [[wiki & pages]]
-  (let [ns (some-> wiki nss/by-name)]
-    (cond
-      (or (nil? wiki) (empty? pages))
-      (do (binding [*out* *err*]
-            (println "usage: wiki fetch-wiki <wiki> \"Page Title or Slug\" [more...]")
-            (println (str "       federated wikis: " (str/join ", " (map :name (nss/federated))))))
-          2)
-
-      (not (:federated ns))
-      (fail "unknown wiki '" wiki "'; federated wikis are: " (str/join ", " (map :name (nss/federated))))
-
-      :else
-      (do (doseq [page pages]
-            (let [info (cache-page! page ns)]
-              (println (str (nss/rel-path ns (get info "slug")) "  (rev " (get info "revision") ")  [["
-                            (:prefix ns) (get info "slug") "]]"))))
-          0))))
+  [args]
+  (cli/handle!
+   "fetch-wiki" cli-spec args
+   (fn [{:keys [pos]}]
+     (let [[wiki & pages] pos
+           ns (some-> wiki nss/by-name)]
+       (when-not (:federated ns)
+         (fail "unknown wiki '" wiki "'; federated wikis are: " (str/join ", " (map :name (nss/federated)))))
+       (doseq [page pages]
+         (let [info (cache-page! page ns)]
+           (println (str (nss/rel-path ns (get info "slug")) "  (rev " (get info "revision") ")  [["
+                         (:prefix ns) (get info "slug") "]]"))))
+       0))))

@@ -50,6 +50,7 @@
   made on purpose: a share link, whose name stands for a read-only, page-limited
   token (see wiki.share for how that exposure is bounded)."
   (:require [co.fwoar.moldable.cap :as cap]
+            [wiki.cli :as cli]
             [wiki.env :as env]
             [wiki.namespaces :as nss]))
 
@@ -118,12 +119,37 @@
 
 (def ^{:doc "\"30d\", \"12h\", \"45m\" -> an Instant that far from now; else an ISO instant."} expiry cap/expiry)
 
+(def cli-spec
+  "Structured CLI specification for `wiki cap`."
+  {:doc "capability tokens (macaroons) for the server: mint, narrow, inspect, revoke"
+   :subcommands
+   [["mint"      {:doc "mint a new capability token"
+                 :positionals []
+                 :options [{:long "--allow" :arg "OPS" :doc "comma-separated operations"}
+                           {:long "--ns" :arg "NAMES" :doc "allowed page namespaces"}
+                           {:long "--model" :arg "IDS" :doc "allowed model ids"}
+                           {:long "--ref" :arg "REFS" :doc "allowed page refs"}
+                           {:long "--expires" :arg "WHEN" :doc "expiry interval or ISO instant"}
+                           {:long "--note" :arg "TEXT" :doc "human-readable note"}]}]
+    ["attenuate" {:doc "narrow an existing token (needs no root secret)"
+                 :positionals [{:name "TOKEN" :required true}]
+                 :options [{:long "--allow" :arg "OPS" :doc "comma-separated operations"}
+                           {:long "--ns" :arg "NAMES" :doc "allowed page namespaces"}
+                           {:long "--model" :arg "IDS" :doc "allowed model ids"}
+                           {:long "--ref" :arg "REFS" :doc "allowed page refs"}
+                           {:long "--expires" :arg "WHEN" :doc "expiry interval or ISO instant"}
+                           {:long "--note" :arg "TEXT" :doc "human-readable note"}]}]
+    ["inspect"   {:doc "show what a token allows"
+                 :positionals [{:name "TOKEN" :required true}]
+                 :options []}]
+    ["revoke"    {:doc "add a token identifier to .wiki-revoked"
+                 :positionals [{:name "TOKEN" :required true}]
+                 :options []}]]})
+
 (defn run
-  "The cap command:
-    cap mint      [--allow OPS] [--ns NAMES] [--model IDS] [--ref REFS] [--expires WHEN] [--note TEXT]
-    cap attenuate TOKEN [the same options]     narrow a token (needs no secret)
-    cap inspect   TOKEN                        show what a token allows
-    cap revoke    TOKEN                        add its identifier to .wiki-revoked
-  A token with no `allow` caveat allows every operation. -> exit code."
+  "The cap command — see `cli-spec`. -> exit code."
   [args]
-  (cap/command (keeper) {:program "wiki cap" :place "this knowledge base"} args))
+  (cli/handle!
+   "cap" cli-spec args
+   (fn [_]
+     (cap/command (keeper) {:program "wiki cap" :place "this knowledge base"} args))))
