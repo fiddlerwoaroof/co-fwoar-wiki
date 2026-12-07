@@ -718,6 +718,32 @@ edits a working copy of a document that is written nowhere until **Save**.
   wrap and remove); *Sources* (name, query, inputs, and the query run as a table);
   *State* (slots, and the commands, translators and types as EDN); *EDN* (the whole
   document).
+- **The designer wraps the whole page** (the author's instruction: it "shouldn't force the
+  view being designed into an extremely narrow space … should wrap the whole page … and
+  be as compact as possible"; `ticket:882b6671`). It was drawn inside the page's article
+  column, between two panels, so the view had a third of the window. Now:
+  - It **takes the window** (`.ud`, fixed over the page, under the menus), and the
+    canvas is everything the sides leave — the width the UI is read at.
+  - **One bar**: what is being designed, undo and redo, *try it*, where the working
+    copy stands, the request to a model (the box, the model, Ask — in the bar, not a
+    row of its own), the two sides' switches, Save, close. It wraps where the window
+    is narrow.
+  - **The sides fold away**: *outline* (the outline and the components) and
+    *properties* (the selected component, sources, dig, state, EDN) are switched from
+    the bar, and how they were left is remembered in the browser. They start shown
+    where the window has room beside the canvas (1000px), folded where it has not;
+    in a narrow window an opened side lies over the canvas rather than squeezing it
+    (a container query on the designer, not on the window).
+  - **The palette folds by kind**, each with its count; containers, views, text and
+    controls start open, islands, behaviours and composites closed. It is drawn once,
+    so a kind opened stays open. A view of a type is not in it: it is an
+    `:object-view`'s `:view`, which the properties offer as a menu of the views there
+    are, each with the type it presents.
+  - **`id` and `class`**, which every component has, are folded under the component's
+    own properties, open where one is set.
+  - Rows, chips and tabs are small; under a coarse pointer they are a finger high.
+  The browser test checks that it fills the window, that folding both sides gives the
+  canvas the whole width and bringing them back returns it, and what the palette lists.
 - **Drag and drop.** A component dragged from the palette is placed where it is
   dropped; a node dragged on the canvas or in the outline is moved. Where the pointer
   is in the node under it decides: before or after it (along the way its siblings run —
@@ -2059,8 +2085,9 @@ moldable tool needs beyond components and commands
    component, put on its semantically main element, not necessarily its outermost
    (the author's instruction, the author's instruction; `ticket:1a0c87c2` — **done**, below); and `:el` replaced by
    semantic components (`ticket:3e684d50` — **done** for the frame, below); a suite of
-   layout components and one of the others, and a designer that wraps the whole page
-   (the author's instruction; `ticket:882b6671`).
+   layout components and one of the others (**done**, *The suite of components*), and a
+   designer that wraps the whole page (the author's instruction; `ticket:882b6671` — **done**,
+   under *Panes* above).
 
 ## Common props, and the frame's parts
 
@@ -2188,4 +2215,4 @@ server's for all of them.
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#b7d072f4]] (this documentation came with the tool)
+- [[facts#38402177]] (this documentation came with the tool)

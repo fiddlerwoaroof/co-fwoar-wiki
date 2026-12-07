@@ -9,4 +9,4 @@ Tobias Aldane (1868–1940) is an invented lecturer: a second **person**, so tha
 
 ## Sources
 
-- [[facts#b7d072f4]] (this documentation came with the tool)
+- [[facts#38402177]] (this documentation came with the tool)
