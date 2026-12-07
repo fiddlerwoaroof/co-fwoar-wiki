@@ -267,10 +267,10 @@
       (and (file-ref? ref) (not (re-find #"\.[mM][dD]$" ref)))
       ;; plain text: preformatted — an extraction a page at a time, a raw file whole
       {:headings [] :marks [] :mark-texts [] :kind nil :text text :source text
-       :html (if (source-ref? ref)
-               (plain-pages text)
-               (str "<pre class=\"source-text\">" (esc text) "</pre>"))
-       :doc  (plain-doc text (source-ref? ref))}
+       :html (delay (if (source-ref? ref)
+                      (plain-pages text)
+                      (str "<pre class=\"source-text\">" (esc text) "</pre>")))
+       :doc  (delay (plain-doc text (source-ref? ref)))}
 
       :else
     (let [;; a source is drawn as it stands, its page markers as dividers (one parse of
@@ -281,7 +281,8 @@
                                               "\n\n<div class=\"source-page mono\">page $1</div>\n\n")
                                  ;; a raw file is drawn as it stands
                                  (file-ref? ref) text
-                                 :else (markdown/strip-frontmatter text)))]
+                                 :else (markdown/strip-frontmatter text)))
+          opts (markdown-opts snapshot ref)]
       {:headings (markdown/headings tree)
        :marks    (markdown/marks tree)
        ;; each mark with what its note is: a highlight where the note's own
@@ -297,8 +298,8 @@
        :text     (markdown/text-of tree)
        ;; as written, for a gadget that edits it (a note's text)
        :source   (markdown/strip-frontmatter text)
-       :html (markdown/html tree (markdown-opts snapshot ref))
-       :doc  (page-doc tree (markdown-opts snapshot ref))}))))
+       :html (delay (markdown/html tree opts))
+       :doc  (delay (page-doc tree opts))}))))
 
 ;; --------------------------------------------- the capabilities the wiki grants
 
@@ -903,7 +904,7 @@
                                          "cite"   (str "facts#" id)
                                          "time"   (str stamp)
                                          "text"   text}
-                                  markdown-doc (assoc "doc" (markdown-doc text)))))}
+                                  markdown-doc (assoc "doc" (delay (markdown-doc text))))))}
                 {"waiting" ["page"]}))
    :html (fn [{:strs [waiting title facts]} {:keys [markdown]} _ _]
            (if waiting
@@ -995,7 +996,7 @@
                                                 {"label" "move to trash" "symbol" "trash"
                                                  "command" ["note-trash" id]}]}
                                 (nil? text)                   (assoc "missing" true)
-                                (and doc (not (blank? text))) (assoc "doc" doc))))})
+                                (and doc (not (blank? text))) (assoc "doc" (delay (let [d (if (delay? doc) @doc doc)] (when (some? d) d)))))))})
    :html (fn [{:strs [notes]} {:keys [page]} _ _]
            (apply str
                   (for [{:strs [id kind orphan command missing tools]} notes
@@ -1014,7 +1015,7 @@
                          "<div class=\"ann-note\">"
                          (cond missing "<p><em>annotation file missing</em></p>"
                                (blank? source) ""
-                               :else html)
+                               :else (if (delay? html) @html html))
                          "</div></aside>"))))})
 
 (register! :backlinks
@@ -1066,17 +1067,19 @@
    :needs #{:page :markdown :markdown-doc}
    :prepare (fn [{:keys [page markdown-doc]} {:keys [object source]} _]
               (let [[{:keys [title]} summary category date type] (first (rows-of source))
-                    src (:source (page (str object)))]
-                (cond-> {"title" (str (if (blank? title) object title))
-                         "href"  (views/href (str object))
-                         "meta"  (vec (remove blank? (map str [type category date])))}
+                    src (:source (page (str object)))
+                    ex  (when-not (blank? src) (excerpt src))]
+                (cond-> {"title"  (str (if (blank? title) object title))
+                         "href"   (views/href (str object))
+                         "meta"   (vec (remove blank? (map str [type category date])))
+                         :excerpt (or ex "")}
                   (not (blank? summary)) (assoc "summary" (str summary))
-                  (not (blank? src))     (assoc "doc" (markdown-doc (excerpt src))))))
-   :html (fn [{:strs [title href meta summary]} {:keys [page markdown]} {:keys [object]} _]
+                  (not (blank? src))     (assoc "doc" (delay (markdown-doc ex))))))
+   :html (fn [{:strs [title href meta summary] :keys [excerpt]} {:keys [markdown]} _ _]
            (str "<div class=\"lp-meta mono\">" (esc (str/join " · " meta)) "</div>"
                 "<a class=\"lp-title\" href=\"" (esc href) "\">" (esc title) "</a>"
                 (when summary (str "<p class=\"lp-summary\">" (esc summary) "</p>"))
-                "<div class=\"lp-body\">" (markdown (excerpt (:source (page (str object))))) "</div>"))})
+                "<div class=\"lp-body\">" (markdown (str excerpt)) "</div>"))})
 
 (register! :reply
   {:kind :control
