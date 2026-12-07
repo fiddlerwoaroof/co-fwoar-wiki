@@ -11,5 +11,5 @@
  :layout  [:stack
            [:text "A read-only link to this page, or to the pages around it: whoever has it reads them and nothing else."]
            [:menu {:as :depth :source :reaches :label "covers"}]
-           [:field {:as :expires :label "until" :placeholder "never; or 30d, 12h, 45m"}]
+           [:field {:as :expires :label "until" :code true :placeholder "never; or 30d, 12h, 45m"}]
            [:field {:as :note :label "note" :placeholder "optional: who it is for"}]]}

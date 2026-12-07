@@ -10,5 +10,5 @@
            :why    {:from :note :relation :value}}
  :layout  [:stack
            [:text [:prop :files]]
-           [:field {:as :name :label "name" :placeholder "optional: a name, or a folder/ in raw/"}]
+           [:field {:as :name :label "name" :code true :placeholder "optional: a name, or a folder/ in raw/"}]
            [:field {:as :note :label "note" :lines 3 :placeholder "optional: what to make of it"}]]}

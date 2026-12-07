@@ -16,6 +16,6 @@
            :focus  {:from :note :relation :value}}
  :layout  [:stack
            [:model-registry {:as :registry}]
-           [:field {:as :page :label "page" :value [:prop :page]}]
+           [:field {:as :page :label "page" :code true :value [:prop :page]}]
            [:menu {:as :model :source :models :label "refine with"}]
            [:field {:as :note :label "focus" :placeholder "optional: what should this pass attend to?"}]]}

@@ -8,4 +8,4 @@
  :args    {:text :source-text}
  :sources {:source-text {:from :source-field :relation :value}}
  :layout  [:stack
-           [:field {:as :source-field :label "source" :lines 24 :value [:prop :text]}]]}
+           [:field {:as :source-field :label "source" :lines 24 :code true :value [:prop :text]}]]}

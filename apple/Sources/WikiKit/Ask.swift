@@ -74,17 +74,27 @@ extension WikiReader {
                 s.say("ask a question first")
                 return false
             }
-            self?.ask(AskRun(question: question, model: WikiReader.text(args, 1)), ["q": .string(question)])
+            let model = WikiReader.text(args, 1).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !model.isEmpty else {
+                s.say("no model is available to ask")
+                return false
+            }
+            self?.ask(AskRun(question: question, model: model), ["q": .string(question)])
             return true
         }
         // a page refined: its source handed to the model chosen as a draft to improve
         session.handle(arguments: "refine") { [weak self] s, args in
             let page = WikiReader.text(args)
+            let model = WikiReader.text(args, 1).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !model.isEmpty else {
+                s.say("no model is available to refine with")
+                return false
+            }
             do {
                 let src = try await s.transport.read("/api/page-src", [URLQueryItem(name: "ref", value: page)])
                 let question = "Rewrite and improve the wiki page [[\(page)]]"
                 self?.ask(
-                    AskRun(question: question, model: WikiReader.text(args, 1), draftRef: page),
+                    AskRun(question: question, model: model, draftRef: page),
                     [
                         "q": .string(question), "draft": src["text"] ?? "", "draft_ref": .string(page),
                         "instruction": .string(WikiReader.text(args, 2)),

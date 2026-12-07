@@ -170,13 +170,10 @@ struct ExplorerView: View {
                     .fixedSize()
                 }
             }
-            TextEditor(text: $explorer.query)
-                .font(.callout.monospaced())
+            CodeTextEditor(text: $explorer.query, minHeight: 110, accessibilityLabel: "the query")
                 .frame(minHeight: 110, maxHeight: 200)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
-                .accessibilityLabel("the query")
-            let input = TextField("input (a page's ref, for ?page)", text: $explorer.input)
-                .textFieldStyle(.roundedBorder).font(.callout.monospaced())
+            let input = CodeTextField("input (a page's ref, for ?page)", text: $explorer.input)
             let show = Picker("Show", selection: $explorer.asGraph) {
                 Text("Graph").tag(true)
                 Text("Table").tag(false)

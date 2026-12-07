@@ -84,4 +84,24 @@ final class AskTests: XCTestCase {
         XCTAssertEqual(wiki.asks.first?["model"]?.string, "opus")
         XCTAssertEqual(run.proposedName, "example-concept", "saved over the page refined")
     }
+
+    func testBlankModelIsRejectedBeforeAskingOrFetchingDraft() async throws {
+        let (reader, wiki) = try reader()
+        await reader.start(at: "example-concept")
+        let s = reader.session
+        wiki.asked.removeAll()
+
+        await s.run(["ask-model"])
+        XCTAssertEqual(s.asking?.command.array?.first?.string, "ask-model")
+        s.setLive("question", "What is this?")
+        s.setLive("model", "")
+        await s.acceptSheet()
+        XCTAssertTrue(wiki.asks.isEmpty)
+        XCTAssertEqual(s.notice, "no model is available to ask")
+
+        await s.run(["refine-page", .string("example-concept"), .value("  "), .value("")])
+        XCTAssertTrue(wiki.asks.isEmpty)
+        XCTAssertFalse(wiki.asked.contains("/api/page-src"), "refine rejects blank model before fetching draft")
+        XCTAssertEqual(s.notice, "no model is available to refine with")
+    }
 }
