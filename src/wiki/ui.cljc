@@ -18,7 +18,8 @@
             [datascript.core :as d]
             [wiki.markdown.wiki :as markdown]
             [wiki.standoff :as standoff]
-            [wiki.views :as views]))
+            [wiki.views :as views]
+            [wiki.wikitext :as wikitext]))
 
 ;; ------------------------------------------------- the wiki's commands and effects
 
@@ -573,11 +574,11 @@
                   "</div>")))})
 
 (register! :wikitext
-  {:kind :island
-   :doc "a federated wiki's page, as the viewer shows it: its title, where it came from and when, and its wikitext — which the viewer's script draws in the browser (the page says it is being consulted until then), marking the notes anchored to it. It provides those notes for the rail and the margin"
+  {:kind :control
+   :doc "a federated wiki's page, as the viewer shows it: its title, where it came from and when, and its text — which the viewer's script draws from the wikitext in the browser (the page says it is being consulted until then), marking the notes anchored to it, and which a port that draws no HTML is given read as Markdown. It provides those notes for the rail and the margin"
    :props {:object  {:type :object :required true :doc "the page: a wp: (or other federated) ref, or [:state slot] for the one a slot holds"}
            :anchors {:type :source :doc "the anchors on the page, one per row: the annotation, the quote, which occurrence, the annotation's kind"}}
-   :needs #{:page}
+   :needs #{:page :markdown-doc}
    :provides
    {:notes    {:doc "the notes anchored to the page, as the graph lists them (the script puts them in the order of their marks once the text is drawn)"
                :columns ["id" "kind" "text" "orphan"]
@@ -588,26 +589,40 @@
     :sections {:doc "its headings: none where it is drawn — they are known once the script has drawn the text"
                :columns ["level" "id" "text"]
                :rows (fn [_ _ _] [])}}
-   :render (fn [{:keys [page]} {:keys [object anchors]} _]
-             (if-let [{:keys [federated source]} (when object (page object))]
-               (let [{:keys [ns slug title url revision fetched]} federated
-                     shown (fn [x] (if (or (nil? x) (= "" x) (false? x)) "?" (str x)))]
-                 (str "<h1>" (esc (if (seq title) title slug)) "</h1>\n     <div class=\"meta-card\">\n"
-                      "       <div><span class=\"k\">source</span><a class=\"ext\" href=\"" (esc (if (seq url) url "#"))
-                      "\" target=\"_blank\" rel=\"noopener\">" (esc (str url)) "</a></div>\n"
-                      "       <div><span class=\"k\">revision</span>" (esc (shown revision)) "\n"
-                      "            <span class=\"k\" style=\"margin-left:1.2rem\">fetched</span>" (esc (shown fetched)) "</div>\n"
-                      "     </div>"
-                      ;; what the script draws from: the wikitext, and each anchor to mark in it
-                      "<div class=\"wikitext\" data-hydrate=\"wikitext\" data-ns=\"" (esc ns) "\" data-slug=\"" (esc slug) "\">"
-                      "<p class=\"no-results\">consulting " (esc ns) "…</p>"
-                      "<pre class=\"wikitext-source\" hidden>" (esc (str source)) "</pre>"
-                      (apply str (for [[ann quote occurrence] (when anchors (rows-of anchors)) :when (map? ann)]
-                                   (str "<span class=\"standoff-anchor\" hidden data-ann=\""
-                                        (esc (str/replace (str (:ref ann)) #"^ann:" ""))
-                                        "\" data-occurrence=\"" (esc (str occurrence)) "\">" (esc (str quote)) "</span>")))
-                      "</div>"))
-               "<div class=\"ui-markdown ui-waiting\"></div>"))})
+   ;; the string keys are what a port draws from; the keyword ones are the HTML's alone
+   ;; (the wikitext the browser's script draws, and each anchor it marks there)
+   :prepare (fn [{:keys [page markdown-doc]} {:keys [object anchors]} _]
+              (if-let [{:keys [federated source]} (when object (page object))]
+                (let [{:keys [ns slug title url revision fetched]} federated
+                      shown (fn [x] (if (or (nil? x) (= "" x) (false? x)) "?" (str x)))]
+                  (cond-> {"title"    (str (if (seq title) title slug))
+                           "wiki"     (str ns)
+                           "url"      (str url)
+                           "revision" (shown revision)
+                           "fetched"  (shown fetched)
+                           :slug      slug
+                           :source    (str source)
+                           :anchors   (vec (for [[ann quote occurrence] (when anchors (rows-of anchors)) :when (map? ann)]
+                                             [(str/replace (str (:ref ann)) #"^ann:" "") (str occurrence) (str quote)]))}
+                    markdown-doc (assoc "doc" (delay (markdown-doc (wikitext/markdown (str source) (str ns) (str slug)))))))
+                {"waiting" ["page"]}))
+   :html (fn [{:strs [waiting title wiki url revision fetched] :keys [slug source anchors]} _ _ _]
+           (if waiting
+             "<div class=\"ui-markdown ui-waiting\"></div>"
+             (str "<h1>" (esc title) "</h1>\n     <div class=\"meta-card\">\n"
+                  "       <div><span class=\"k\">source</span><a class=\"ext\" href=\"" (esc (if (seq url) url "#"))
+                  "\" target=\"_blank\" rel=\"noopener\">" (esc url) "</a></div>\n"
+                  "       <div><span class=\"k\">revision</span>" (esc revision) "\n"
+                  "            <span class=\"k\" style=\"margin-left:1.2rem\">fetched</span>" (esc fetched) "</div>\n"
+                  "     </div>"
+                  ;; what the script draws from: the wikitext, and each anchor to mark in it
+                  "<div class=\"wikitext\" data-hydrate=\"wikitext\" data-ns=\"" (esc wiki) "\" data-slug=\"" (esc slug) "\">"
+                  "<p class=\"no-results\">consulting " (esc wiki) "…</p>"
+                  "<pre class=\"wikitext-source\" hidden>" (esc source) "</pre>"
+                  (apply str (for [[id occurrence quote] anchors]
+                               (str "<span class=\"standoff-anchor\" hidden data-ann=\"" (esc id)
+                                    "\" data-occurrence=\"" (esc occurrence) "\">" (esc quote) "</span>")))
+                  "</div>")))})
 
 (def ^:private search-heads
   "A search's words, by mode: what leads the results, and what is said of none."
@@ -1100,24 +1115,26 @@
            (m/form-html form {:class "ui-reply" :hidden? hidden :note-class "ui-reply-note mono"}))})
 
 (register! :upload
-  {:kind :island
-   :doc "a drop target for source files: what is dropped (or chosen) is uploaded under a name, filed in raw/ and queued for the LLM to ingest when the button is pressed"
+  {:kind :control
+   :doc "a drop target for source files: what is dropped (or chosen) is uploaded under a name, filed in raw/ and queued for the LLM to ingest when the button is pressed. (A port with no drop target has the button: it asks for the files, then for the name and the note.)"
    :props {:label  {:type :string :doc "what the drop target says (default: Drop files here, or click to choose)"}
            :button {:type :string :doc "the button's text (default: Upload and ingest)"}}
-   :render (fn [_ {:keys [label button]} _]
-             ;; a gadget: the button names the upload command; the command loop
-             ;; holds the dropped files and reads the name and note beside it
-             (str "<div class=\"ui-upload\">"
-                  "<label class=\"ui-drop\"><input type=\"file\" multiple hidden />"
-                  "<span class=\"ui-drop-hint\">" (esc (or label "Drop files here, or click to choose")) "</span></label>"
-                  "<ul class=\"ui-drop-files mono\"></ul>"
-                  "<label class=\"ui-input\"><span class=\"ui-label\">Name</span>"
-                  "<input type=\"text\" class=\"ui-upload-name\" spellcheck=\"false\" autocomplete=\"off\""
-                  " placeholder=\"one file: its name in raw/ (default: the file's own); several: their folder\" /></label>"
-                  "<label class=\"ui-input\"><span class=\"ui-label\">Note</span>"
-                  "<textarea class=\"ui-upload-note\" rows=\"2\""
-                  " placeholder=\"optional: what it is, or how to ingest it\"></textarea></label>"
-                  "<button class=\"ui-button\" data-command=\"" (attr-json ["upload"]) "\">"
-                  (esc (or button "Upload and ingest")) "</button>"
-                  "<span class=\"ui-upload-status mono\"></span>"
-                  "</div>"))})
+   ;; a gadget: the button names the upload command; in the browser the command loop
+   ;; holds the dropped files and reads the name and note beside it
+   :prepare (fn [_ {:keys [label button]} _]
+              {"hint"   (str (or label "Drop files here, or click to choose"))
+               "upload" (m/gadget "push-button" :label (str (or button "Upload and ingest")) :activate ["upload"])})
+   :html (fn [{:strs [hint upload]} _ _ _]
+           (str "<div class=\"ui-upload\">"
+                "<label class=\"ui-drop\"><input type=\"file\" multiple hidden />"
+                "<span class=\"ui-drop-hint\">" (esc hint) "</span></label>"
+                "<ul class=\"ui-drop-files mono\"></ul>"
+                "<label class=\"ui-input\"><span class=\"ui-label\">Name</span>"
+                "<input type=\"text\" class=\"ui-upload-name\" spellcheck=\"false\" autocomplete=\"off\""
+                " placeholder=\"one file: its name in raw/ (default: the file's own); several: their folder\" /></label>"
+                "<label class=\"ui-input\"><span class=\"ui-label\">Note</span>"
+                "<textarea class=\"ui-upload-note\" rows=\"2\""
+                " placeholder=\"optional: what it is, or how to ingest it\"></textarea></label>"
+                (m/gadget-html upload)
+                "<span class=\"ui-upload-status mono\"></span>"
+                "</div>"))})

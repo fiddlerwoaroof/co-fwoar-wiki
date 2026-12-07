@@ -55,6 +55,9 @@ public final class WikiReader {
     public let manager: FrameManager
     /// Files chosen to upload, by name, until the command that uploads them runs.
     var held: [String: Data] = [:]
+    /// Whether files are being chosen to upload: the chooser is shown while it is set
+    /// (by the bar's button, or by the upload command a page's own button names).
+    public var choosingFiles = false
     /// An object described (`describe`), shown in a sheet until it is closed.
     public var described: Described?
     let namespaces = NamespaceStore()
@@ -338,7 +341,6 @@ public struct WikiBrowser: View {
     /// wiki only (`Kept`: the wiki's identity and the address in it).
     @SceneStorage("wiki.address") private var kept = ""
     @State private var started = false
-    @State private var choosing = false
     @State private var leaving = false
     @Environment(\.scenePhase) private var phase
 
@@ -346,6 +348,10 @@ public struct WikiBrowser: View {
         self.reader = reader
         self.start = start
         self.changeWiki = changeWiki
+    }
+
+    private var choosing: Binding<Bool> {
+        Binding(get: { reader.choosingFiles }, set: { reader.choosingFiles = $0 })
     }
 
     var title: String { reader.pageTitle ?? reader.session.tree?.title ?? "Wiki" }
@@ -363,7 +369,7 @@ public struct WikiBrowser: View {
             bar: barItems(compact:)
         )
         .describing(reader)
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await reader.choose(urls) } }
         }
         .confirmationDialog("Open another wiki?", isPresented: $leaving, titleVisibility: .visible) {
@@ -442,7 +448,7 @@ public struct WikiBrowser: View {
             }
             items.append(
                 .button(id: "wiki.upload", title: "Upload for Ingest", systemImage: "square.and.arrow.up.on.square") {
-                    choosing = true
+                    reader.choosingFiles = true
                 }
             )
             var goMenu: [BarMenuEntry] = [goToSubmenu(), .divider]
@@ -500,7 +506,7 @@ public struct WikiBrowser: View {
         var entries: [BarMenuEntry] = []
         if includeUpload {
             entries.append(
-                .button(title: "Upload for Ingest…", systemImage: "square.and.arrow.up.on.square") { choosing = true }
+                .button(title: "Upload for Ingest…", systemImage: "square.and.arrow.up.on.square") { reader.choosingFiles = true }
             )
         }
         entries.append(

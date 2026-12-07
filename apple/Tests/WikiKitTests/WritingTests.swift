@@ -120,6 +120,14 @@ final class WritingTests: XCTestCase {
         XCTAssertEqual(copied, ["https://wiki.test/s/name/"])
         XCTAssertTrue(s.notice?.contains("2 pages") == true, s.notice ?? "no notice")
 
+        // a page's own upload button names the upload command: here it asks for the files
+        XCTAssertTrue(reader.manager.draws("upload"))
+        XCTAssertTrue(reader.manager.draws("wikitext"))
+        XCTAssertFalse(reader.choosingFiles)
+        await s.run(["upload"])
+        XCTAssertTrue(reader.choosingFiles, "the port's chooser is shown")
+        reader.choosingFiles = false
+
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("notes.txt")
         try Data("some notes".utf8).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }

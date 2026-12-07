@@ -11,6 +11,8 @@ func registerListings(_ m: FrameManager) {
     m.register("search-results") { p, c in AnyView(SearchResultsPane(pane: p, ctx: c)) }
     m.register("source-title") { p, c in AnyView(SourceTitle(pane: p, ctx: c)) }
     m.register("facts") { p, c in AnyView(FactsPane(pane: p, ctx: c)) }
+    m.register("wikitext") { p, c in AnyView(WikitextPane(pane: p, ctx: c)) }
+    m.register("upload") { p, c in AnyView(UploadPane(pane: p, ctx: c)) }
     m.register("reply") { p, c in
         p["hidden"]?.bool == true ? AnyView(EmptyView()) : AnyView(FormView(form: p["form"] ?? .null, ctx: c))
     }
@@ -243,4 +245,70 @@ func marked(_ text: String, _ terms: [String]) -> AttributedString {
         start = wordEnd
     }
     return out
+}
+
+/// A federated wiki's page: its title, where it came from and when, and its text —
+/// the wikitext read as Markdown by the core, drawn as any page's is, its links
+/// followed inside the same wiki.
+struct WikitextPane: View {
+    let pane: JSON
+    let ctx: PaneContext
+
+    var body: some View {
+        if pane["waiting"] != nil {
+            ProgressView().frame(maxWidth: .infinity)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(pane["title"]?.string ?? "")
+                    .font(.title.weight(.semibold))
+                    .textSelection(.enabled)
+                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 4) {
+                    if let url = pane["url"]?.string, let address = URL(string: url), address.scheme != nil {
+                        row("source") {
+                            Link(url, destination: address).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    row("revision") { Text(pane["revision"]?.string ?? "?") }
+                    row("fetched") { Text(pane["fetched"]?.string ?? "?") }
+                }
+                .font(.caption.monospaced())
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.5)))
+                if let doc = pane["doc"] {
+                    ctx.draw(["tag": "markdown", "kind": "control", "doc": doc])
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func row(_ name: String, @ViewBuilder _ value: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(name).foregroundStyle(.secondary)
+            value().textSelection(.enabled)
+        }
+    }
+}
+
+/// Where sources are given for ingest: its button asks for the files with the
+/// port's own chooser (the browser's drop target has no counterpart here), and what
+/// is chosen is uploaded as the bar's "Upload for Ingest" uploads it — the name and
+/// the note asked for in a sheet.
+struct UploadPane: View {
+    let pane: JSON
+    let ctx: PaneContext
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Choose files to file under raw/ and queue for ingest. Their name and a note are asked for next.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            if let upload = pane["upload"] {
+                GadgetView(upload, label: "Choose Files…", ctx: ctx)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 }

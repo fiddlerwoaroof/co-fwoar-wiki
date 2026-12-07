@@ -1139,8 +1139,31 @@ order:
     it; the browser's `shown-as` makes the same choice with what else it needs. So the
     index and the log no longer carry a page's Edit and Annotate, a source is drawn with its
     breadcrumbs and stand-off notes (and a passage selected on it can be annotated), and a
-    folder lists. The facts, a federated page and a frame are drawn by components with no
-    native pane yet (`:facts`, `:wikitext`): islands, as `ticket:910ba191`'s (`:raw-frame` has one since `ticket:0d74ef4f`).
+    folder lists. The facts, a federated page and a frame were drawn by components with no
+    native pane (`:facts`, `:wikitext`, `:raw-frame`): each has one now (`ticket:17691f8c`,
+    `ticket:910ba191`, `ticket:0d74ef4f`).
+  - **A federated page and the upload are drawn natively** (`ticket:910ba191`, from the iOS
+    review, the author's instruction). The last two of that ticket's islands:
+    - **`:wikitext`**. The browser draws a federated page's wikitext with a script
+      (`wtf_wikipedia`), which no native port runs: its island said only that the wiki
+      was being consulted. The component now prepares one model: the title, where the
+      page came from and when, and — for a port — the page **read as Markdown** by
+      `wiki.wikitext` (portable, no regular expressions), handed on as the same document
+      tree a page's Markdown is, so `WikitextPane` draws it with the Markdown pane and
+      its links are followed inside the same wiki. The reader shows what the browser's
+      script shows — headings, paragraphs, lists, links (a link's trail, a subpage, an
+      address outside), bold and italics, mathematics — and leaves out what that leaves
+      out: templates, references, comments, tables, files, categories, and the sections
+      that only list sources. The browser's HTML is unchanged, byte for byte; what only
+      it needs (the wikitext, the anchors) is under keyword keys, which a pane does not
+      carry. Not done natively: the stand-off notes' marks in the text (the notes
+      themselves are in the rail) and a heading index for a federated page.
+    - **`:upload`**. Its button is a gadget naming the `upload` command (the HTML is the
+      same). A port has no drop target, so there the command asks for the files:
+      WikiKit's `upload` effect shows the file chooser (`WikiReader.choosingFiles`, the
+      one the bar's *Upload for Ingest* shows), and what is chosen is uploaded as before
+      — `upload-files`, the name and the note asked for in a sheet.
+    What is left `:kind :island` is `:import`, `:grid`, `:ask` and `:ask-actions`.
   - **A window's address is kept with its wiki; a new token connects again**
     (`ticket:e6d56938`): a window's `@SceneStorage` address is the
     window's, not the wiki's, so after Change Wiki (iOS) or another server in Settings
@@ -1482,4 +1505,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#b4f5b4ba]] (this documentation came with the tool)
+- [[facts#698cea15]] (this documentation came with the tool)

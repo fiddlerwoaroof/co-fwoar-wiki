@@ -260,6 +260,11 @@ side's own functions:
 - `libs/wiki/resources/viewer/namespaces.js`'s `NS.init()` fetches the same JSON once during the viewer's boot
   (awaited before anything else touches `NS.registry`) and merges in `href` / `filePath` /
   `label` / `exists` per namespace (which `wiki.ui.shell` binds into `wiki.views/*namespaces*`).
+  `NS` is a script's `const`: a global name but **not a property of `window`**, so the
+  ClojureScript reads it as `js/NS`. (It read `window.NS`, which is always undefined; while
+  there was a built-in list to fall back on that went unnoticed, and once there was none
+  (`ticket:a7fcad5f`) every ref described in the browser threw — a wiki link raised no
+  menu. Found by the browser test and put right with `ticket:910ba191`'s change.)
 
 A new namespace (or federated wiki) is a `namespaces.json` entry plus, on the JS side only, its
 `href`/`filePath`/`label`/`exists`/`show` behavior (federated ones need none — they reuse the
@@ -687,4 +692,4 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
-- [[facts#b4f5b4ba]] (this documentation came with the tool)
+- [[facts#698cea15]] (this documentation came with the tool)

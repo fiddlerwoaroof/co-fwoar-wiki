@@ -1801,6 +1801,9 @@ The client and the designer were first written as plain JavaScript and then port
   already in the cache has the view: nothing is fetched to draw a page, and one not yet
   cached is left to the hand-written view, which fetches it. The route that gives the
   browser's renderer a page's text (`/api/markdown`) now gives whatever a drawing may read.
+  A port that draws no HTML is given the page read as Markdown instead (`wiki.wikitext`,
+  as the same document tree a page's Markdown is — [[moldable-native]], `ticket:910ba191`):
+  the component prepares one model, and the browser's drawing of it is unchanged.
 - **Search results** (the author's instruction). `ui/search.edn` is what the viewer shows as something
   is typed in its search box, by the **`:search-results`** component: the line saying what was
   looked for, a card for each hit (score, title, where it is, how it ranked, the best passage
@@ -2215,4 +2218,4 @@ server's for all of them.
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#b4f5b4ba]] (this documentation came with the tool)
+- [[facts#698cea15]] (this documentation came with the tool)

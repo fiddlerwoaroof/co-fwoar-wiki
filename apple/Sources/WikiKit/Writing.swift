@@ -105,6 +105,12 @@ extension WikiReader {
             }
             return false
         }
+        // a page's own upload button: the files are asked for here, by the port's chooser,
+        // and what is chosen is uploaded as the bar's button uploads it (`choose`)
+        session.handle("upload") { [weak self] _, _ in
+            self?.choosingFiles = true
+            return false
+        }
         session.handle(arguments: "upload-files") { [weak self] s, args in
             guard let self else { return false }
             let names = WikiReader.text(args).split(separator: "\n").map(String.init).filter { self.held[$0] != nil }
