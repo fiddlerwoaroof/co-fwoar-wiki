@@ -323,29 +323,37 @@
           (str/includes? punctuation c) (inc (str/index-of punctuation c))
           :else (+ 1000 #?(:clj (int (first c)) :cljs (.charCodeAt c 0))))))
 
+(defn- natural-key
+  "What a title is ordered by (see natural-compare): its runs of digits, as numbers,
+  and of anything else, as its characters' ranks. Made once for a title that is
+  compared many times (a sort)."
+  [s]
+  (vec (for [[_ digits text] (re-seq #"([0-9]+)|([^0-9]+)" (fold s))]
+         (if digits
+           [0 #?(:clj (Double/parseDouble digits) :cljs (js/parseFloat digits)) nil]
+           [1 0 (mapv rank text)]))))
+
 (defn- natural-compare
   "Two titles in the order the viewer listed them (localeCompare, numeric):
   digits as numbers (\"q. 9\" before \"q. 24\"), the rest without regard to
-  case or accents, punctuation before letters (\"I-II, q. 90\" before \"I, q. 7\")."
-  [a b]
-  (let [parts (fn [s] (for [[_ digits text] (re-seq #"([0-9]+)|([^0-9]+)" (fold s))]
-                        (if digits
-                          [0 #?(:clj (Double/parseDouble digits) :cljs (js/parseFloat digits)) nil]
-                          [1 0 (mapv rank text)])))
-        ranks (fn [x y] ; two runs of text, character by character; the shorter first
-                (or (first (remove zero? (map compare x y))) (compare (count x) (count y))))]
-    (loop [x (parts a) y (parts b)]
-      (cond
-        (and (empty? x) (empty? y)) (compare (str a) (str b))
-        (empty? x) -1
-        (empty? y) 1
-        :else (let [[ka na ra] (first x) [kb nb rb] (first y)
-                    ;; a digit sorts before a letter and after punctuation
-                    c (cond (and (zero? ka) (zero? kb)) (compare na nb)
-                            (and (= 1 ka) (= 1 kb)) (ranks ra rb)
-                            (zero? ka) (if (< (first rb) 1000) 1 -1)
-                            :else (if (< (first ra) 1000) -1 1))]
-                (if (zero? c) (recur (rest x) (rest y)) c))))))
+  case or accents, punctuation before letters (\"I-II, q. 90\" before \"I, q. 7\").
+  With four arguments, the titles and the keys already made of them."
+  ([a b] (natural-compare a b (natural-key a) (natural-key b)))
+  ([a b ka kb]
+   (let [ranks (fn [x y] ; two runs of text, character by character; the shorter first
+                 (or (first (remove zero? (map compare x y))) (compare (count x) (count y))))]
+     (loop [x (seq ka) y (seq kb)]
+       (cond
+         (and (empty? x) (empty? y)) (compare (str a) (str b))
+         (empty? x) -1
+         (empty? y) 1
+         :else (let [[ta na ra] (first x) [tb nb rb] (first y)
+                     ;; a digit sorts before a letter and after punctuation
+                     c (cond (and (zero? ta) (zero? tb)) (compare na nb)
+                             (and (= 1 ta) (= 1 tb)) (ranks ra rb)
+                             (zero? ta) (if (< (first rb) 1000) 1 -1)
+                             :else (if (< (first ra) 1000) -1 1))]
+                 (if (zero? c) (recur (rest x) (rest y)) c)))))))
 
 (def ^:private panel-skip
   "The relations the panel leaves out: links and citations have their own places."
@@ -355,6 +363,15 @@
   "Titles in the order the viewer lists them (`natural-compare`)."
   [titles]
   (vec (sort natural-compare titles)))
+
+(defn- by-title
+  "Entities in the order of their titles, each title found and read for its order
+  once (a comparator that does either does it many times over for each)."
+  [ctx eids]
+  (->> eids
+       (mapv (fn [e] (let [t (title-of ctx e)] [t (natural-key t) e])))
+       (sort (fn [[ta ka] [tb kb]] (natural-compare ta tb ka kb)))
+       (mapv peek)))
 
 (defn- panel-parts
   "What page-panel and page-panel-data share: the page's entity, what it pulls,
@@ -437,7 +454,7 @@
                               (str "<em>" (esc (str/join " · " (many (:entity/aliases p)))) "</em>"))]))
      :groups  (vec (for [[l eids] groups]
                      [l (mapv #(entity-link ctx %)
-                              (sort (fn [a b] (natural-compare (title-of ctx a) (title-of ctx b))) (distinct eids)))]))
+                              (by-title ctx (distinct eids)))]))
      :stats   stats
      :history (vec (for [[_ date op title] history] [(str date) (str op) (str title)]))
      :ego     {:href (explorer-href ego-q [ref] "graph")
@@ -456,7 +473,27 @@
       (vec (sort (distinct (concat (for [a attrs dt (d/datoms db :eavt eid a) :when (wiki? (:v dt))] [eid a (:v dt)])
                                    (for [a attrs dt (d/datoms db :avet a eid) :when (wiki? (:e dt))] [(:e dt) a eid]))))))))
 
+(def ^:private panels
+  "The panels' data made lately over the graph last asked of, [[db schema ref data]
+  ...], the latest first: a page is drawn again whenever anything on it changes,
+  and what the same graph says of it is the same. Only one graph's are kept."
+  (atom []))
+
+(declare page-panel-data*)
+
 (defn page-panel-data
+  "`page-panel-data*`, kept: asked again of the same graph (not an equal one) for
+  the same page, it is not made again."
+  [{:keys [db schema] :as snapshot} ref]
+  (let [same? (fn [[d s r]] (and (identical? d db) (identical? s schema) (= r ref)))]
+    (if-let [kept (some (fn [k] (when (same? k) k)) @panels)]
+      (nth kept 3)
+      (let [data (page-panel-data* snapshot ref)]
+        (swap! panels #(into [[db schema ref data]]
+                             (comp (filter (fn [k] (identical? db (first k)))) (take 7)) %))
+        data))))
+
+(defn- page-panel-data*
   "What the graph says of a page, as data for a port (the \"in the graph\" panel
   drawn natively) -> nil where the graph has no such node, else
   {\"facts\" [{\"text\" \"kind\"} ...] (its type, roles, years, aliases: kind type,
@@ -468,10 +505,14 @@
      explorer)}} — the neighbourhood laid out by the port."
   [{:keys [db schema] :as snapshot} ref]
   (when-let [{:keys [ctx eid p many there? groups stats history ego-q ego-attrs]} (panel-parts snapshot ref)]
-    (let [present (fn [e] (mv/presentation snapshot e))
+    (let [;; an entity is in a group and in the neighbourhood both: presented once,
+          ;; from what the context found of it for its title
+          made    (volatile! {})
+          present (fn [e] (or (get @made e)
+                              (let [p (mv/presentation-in ctx e)] (vswap! made assoc e p) p)))
           triples (when (seq groups) (ego-triples db eid ego-attrs))
           others  (->> triples (mapcat (fn [[a _ b]] [a b])) (remove #{eid}) distinct
-                       (sort-by #(title-of ctx %) natural-compare)
+                       (by-title ctx)
                        (take 59)) ; a panel's worth; the explorer has the rest
           nodes   (vec (cons eid others))
           index   (zipmap nodes (range))
@@ -488,8 +529,7 @@
                                  {"text" (str/join " · " (many (:entity/aliases p))) "kind" "aliases"})]))
        "groups"  (vec (for [[l eids] groups]
                         {"label" l
-                         "entities" (mapv present (sort (fn [a b] (natural-compare (title-of ctx a) (title-of ctx b)))
-                                                        (distinct eids)))}))
+                         "entities" (mapv present (by-title ctx (distinct eids)))}))
        "stats"   stats
        "history" (vec (for [[_ date op title] history] {"date" (str date) "op" (str op) "title" (str title)}))
        "ego"     {"nodes" (mapv present nodes)

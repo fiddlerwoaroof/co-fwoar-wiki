@@ -280,6 +280,25 @@
           (swap! docs #(into [[db tree ref whole? doc]] (comp (filter (fn [kept] (identical? db (first kept)))) (take 7)) %))
           doc))))
 
+(def ^:private read-trees
+  "What is read off the trees parsed lately, [[tree {:headings :marks :mark-texts
+  :text}] ...], the latest first: a page's tree is the same value from one drawing
+  to the next (its parse is kept), and walking it four times over for these is most
+  of what drawing a long page again would cost."
+  (atom []))
+
+(defn- read-tree
+  "A tree's headings, marks, the texts its marks cover and its own text — read once
+  for the same tree (not an equal one: comparing two would cost what is saved)."
+  [tree]
+  (or (some (fn [kept] (when (identical? tree (first kept)) (second kept))) @read-trees)
+      (let [read {:headings   (markdown/headings tree)
+                  :marks      (markdown/marks tree)
+                  :mark-texts (markdown/mark-texts tree)
+                  :text       (markdown/text-of tree)}]
+        (swap! read-trees #(into [[tree read]] (take 63) %))
+        read)))
+
 (defn- grant-page
   "A Markdown document, read and drawn for the :page capability, or nil. (A
   source that is plain text is drawn too, preformatted.)"
@@ -312,9 +331,10 @@
                                  ;; a raw file is drawn as it stands
                                  (file-ref? ref) text
                                  :else (markdown/strip-frontmatter text)))
-          opts (markdown-opts snapshot ref)]
-      {:headings (markdown/headings tree)
-       :marks    (markdown/marks tree)
+          opts (markdown-opts snapshot ref)
+          read (read-tree tree)]
+      {:headings (:headings read)
+       :marks    (:marks read)
        ;; each mark with what its note is: a highlight where the note's own
        ;; frontmatter says so (the note is a page too, read as this one is)
        :mark-texts (mapv (fn [{:keys [id] :as mark}]
@@ -322,10 +342,10 @@
                                                     (:kind (m/page-of env :page (str "ann:" id) #(grant-page env %))))
                                                "highlight"
                                                "annotation")))
-                         (markdown/mark-texts tree))
+                         (:mark-texts read))
        ;; what its frontmatter says it is (a highlight), for a note
        :kind     (markdown/frontmatter-value text "kind")
-       :text     (markdown/text-of tree)
+       :text     (:text read)
        ;; as written, for a gadget that edits it (a note's text)
        :source   (markdown/strip-frontmatter text)
        :html (delay (markdown/html tree opts))
