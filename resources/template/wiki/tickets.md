@@ -75,6 +75,8 @@ ticket citing it, waits for the graph and the board is drawn again.
 ticket's ref appends `About ticket:<id> (<title>): <text>` to `facts.md` and links the fact
 from the ticket.
 
+**The board shows the graph, the command the files.** `bin/wiki ticket list` reads `graph/tickets/*.json` as they are; the board (in the browser and in the native apps) reads the built graph. A ticket filed from the board is in the graph at once, since the server rebuilds it after its own writes; one filed, started or closed from the command line is on the board only after the next `bin/wiki build-index`. Until then the two differ — an open fault, `ticket:c1030246` (the author's instruction).
+
 ## In a new knowledge base
 
 `wiki init` ships only the tickets a view names as its example, when they are about Meta
@@ -98,4 +100,4 @@ this knowledge base's own work.
 ## Sources
 
 - `libs/wiki/src/wiki/tickets.clj`; the documents `tickets`, `ticket-brief` and `ticket-card` in `libs/wiki/resources/wiki/ui/`
-- [[facts#130647b7]] (this documentation came with the tool)
+- [[facts#9bf9ffa8]] (this documentation came with the tool)

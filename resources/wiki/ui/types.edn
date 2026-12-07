@@ -9,6 +9,8 @@
  :ui/exemplifies [:table :list :value :stat]
 
  :ui/state {:type nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:type {:type :type}}
 
  :ui/sources
  {:count    {:query [:find (count ?t) . :where [?t :type/name]]}

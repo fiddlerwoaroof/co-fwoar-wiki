@@ -3,6 +3,8 @@
  "The work on this knowledge base and its tool: what is being done, what waits, what was done and why. Click one to read it and add a note; a note is recorded as a fact."
  :ui/exemplifies [:inspector :button :reply :ticket-card :ticket-brief]
  :ui/state {:ticket nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:ticket {:type :ticket}}
  :ui/sources
  {:doing
   {:query

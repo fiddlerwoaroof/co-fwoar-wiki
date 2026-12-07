@@ -265,6 +265,9 @@ a graph attribute they query.
   command and names, in `:args`, the source of the view that holds each argument (a
   component's data: a `:field`'s text, a `:menu`'s choice). A surface over the UI is a
   `:dialog`.
+- **A slot that holds an object says its type** (`:ui/slots {slot {:type <presentation
+  type>}}`): what the designer offers for the slot — the views that fit it — comes from
+  that, never from a list kept by hand.
 - **Interaction is data**: `:ui/state`, `:ui/commands`, `:ui/translators`. A document's
   translators outrank the global table's. When a UI shows a relation that crosses types,
   declare its click for `:entity`, not for one type.

@@ -32,6 +32,19 @@ one of them is an edit to the same document.
 - `:ui/state` — the frame's slots and their initial values. A source reads one with
   `[:state :slot]` among its `:inputs`; a source whose slot is empty waits ("choose a …")
   instead of running.
+- `:ui/slots` — what a slot holds, where the document says: `{:ticket {:type :ticket}}`,
+  a **presentation type** — a type of the graph or one of the document's `:ui/types`
+  (`:doc` may say what it is for). It is optional, and a slot it does not name holds
+  anything. What is offered for a slot is then what fits it: in the designer, the `view`
+  menu of an `:object-view` whose object is `[:state slot]` lists the views that present
+  the slot's type, a supertype of it, or a subtype (the object there may be one) — the
+  views of a ticket and of any entity, not those of a wine. `ui --check` reports a slot
+  type nothing declares, a declaration for a slot `:ui/state` lacks, and an
+  `:object-view` naming a view that presents an unrelated type. A view's document
+  (`view:<tag>`) need not say: its `:object` slot holds what the view `:presents`. The
+  designer's State pane has a menu of the types beside each slot (the edit command
+  `set-slot-type`: a name and a type, or no type for "holds anything")
+  (the author's instruction).
 - `:ui/commands`, `:ui/translators`, `:ui/types` — the document's command table (see
   Interaction).
 
@@ -686,7 +699,7 @@ edits a working copy of a document that is written nowhere until **Save**.
   click, an inspector field, the outline's arrows and the EDN pane each issue a command
   from one table (`wiki.ui/edit-commands`), and `wiki.ui/edit` applies it:
   `add-node`, `remove-node`, `move-node`, `wrap-node`, `set-prop`, `set-text`,
-  `set-source`, `remove-source`, `set-slot`, `remove-slot`, `set-key`, `set-title`,
+  `set-source`, `remove-source`, `set-slot`, `remove-slot`, `set-slot-type`, `set-key`, `set-title`,
   `set-doc`, `replace`. A node is addressed by its path — child indexes from the
   layout's root. This is the point of the design: drag and drop, and a model answering a
   prompt, are two more ways of producing the same commands, checked and undone like
@@ -2218,4 +2231,4 @@ server's for all of them.
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#130647b7]] (this documentation came with the tool)
+- [[facts#9bf9ffa8]] (this documentation came with the tool)

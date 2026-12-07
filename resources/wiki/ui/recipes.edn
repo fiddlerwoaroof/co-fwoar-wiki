@@ -7,6 +7,8 @@
  :ui/exemplifies [:choose :inspector :recipe-card :table :list :stat :value]
 
  :ui/state {:recipe nil :ingredient nil :course nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:recipe {:type :recipe} :ingredient {:type :ingredient} :course {:type :course}}
 
  :ui/sources
  {:count       {:query [:find (count ?r) . :where [?r :entity/type "recipe"]]}

@@ -6,6 +6,8 @@
  :ui/exemplifies [:choose :value :button :table :timeline :graph :list]
 
  :ui/state {:author nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:author {:type :person}}
 
  :ui/sources
  {:authors   {:query [:find ?a (count ?w)

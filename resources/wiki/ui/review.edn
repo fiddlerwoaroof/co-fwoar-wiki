@@ -3,6 +3,8 @@
  "Questions the sources do not settle. Click one to read it and answer; an answer is recorded as a fact."
  :ui/exemplifies [:inspector :reply :review-card :review-brief]
  :ui/state {:item nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:item {:type :review}}
  :ui/sources
  {:open
   {:query

@@ -4,6 +4,8 @@
  :ui/exemplifies [:table :list :value :graph]
 
  :ui/state {:source nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:source {:type :document}}
 
  :ui/sources
  {:cited    {:query [:find ?s (count ?p)
