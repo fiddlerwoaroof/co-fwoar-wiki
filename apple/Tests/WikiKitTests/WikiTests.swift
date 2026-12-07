@@ -12,6 +12,7 @@ import XCTest
 final class RecordedWiki: Transport, @unchecked Sendable {
     let pages: [String: JSON]
     let shell: String
+    let namespaces: String
     var asked: [String] = []
     /// What was written: each route posted to, with its body.
     var written: [(String, JSON)] = []
@@ -26,12 +27,21 @@ final class RecordedWiki: Transport, @unchecked Sendable {
         }
         self.pages = pages
         preview = try JSON.parse(Data(contentsOf: fixtures.appendingPathComponent("preview-example-concept.json")))
+        let offline = try JSON.parse(Data(contentsOf: fixtures.appendingPathComponent("offline-copy.json")))
+        namespaces = try XCTUnwrap(offline["namespaces"]?.string)
         // the shell the program comes with (libs/wiki/resources/wiki/ui), as a knowledge base
         // without one of its own has it
         let shipped = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("resources/wiki/ui/shell.edn")
         shell = try String(contentsOf: shipped, encoding: .utf8)
+    }
+
+    func makeCore() throws -> Core {
+        let core = try Core(script: WikiReader.coreScript())
+        let ns = namespaces
+        core.provide("namespaces") { _ in ns }
+        return core
     }
 
     /// A link's preview (the UI `preview`), as the server draws it for example-concept.
@@ -75,6 +85,9 @@ final class RecordedWiki: Transport, @unchecked Sendable {
     var graphCalls: [(String, String)] = []
     func read(_ path: String, _ query: [URLQueryItem]) async throws -> JSON {
         asked.append(path)
+        if path == "/namespaces.json" {
+            return try JSON.parse(Data(namespaces.utf8))
+        }
         guard path == "/api/graph" else {
             return ["ref": "example-concept", "text": "# As read\n", "mtime": .number(1234.5), "materialized": ["m1"]]
         }
@@ -131,7 +144,7 @@ final class WikiTests: XCTestCase {
         let wiki = try RecordedWiki()
         // the wiki's own core, as the app runs it: what it offers (shown-by, a note's page)
         // answered as on the device
-        return (WikiReader(session: Session(transport: wiki, core: try Core(script: WikiReader.coreScript()))), wiki)
+        return (WikiReader(session: Session(transport: wiki, core: try wiki.makeCore())), wiki)
     }
 
     func markdown(_ p: JSON?) -> JSON? {
@@ -172,15 +185,17 @@ final class WikiTests: XCTestCase {
 
     /// What is shown for a ref that is not a page is called by what it is, not by its
     /// UI's title ("Document", "Source", "Folder").
-    func testWhatIsNotAPageIsCalledByWhatItIs() {
-        XCTAssertEqual(WikiReader.title(of: "index"), "Index")
-        XCTAssertEqual(WikiReader.title(of: "log"), "Log")
-        XCTAssertEqual(WikiReader.title(of: "facts"), "Facts")
-        XCTAssertEqual(WikiReader.title(of: "my_wiki_page"), "my_wiki_page")
-        XCTAssertEqual(WikiReader.title(of: "source:notes/2024/scan_one.txt"), "scan one.txt")
-        XCTAssertEqual(WikiReader.title(of: "raw:notes/2024"), "2024")
-        XCTAssertEqual(WikiReader.title(of: "raw:notes/my_raw_file.txt"), "my_raw_file.txt")
-        XCTAssertEqual(WikiReader.title(of: "wp:Ada_Lovelace"), "Ada Lovelace")
+    func testWhatIsNotAPageIsCalledByWhatItIs() throws {
+        let (reader, _) = try reader()
+        let s = reader.session
+        XCTAssertEqual(WikiReader.title(of: "index", in: s), "Index")
+        XCTAssertEqual(WikiReader.title(of: "log", in: s), "Log")
+        XCTAssertEqual(WikiReader.title(of: "facts", in: s), "Facts")
+        XCTAssertEqual(WikiReader.title(of: "my_wiki_page", in: s), "my_wiki_page")
+        XCTAssertEqual(WikiReader.title(of: "source:notes/2024/scan_one.txt", in: s), "scan one.txt")
+        XCTAssertEqual(WikiReader.title(of: "raw:notes/2024", in: s), "2024")
+        XCTAssertEqual(WikiReader.title(of: "raw:notes/my_raw_file.txt", in: s), "my_raw_file.txt")
+        XCTAssertEqual(WikiReader.title(of: "wp:Ada_Lovelace", in: s), "Ada Lovelace")
     }
 
     func testAPageIsReadAndALinkFollowedThroughTheShellsRoutes() async throws {
@@ -206,7 +221,8 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(reader.page, "example-author")
         XCTAssertEqual(reader.session.backList, ["/example-concept"])
         XCTAssertEqual(
-            wiki.asked, ["shell", "page:example-concept", "page:example-author", "page:example-concept", "page:example-author"])
+            wiki.asked,
+            ["/namespaces.json", "shell", "page:example-concept", "page:example-author", "page:example-concept", "page:example-author"])
 
         // a command run on the page (not a link) is shown at its address, as the browser's is
         await reader.session.run(["show-page", "example-concept"])
@@ -329,10 +345,15 @@ final class WikiTests: XCTestCase {
         await reader.session.run(["focus-note", .value("example-concept--a-note")])
         XCTAssertEqual(reader.session.fragment, "ann:example-concept--a-note")
 
-        XCTAssertEqual(WikiReader.kicker("example-concept"), "wiki/example-concept.md")
-        XCTAssertEqual(WikiReader.kicker("source:a/b.txt"), "sources/a/b.txt")
-        XCTAssertEqual(WikiReader.kicker("raw:x.pdf"), "raw/x.pdf")
-        XCTAssertEqual(WikiReader.kicker("wp:Alan_Turing"), "wikipedia/Alan_Turing.wikitext")
+        XCTAssertEqual(WikiReader.kicker("example-concept", in: reader.session), "wiki/example-concept.md")
+        XCTAssertEqual(WikiReader.kicker("source:a/b.txt", in: reader.session), "sources/a/b.txt")
+        XCTAssertEqual(WikiReader.kicker("raw:x.pdf", in: reader.session), "raw/x.pdf")
+        XCTAssertEqual(WikiReader.kicker("wp:Alan_Turing", in: reader.session), "wikipedia/Alan_Turing.wikitext")
+
+        // A session whose core lacks namespaces.json reports an error notice instead of falling back:
+        let bareSession = Session(transport: try RecordedWiki(), core: try Core(script: WikiReader.coreScript()))
+        _ = WikiReader.describeRef("example-concept", in: bareSession)
+        XCTAssertNotNil(bareSession.notice)
 
         // drawn: a rail as a page with headings and a note has it
         let ctx = PaneContext(session: reader.session, manager: reader.manager)

@@ -63,7 +63,8 @@
           read)))))
 
 (defn- active-namespaces []
-  (or (namespaces-now) views/default-namespaces))
+  (or (namespaces-now)
+      (throw (ex-info "namespaces.json has not been provided to wiki-core" {}))))
 
 (api/configure!
  {:given  (fn [snapshot]

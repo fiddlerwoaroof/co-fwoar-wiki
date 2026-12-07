@@ -11,7 +11,7 @@ import XCTest
 final class PreviewTests: XCTestCase {
     func testOnlyTheWikisOwnPagesPreview() throws {
         let wiki = try RecordedWiki()
-        let reader = WikiReader(session: Session(transport: wiki, core: try Core()))
+        let reader = WikiReader(session: Session(transport: wiki, core: try wiki.makeCore()))
         let ctx = PaneContext(session: reader.session, manager: reader.manager)
         let preview = try XCTUnwrap(reader.manager.preview)
         XCTAssertNotNil(preview(["object": "example-concept", "type": "concept", "ns": "wiki"], ctx))
@@ -21,7 +21,7 @@ final class PreviewTests: XCTestCase {
 
     func testTheCardIsThePagesBrief() async throws {
         let wiki = try RecordedWiki()
-        let reader = WikiReader(session: Session(transport: wiki, core: try Core()))
+        let reader = WikiReader(session: Session(transport: wiki, core: try wiki.makeCore()))
         let root = try await wiki.panes(name: "preview", state: ["page": "example-concept"]).root
         let pane = try XCTUnwrap(root)
         XCTAssertEqual(pane.tag, "link-preview")

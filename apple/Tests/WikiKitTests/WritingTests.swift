@@ -10,7 +10,7 @@ import XCTest
 final class WritingTests: XCTestCase {
     func reader() throws -> (WikiReader, RecordedWiki) {
         let wiki = try RecordedWiki()
-        return (WikiReader(session: Session(transport: wiki, core: try Core())), wiki)
+        return (WikiReader(session: Session(transport: wiki, core: try wiki.makeCore())), wiki)
     }
 
     /// Writing back: each command asks for what it lacks (a sheet, a yes) through the

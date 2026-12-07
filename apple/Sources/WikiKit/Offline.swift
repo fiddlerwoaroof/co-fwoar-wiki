@@ -77,12 +77,17 @@ extension WikiReader {
         return kept
     }
 
-    /// The wiki's namespaces (namespaces.json) kept in the copy, from the server — unless
-    /// already kept, when `unlessKept`.
+    /// The wiki's namespaces (namespaces.json) kept in the copy (or in memory when
+    /// `session.cache` is nil), from the server — unless already kept, when `unlessKept`.
     func keepNamespaces(unlessKept: Bool) async {
-        guard let cache = session.cache, !(unlessKept && cache.kept("wiki", "namespaces.json") != nil) else { return }
-        if let namespaces = try? await session.transport.read("/namespaces.json", []) {
-            try? cache.keep("wiki", "namespaces.json", namespaces.serialized)
+        if unlessKept, namespaces.json != nil || session.cache?.kept("wiki", "namespaces.json") != nil { return }
+        guard let fetched = try? await session.transport.read("/namespaces.json", []) else { return }
+        let text = fetched.serialized
+        namespaces.json = text
+        try? session.cache?.keep("wiki", "namespaces.json", text)
+        if session.cache == nil {
+            let store = namespaces
+            session.provide("namespaces") { _ in store.json }
         }
     }
 

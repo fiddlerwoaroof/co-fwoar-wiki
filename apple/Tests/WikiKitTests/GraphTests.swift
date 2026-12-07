@@ -24,7 +24,7 @@ final class GraphTests: XCTestCase {
 
     func testThePagesPlaceInTheGraphIsDrawnAndExplored() async throws {
         let wiki = try RecordedWiki()
-        let reader = WikiReader(session: Session(transport: wiki, core: try Core()))
+        let reader = WikiReader(session: Session(transport: wiki, core: try wiki.makeCore()))
         await reader.start(at: "example-concept")
         let s = reader.session
         let panel = try XCTUnwrap(s.tree?.root.flatMap { first(tag: "graph-panel", in: $0) })

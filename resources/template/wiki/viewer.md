@@ -252,8 +252,8 @@ side's own functions:
   contiguously against the raw file, or only as a subsequence — source:/raw: `.txt` vs. `.md`/
   wikitext) and `markdown-file?` (used by `bin/wiki bulk-highlight` to decide whether to strip
   markdown link syntax before matching).
-- `wiki.views` (portable `.cljc`, with `default-namespaces` baked in for ClojureScript before
-  a knowledge base's own `namespaces.json` is loaded) defines `describe-ref` — returning
+- `wiki.views` (portable `.cljc`; ClojureScript callers bind `*namespaces*` from the
+  knowledge base's `namespaces.json` — no hardcoded fallback list) defines `describe-ref` — returning
   canonical `ref`, `kind`, `ns`, `rest`, `ui` (`shown-by`), `href`, `path`, `kicker`, `label`,
   fallback `title`, and `annotatable` — called alike by `wiki.ui.shell` (`shown-as`,
   `show-page`, `show-annotation`) and by `WikiKit` via `wiki-core.js` (`ticket:5b983ddd`).
@@ -687,4 +687,4 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
-- [[facts#ed8320e0]] (this documentation came with the tool)
+- [[facts#b4f5b4ba]] (this documentation came with the tool)

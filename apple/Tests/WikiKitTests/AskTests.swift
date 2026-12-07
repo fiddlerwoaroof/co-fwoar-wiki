@@ -11,7 +11,7 @@ import XCTest
 final class AskTests: XCTestCase {
     func reader() throws -> (WikiReader, RecordedWiki) {
         let wiki = try RecordedWiki()
-        return (WikiReader(session: Session(transport: wiki, core: try Core())), wiki)
+        return (WikiReader(session: Session(transport: wiki, core: try wiki.makeCore())), wiki)
     }
 
     /// Wait for the run shown to be done (its stream is read in a task of its own).

@@ -260,11 +260,10 @@
 ;; ------------------------------------------------------------ what an address shows
 
 (defn- describe-ref [ref]
-  (binding [views/*namespaces* (or (some-> (unchecked-get js/window "NS")
-                                           (unchecked-get "registry")
-                                           not-empty
-                                           (js->clj :keywordize-keys true))
-                                   views/default-namespaces)]
+  (binding [views/*namespaces* (some-> (unchecked-get js/window "NS")
+                                       (unchecked-get "registry")
+                                       not-empty
+                                       (js->clj :keywordize-keys true))]
     (views/describe-ref ref)))
 
 (defn- catalog-title [path]

@@ -8,7 +8,7 @@ import XCTest
 final class ShellBarTests: XCTestCase {
     func testWikiBrowserBuildsCompactAndRegularBarsFromSessionState() async throws {
         let wiki = try RecordedWiki()
-        let core = try Core(script: WikiReader.coreScript())
+        let core = try wiki.makeCore()
         let reader = WikiReader(session: Session(transport: wiki, core: core))
         await reader.start(at: "/example-concept")
 
@@ -34,7 +34,7 @@ final class ShellBarTests: XCTestCase {
         // maps 100% into native sidebar chrome with zero fallback web panes:
         let fixtures = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
         let offline = try JSON.parse(Data(contentsOf: fixtures.appendingPathComponent("offline-copy.json")))
-        let shellCore = try Core(script: WikiReader.coreScript())
+        let shellCore = try wiki.makeCore()
         try shellCore.load(snapshot: try XCTUnwrap(offline["snapshot"]).serialized)
         try shellCore.setLibrary(try XCTUnwrap(offline["library"]?.object).compactMapValues(\.string))
         let shellTree = try shellCore.panes(source: wiki.shell)

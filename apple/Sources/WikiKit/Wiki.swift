@@ -9,8 +9,12 @@ import AppKit
 import UIKit
 #endif
 
-/// Everything a port asks of a ref, as `wiki.views/describe-ref` computes it from
-/// `namespaces.json` (falling back to the built-in default namespaces).
+final class NamespaceStore: @unchecked Sendable {
+    var json: String?
+    init(json: String? = nil) { self.json = json }
+}
+
+/// Everything a port asks of a ref (`wiki.views/describe-ref` from `namespaces.json`).
 public struct RefDescription: Equatable, Sendable {
     public let ref: String
     public let kind: String
@@ -53,6 +57,7 @@ public final class WikiReader {
     var held: [String: Data] = [:]
     /// An object described (`describe`), shown in a sheet until it is closed.
     public var described: Described?
+    let namespaces = NamespaceStore()
 
     private static var fallbackCore: Core?
     private static var cachedDefaultTable: JSON?
@@ -75,18 +80,22 @@ public final class WikiReader {
     }
 
     /// Everything a port asks of `ref` (`wiki.views/describe-ref` in `wiki-core.js`).
-    public static func describeRef(_ ref: String, in session: Session? = nil) -> RefDescription {
-        if let raw = wikiOffered("describe-ref", [ref], in: session),
-            let json = try? JSON.parse(Data(raw.utf8))
-        {
-            return RefDescription(json)
+    public static func describeRef(_ ref: String, in session: Session) -> RefDescription {
+        do {
+            if let raw = try session.offeredThrowing("describe-ref", [ref]),
+                let json = try? JSON.parse(Data(raw.utf8))
+            {
+                return RefDescription(json)
+            }
+        } catch {
+            session.say("Couldn't resolve \(ref): \(error)")
         }
         return RefDescription(["ref": .string(ref), "kicker": .string(ref), "title": .string(ref)])
     }
 
     /// Where a page lives, as the browser's kicker says it over the page: resolved by
     /// `wiki.views/describe-ref` from `namespaces.json`.
-    public static func kicker(_ ref: String, in session: Session? = nil) -> String {
+    public static func kicker(_ ref: String, in session: Session) -> String {
         describeRef(ref, in: session).kicker
     }
 
@@ -114,7 +123,7 @@ public final class WikiReader {
 
     /// What a ref is called where nothing shown says (`wiki.views/describe-ref`):
     /// underscores preserved on `wiki` and `raw`, converted to spaces elsewhere.
-    public static func title(of ref: String, in session: Session? = nil) -> String {
+    public static func title(of ref: String, in session: Session) -> String {
         describeRef(ref, in: session).title
     }
 
@@ -142,6 +151,7 @@ public final class WikiReader {
 
     public init(session: Session) {
         self.session = session
+        self.namespaces.json = session.cache?.kept("wiki", "namespaces.json")
         self.manager = WikiReader.manager()
         session.handle("show-page") { [weak self] s, arg in
             let ref = arg?.text ?? ""
@@ -280,11 +290,10 @@ public final class WikiReader {
     /// Ready the reader: the shell (its route table, and the frame a page is drawn in;
     /// from the copy when the server does not answer), then the first address.
     public func start(at address: String = "/") async {
-        if session.frame == nil { await session.loadFrame("shell") }
-        // the namespaces before anything is followed: which kind of page a ref is (a
-        // federated wiki's) is read from them, and the copy that brings them may not be
-        // made yet
+        // the namespaces before anything is loaded or followed: which kind of page a ref
+        // is is read from the knowledge base's own `namespaces.json`
         await keepNamespaces(unlessKept: true)
+        if session.frame == nil { await session.loadFrame("shell") }
         // the listing (the other UIs) beside the first page, not before it: the page does
         // not need it
         async let listed: Void = session.refreshListing()

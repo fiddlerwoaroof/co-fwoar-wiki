@@ -11,7 +11,8 @@ import XCTest
 @MainActor
 final class MathTests: XCTestCase {
     func reader() throws -> WikiReader {
-        WikiReader(session: Session(transport: try RecordedWiki(), core: try Core(script: WikiReader.coreScript())))
+        let wiki = try RecordedWiki()
+        return WikiReader(session: Session(transport: wiki, core: try wiki.makeCore()))
     }
 
     func testAFormulaIsAFigureInItsParagraph() throws {

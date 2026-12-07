@@ -40,42 +40,16 @@
 (def explorer-href mv/explorer-href)
 (def block mv/block)
 
-(def default-namespaces
-  "The built-in namespace registry (template/namespaces.json, keywordized): what
-  ClojureScript falls back to before a knowledge base's own namespaces.json is loaded."
-  [{:name "wp" :prefix "wp:" :directory "wikipedia" :suffix ".wikitext"
-    :annotatable true :standoff true :federated true
-    :api "https://en.wikipedia.org/w/api.php"
-    :page_url "https://en.wikipedia.org/wiki/{title}"}
-   {:name "rldev" :prefix "rldev:" :directory "rldev" :suffix ".wikitext"
-    :annotatable true :standoff true :federated true
-    :api "https://roguebasin.com/api.php"
-    :page_url "https://roguebasin.com/index.php/{title}"}
-   {:name "osdev" :prefix "osdev:" :directory "osdev" :suffix ".wikitext"
-    :annotatable true :standoff true :federated true
-    :api "https://wiki.osdev.org/api.php"
-    :page_url "https://wiki.osdev.org/{title}"}
-   {:name "lm" :prefix "lm:" :directory "lm" :suffix ".wikitext"
-    :annotatable true :standoff true :federated true :expand true
-    :api "https://www.logicmuseum.com/w/api.php"
-    :page_url "https://www.logicmuseum.com/wiki/{title}"}
-   {:name "source" :prefix "source:" :directory "sources" :suffix ""
-    :annotatable true :standoff true}
-   {:name "raw" :prefix "raw:" :directory "raw" :suffix ""
-    :annotatable true :standoff true}
-   {:name "ann" :prefix "ann:" :directory "annotations" :suffix ".md"
-    :annotatable false :standoff false}
-   {:name "wiki" :prefix "" :directory "wiki" :suffix ".md"
-    :annotatable true :standoff false}])
-
 (def ^:dynamic *namespaces*
   "ClojureScript only: the namespace registry (namespaces.json, keywordized), for
-  href and describe-ref; nil falls back to `default-namespaces`. The JVM reads it
-  through wiki.namespaces."
+  href and describe-ref. Must be bound before resolving refs in ClojureScript; the JVM
+  reads it through wiki.namespaces."
   nil)
 
 (defn- namespaces-list []
-  #?(:clj (nss/all) :cljs (or *namespaces* default-namespaces)))
+  #?(:clj (nss/all)
+     :cljs (or *namespaces*
+               (throw (ex-info "wiki.views/*namespaces* is not bound: load namespaces.json before resolving refs" {})))))
 
 (defn- split-ref
   "[namespace rest] for a ref, as wiki.namespaces/split-ref."
@@ -262,8 +236,7 @@
         (if (#{"wiki" "raw"} (:name ns)) rest (str/replace rest "_" " "))))))
 
 (defn describe-ref
-  "Everything a port or shell asks of a ref, from one place (`*namespaces*`, or
-  `default-namespaces` before a knowledge base's own is loaded):
+  "Everything a port or shell asks of a ref, from the knowledge base's `namespaces.json` (`*namespaces*`):
   {\"ref\" (canonical: federated spaces as underscores, raw/source slashes trimmed)
    \"kind\" (\"index\" | \"log\" | \"facts\" | \"federated\" | \"raw\" | \"source\" | \"ann\" | \"page\")
    \"ns\" (the namespace's name, or nil for specials)
