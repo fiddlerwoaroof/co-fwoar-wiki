@@ -1,85 +1,63 @@
 {:ui/title "Shell"
  :ui/doc
  "The viewer's frame: the sidebar, the main column and the places a page fills, the routes."
- :ui/exemplifies [:el :router :links :search-box :catalog-drawers :doc-actions]
+ :ui/exemplifies [:sidebar :main :rail :place :router :links :search-box :catalog-drawers :doc-actions]
  :ui/sources
  {:catalogued {:query [:find ?category ?page :where [?page :node/category ?category]]}
   :current {:from :route, :relation :current}}
  :ui/layout
  [:region
   {:name "shell"}
-  [:el {:class "grain", :attrs {"aria-hidden" "true"}}]
-  [:el
-   {:tag "aside", :class "stacks"}
-   [:el {:tag "header", :class "wordmark", :id "wordmark"} [:wordmark]]
+  [:grain]
+  [:sidebar
+   {:class "stacks"}
+   [:wordmark]
    [:search-box {:as :search}]
-   [:el
-    {:tag "nav", :class "toplinks", :id "toplinks"}
-    [:links
-     {:follows :current
-      :items
-      [["Index" "/index" "route:index"]
-       ["Log" "/log" "route:log"]
-       ["Facts" "/facts" "route:facts"]
-       ["Graph" "/graph" "route:graph"]
-       ["UIs" "/ui" "route:ui"]
-       ["In" "/m/ingest" "route:ingest"]]}]]
+   [:links
+    {:id "toplinks"
+     :class "toplinks"
+     :follows :current
+     :items
+     [["Index" "/index" "route:index"]
+      ["Log" "/log" "route:log"]
+      ["Facts" "/facts" "route:facts"]
+      ["Graph" "/graph" "route:graph"]
+      ["UIs" "/ui" "route:ui"]
+      ["In" "/m/ingest" "route:ingest"]]}]
    [:catalog-toggle]
-   [:el
-    {:id "catalog", :class "catalog"}
-    [:catalog-drawers
-     {:source :catalogued
-      :follows :current
-      :order ["Concepts" "Entities" "Recipes" "Sources" "Meta"]}]]
-   [:el {:tag "footer", :class "colophon", :id "stats"}]]
-  [:el
-   {:tag "main", :id "main"}
-   [:el {:class "kicker mono", :id "kicker"}]
-   [:el {:class "doc-actions", :id "doc-actions"} [:doc-actions]]
-   [:el {:tag "article", :id "article", :class "reveal"}]
-   [:el
-    {:id "rail", :class "rail", :attrs {"role" "complementary", "aria-label" "About this page"}}
-    [:el {:tag "nav", :id "toc", :class "toc", :hidden true, :attrs {"aria-label" "On this page"}}]
-    [:el
-     {:tag "nav"
-      :id "ann-index"
+   [:catalog-drawers
+    {:source :catalogued
+     :follows :current
+     :order ["Concepts" "Entities" "Recipes" "Sources" "Meta"]}]
+   [:place {:name "stats", :role "footer", :class "colophon"}]]
+  [:main
+   {:id "main"}
+   [:place {:name "kicker", :class "kicker mono"}]
+   [:doc-actions]
+   [:place {:name "article", :role "article", :class "reveal"}]
+   [:rail
+    {:id "rail", :class "rail", :label "About this page"}
+    [:place {:name "toc", :role "navigation", :class "toc", :label "On this page", :hidden true}]
+    [:place
+     {:name "ann-index"
+      :role "navigation"
       :class "ann-index"
-      :hidden true
-      :attrs {"aria-label" "Highlights and notes on this page"}}]]
-   [:el {:id "margin-notes"}]
-   [:el {:id "page-behaviours", :hidden true}]
-   [:el {:tag "script", :id "page-ui"}]
-   [:el
-    {:id "shell-behaviours", :hidden true}
-    [:router
-     {:as :route
-      :routes
-      [["/" "show-home"]
-       ["/graph" "show-graph"]
-       ["/ui" "show-ui" {:name ""}]
-       ["/ui/{name*}" "show-ui"]
-       ["/ann:{id}" "show-annotation"]
-       ["/m/ingest" "show-ui" {:name "ingest"}]
-       ["/{page*}" "show-page"]]}]]
-   [:el {:tag "script", :id "shell-ui"}]
-   [:el {:tag "section", :id "backlinks"}]
-   [:el {:tag "section", :id "graph-panel"}]]
-  [:el
-   {:id "sel-toolbar", :class "sel-toolbar", :hidden true}
-   [:el {:tag "button", :id "ann-btn", :class "sel-btn", :text "✎ annotate"}]
-   [:el
-    {:tag "button"
-     :id "highlight-btn"
-     :class "sel-btn sel-btn-highlight"
-     :text "🖌 highlight"}]]
-  [:el
-   {:id "ann-panel", :hidden true}
-   [:el {:class "ann-quote mono", :id "ann-quote"}]
-   [:el
-    {:tag "textarea"
-     :id "ann-text"
-     :attrs {"placeholder" "margin note (markdown + wikilinks ok)…"}}]
-   [:el
-    {:class "ann-actions"}
-    [:el {:tag "button", :id "ann-cancel", :text "discard"}]
-    [:el {:tag "button", :id "ann-save", :text "file it"}]]]]}
+      :label "Highlights and notes on this page"
+      :hidden true}]]
+   [:place {:name "margin-notes"}]
+   [:place {:name "page-behaviours", :hidden true}]
+   [:place {:name "page-ui", :role "data"}]
+   [:router
+    {:as :route
+     :routes
+     [["/" "show-home"]
+      ["/graph" "show-graph"]
+      ["/ui" "show-ui" {:name ""}]
+      ["/ui/{name*}" "show-ui"]
+      ["/ann:{id}" "show-annotation"]
+      ["/m/ingest" "show-ui" {:name "ingest"}]
+      ["/{page*}" "show-page"]]}]
+   [:place {:name "shell-ui", :role "data"}]
+   [:place {:name "backlinks", :role "section"}]
+   [:place {:name "graph-panel", :role "section"}]]
+  [:annotation-tools]]}

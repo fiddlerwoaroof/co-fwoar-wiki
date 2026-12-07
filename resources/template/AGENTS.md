@@ -279,9 +279,12 @@ a graph attribute they query.
   script for it, the script publishes its rows, and a component that follows it draws the
   hook (`data-follows`, rows with `data-key`). No script looks for a component by its class.
 - **The page's frame is the document `shell`**, drawn by the server into the one root element of
-  `libs/wiki/resources/viewer/index.html`: a part of the frame is a component in that tree (a plain element is
-  `:el`), a place a page's view fills is an empty element with an id, and nothing is added to
-  `index.html` but a script or a stylesheet.
+  `libs/wiki/resources/viewer/index.html`: a part of the frame is a component in that tree, named for what it
+  is and not for an element (`:sidebar`, `:main`, `:rail`; there is no plain-element component),
+  a place a page's view fills is a `:place` by the region's name, and nothing is added to
+  `index.html` but a script or a stylesheet. **The frame document says nothing only one port
+  could act on**: no tag, attribute or markup — what the browser draws for a part is its
+  component's, and an `id` or `class` is given only where a stylesheet or script needs one.
 - **Which address shows what is the route table's** — the `:router` component's `:routes` in
   `ui/shell.edn`, read both ways and **on both sides**: the browser's
   `co.fwoar.moldable.route` and the server's `co.fwoar.moldable.store/route` read it through

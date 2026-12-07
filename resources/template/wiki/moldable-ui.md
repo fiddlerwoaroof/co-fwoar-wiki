@@ -352,9 +352,9 @@ sources and state as `render`; only the last step differs.
   draws natively only what it knows. The panes so far: `:stack`, `:row`, `:section`,
   `:heading`, `:text`, `:table`, `:list`, `:stat`, `:value`, `:button`, and then
   `:region` (its children; the frame lists the regions' names), `:input`, `:choose`,
-  `:inspector` and `:columns`; then (the author's instruction) `:el` and `:links` (their props say
-  everything: a port lays out a frame by its elements' tags and fills its empty elements by
-  id), so a frame such as the wiki's shell is native ([[moldable-native]]). A behaviour keeps
+  `:inspector` and `:columns`; then (the author's instruction) the frame's parts and `:links` (their props say
+  everything: a port lays out a frame by what its parts are — `:sidebar`, `:main`, `:rail` —
+  and fills each `:place` with the region of its name), so a frame such as the wiki's shell is native ([[moldable-native]]). A behaviour keeps
   its island, and a port draws nothing for it. An inspector's pane carries the object it inspects as data
   (`{"ref" "type" "object" "views"}`), and each view that presents its type as a pane of
   its own: the `:inspect` capability gives each view a `:pane` beside its `:draw`, and the
@@ -878,7 +878,7 @@ The client and the designer were first written as plain JavaScript and then port
     panel, what a search's hits show — and names the framework's functions too.
     `co.fwoar.moldable.ui` — reading, checking and drawing a document, composites, views as
     documents, the designer's editing commands, and the basic components (`:stack :row
-    :section :heading :text :el :links :region :router :dialog :field :grid :menu :table
+    :section :heading :text :sidebar :main :rail :place :links :region :router :dialog :field :grid :menu :table
     :graph :list :stat :value :input :button :choose :inspector :columns`).
     `co.fwoar.moldable.interact` — the applicability test. Leaf views and gadget/form controls
     register `{:prepare -> data, :html -> string}` (with `gadget-html`, `submit-form`, and
@@ -1436,8 +1436,8 @@ The client and the designer were first written as plain JavaScript and then port
   routing can be an invisible component that emits data about the current page (i think the js
   clim for the wine cellar app had a design for this modeled loosely on my npm. library
   routedux)"). **The frame is `ui/shell.edn`**: the sidebar, the main column, the places a
-  page's view fills, the selection toolbar and the note panel are a tree of plain elements
-  (`:el`) with the frame's components in them, and `libs/wiki/resources/viewer/index.html` is a head, the scripts
+  page's view fills, the selection toolbar and the note panel are a tree of the frame's
+  components (see *The frame's parts* below; at first, plain elements, `:el`), and `libs/wiki/resources/viewer/index.html` is a head, the scripts
   and one root element (`#shell`) the server fills with that drawing. A place a page fills is
   an empty element with an id; the server puts the frame in first, then each of the page's
   regions in its place. The frame is drawn whatever there is to show — where no graph has been
@@ -2057,12 +2057,73 @@ moldable tool needs beyond components and commands
    document names, chosen at design time, not by the reader (the author's instruction), in
    place of listing each view (`ticket:b93611b3`); `id` and `class` props on every
    component, put on its semantically main element, not necessarily its outermost
-   (the author's instruction, the author's instruction; `ticket:1a0c87c2`); and `:el` replaced by
-   semantic components (`ticket:3e684d50`).
+   (the author's instruction, the author's instruction; `ticket:1a0c87c2` — **done**, below); and `:el` replaced by
+   semantic components (`ticket:3e684d50` — **done** for the frame, below); a suite of
+   layout components and one of the others, and a designer that wraps the whole page
+   (the author's instruction; `ticket:882b6671`).
+
+## Common props, and the frame's parts
+
+**Every component takes `:id` and `:class`** (the author's instruction), code and composite
+alike, registered once (`co.fwoar.moldable.ui/common-props`), not per component:
+
+- They go on the component's **main element** — the one that is the component, which
+  need not be the outermost (the author's instruction). A component says which with `:main`
+  in its registration: a tag (`"table"`: a `:table`'s id is on its `<table>`, not the
+  panel around it) or a class (`".ui-panel"`); where it says nothing, or draws no such
+  element, the first element it draws.
+- The renderer puts them there after the component has drawn (`identified`), by plain
+  string code — the same on the server and in the browser, byte for byte. The id comes
+  first (it takes the place of one the element has); the classes follow the
+  component's own.
+- A composite's go to the root of what it is made of. A pane carries both in its
+  props, for a port.
+- `ui --check` takes them on any node and wants text; the vocabulary lists them on
+  every component, marked `:common`, so the designer's inspector edits them; a model's
+  prompt says them once, after the components.
+
+**The frame's parts** (the author's instruction, the author's instruction). There is no plain
+element component: `:el` is gone. A frame is made of parts named for what they are, so
+the document says nothing only a browser could act on, and a port lays its window out
+by them:
+
+| Component | What it is | The browser draws | A native port |
+|---|---|---|---|
+| `:sidebar` | what is beside the main column whatever is shown | `<aside>` | its own sidebar |
+| `:main` | the main column | `<main>` | the detail column |
+| `:rail` (`:label`) | what is complementary to the content, beside it | `<div role="complementary">` | the window's inspector, once something is placed in it |
+| `:place` (`:name`, `:role`, `:label`, `:hidden`) | an empty place, filled by the region of its name or written in by a script; its id is its name | by role: `article`, `navigation` (`<nav>`), `section`, `header`, `footer`, `main`, `data` (a JSON `<script>`), else a `<div>` | the region placed there; nothing for `data`, or for a hidden place left empty |
+| `:links` | a navigation between screens | `<nav>` holding its links | a row of links, or sidebar rows |
+
+The wiki's own chrome draws its own element: `:wordmark` its header, `:catalog-drawers`
+its catalog box, `:doc-actions` its bar; `:grain` (the paper's texture) and
+`:annotation-tools` (the selection toolbar and the note sheet that
+`:annotate-selection` raises) are behaviours — nothing a port other than the browser
+draws. So `shell.edn` reads as a sidebar of five things and a main column of places:
+
+```clojure
+[:region {:name "shell"}
+ [:grain]
+ [:sidebar {:class "stacks"}
+  [:wordmark] [:search-box {:as :search}] [:links {…}] [:catalog-toggle]
+  [:catalog-drawers {…}] [:place {:name "stats" :role "footer" :class "colophon"}]]
+ [:main {:id "main"}
+  [:place {:name "kicker" :class "kicker mono"}] [:doc-actions]
+  [:place {:name "article" :role "article" :class "reveal"}]
+  [:rail {:id "rail" :class "rail" :label "About this page"} [:place {:name "toc" …}] …]
+  … [:router {…}] …]
+ [:annotation-tools]]
+```
+
+What the server draws from it is what it drew from the elements, byte for byte, but
+for one hidden wrapper the router's mark no longer has (`#shell-behaviours`: nothing
+read it) — so the stylesheet, `app.js` and the browser checks are as they were. The
+`id` and `class` left in the document are the ones the viewer's stylesheet finds
+things by.
 
 ## Sources
 
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#28c21bda]] (this documentation came with the tool)
+- [[facts#b3d4d5d5]] (this documentation came with the tool)

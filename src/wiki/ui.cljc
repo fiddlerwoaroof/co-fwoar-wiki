@@ -378,9 +378,10 @@
    :props {:sub {:type :string :doc "the line under it (default: a personal memex)"}}
    :prepare (fn [_ {:keys [sub]} _] {"title" "llm·wiki" "href" "/" "sub" (or sub "a personal memex")})
    :html (fn [{:strs [href sub]} _ _ _]
-           (str "<a href=\"" (esc href) "\"><span class=\"wm-llm\">llm</span><span class=\"wm-dot\">·</span>"
+           (str "<header id=\"wordmark\" class=\"wordmark\">"
+                "<a href=\"" (esc href) "\"><span class=\"wm-llm\">llm</span><span class=\"wm-dot\">·</span>"
                 "<span class=\"wm-wiki\">wiki</span></a>"
-                "<div class=\"wm-sub\">" (esc sub) "</div>"))})
+                "<div class=\"wm-sub\">" (esc sub) "</div></header>"))})
 
 (register! :search-box
   {:kind :control
@@ -426,13 +427,14 @@
    ;; a port drives page actions from the command table's :toolbar "page" entries
    :prepare (fn [_ _ _] {})
    :html (fn [_ _ _ _]
-           (str "<button id=\"refine-btn\" class=\"doc-btn\" hidden"
+           (str "<div id=\"doc-actions\" class=\"doc-actions\">"
+                "<button id=\"refine-btn\" class=\"doc-btn\" hidden"
                 " title=\"Hand this page to a deeper model to ground &amp; improve against the wiki\""
                 (command-attr ["refine-current"]) ">⟳ refine</button>"
                 "<button id=\"share-btn\" class=\"doc-btn\" hidden"
                 " title=\"Make a link to this page, or to it and the pages it links to, that needs no sign-in\""
                 (command-attr ["share-current"]) ">⤴ share</button>"
-                "<button id=\"edit-btn\" class=\"doc-btn\" hidden" (command-attr ["edit-current"]) ">✎ edit</button>"))})
+                "<button id=\"edit-btn\" class=\"doc-btn\" hidden" (command-attr ["edit-current"]) ">✎ edit</button></div>"))})
 
 (def ^:private chips-shown "How many of a relation's entities show before the rest fold away." 10)
 
@@ -802,14 +804,35 @@
                                                         {"ref" ref "href" (views/href ref) "title" (if (seq title) title ref)}))}))}
                 (:live follows) (assoc "follows" (:live follows))))
    :html (fn [{:strs [drawers follows]} _ _ _]
-           (apply str
+           (str "<div id=\"catalog\" class=\"catalog\">"
+            (apply str
                   (for [{:strs [label pages]} drawers]
                     (str "\n      <div class=\"drawer\""
                          (when follows (str " data-follows=\"" (esc4 follows) "\"")) ">\n        <div class=\"drawer-label\">" (esc4 label) "</div>\n        "
                          (apply str (for [{:strs [ref href title]} pages]
                                       (str "<a href=\"" (esc4 href) "\" data-ref=\"" (esc4 ref) "\" data-key=\"" (esc4 ref) "\">"
                                            (esc4 title) "</a>")))
-                         "\n      </div>"))))})
+                         "\n      </div>")))
+            "</div>"))})
+
+(register! :grain
+  {:kind :behaviour
+   :doc "decoration, nothing a reader reads: the paper's grain over the window, as the viewer's stylesheet draws it. No other port draws it"
+   :props {}
+   :render (fn [_ _ _] "<div class=\"grain\" aria-hidden=\"true\"></div>")})
+
+(register! :annotation-tools
+  {:kind :behaviour
+   :doc "invisible until a passage is selected: the toolbar the :annotate-selection behaviour raises over a selection (annotate, highlight) and the sheet a note is written in. In the frame, once; a port has its own selection menu"
+   :props {}
+   :render (fn [_ _ _]
+             (str "<div id=\"sel-toolbar\" class=\"sel-toolbar\" hidden>"
+                  "<button id=\"ann-btn\" class=\"sel-btn\">✎ annotate</button>"
+                  "<button id=\"highlight-btn\" class=\"sel-btn sel-btn-highlight\">🖌 highlight</button></div>"
+                  "<div id=\"ann-panel\" hidden><div id=\"ann-quote\" class=\"ann-quote mono\"></div>"
+                  "<textarea id=\"ann-text\" placeholder=\"margin note (markdown + wikilinks ok)…\"></textarea>"
+                  "<div class=\"ann-actions\"><button id=\"ann-cancel\">discard</button>"
+                  "<button id=\"ann-save\">file it</button></div></div>"))})
 
 (register! :model-registry
   {:kind :behaviour

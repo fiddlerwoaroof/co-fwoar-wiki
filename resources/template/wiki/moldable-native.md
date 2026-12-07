@@ -467,16 +467,18 @@ order:
 - **The frame, natively** (the author's instruction: on the Mac the wiki's app showed a page as the
   `page` UI alone — its regions one after another under the document's title, its
   behaviours as empty boxes, and no sidebar):
-  - `:el` and `:links` have panes (their props say everything), and so do the wiki's
+  - The frame's parts — `:sidebar`, `:main`, `:rail`, `:place` (which took the place of
+    the plain element `:el`: the author's instruction) — and `:links` have panes (their props say everything), and so do the wiki's
     `:wordmark`, `:search-box` and `:catalog-drawers` (its drawers and their pages);
     `:catalog-toggle` and `:doc-actions` have empty ones (the browser's narrow window,
-    the browser's script). So the shell's pane tree is native: before, each `:el` was one
+    the browser's script). So the shell's pane tree is native: before, each part was one
     HTML island, the catalog among them.
-  - `PaneTree.placing` (MoldableCore) puts a UI's regions in the frame's empty elements by
-    id, as the browser does; a hidden place that is filled is shown; a UI with no regions
+  - `PaneTree.placing` (MoldableCore) puts a UI's regions in the frame's empty `:place`s by
+    name, as the browser does by id (a place's id is its name); a place whose role is
+    `data` is the browser's and is not drawn; a hidden place that is filled is shown; a UI with no regions
     fills the place named (the wiki: `article`).
   - The port draws nothing for a behaviour (it asks a browser script for what it adds;
-    there is none) or for an island with no text. `FramedView` draws the frame's `aside`
+    there is none) or for an island with no text. `FramedView` draws the frame's `:sidebar`
     as a sidebar (a split view) and the rest, scrolled, beside it; `FollowingScroll` goes
     to the address's fragment.
   - The wiki's app keeps the shell's pane tree (`Session.frameTree`) and draws every page
@@ -1466,4 +1468,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#28c21bda]] (this documentation came with the tool)
+- [[facts#b3d4d5d5]] (this documentation came with the tool)
