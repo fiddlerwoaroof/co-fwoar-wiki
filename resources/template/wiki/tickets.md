@@ -75,7 +75,7 @@ ticket citing it, waits for the graph and the board is drawn again.
 ticket's ref appends `About ticket:<id> (<title>): <text>` to `facts.md` and links the fact
 from the ticket.
 
-**The board shows the graph, the command the files.** `bin/wiki ticket list` reads `graph/tickets/*.json` as they are; the board (in the browser and in the native apps) reads the built graph. A ticket filed from the board is in the graph at once, since the server rebuilds it after its own writes; one filed, started or closed from the command line is on the board only after the next `bin/wiki build-index`. Until then the two differ — an open fault, `ticket:c1030246` (the author's instruction).
+**The board shows the graph, the command the files.** `bin/wiki ticket list` reads `graph/tickets/*.json` as they are; the board (in the browser and in the native apps) reads the built graph. A ticket filed from the board is in the graph at once, since the server rebuilds it after its own writes; one filed, started or closed from the command line is written to its file and nothing else, so a running server notices: before it answers anything read from the graph it compares the time of `graph/tickets/` and `graph/review/` (each write moves a file into place, which stamps the directory) with when the graph was last built or a rebuild last asked for, and rebuilds first if either is newer. The first request after such a write therefore waits for the rebuild (some seconds); with no server running the graph is brought up to date by the next `bin/wiki build-index`, as before (`ticket:c1030246`, the author's instruction).
 
 ## In a new knowledge base
 
@@ -100,4 +100,4 @@ this knowledge base's own work.
 ## Sources
 
 - `libs/wiki/src/wiki/tickets.clj`; the documents `tickets`, `ticket-brief` and `ticket-card` in `libs/wiki/resources/wiki/ui/`
-- [[facts#31151a21]] (this documentation came with the tool)
+- [[facts#ab57433f]] (this documentation came with the tool)
