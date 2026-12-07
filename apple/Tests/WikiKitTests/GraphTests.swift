@@ -20,6 +20,10 @@ final class GraphTests: XCTestCase {
                 XCTAssertGreaterThan(hypot(p[i].x - p[j].x, p[i].y - p[j].y), 0.05, "nodes \(i) and \(j) apart")
             }
         }
+        let chipLeft = NeighbourhoodLayout.chipLayout(unit: CGPoint(x: 0, y: 0.5), in: CGSize(width: 320, height: 200))
+        let chipRight = NeighbourhoodLayout.chipLayout(unit: CGPoint(x: 1, y: 0.5), in: CGSize(width: 320, height: 200))
+        XCTAssertGreaterThanOrEqual(chipLeft.point.x - chipLeft.maxLabelWidth / 2, 8)
+        XCTAssertLessThanOrEqual(chipRight.point.x + chipRight.maxLabelWidth / 2, 312)
     }
 
     func testThePagesPlaceInTheGraphIsDrawnAndExplored() async throws {

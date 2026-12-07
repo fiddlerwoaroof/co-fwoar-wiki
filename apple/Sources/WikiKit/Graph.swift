@@ -220,6 +220,15 @@ enum NeighbourhoodLayout {
         let tall = max(p.map { abs($0.y) }.max() ?? 1, 1e-6)
         return p.map { CGPoint(x: 0.5 + 0.5 * $0.x / wide, y: 0.5 + 0.5 * $0.y / tall) }
     }
+
+    static func chipLayout(unit: CGPoint, in size: CGSize) -> (point: CGPoint, maxLabelWidth: CGFloat) {
+        let maxLabelWidth = min(160, max(76, floor((size.width - 16) * 0.42)))
+        let insetX = min(max(40, maxLabelWidth * 0.5 + 8), max(8, size.width * 0.5 - 8))
+        let insetY: CGFloat = min(24, max(8, size.height * 0.15))
+        let x = insetX + unit.x * max(0, size.width - 2 * insetX)
+        let y = insetY + unit.y * max(0, size.height - 2 * insetY)
+        return (CGPoint(x: x, y: y), maxLabelWidth)
+    }
 }
 
 /// A neighbourhood drawn: its edges as lines, its nodes as presentations where the
@@ -236,26 +245,25 @@ struct NeighbourhoodView: View {
         }
         let at = NeighbourhoodLayout.positions(count: nodes.count, edges: pairs)
         GeometryReader { geo in
-            let inset: CGFloat = 40
-            let place = { (u: CGPoint) in
-                CGPoint(x: inset + u.x * (geo.size.width - 2 * inset), y: 16 + u.y * (geo.size.height - 32))
-            }
+            let placed = at.map { NeighbourhoodLayout.chipLayout(unit: $0, in: geo.size) }
             ZStack {
                 Canvas { g, _ in
                     var path = Path()
-                    for (a, b) in pairs where a < at.count && b < at.count {
-                        path.move(to: place(at[a]))
-                        path.addLine(to: place(at[b]))
+                    for (a, b) in pairs where a < placed.count && b < placed.count {
+                        path.move(to: placed[a].point)
+                        path.addLine(to: placed[b].point)
                     }
                     g.stroke(path, with: .color(.secondary.opacity(0.35)), lineWidth: 1)
                 }
                 ForEach(Array(nodes.enumerated()), id: \.offset) { i, node in
-                    PresentationView(node, ctx: ctx)
+                    PresentationView(node, ctx: ctx, alignment: .center)
                         .font(i == 0 ? .callout.weight(.semibold) : .caption)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .padding(.horizontal, 4)
                         .background(.background.opacity(0.85), in: RoundedRectangle(cornerRadius: 4))
-                        .fixedSize()
-                        .position(place(at[i]))
+                        .frame(maxWidth: placed[i].maxLabelWidth)
+                        .position(placed[i].point)
                 }
             }
         }
