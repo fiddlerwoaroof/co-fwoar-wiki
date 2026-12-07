@@ -194,9 +194,10 @@
   (let [base (first (str/split (str target) #"#" 2))
         eid  (d/entid db [:node/ref base])]
     (when (and eid (:node/exists (d/entity db eid)))
-      (let [also (g/extra-types db @lattice eid)]
+      (let [type (g/primary-type db eid)
+            also (g/extra-types db @lattice eid type)]
         ;; "href": where the link goes (a section of the page), for a port to follow
-        (cond-> {"type" (g/primary-type db eid) "object" base "eid" eid
+        (cond-> {"type" type "object" base "eid" eid
                  "title" (views/label target) "href" (views/href target)}
           (seq also) (assoc "also" (vec also)))))))
 
@@ -239,17 +240,45 @@
       :node (fn [[tag attrs :as node]]
               (case tag
                 :wikilink (let [{:keys [ref label]} attrs
-                                html ((:wikilink opts) ref label)
-                                p    (present draw-opts node)]
+                                ;; the page it names, where the graph has it: found once,
+                                ;; with the address and the label a link to it has
+                                p (present draw-opts node)]
                             ["wikilink" (cond-> {"ref" ref
-                                                 "label" (if (seq label) label (views/label ref))
-                                                 "href" (views/href ref)
-                                                 "missing" (str/includes? html "class=\"wl missing\"")}
+                                                 "label" (cond (seq label) label
+                                                               p (get p "title")
+                                                               :else (views/label ref))
+                                                 "href" (if p (get p "href") (views/href ref))
+                                                 ;; (a page the graph has is not missing)
+                                                 "missing" (if p
+                                                             false
+                                                             (str/includes? ((:wikilink opts) ref label)
+                                                                            "class=\"wl missing\""))}
                                           p (assoc "presentation" (into (sorted-map) p)))])
                 :pre      (let [html (engine/draw draw-opts node)]
                             (when-not (str/starts-with? html "<pre")
                               ["island" {"html" html}]))
                 nil))})))
+
+(def ^:private docs
+  "The trees for a native port made lately over the graph last drawn from, [[graph
+  tree ref whole? doc] ...], the latest first: a drawing is made again whenever
+  anything on the page changes, and a page's tree over the same graph is the
+  same value (as its parse is kept, wiki.markdown.wiki/parse). Only one graph's
+  are kept, so no graph is held here after another is drawn from."
+  (atom []))
+
+(defn- page-doc-of
+  "`page-doc`, kept: the same parsed tree (not an equal one: comparing two would
+  cost what is saved) over the same graph is made into data once. `ref` is the
+  page a query block in it asks about; `opts` are `markdown-opts`' for it."
+  [snapshot tree ref opts]
+  (let [db     (:db snapshot)
+        whole? (contains? opts :query-block)
+        same?  (fn [[d t r w]] (and (identical? d db) (identical? t tree) (= r ref) (= w whole?)))]
+    (or (some (fn [kept] (when (same? kept) (nth kept 4))) @docs)
+        (let [doc (page-doc tree opts)]
+          (swap! docs #(into [[db tree ref whole? doc]] (comp (filter (fn [kept] (identical? db (first kept)))) (take 7)) %))
+          doc))))
 
 (defn- grant-page
   "A Markdown document, read and drawn for the :page capability, or nil. (A
@@ -300,7 +329,7 @@
        ;; as written, for a gadget that edits it (a note's text)
        :source   (markdown/strip-frontmatter text)
        :html (delay (markdown/html tree opts))
-       :doc  (delay (page-doc tree opts))}))))
+       :doc  (delay (page-doc-of snapshot tree ref opts))}))))
 
 ;; --------------------------------------------- the capabilities the wiki grants
 
@@ -325,7 +354,7 @@
 (m/capability! :markdown-doc
   "(fn [text]) -> a piece of Markdown as the tree a native port draws, as a page's is (its wikilinks the pages they name): for a component that holds text and not a page — an answer."
   (fn [{:keys [snapshot]}]
-    (fn [text] (page-doc (markdown/parse (str text)) (dissoc (markdown-opts snapshot nil) :query-block)))))
+    (fn [text] (page-doc-of snapshot (markdown/parse (str text)) nil (dissoc (markdown-opts snapshot nil) :query-block)))))
 
 (m/capability! :describe
   "(fn [ref]) -> what the graph says of a page, as data and drawn presentations (wiki.views/page-panel): its facts, its typed relations by label, its statistics, its history, its neighbourhood drawn — or nil where the graph has no such node."

@@ -20,7 +20,6 @@
   then typesets in place (wiki.ui.math): the page reads right before any script
   runs, and better after."
   (:require [clojure.string :as str]
-            [clojure.walk :as walk]
             [co.fwoar.markdown :as md]
             [co.fwoar.markdown.gfm :as gfm]
             [co.fwoar.peg :as peg]))
@@ -370,10 +369,22 @@
   [tree]
   (let [ids  (volatile! (map :id (headings tree)))
         give (fn [x]
-               (if (and (vector? x) (= :h (first x)) (map? (second x)))
+               (if (and (= :h (first x)) (map? (second x)))
                  (let [id (first @ids)] (vswap! ids rest) (assoc-in x [1 :id] id))
+                 x))
+        ;; a node, then its children in order (a child is a node or a text); a
+        ;; node with no heading under it is kept as it is
+        walk (fn walk [x]
+               (if (vector? x)
+                 (let [x (give x)
+                       n (count x)]
+                   (loop [i 2 out x]
+                     (if (< i n)
+                       (let [c (nth x i) c' (walk c)]
+                         (recur (inc i) (if (identical? c c') out (assoc out i c'))))
+                       out)))
                  x))]
-    (into [(first tree) (second tree)] (map #(walk/prewalk give %)) (drop 2 tree))))
+    (into [(first tree) (second tree)] (map walk) (drop 2 tree))))
 
 (defn html
   "A tree as HTML. opts: :wikilink (fn [ref label] -> HTML), :math (fn [tex

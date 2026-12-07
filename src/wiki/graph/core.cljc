@@ -146,13 +146,22 @@
   title, a log entry's date and title, a transaction's label, a type's name, an
   attribute's ident; failing all, its ref or its id."
   [db eid]
-  (let [p (d/pull db [:node/ref :node/title :node/ns :node/exists
-                      :log/title :log/date :tx/label :tx/source
-                      :type/name :attr/ident
-                      :moldable/ident :moldable/kind :moldable/name :moldable/title]
-                  eid)]
-    (if-not p
-      {:eid eid}
+  (let [e     (d/entity db eid)
+        ref   (:node/ref e)
+        title (when ref (non-blank (:node/title e)))
+        ns    (when title (non-blank (:node/ns e)))
+        ;; a node with a title and a namespace — a page, nearly always — is
+        ;; described by those alone; anything else by all that may name it
+        p (when-not ns
+            (d/pull db [:node/ref :node/title :node/ns :node/exists
+                        :log/title :log/date :tx/label :tx/source
+                        :type/name :attr/ident
+                        :moldable/ident :moldable/kind :moldable/name :moldable/title]
+                    eid))]
+    (cond
+      ns {:eid eid :ref ref :title title :ns ns :exists (not (false? (:node/exists e)))}
+      (not p) {:eid eid}
+      :else
       {:eid    eid
        :ref    (:node/ref p)
        :title  (or (non-blank (:node/title p))

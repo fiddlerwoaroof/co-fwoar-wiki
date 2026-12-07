@@ -1304,6 +1304,38 @@ order:
       does (its sidebar lists every page: 187 → 356 ms without a JIT, `ticket:3161a967`);
       and the index — `index.md` drawn as Markdown — takes 540 ms without a JIT, 1.3 s the
       first time (`ticket:0aeb1665`).
+      **After those two tickets** (2026-12-06, without a JIT, first drawing / the rest):
+      the index 1,026 / 313 → 390 / 55 ms, this page 930 / 243 → 444 / 133 ms, the frame
+      184 → 100 ms (doubled: 361 → 195 ms). Profiled with the inspector over a build
+      with readable names (`shadow-cljs release native --pseudo-names`), what was found
+      and changed — none of it changing what is read or drawn (every page, source and
+      raw file parses to the same tree as before):
+      - *The inline scanner tried an address written bare at every letter* (a grammar
+        match at each character of each word). A construct now says what it may follow
+        (`co.fwoar.markdown/after`: `{:only chars}` or `{:not chars}`), and the engine
+        does not try it elsewhere; the scanner reads character codes and takes running
+        text as one piece of the line, not a character at a time.
+      - *A grammar rule was run wherever it was asked about.* `co.fwoar.peg` now knows
+        what each rule can begin with and passes over a place that cannot begin it
+        (most lines are not headings, fences or quotes); a repetition of single
+        characters is a plain loop; a rule that keeps nothing allocates nothing.
+      - *A list item's line was read as an item three times running*; the last answer
+        is kept for the parse.
+      - *Every wikilink was resolved two or three times in the tree for a port* (its
+        HTML drawn only to see whether the page was missing, its type looked up
+        twice). It is resolved once; and the tree made of a parse over a graph is kept
+        (`wiki.ui`'s `docs`, for the graph last drawn from), as the parse is kept by
+        its text — which is what makes a drawing after the first cheap.
+      - *The frame's catalog described every page with a pull of fourteen attributes
+        and found its computed types, which a catalog does not show.* A page is now
+        described by its ref, title and namespace alone
+        (`wiki.graph.core/describe`), and a result laid out by a component
+        (`co.fwoar.moldable.views/records`) no longer finds computed types.
+      What is left: the frame still grows with the number of pages (about 170 µs a
+      page without a JIT) — to be rid of that the app keeps the frame's tree with its
+      offline copy (`ticket:07a5daee`); and a long page's drawings after the first spend
+      most of their time on its graph panel and on walking its tree for headings and
+      marks (`ticket:d61ebeeb`).
     - **The server says what drawing took**: a pane tree or page from `/api/ui/<name>`
       carries `Server-Timing: draw;dur=…, encode;dur=…` (milliseconds).
     - **The apps time every request**: MoldableCore's `RequestLog` keeps the last 200
@@ -1505,4 +1537,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#698cea15]] (this documentation came with the tool)
+- [[facts#130647b7]] (this documentation came with the tool)
