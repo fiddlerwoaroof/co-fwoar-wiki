@@ -1520,6 +1520,30 @@ order:
     `ticket:3d5d6251`); and shared
     `co.fwoar.moldable.graph/load-snapshot` and `co.fwoar.moldable.ui/load-library` between
     `moldable-native.api` and `wiki.ui.local`.
+  - **The HTML version, over the app's own connection** (`ticket:83fd965b`,
+    the author's instruction). Both apps' bars have an **HTML Version** button (the wiki's also in
+    the phone's More menu): it raises a sheet with a web view showing the address being
+    shown as the server draws it for a browser. The web view is given no network address.
+    Its pages have a scheme of their own (`moldable-server://server/…`), and a
+    `WKURLSchemeHandler` answers every request under it — the page, its scripts, styles
+    and fonts, and what its scripts ask the server, a POST's body included — through the
+    session's transport (`Transport.answer`, a `ServerRequest` → the `HTTPAnswer`
+    whatever its status). So it travels as everything else the app asks does, over Iroh
+    where the app is connected so and no browser could reach the server, and under the
+    app's token: the transport presents its own and drops any `Authorization`, `Cookie`
+    or `Host` the page names, so the page never holds the token. A link out of the
+    server's pages opens in the system's browser; nothing of the web view is kept on the
+    device (a non-persistent data store). It is the library's
+    (`MoldableSwiftUI/HTMLVersion.swift`: `ServerPages`, `.htmlVersion(isPresented:session:)`,
+    `BarItem.htmlVersion`), so any application built on it has it; reading the offline copy,
+    the button is disabled. Tested with a real web view (a page, the script it names and
+    the script's POST all reach the transport) and, where `MOLDABLE_SERVER` names a
+    server, against its own pages (`MOLDABLE_HTML_PAGE`: an address other than `/`). Not
+    done: an answer arrives whole, so Ask's stream shows at its end; `location.origin` is
+    not an `http` one there, so "copy link" and a share's address name the web view's
+    scheme; the web view's address is not carried back to the native view when it is
+    closed; and it has been run on the Mac against a local server only — not yet on a
+    device over Iroh.
 
 ## Open questions
 
@@ -1537,4 +1561,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#9bf9ffa8]] (this documentation came with the tool)
+- [[facts#31151a21]] (this documentation came with the tool)

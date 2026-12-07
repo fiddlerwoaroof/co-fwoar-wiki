@@ -25,7 +25,7 @@ final class ShellBarTests: XCTestCase {
         let regular = browser.barItems(compact: false)
         XCTAssertEqual(
             regular.map(\.id),
-            ["wiki.back", "wiki.forward", "wiki.ask", "wiki.annotate", "wiki.upload", "wiki.goto"]
+            ["wiki.back", "wiki.forward", "wiki.ask", "wiki.annotate", "wiki.upload", "moldable.html", "wiki.goto"]
         )
         XCTAssertEqual(regular[0].placement, .navigation)
         XCTAssertEqual(regular[1].placement, .navigation)

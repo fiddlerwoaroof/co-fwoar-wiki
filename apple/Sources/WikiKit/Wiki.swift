@@ -342,6 +342,7 @@ public struct WikiBrowser: View {
     @SceneStorage("wiki.address") private var kept = ""
     @State private var started = false
     @State private var leaving = false
+    @State private var showingHTML = false
     @Environment(\.scenePhase) private var phase
 
     public init(reader: WikiReader, start: String? = nil, changeWiki: (() -> Void)? = nil) {
@@ -369,6 +370,7 @@ public struct WikiBrowser: View {
             bar: barItems(compact:)
         )
         .describing(reader)
+        .htmlVersion(isPresented: $showingHTML, session: reader.session)
         .fileImporter(isPresented: choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await reader.choose(urls) } }
         }
@@ -437,6 +439,10 @@ public struct WikiBrowser: View {
                 more.append(.divider)
             }
             more.append(goToSubmenu())
+            more.append(
+                .button(title: "HTML Version", systemImage: "globe", enabled: !reader.session.offline) {
+                    showingHTML = true
+                })
             more.append(.divider)
             more.append(contentsOf: wikiActionEntries(includeUpload: true))
             items.append(.menu(id: "wiki.more", title: "More", systemImage: "ellipsis.circle", items: more))
@@ -451,6 +457,7 @@ public struct WikiBrowser: View {
                     reader.choosingFiles = true
                 }
             )
+            items.append(.htmlVersion(session: reader.session) { showingHTML = true })
             var goMenu: [BarMenuEntry] = [goToSubmenu(), .divider]
             goMenu.append(contentsOf: wikiActionEntries(includeUpload: false))
             items.append(.menu(id: "wiki.goto", title: "Go to", systemImage: "list.bullet", items: goMenu))
