@@ -260,7 +260,9 @@
 ;; ------------------------------------------------------------ what an address shows
 
 (defn- describe-ref [ref]
-  (binding [views/*namespaces* (some-> (unchecked-get js/window "NS")
+  ;; the viewer's registry is a script's own `const NS`: a global name, but not a
+  ;; property of the window, so it is read as the name it is
+  (binding [views/*namespaces* (some-> (when (exists? js/NS) js/NS)
                                        (unchecked-get "registry")
                                        not-empty
                                        (js->clj :keywordize-keys true))]
