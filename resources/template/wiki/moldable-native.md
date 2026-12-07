@@ -1538,6 +1538,18 @@ order:
     `ticket:3d5d6251`); and shared
     `co.fwoar.moldable.graph/load-snapshot` and `co.fwoar.moldable.ui/load-library` between
     `moldable-native.api` and `wiki.ui.local`.
+  - **A veil over the screen being left** (`ticket:639d18b1`, the author's instruction). Until
+    the next screen's tree arrives the one shown is still the last: it said nothing of the
+    tap and could be tapped again as if current. So from the moment another screen is
+    asked for until it is drawn, what is shown is dimmed under a spinner and takes no
+    taps (`MoldableSwiftUI/LoadingVeil.swift`, `.loadingVeil(session)`, on the framed
+    page's column and on `MoldableView`, so in both apps). The session says which wait
+    it is: `loading` while any tree is fetched, `arriving` where it is another
+    screen's (`show`) and not the one shown drawn again (`redraw` — a tab chosen, a
+    field changed), which is veiled only once it has taken 0.4 s, so a quick redraw does
+    not flicker. With nothing shown yet the view's own spinner stands, as before. Tested
+    in the session (the two waits told apart); the veil itself has not been looked at on
+    a device.
   - **The HTML version, over the app's own connection** (`ticket:83fd965b`,
     the author's instruction). Both apps' bars have an **HTML Version** button (the wiki's also in
     the phone's More menu): it raises a sheet with a web view showing the address being
@@ -1579,4 +1591,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#bfa9f733]] (this documentation came with the tool)
+- [[facts#48938e2c]] (this documentation came with the tool)
