@@ -473,6 +473,12 @@ order:
     `:catalog-toggle` and `:doc-actions` have empty ones (the browser's narrow window,
     the browser's script). So the shell's pane tree is native: before, each part was one
     HTML island, the catalog among them.
+  - The layout components added with them (the author's instruction) have native panes too
+    (`Layout.swift`): `:panel` (a section's), `:tiles` (a `LazyVGrid` of adaptive
+    columns, the least width by the size's name), `:tabs` (a segmented picker: choosing
+    one runs that tab's command, and the core's tree says which child is shown),
+    `:details` (a `DisclosureGroup`), `:divider`, `:link` (followed through the routes)
+    and `:object-view` (the pane of the view the core chose).
   - `PaneTree.placing` (MoldableCore) puts a UI's regions in the frame's empty `:place`s by
     name, as the browser does by id (a place's id is its name); a place whose role is
     `data` is the browser's and is not drawn; a hidden place that is filled is shown; a UI with no regions
@@ -1468,4 +1474,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#29618a96]] (this documentation came with the tool)
+- [[facts#b7d072f4]] (this documentation came with the tool)

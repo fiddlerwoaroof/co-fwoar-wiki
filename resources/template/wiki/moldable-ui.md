@@ -2121,9 +2121,71 @@ read it) — so the stylesheet, `app.js` and the browser checks are as they were
 `id` and `class` left in the document are the ones the viewer's stylesheet finds
 things by.
 
+## The suite of components
+
+What a document is made of, by what each is for (the author's instruction,
+the author's instruction: a useful suite of layout components and one of the others, in
+place of a list that grew a component at a time; the author's instruction).
+
+**Layout** — containers; each takes any components as children:
+
+| Component | What it does |
+|---|---|
+| `:stack` | children one under another; `:fill` fits the window, its rows sharing the height |
+| `:row` | children side by side while they fit (`:ratio`, `:align`, `:grow`), wrapping and then stacking |
+| `:tiles` | children as tiles of one width, as many to a line as there is room for (`:size` small, medium, large) |
+| `:tabs` | children one at a time, a tab for each (`:titles`); which is shown is in a `:slot`, so it is in the address |
+| `:section` | a titled group, in the flow of the page |
+| `:panel` | a titled group framed as a view is — the same heading height, a body that scrolls — so it lines up with views beside it |
+| `:details` | children folded away under a `:summary` line; `:open` to begin with |
+| `:measure` | children no wider than a width the document gives |
+| `:region` | children drawn for a named place of the frame |
+| `:dialog` | children in a sheet over the UI, while a slot holds something |
+| `:sidebar` `:main` `:rail` `:place` | the frame's parts (above) |
+
+**Text and marks**: `:heading`, `:text`, `:label` (each written, or read from a
+source), `:markdown`, `:divider` (a rule), `:link` (one link, followed through the
+routes) and `:links` (a navigation).
+
+**Views of a source**: `:table`, `:list`, `:stat`, `:tree`, `:timeline`, `:graph`.
+
+**Objects**: `:value` (what a slot holds, as a presentation), `:object-view`,
+`:inspector` (an object through every view of its type, a tab each), `:columns` (a
+drill-down of inspectors), `:facts-of`.
+
+**Controls** come in pairs, by where what they hold goes — into a slot (the UI is
+drawn again) or kept in the browser and read when a command is issued (an argument of
+a view that `:accepts` one):
+
+| | into a slot | held, read by a command |
+|---|---|---|
+| text | `:input` | `:field` |
+| a choice | `:choose` | `:menu` |
+
+and `:button` (a command), `:query`, `:schema`, `:grid`, `:import`.
+
+**`:object-view`** (the author's instruction, the author's instruction; `ticket:b93611b3`) draws an
+object through one of the views that present its type: the one its `:view` names (a
+view's component, `"person-works"`), or the first its type has — the most specific.
+So one node shows a person by a person's view and a work by a work's, where before a
+document named a component for each kind, and the palette listed every such view as
+a component of its own. Which view is the document's choice, made where it is
+designed; a reader gets no picker (an `:inspector` gives one). It draws the view's
+own drawing and nothing around it; its pane carries the view's pane. A view named
+that the object does not have draws `:empty`, or nothing.
+
+A view is still a composite, and one view may still name another to compose with
+(`review-brief` in `review-card`): that is a choice of one particular view, by name.
+
+The framework's document `layout` (`/ui/layout`) uses each of the new containers
+once, over whatever graph there is. Each has a native pane (`Layout.swift`:
+`LazyVGrid` tiles, a segmented picker for tabs whose choice runs the tab's command, a
+`DisclosureGroup`), and the conformance document holds the core's panes equal to the
+server's for all of them.
+
 ## Sources
 
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#29618a96]] (this documentation came with the tool)
+- [[facts#b7d072f4]] (this documentation came with the tool)
