@@ -267,15 +267,21 @@ the device never holds a bearer token (the author's instruction, the author's in
   `pair`), and the new pairing replaces its token. A code past its ten minutes is refused
   as expired, saying to run `wiki pair` again (both had answered a bare
   403).
-- **Nothing is read over Iroh without `read` granted** (the author's instruction,
-  the author's instruction). Besides the bridge refusing an endpoint it does not know, the
+  - **Nothing is read over Iroh without `read` granted** (the author's instruction,
+  the author's instruction). Besides the bridge refusing an unauthenticated unpaired endpoint, the
   server refuses (403), before anything is read or drawn, any request over Iroh whose token
   does not allow `read` — one with no token at all (only `/api/pair` is asked without a
   device's own), or a device paired without it. The anonymous capability (read, by default,
   for HTTP) is never given over Iroh.
-  Planned: the HTML wiki browsed over Iroh from a desktop browser, through dumbpipe or a
-  local proxy, authorized by a capability token or the client-endpoint scheme
-  (`ticket:27718226`; the author's instruction, the author's instruction).
+  - **Browsing the HTML wiki over Iroh (`bin/wiki iroh-proxy`)** (`ticket:27718226`;
+  the author's instruction, the author's instruction): a desktop browser connects to a localhost HTTP
+  proxy (`127.0.0.1:8789` by default) that forwards each request over `moldable/http/1` to
+  `serve --iroh`, preserving root-relative links (`WIKI_BASE` empty) and streaming SSE
+  (`/api/ask`) incrementally. Paired proxy endpoints receive their device token server-side
+  from `.wiki-devices`; unpaired proxies may forward client `Authorization`/`Cookie`
+  headers (`:accept-client-auth? true`) or inject `--token`/`--token-file`/`WIKI_TOKEN`, and
+  unauthenticated unpaired requests are still refused `403` (never leaking loopback's
+  anonymous read).
 - **The keys are the credentials now.** The phone keeps its secret key in the Keychain with a
   `…ThisDeviceOnly` accessibility, so the key is not carried into backups or onto another
   device; a Face ID gate can be added on top. The server keeps its own key in `.wiki-iroh`
@@ -433,12 +439,14 @@ order:
 - **Iroh, the server's side** (phase 5, begun):
   - `co.fwoar.moldable-native.iroh` (Clojure, in the library): `endpoint` (presets `:n0`,
     relays and discovery, and `:local`, neither), `serve!` — an accept loop on virtual
-    threads, one HTTP/1.1 request per bidirectional stream on ALPN `moldable/http/1`, handed
-    to a Ring handler — and `request`, the client. A request is given the endpoint the
-    connection proved under `:co.fwoar.moldable/endpoint`, a key no header can set; whatever
-    `Authorization` and `Cookie` the client sent are dropped, and a paired device's token from
-    the registry put in their place. `id-ticket` makes a ticket from an id alone, with no
-    endpoint bound.
+    threads, incremental HTTP/1.1 request reading (`read-http-request`) and buffered or
+    `:co.fwoar.moldable/stream` responses per bidirectional stream on ALPN `moldable/http/1`,
+    handed to a Ring handler — and `request` / `exchange-stream`, the client. A request is
+    given the endpoint the connection proved under `:co.fwoar.moldable/endpoint`, a key no
+    header can set; a paired device's `Authorization` and `Cookie` are dropped and replaced
+    with its registry token, while `:accept-client-auth? true` lets an unpaired client
+    present a capability `Authorization` or `Cookie` (never allowing unauthenticated access).
+    `id-ticket` makes a ticket from an id alone, with no endpoint bound.
   - The `suspend` bridge: a `reify` of `Continuation` completing a future. Its context must
     be a dispatcher of its own (`Dispatchers/IO`): with the empty context the binding's
     futures resume on the native library's callback thread, and a connection between two
@@ -1474,4 +1482,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#38402177]] (this documentation came with the tool)
+- [[facts#ed8320e0]] (this documentation came with the tool)

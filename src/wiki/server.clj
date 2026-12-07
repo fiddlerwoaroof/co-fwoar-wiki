@@ -165,7 +165,7 @@
   must still be able to load the viewer and sign in again."
   [request]
   (or (some->> (get-in request [:headers "authorization"]) (re-matches #"(?i)bearer\s+(\S+)") second)
-      (when-let [c (some->> (get-in request [:headers "cookie"]) (re-find #"(?:^|;\s*)wiki_cap=([^;\s]+)") second)]
+      (when-let [c (some->> (get-in request [:headers "cookie"]) (re-find #"(?:^|;\s*)wiki_cap=\"?([^;\s\"]+)\"?") second)]
         (when (some-> (cap/decode c) cap/authentic?) c))))
 
 (defn- request-endpoint
@@ -256,7 +256,7 @@
     {"auth" (:enabled @auth)
      "signed_in" valid?
      "ops" (cond (not (:enabled @auth)) cap/ops
-                 valid? (cap/allowed-ops (:caveats t))
+                 valid? (cap/allowed-ops (:caveats t) {:endpoint (request-endpoint request)})
                  :else (filterv (anonymous-ops request) cap/ops))}))
 
 (defn- session-cookie [request token max-age]
@@ -646,28 +646,49 @@
       (let [opts (try (ask-options req) (catch clojure.lang.ExceptionInfo exc exc))]
         (if (instance? Throwable opts)
           (respond-json 400 {"error" (ex-message opts)})
-          (http/as-channel
-           request
-           {:on-open
-            (fn [ch]
-              (http/send! ch {:status 200
-                              :headers {"Content-Type" "text/event-stream; charset=utf-8"
-                                        "Cache-Control" "no-store"
-                                        "X-Accel-Buffering" "no"}} ; don't let a proxy buffer the stream
-                          false)
-              (future
-                (let [frame! (fn [ev]
-                               (when-not (http/send! ch (str "data: " (json/write-str ev) "\n\n") false)
-                                 (throw (ex-info "client went away" {::gone true}))))]
-                  (try
-                    (ask/ask q (merge opts (select-keys (read-authority request)
-                                                        [:may-read? :may-graph? :may-embed?]))
-                             frame!)
-                    (catch Exception exc ; surface engine failures into the stream
-                      (when-not (::gone (ex-data exc))
-                        (try (frame! {"type" "error" "message" (or (ex-message exc) (str exc))})
-                             (catch Exception _ nil))))
-                    (finally (http/close ch))))))}))))))
+          (if (request-endpoint request)
+            {:status 200
+             :headers {"Content-Type" "text/event-stream; charset=utf-8"
+                       "Cache-Control" "no-store"
+                       "X-Accel-Buffering" "no"}
+             :co.fwoar.moldable/stream
+             (fn [^java.io.OutputStream out]
+               (let [frame! (fn [ev]
+                              (try
+                                (.write out (.getBytes (str "data: " (json/write-str ev) "\n\n") "UTF-8"))
+                                (.flush out)
+                                (catch java.io.IOException _
+                                  (throw (ex-info "client went away" {::gone true})))))]
+                 (try
+                   (ask/ask q (merge opts (select-keys (read-authority request)
+                                                       [:may-read? :may-graph? :may-embed?]))
+                            frame!)
+                   (catch Exception exc
+                     (when-not (::gone (ex-data exc))
+                       (try (frame! {"type" "error" "message" (or (ex-message exc) (str exc))})
+                            (catch Exception _ nil)))))))}
+            (http/as-channel
+             request
+             {:on-open
+              (fn [ch]
+                (http/send! ch {:status 200
+                                :headers {"Content-Type" "text/event-stream; charset=utf-8"
+                                          "Cache-Control" "no-store"
+                                          "X-Accel-Buffering" "no"}} ; don't let a proxy buffer the stream
+                            false)
+                (future
+                  (let [frame! (fn [ev]
+                                 (when-not (http/send! ch (str "data: " (json/write-str ev) "\n\n") false)
+                                   (throw (ex-info "client went away" {::gone true}))))]
+                    (try
+                      (ask/ask q (merge opts (select-keys (read-authority request)
+                                                          [:may-read? :may-graph? :may-embed?]))
+                               frame!)
+                      (catch Exception exc ; surface engine failures into the stream
+                        (when-not (::gone (ex-data exc))
+                          (try (frame! {"type" "error" "message" (or (ex-message exc) (str exc))})
+                               (catch Exception _ nil))))
+                      (finally (http/close ch))))))})))))))
 
 ;; ------------------------------------------------------------------------ MCP
 
@@ -1564,7 +1585,7 @@
                                     [:headers "Set-Cookie"] (session-cookie request "" 0))
                           :else {:status 405})
                 {:status 405}))
-        resp  (if (and (map? resp) (:status resp))
+        resp  (if (and (map? resp) (:status resp) (not (:co.fwoar.moldable/stream resp)))
                 (-> resp
                     ;; no-transform: Cloudflare (the share tunnel) must deliver bytes
                     ;; as sent, without injecting its analytics beacon into HTML; the
@@ -1682,6 +1703,7 @@
                          ;; what `wiki pair` names in its code, so a device goes to the relay
                          :on-relay   (fn [relay] (devices/note-relay! id relay))
                          :open       ["/api/pair"]
+                         :accept-client-auth? true
                          :authorize  (fn [endpoint] (when-let [t (devices/token endpoint)] {:token t}))})]
     (println (str "iroh endpoint " (:id server) " — paired devices: " (count (devices/all))
                   "; `wiki pair` shows a code to pair another"))

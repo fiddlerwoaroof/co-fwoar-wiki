@@ -367,10 +367,20 @@ PyYAML, is in pyproject.toml).
   commit, print or log it or a token. Rewriting the secret signs every browser out (their
   cookies no longer verify). See [[clojure-backend]].
 - `bin/wiki serve --iroh` also serves the handler over Iroh ([[moldable-native]]): an endpoint
-  keyed by `.wiki-iroh` (made, owner-only, the first time), reachable through n0's relays and
+  keyed by `.wiki-iroh` (made, owner-only, owner-only on first run), reachable through n0's relays and
   discovery; capabilities must be on. A paired device's requests carry its own token; an
-  endpoint not paired reaches only `/api/pair`. Only the operator starts it, as any tunnel —
+  unpaired endpoint carrying no token reaches only `/api/pair`, and one carrying a valid
+  capability token (`Bearer` header or `wiki_cap` cookie, via `iroh-proxy`) receives only what
+  that token permits (never anonymous read). Only the operator starts it, as any tunnel —
   and its port mapper asks the local router for a mapping.
+- `bin/wiki iroh-proxy [TICKET] [--ticket TICKET] [--port N] [--bind HOST] [--key FILE]
+  [--pair CODE] [--token TOKEN] [--token-file FILE]` — localhost HTTP proxy (`127.0.0.1:8789`
+  by default) forwarding a desktop browser to `serve --iroh` over `moldable/http/1`, streaming
+  responses including `/api/ask` SSE. Without `--ticket`, defaults inside a wiki checkout to
+  its own `.wiki-iroh` / `.wiki-iroh-relay`. Authorizes either by pairing `--key` (default
+  `.wiki-iroh-proxy`) via `--pair` or `wiki device add`, or by supplying a capability token
+  (`--token`, `--token-file`, `WIKI_TOKEN`, or signing in on the `403` prompt / `/#cap=…`).
+  An unpaired, tokenless proxy receives `403` and never leaks loopback's anonymous read.
 - `bin/wiki pair --allow OPS [--expires WHEN] [--text]` — a QR code, drawn in the terminal on
   the operator's own screen, holding the server's ticket and a pairing token (`allow pair`,
   `once`, ten minutes by default): it pairs one device, while `serve --iroh` runs. The ticket
@@ -525,4 +535,4 @@ PyYAML, is in pyproject.toml).
 
 ## Sources
 
-- [[facts#38402177]] (this documentation came with the tool)
+- [[facts#ed8320e0]] (this documentation came with the tool)

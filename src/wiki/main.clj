@@ -35,6 +35,7 @@
             [wiki.index :as index]
             [wiki.ingest :as ingest]
             [wiki.init :as init]
+            [wiki.iroh-proxy :as iroh-proxy]
             [wiki.plugin :as plugin]
             [wiki.render :as render]
             [wiki.search :as search]
@@ -101,6 +102,7 @@
    "graph-check"      (assoc graph/check-spec :run graph/check)
    "ask"              (assoc ask/cli-spec :run ask/run)
    "serve"            (assoc server/serve-spec :run server/run)
+   "iroh-proxy"       (assoc iroh-proxy/cli-spec :run iroh-proxy/run)
    "cap"              (assoc cap/cli-spec :run cap/run)
    "pair"             (assoc devices/pair-spec :run devices/pair-command)
    "device"           (assoc devices/cli-spec :run devices/run)
@@ -167,7 +169,7 @@
           ;; in it — when it is empty (nothing in it but dot-files: there is nothing to
           ;; mistake it for), or wherever that is asked for ($WIKI_INIT=auto: the container
           ;; image, whose volume may not be quite empty). $WIKI_INIT=never: not at all.
-          (when (and (not= cmd "init") (some? cmd)
+          (when (and (not (#{"init" "iroh-proxy"} cmd)) (some? cmd)
                      (.isDirectory nss/*root*) (not (init/initialized? nss/*root*))
                      (case (env/get "WIKI_INIT")
                        "auto"  true

@@ -114,8 +114,8 @@
 
 (defn allowed-ops
   "The operations a list of caveats leaves open (ignoring ns, model and time)."
-  [caveats]
-  (cap/allowed-ops (keeper) caveats))
+  ([caveats] (allowed-ops caveats nil))
+  ([caveats ctx] (cap/allowed-ops (keeper) caveats ctx)))
 
 (def ^{:doc "\"30d\", \"12h\", \"45m\" -> an Instant that far from now; else an ISO instant."} expiry cap/expiry)
 
