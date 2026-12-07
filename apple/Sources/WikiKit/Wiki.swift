@@ -59,33 +59,37 @@ public final class WikiReader {
     public var described: Described?
     let namespaces = NamespaceStore()
 
-    private static var fallbackCore: Core?
-    private static var cachedDefaultTable: JSON?
+    @ObservationIgnored private var cachedShownDescription: (ref: String, namespacesJSON: String?, description: RefDescription)?
 
-    /// Ask `wiki-core.js` via `session`'s core when available, else one shared core with
-    /// the built-in default `namespaces.json`.
-    static func wikiOffered(_ name: String, _ args: [String], in session: Session? = nil) -> String? {
-        if let out = session?.offered(name, args) { return out }
-        if fallbackCore == nil { fallbackCore = try? Core(script: try coreScript()) }
-        return try? fallbackCore?.offered(name, args)
-    }
-
-    /// The wiki's built-in command table (`wiki-core.js`), used before a session's first
-    /// pane tree arrives.
-    static var defaultCommandTable: JSON {
-        if let cachedDefaultTable { return cachedDefaultTable }
-        let parsed = wikiOffered("command-table", []).flatMap { try? JSON.parse(Data($0.utf8)) } ?? [:]
-        cachedDefaultTable = parsed
-        return parsed
+    private static func resolveRef(_ ref: String, in session: Session) throws -> RefDescription? {
+        guard let raw = try session.offeredThrowing("describe-ref", [ref]),
+            let json = try? JSON.parse(Data(raw.utf8))
+        else { return nil }
+        return RefDescription(json)
     }
 
     /// Everything a port asks of `ref` (`wiki.views/describe-ref` in `wiki-core.js`).
     public static func describeRef(_ ref: String, in session: Session) -> RefDescription {
         do {
-            if let raw = try session.offeredThrowing("describe-ref", [ref]),
-                let json = try? JSON.parse(Data(raw.utf8))
-            {
-                return RefDescription(json)
+            if let desc = try resolveRef(ref, in: session) { return desc }
+        } catch {
+            session.say("Couldn't resolve \(ref): \(error)")
+        }
+        return RefDescription(["ref": .string(ref), "kicker": .string(ref), "title": .string(ref)])
+    }
+
+    /// Description of `shownRef`, cached per `(shownRef, namespaces.json)` so repeated
+    /// title/subtitle reads avoid redundant core calls while keeping failures uncached.
+    public var shownDescription: RefDescription? {
+        guard let ref = shownRef else { return nil }
+        let ns = namespaces.json
+        if let hit = cachedShownDescription, hit.ref == ref, hit.namespacesJSON == ns {
+            return hit.description
+        }
+        do {
+            if let desc = try WikiReader.resolveRef(ref, in: session) {
+                cachedShownDescription = (ref, ns, desc)
+                return desc
             }
         } catch {
             session.say("Couldn't resolve \(ref): \(error)")
@@ -146,6 +150,7 @@ public final class WikiReader {
             }
         }
         return session.tree?.root.flatMap(heading).flatMap { $0.isEmpty ? nil : $0 }
+            ?? shownDescription?.title
             ?? WikiReader.title(of: page, in: session)
     }
 
@@ -263,21 +268,22 @@ public final class WikiReader {
         // the place a note marks, where its card's "show the passage" scrolls
         m.markdown.anchor("ann-open") { node in node.markdownAttrs["id"]?.string.map(WikiReader.markAnchor) }
         // a passage selected on the page: annotated or highlighted, driven by the
-        // `:toolbar "annotate"` commands in the Clojure command table
-        m.selectionActions = TableCommand.toolbarGroup("annotate", in: WikiReader.defaultCommandTable)
-            .map { cmd in
+        // session's own inherited `:toolbar "annotate"` commands
+        m.selectionActionsFor = { ctx in
+            guard let page = WikiReader.annotatable(in: ctx.session) else { return [] }
+            return TableCommand.toolbarGroup("annotate", in: ctx.session.commandTable).map { cmd in
                 let command = cmd.name
-                let shortTitle = cmd.title.split(separator: " ").first.map(String.init) ?? cmd.title
                 return SelectionAction(
-                    shortTitle,
+                    cmd.shortTitle,
                     systemImage: cmd.symbol ?? "pencil.and.scribble",
                     isEnabled: { ctx in WikiReader.annotatable(in: ctx.session) != nil },
                     run: { passage, ctx in
-                        guard let page = WikiReader.annotatable(in: ctx.session) else { return }
-                        ctx.run([.string(command), .string(page), .value(passage)])
+                        guard let currentPage = WikiReader.annotatable(in: ctx.session) ?? Optional(page) else { return }
+                        ctx.run([.string(command), .string(currentPage), .value(passage)])
                     }
                 )
             }
+        }
         registerShell(m)
         registerAskPanes(m)
         registerGraphPanes(m)
@@ -344,7 +350,7 @@ public struct WikiBrowser: View {
 
     var title: String { reader.pageTitle ?? reader.session.tree?.title ?? "Wiki" }
     var subtitle: String {
-        reader.shownRef.map { WikiReader.kicker($0, in: reader.session) } ?? (reader.session.offline ? "Offline" : "")
+        reader.shownDescription?.kicker ?? (reader.session.offline ? "Offline" : "")
     }
 
     public var body: some View {
@@ -385,7 +391,7 @@ public struct WikiBrowser: View {
     func barItems(compact: Bool) -> [BarItem] {
         let historyPlacement: BarItem.Placement = compact ? .bottom : .navigation
         let reader = self.reader
-        let table = reader.session.commandTable ?? WikiReader.defaultCommandTable
+        let table = reader.session.commandTable
         var items: [BarItem] = [
             .button(
                 id: "wiki.back",
@@ -406,7 +412,7 @@ public struct WikiBrowser: View {
         ]
         for cmd in TableCommand.toolbarGroup("primary", in: table) {
             let name = cmd.name
-            let itemID = name == "ask-model" ? "wiki.ask" : "wiki." + name
+            let itemID = cmd.customID ?? ("wiki." + name)
             items.append(
                 .button(
                     id: itemID,
@@ -447,7 +453,7 @@ public struct WikiBrowser: View {
     }
 
     @MainActor
-    private func pageActionEntries(in table: JSON) -> [BarMenuEntry] {
+    private func pageActionEntries(in table: JSON?) -> [BarMenuEntry] {
         let reader = self.reader
         var entries: [BarMenuEntry] = []
         if reader.annotatable != nil {

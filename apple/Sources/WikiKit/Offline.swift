@@ -97,7 +97,7 @@ extension WikiReader {
     static func annotationPage(_ id: String, in s: Session) async -> String? {
         if let page = s.offered("annotation-page", [id]) { return page }
         guard
-            let args = WikiReader.wikiOffered("annotation-page-args", [id], in: s),
+            let args = s.offered("annotation-page-args", [id]),
             let out = try? await s.transport.read(
                 "/api/graph", [URLQueryItem(name: "fn", value: "q"), URLQueryItem(name: "args", value: args)])
         else { return nil }

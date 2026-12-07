@@ -64,7 +64,7 @@
    ;; one chosen, before anything is asked (a port has no picker in a top bar)
    :ask-model       {:doc "Ask the wiki" :args [[:question :any] [:model :any]] :sheet true
                      :do [[:ask-with :question :model]]
-                     :menu "Go" :toolbar "primary" :label "Ask" :symbol "questionmark.bubble" :keys "cmd+k"}
+                     :id "wiki.ask" :menu "Go" :toolbar "primary" :label "Ask" :symbol "questionmark.bubble" :keys "cmd+k"}
    :search-mode     {:doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
    :toggle-catalog  {:doc "Open or close the catalog" :args [] :do [[:toggle-catalog]]}
    ;; what the top bar's buttons and the menu bar do with the page being shown
@@ -92,11 +92,11 @@
    ;; toolbar files the same; a port proposes what is selected)
    :annotate        {:doc "Annotate a passage" :args [[:page :entity] [:passage :any] [:note :any]] :sheet true
                      :do [[:annotate :page :passage :note]]
-                     :toolbar "annotate" :label "Annotate a Passage" :symbol "pencil.and.scribble"
+                     :toolbar "annotate" :label "Annotate a Passage" :short-label "Annotate" :symbol "pencil.and.scribble"
                      :keys "cmd+shift+m" :order 10}
    :highlight       {:doc "Highlight a passage" :args [[:page :entity] [:passage :any]] :sheet true
                      :do [[:highlight :page :passage]]
-                     :toolbar "annotate" :label "Highlight a Passage" :symbol "highlighter"
+                     :toolbar "annotate" :label "Highlight a Passage" :short-label "Highlight" :symbol "highlighter"
                      :keys "cmd+shift+l" :order 20}
    ;; a page's source written in a sheet (where the browser's editor is not): `base` is
    ;; what the text was read with (its mtime and the notes materialized in it, as

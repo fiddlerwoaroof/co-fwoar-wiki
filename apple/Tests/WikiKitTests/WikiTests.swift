@@ -494,12 +494,49 @@ extension WikiTests {
         )
         XCTAssertEqual(reader.annotatable, "source:custom.md")
         let ctx = PaneContext(session: reader.session, manager: reader.manager)
-        XCTAssertTrue(reader.manager.selectionActions.allSatisfy { $0.isEnabled(ctx) })
+        let defaultActions = reader.manager.selectionActions(in: ctx)
+        XCTAssertEqual(defaultActions.map(\.title), ["Annotate", "Highlight"])
+        XCTAssertTrue(defaultActions.allSatisfy { $0.isEnabled(ctx) })
+
+        // A document's own command table overriding `:annotate` updates the selection menu:
+        reader.session.present(
+            PaneTree([
+                "title": "Custom Override",
+                "state": ["target": "source:custom.md"],
+                "table": [
+                    "commands": [
+                        "annotate": [
+                            "doc": "Mark a passage", "args": [["page", "entity"], ["passage", "any"]],
+                            "toolbar": "annotate", "label": "Mark a Passage", "short-label": "Mark",
+                            "symbol": "bookmark", "order": 10,
+                        ]
+                    ]
+                ],
+                "root": [
+                    "tag": "stack", "kind": "container",
+                    "children": [
+                        [
+                            "tag": "annotate-selection", "kind": "behaviour",
+                            "props": ["object": ["state", "target"]],
+                            "object": "source:custom.md",
+                        ]
+                    ],
+                ],
+            ])
+        )
+        XCTAssertEqual(reader.manager.selectionActions(in: ctx).map(\.title), ["Mark", "Highlight"])
+        XCTAssertEqual(reader.manager.selectionActions(in: ctx).first?.systemImage, "bookmark")
 
         // A screen without [:annotate-selection] disables selection actions:
         reader.session.present(PaneTree(["title": "Gallery", "root": ["tag": "ui-gallery", "kind": "control"]]))
         XCTAssertNil(reader.annotatable)
-        XCTAssertTrue(reader.manager.selectionActions.allSatisfy { !$0.isEnabled(ctx) })
+        XCTAssertTrue(reader.manager.selectionActions(in: ctx).isEmpty)
+
+        // `shownDescription` caches `describe-ref` for `shownRef`:
+        await reader.session.follow("/example-concept")
+        let firstDesc = reader.shownDescription
+        XCTAssertEqual(firstDesc?.ref, "example-concept")
+        XCTAssertEqual(firstDesc, reader.shownDescription)
 
         // Federated note redirect encodes spaces as `_` (`views/href`), never `%20`:
         await reader.session.follow("/ann:on-turing")

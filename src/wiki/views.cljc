@@ -296,7 +296,7 @@
          "href"        (str (href canon) (when anchor (str "#" (enc-anchor anchor))))
          "path"        path
          "kicker"      kicker
-         "label"       (label canon)
+         "label"       (label (str canon (when anchor (str "#" anchor))))
          "title"       title
          "annotatable" ann?}))))
 
