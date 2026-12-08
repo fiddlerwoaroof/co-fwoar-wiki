@@ -998,7 +998,7 @@ The client and the designer were first written as plain JavaScript and then port
     `vocabulary`, `tx->edn`). The host says which attribute names an object in a lookup ref
     (`:ident`). `co.fwoar.moldable.api/graph-call` is what a client asks of a snapshot by name
     (`q`, `execute`, `cells` — the result as data for a port, an entity as its presentation —
-    `pull`, `describe`, `queryInputs`, `render`), an application adding its
+    `pull` — filtering out `:attr/sensitive` / `:graph/sensitive` attributes, `describe`, `queryInputs`, `render`), an application adding its
     own. The wiki's `wiki.graph.core/build-db` is that store with the wiki's layers — the
     pipeline's transactions as the base, the LLM files as the authored layer, a minted node
     marked as not existing, messages naming `graph/schema.json` — and `wiki.graph.api` adds
@@ -1337,12 +1337,18 @@ The client and the designer were first written as plain JavaScript and then port
     corresponding to the moldable UI itself: views, attributes, etc. are all objects that
     should be queryable"). `co.fwoar.moldable.meta` describes what the UI is made of as
     entities — every **document**, **view**, **component**, **command** and **capability** —
-    under attributes of its own: `:moldable/ident` (`document:catalog`, `view:entity-facts`,
+    with full presentation identity and deep attributes in `graph/schema.json` and `graph/types.json`
+    (`ticket:365a533d`, the author's instruction): `:moldable/ident` (`document:catalog`, `view:entity-facts`,
     `component:table`, `command:open`, `capability:page`), `:moldable/kind`, `/name`,
-    `/title`, `/doc`, `/component-kind`, `/presents` (the type a view shows), `/builtin`, and
-    two relations — `:moldable/uses` (a document or view → the components its layout is made
-    of) and `:moldable/needs` (a component → the capabilities it is granted). (Attributes and
-    types were entities already: `:attr/ident`, `:type/name`.) So:
+    `/title`, `/doc`, `/component-kind`, `/presents` (the type a view shows), `/when`, `/builtin`,
+    the nested `:moldable/prop`, `:moldable/provides`, `:moldable/slot`, `:moldable/source`,
+    `:moldable/arg`, `:moldable/effect`, `:moldable/translator` entities, and
+    `:moldable/uses` / `:moldable/needs`. Schema attributes (`attr:<ns>/<name>`, type `attribute-def`),
+    declared types (`type:<name>`, type `type-def`), transactions (`tx:<eid>`, type `transaction`),
+    and UI entities (`ui-document`, `ui-view`, `ui-component`, `ui-command`, `ui-capability` under
+    `moldable` -> `entity`) carry first-class presentation identity (`co.fwoar.moldable.graph/build-db`,
+    `wiki.ui-store`), with five built-in inspector views (`document-card`, `view-card`,
+    `component-card`, `command-card`, `tx-card`). So:
 
     ```datalog
     [:find ?doc ?component
@@ -1353,10 +1359,14 @@ The client and the designer were first written as plain JavaScript and then port
     In the wiki they are a transaction of the pipeline ("moldable UIs"; the attributes are
     in `graph/schema.json`, layer `pipeline`), entities beside the nodes as types and
     attributes are, called by their title where they are drawn. In a project served by
-    itself they are objects like any other — of the types `document`, `view`, `component`,
-    `command`, `capability` — so they are in Browse and open in the inspector. The screen
+    itself they are objects like any other (`ui-document`, `ui-view`, `ui-component`,
+    `ui-command`, `ui-capability`, `attribute-def`, `type-def`, `transaction`), so they are
+    in Browse and open in the inspector. The screen
     **`/ui/moldable`** shows them: the documents, the views and the type each presents, the
-    components and what they need, and a graph of what is made of what.
+    components and what they need, and a graph of what is made of what. Likewise, browser
+    `describe` (`[:describe object]`) renders the built-in `describe.edn` document in the
+    modal `#ui-sheet` dialog via `dom/draw!`, and `entity-facts` / `object-facts` exclude
+    `:attr/sensitive` attributes (`ticket:a7f8894a`).
   - **The framework's screens work by reflection** (the author's instruction: "browse should discover
     attributes from the app that's actually being used … These meta-UIs should work by
     reflection to adapt to the way the framework is used"). None of them names an attribute
@@ -2333,4 +2343,4 @@ We also evaluated wrapping layout-only chrome—`shell.edn`'s `:place` regions w
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
 - the author's instruction, clim-output-records (the operator: plan CLIM output recording and incremental redisplay as a tree of Safari-compatible tickets building on `dom/draw!` instead of Shadow DOM web components)
-- [[facts#59bd5b9f]] (this documentation came with the tool)
+- [[facts#7dd596b5]] (this documentation came with the tool)

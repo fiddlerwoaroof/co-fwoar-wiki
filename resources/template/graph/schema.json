@@ -856,5 +856,44 @@
     ":graph/doc": "Of a component: the capabilities it is granted.",
     ":graph/label": "needs",
     ":graph/inverse": "is needed by"
+  },
+  ":moldable/when": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a view: the Datalog predicate query saying when it applies."
+  },
+  ":moldable/prop": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a view or component: a prop it accepts."
+  },
+  ":moldable/provides": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a component: a live relation it provides."
+  },
+  ":moldable/slot": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a UI document: a slot of its initial state."
+  },
+  ":moldable/source": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a UI document or a view: a data source it defines."
+  },
+  ":moldable/arg": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a command: a parameter (name:type) it asks for."
+  },
+  ":moldable/effect": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a command: an effect it performs."
+  },
+  ":moldable/translator": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a UI document or command: a translator binding (from gesture -> command)."
   }
 }

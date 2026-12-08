@@ -1,7 +1,7 @@
 ;; What the wiki rests on: the sources, how much each is cited, and what cites one.
 {:ui/title "Sources and citations"
  :ui/doc   "Which sources the wiki cites most, extractions and their originals, and the pages resting on a chosen source."
- :ui/exemplifies [:table :list :value :graph]
+ :ui/exemplifies [:table :list :graph]
 
  :ui/state {:source nil}
  ;; what each slot holds: the views offered for it are those that fit
@@ -25,8 +25,6 @@
                       [?other :node/ns "source"]]
              :inputs [[:state :source]]}}
 
- :ui/types {:raw {:isa :document} :source {:isa :document} :wp {:isa :document}}
-
  :ui/commands
  {:show {:doc "Show what cites this source" :args [[:source :document]] :do [[:set :source :source]]}}
 
@@ -38,7 +36,6 @@
   [:row {:ratio [3 1]}
    [:table {:source :cited :title "Sources by number of pages citing them"}]
    [:table {:source :by-ns :title "Citations by kind"}]]
-  [:value {:slot :source :label "Source" :empty "click a source above"}]
   [:row {:ratio [2 1]}
    [:table {:source :citing :title "Pages citing it"}]
    [:list {:source :origin :title "Extracted from"}]]

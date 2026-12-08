@@ -9,11 +9,20 @@
                     :where [?w :work/author ?author]]}
   :lives   {:query [:find ?p ?born ?died
                     :where
+                    [_ :work/year ?latest]
+                    (not-join [?latest] [_ :work/year ?y2] [(> ?y2 ?latest)])
                     [?p :entity/type "person"]
                     [?p :person/born ?born]
-                    [(get-else $ ?p :person/died 2026) ?died]]}
+                    [(max ?born ?latest) ?now]
+                    [(get-else $ ?p :person/died ?now) ?died]]}
   :recent  {:query [:find ?p ?date
-                    :where [?p :node/ns "wiki"] [?p :node/touched ?date] [(>= ?date "2026-11-20")]]}}
+                    :where
+                    [_ :node/modified ?latest]
+                    (not-join [?latest] [_ :node/modified ?d2] [(compare ?d2 ?latest) ?cmp] [(pos? ?cmp)])
+                    [(subs ?latest 0 7) ?month]
+                    [?p :node/ns "wiki"]
+                    [?p :node/modified ?date]
+                    [(clojure.string/starts-with? ?date ?month)]]}}
  :ui/layout
  [:stack
   [:text "Counts and views drawn from the graph store. This page is one EDN document, ui/catalog.edn."]
@@ -27,5 +36,5 @@
    [:table {:source :authors :title "Works by author"}]]
   [:section {:title "Lives"}
    [:timeline {:source :lives}]]
-  [:section {:title "Touched since 20 November"}
+  [:section {:title "Modified in the latest month"}
    [:list {:source :recent}]]]}

@@ -220,6 +220,12 @@
       ],
       "doc": "The name of a type."
     },
+    "kind": {
+      "isa": [
+        "text"
+      ],
+      "doc": "A type's name presented as a value."
+    },
     "attribute": {
       "isa": [
         "text"
@@ -384,6 +390,60 @@
       ],
       "doc": "A review item the operator has answered, waiting for the LLM to act on it.",
       "when": "[:find ?r :where [?r :review/status \"answered\"]]"
+    },
+    "attribute-def": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "A graph schema attribute entity (:attr/*)."
+    },
+    "type-def": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "A declared type entity (:type/*)."
+    },
+    "transaction": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "A graph transaction entity (:tx/*)."
+    },
+    "moldable": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "A part of the moldable UI in the graph (:moldable/*)."
+    },
+    "ui-document": {
+      "isa": [
+        "moldable"
+      ],
+      "doc": "A UI document entity (document:<name>)."
+    },
+    "ui-view": {
+      "isa": [
+        "moldable"
+      ],
+      "doc": "A UI view composite entity (view:<tag>)."
+    },
+    "ui-component": {
+      "isa": [
+        "moldable"
+      ],
+      "doc": "A UI code component entity (component:<tag>)."
+    },
+    "ui-command": {
+      "isa": [
+        "moldable"
+      ],
+      "doc": "A global UI command entity (command:<name>)."
+    },
+    "ui-capability": {
+      "isa": [
+        "moldable"
+      ],
+      "doc": "A component capability entity (capability:<name>)."
     }
   }
 }

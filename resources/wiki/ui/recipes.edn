@@ -4,7 +4,7 @@
 ;; recipe's card — is a command like a click on a recipe.
 {:ui/title "Recipes"
  :ui/doc   "The recipes by course, time and ingredient. Click a course or an ingredient to see what uses it, a recipe to open its card."
- :ui/exemplifies [:choose :inspector :recipe-card :table :list :stat :value]
+ :ui/exemplifies [:choose :inspector :recipe-card :table :list :stat]
 
  :ui/state {:recipe nil :ingredient nil :course nil}
  ;; what each slot holds: the views offered for it are those that fit
@@ -43,12 +43,8 @@
    [:table {:source :courses :title "By course" :presents [:course nil]}]
    [:table {:source :quick :title "By time (minutes)"}]]
   [:row
-   [:stack
-    [:value {:slot :course :label "Course" :empty "click a course"}]
-    [:list {:source :of-course :title "Recipes of that course"}]]
-   [:stack
-    [:value {:slot :ingredient :label "Ingredient" :empty "click an ingredient, here or in a recipe's card"}]
-    [:list {:source :using :title "Recipes using it"}]]]
+   [:list {:source :of-course :title "Recipes of that course"}]
+   [:list {:source :using :title "Recipes using it"}]]
   [:section {:title "A recipe"}
    [:choose {:source :all :slot :recipe :label "Recipe"}]
    [:inspector {:slot :recipe :empty "Click a recipe anywhere on this page, or choose one."}]]

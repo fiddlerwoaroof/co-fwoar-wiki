@@ -6,7 +6,7 @@
 ;; is one clause. A type's name is a plain value presented as a `type`.
 {:ui/title "Types"
  :ui/doc   "The type hierarchy: every type with its supertypes and how many things are of it. Click a type to see its members."
- :ui/exemplifies [:table :list :value :stat]
+ :ui/exemplifies [:table :list :stat]
 
  :ui/state {:type nil}
  ;; what each slot holds: the views offered for it are those that fit
@@ -41,7 +41,6 @@
    [:table {:source :lattice :title "Type and supertype" :presents [:type :type]}]
    [:table {:source :computed :title "Computed types" :presents [:type nil nil]}]]
   [:stack
-   [:value {:slot :type :label "Type" :empty "click a type"}]
    [:stat {:source :about :label "what it is"}]
    [:list {:source :subtypes :title "Its direct subtypes" :presents :type}]
    [:table {:source :members :title "Everything of this type"}]]]}

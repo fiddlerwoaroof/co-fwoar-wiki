@@ -166,15 +166,6 @@
                          {}
                          (sort (filter #(str/ends-with? (.getName ^File %) ".json")
                                        (or (seq (.listFiles (io/file root "graph" "llm"))) []))))
-        ;; the questions put to the operator about these pages alone (graph/review/):
-        ;; they come too, as records
-        reviews  (for [^File f (sort (or (seq (.listFiles (io/file root "graph" "review"))) []))
-                       :when (str/ends-with? (.getName f) ".json")
-                       :let [t (slurp f :encoding "UTF-8")
-                             e (try (json/read-str t) (catch Exception _ nil))
-                             about (map second (get e ":review/about"))]
-                       :when (and e (seq about) (every? kept about) (empty? (get e ":review/answer")))]
-                   [(str "graph/review/" (.getName f)) t (get e ":node/ref")])
         ;; a ticket a view the program comes with names as its example, if it is about these pages alone
         ;; (graph/tickets/) — not the rest of the work, which is this knowledge base's —
         ;; without the facts it cites or is noted in: what the operator said is not the
@@ -183,6 +174,15 @@
                             [_ object] (re-seq #":example[ \t]+\{[ \t]*:object[ \t]+\"([^\"]*)\""
                                                (or (some-> (io/resource (str "wiki/ui/components/" n ".edn")) slurp) ""))]
                         object))
+        ;; the questions put to the operator about these pages alone (graph/review/),
+        ;; when a shipped view's example names them: they come too, as records
+        reviews  (for [^File f (sort (or (seq (.listFiles (io/file root "graph" "review"))) []))
+                       :when (str/ends-with? (.getName f) ".json")
+                       :let [t (slurp f :encoding "UTF-8")
+                             e (try (json/read-str t) (catch Exception _ nil))
+                             about (map second (get e ":review/about"))]
+                       :when (and e (examples (get e ":node/ref")) (seq about) (every? kept about) (empty? (get e ":review/answer")))]
+                   [(str "graph/review/" (.getName f)) t (get e ":node/ref")])
         tickets  (for [^File f (sort (or (seq (.listFiles (io/file root "graph" "tickets"))) []))
                        :when (str/ends-with? (.getName f) ".json")
                        :let [e (try (json/read-str (slurp f :encoding "UTF-8")) (catch Exception _ nil))

@@ -1,7 +1,7 @@
 ;; The operator's margin notes and highlights: where they are, and what they say.
 {:ui/title "Notes and highlights"
  :ui/doc   "The operator's annotations: which pages carry them, and the notes on a chosen page."
- :ui/exemplifies [:table :list :value :stat]
+ :ui/exemplifies [:table :list :stat]
 
  :ui/state {:page nil}
 
@@ -37,7 +37,6 @@
    [:stat {:source :notes :label "notes"}]
    [:stat {:source :highlights :label "highlights"}]
    [:table {:source :pages :title "Pages carrying notes"}]]
-  [:value {:slot :page :label "Notes on" :empty "click a page above"}]
   [:row {:ratio [3 2]}
    [:table {:source :on-page :title "Marked passages"}]
    [:list {:source :said :title "What the notes say"}]]

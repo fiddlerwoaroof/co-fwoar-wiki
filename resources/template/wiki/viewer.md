@@ -58,9 +58,10 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
   index in the wiki itself, but in a share the page that was shared (the author's instruction,
   [[share-edge-mirror]]).
   Links to pages that don't exist yet render in a distinct "missing" style.
-- Wikipedia pages are raw wikitext, parsed client-side with **wtf_wikipedia** (vendored) and
-  rendered by a custom renderer (sections, paragraphs, lists; boilerplate sections like
-  References are skipped; a metadata card shows source URL, revision, and fetch date).
+- Federated pages (`wp:`, `rldev:`, `osdev:`, `lm:`) store raw wikitext cached locally and are
+  parsed server-side into Markdown by `wiki.wikitext` (`wikitext/markdown`) with stand-off
+  annotations anchored via `wiki.standoff`, arriving whole with `:sections`, ordered `:notes`,
+  and pane-tree parity without loading `wtf_wikipedia` in the browser (the author's instruction).
 - Markdown `[^n]` **footnotes** render via the vendored **marked-footnote** plugin (refs become
   superscript links, definitions collect into a `<section class="footnotes">`). This works for
   every markdown-rendered view — wiki pages, source `.md` extractions, and `raw:` markdown alike
@@ -133,8 +134,8 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
     toolbar's wiring, the backlinks, the catalog built from the index's text, and the
     `marked` set-up with its wikilink extension. `?view=classic` no longer means anything.
     `libs/wiki/resources/viewer/app.js` went from 2,611 lines to under 900 and **draws nothing**: it routes an
-    address to `showPage`, runs the search box, the model picker and the editor, and loads
-    `wtf_wikipedia` for a federated page's wikitext. `marked` is no longer loaded by the
+    address to `showPage` and runs the search box, the model picker and the editor (federated
+    wikitext is parsed on the server by `wiki.wikitext`, not hydrated by `app.js`). `marked` is no longer loaded by the
     viewer or vendored (it stays a dev dependency, the reference `markdown-check` compares
     the engine with); a link card's excerpt is drawn by the wiki's own engine
     (`window.wikiExcerptHtml`).
@@ -183,6 +184,16 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
     (the author's instruction). The animation holds the article's blocks 10px low; notes placed
     meanwhile — their texts at hand before it was over — used to stay that much under their
     marks.
+  - **The entrance animation leaves nothing behind** (the author's instruction). It animates
+    each block of the article from transparent and 10px low, and was filled `forwards`:
+    its last frame stayed on the element for good, and with it a compositing layer as tall
+    as the document. Safari paints such a layer tile by tile on the main thread as it
+    scrolls, so a long page scrolled at five or six frames a second with almost no script
+    running (two Web Inspector recordings: the time was all in compositing, in 512px
+    tiles). It now fills `backwards` — the same motion, begun from a `from` keyframe —
+    and when it ends the element is as the stylesheet has it. The full-window paper grain
+    (`.grain`, blended with `multiply` over the page) was the first suspect; removing it
+    from the frame did not cure the lag.
   - What the operator changed on purpose, with the mechanism of sheets
     ([[moldable-ui]]): refining a page asks its model and note in a sheet over the page,
     filing an answer asks the page's name in a sheet, and trashing a note confirms in one —
@@ -212,7 +223,11 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
   citing it however the link was spelled the author's instruction. This is what let boot stop prefetching the whole corpus (see *Performance*).
 - A page's parts are presentations (the author's instruction; [[moldable-ui]]): its wiki links
   are the pages they name, its headings, code blocks, tables and links out are objects of
-  their own types. The command loop's listener is on `#article`, so hovering, clicking and
+  their own types, and internal wiki components (`:folder`, `:raw-frame`, `:source-title`,
+  `:search-results`, `:catalog-drawers`, `:note-index`, `:margin-notes`, `:backlinks`) as well as
+  ego and Datalog force-graph nodes (`client/listen!`, `client/node-click!`) emit typed entity
+  presentations (`data-pt`, `data-pobj`, `data-eid`, `data-pisa`); `Alt-click` / `describe` opens
+  the built-in `describe.edn` sheet filtered by `:attr/sensitive` (the author's instruction). The command loop's listener is on `#article` (and attached across those page regions), so hovering, clicking and
   the menu act on them by their translators, as in any UI. A click that selects text
   (a double click, a drag, a click leaving text selected) is never taken for a gesture,
   and the link under it is not followed (the author's instruction).
@@ -692,4 +707,4 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
-- [[facts#59bd5b9f]] (this documentation came with the tool)
+- [[facts#7dd596b5]] (this documentation came with the tool)
