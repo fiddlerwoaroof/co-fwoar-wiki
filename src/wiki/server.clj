@@ -960,30 +960,38 @@
   asked for with texts=1 also carries the pages' texts the drawing read, under this
   request's authority (\"texts\": {ref Markdown}): what a port keeps to draw the same
   tree itself when the server is out of reach (wiki.native)."
-  [request name given panes?]
-  (await-rebuild!)
-  (let [t0 (System/nanoTime)
-        {:keys [may-read?]} (read-authority request)
-        snapshot (reader-snapshot request)
-        read     (when (and panes? (= "1" (query-param request "texts"))) (atom (sorted-map)))
-        text     (let [t (page-text may-read?)]
-                   (if read (fn [ref] (let [v (t ref)] (when v (swap! read assoc ref v)) v)) t))]
-    (if-let [out (binding [ui-store/*text* text ui-store/*listing* (page-listing may-read?)
-                           ui-store/*models* available-models
-                           ;; the viewer's search, for the search view: what this reader may read
-                           ui-store/*search* (fn [q mode]
-                                               (web/search-view q {:mode mode :may-read? may-read?
-                                                                   :semantic? (:may-embed? (read-authority request))
-                                                                   :snapshot snapshot}))]
-                   ((if panes? ui-store/panes ui-store/page) snapshot name given (search/grant may-read?)))]
-      (let [t1   (System/nanoTime)
-            resp (respond-json 200 (cond-> out read (assoc "texts" (texts-not-held request @read))))
-            ms   (fn [a b] (String/format java.util.Locale/ROOT "%.1f" (object-array [(/ (- b a) 1e6)])))]
-        ;; what drawing it took, and writing it out, for a client to tell from the
-        ;; network's share of the wait (MoldableCore's request timings)
-        (assoc-in resp [:headers "Server-Timing"]
-                  (str "draw;dur=" (ms t0 t1) ", encode;dur=" (ms t1 (System/nanoTime)))))
-      (respond-json 404 {"error" (str "no UI named " name)}))))
+  ([request name given panes?] (ui-drawing request name given panes? nil))
+  ([request name given mode known]
+   (await-rebuild!)
+   (let [t0       (System/nanoTime)
+         panes?   (true? mode)
+         records? (= :records mode)
+         {:keys [may-read? may-graph?]} (read-authority request)
+         auth-key (if may-graph? :full [:tok (hash (presented-token request)) (:co.fwoar.moldable/endpoint request)])
+         grant    (with-meta (search/grant may-read?) {:authority auth-key})
+         snapshot (reader-snapshot request)
+         read     (when (and panes? (= "1" (query-param request "texts"))) (atom (sorted-map)))
+         text     (let [t (page-text may-read?)]
+                    (if read (fn [ref] (let [v (t ref)] (when v (swap! read assoc ref v)) v)) t))]
+     (if-let [out (binding [ui-store/*text* text ui-store/*listing* (page-listing may-read?)
+                            ui-store/*models* available-models
+                            ;; the viewer's search, for the search view: what this reader may read
+                            ui-store/*search* (fn [q mode]
+                                                (web/search-view q {:mode mode :may-read? may-read?
+                                                                    :semantic? (:may-embed? (read-authority request))
+                                                                    :snapshot snapshot}))]
+                    (cond
+                      panes?   (ui-store/panes snapshot name given grant)
+                      records? (ui-store/page-records snapshot name given grant known)
+                      :else    (ui-store/page snapshot name given grant)))]
+       (let [t1   (System/nanoTime)
+             resp (respond-json 200 (cond-> out read (assoc "texts" (texts-not-held request @read))))
+             ms   (fn [a b] (String/format java.util.Locale/ROOT "%.1f" (object-array [(/ (- b a) 1e6)])))]
+         ;; what drawing it took, and writing it out, for a client to tell from the
+         ;; network's share of the wait (MoldableCore's request timings)
+         (assoc-in resp [:headers "Server-Timing"]
+                   (str "draw;dur=" (ms t0 t1) ", encode;dur=" (ms t1 (System/nanoTime)))))
+       (respond-json 404 {"error" (str "no UI named " name)})))))
 
 (defn- handle-get* [path request]
   (cond
@@ -1098,8 +1106,12 @@
         :else
         (let [given (let [v (some-> (not-empty (query-param request "state")) json/read-str)]
                       (if (map? v) v {}))]
-          ;; ?format=panes: the pane tree, for a port that draws natively
-          (ui-drawing request name given (= "panes" (query-param request "format"))))))
+          ;; ?format=panes: the pane tree; ?records=1: incremental output records
+          (ui-drawing request name given
+                      (cond (= "panes" (query-param request "format")) true
+                            (= "1" (query-param request "records"))    :records
+                            :else false)
+                      nil))))
     ;; MCP Streamable HTTP: no server->client stream is offered, so clients POST
     (= path "/mcp") {:status 405 :headers {"Allow" "POST"}}
 
@@ -1455,7 +1467,7 @@
     "/mcp" ["mcp" nil]
     "/api/embed-query" ["embed" nil]
     ;; a drawing, as GET /api/ui/<name> is: what is read is cut to the reader's authority
-    "/api/ui-panes" ["read" nil]
+    ("/api/ui-panes" "/api/ui-records") ["read" nil]
     ;; a reply is the operator's note on something shown, kept as a fact
     ("/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/reply" "/api/ticket") ["annotate" nil]
     "/api/save-page" ["edit" {:ns (:name (first (nss/split-ref (str (get req "ref" "")))))}]
@@ -1505,6 +1517,12 @@
         ;; a UI's pane tree in a state too long for an address (an answer to draw)
         (= path "/api/ui-panes")
         (ui-drawing request (str (get req "name" "")) (let [v (get req "state")] (if (map? v) v {})) true)
+        ;; incremental output-record redraw for unchanged subtrees matching client's known tokens
+        (= path "/api/ui-records")
+        (ui-drawing request (str (get req "name" ""))
+                    (let [v (get req "state")] (if (map? v) v {}))
+                    :records
+                    (let [k (get req "known")] (if (map? k) k {})))
         (= path "/mcp") (mcp request req)
         (= path "/api/embed-query") (respond-json 200 (embed-query req))
         ;; sharing from the viewer: what a link would cover, then the link itself

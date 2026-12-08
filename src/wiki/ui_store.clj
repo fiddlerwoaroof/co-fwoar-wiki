@@ -124,8 +124,9 @@
                               :schema (fn [] (views/schema-view snapshot#))}]
        ~@body)))
 
-(defn page    "co.fwoar.moldable.store/page, with what this request may read."   [snapshot & args] (drawing snapshot (apply store/page snapshot args)))
-(defn panes   "co.fwoar.moldable.store/panes, with what this request may read."  [snapshot & args] (drawing snapshot (apply store/panes snapshot args)))
+(defn page         "co.fwoar.moldable.store/page, with what this request may read."         [snapshot & args] (drawing snapshot (apply store/page snapshot args)))
+(defn page-records "co.fwoar.moldable.store/page-records, with what this request may read." [snapshot & args] (drawing snapshot (apply store/page-records snapshot args)))
+(defn panes        "co.fwoar.moldable.store/panes, with what this request may read."        [snapshot & args] (drawing snapshot (apply store/panes snapshot args)))
 (defn accept  "co.fwoar.moldable.store/accept, with what this request may read." [snapshot & args] (drawing snapshot (apply store/accept snapshot args)))
 (defn accept-panes "co.fwoar.moldable.store/accept-panes, with what this request may read." [snapshot & args] (drawing snapshot (apply store/accept-panes snapshot args)))
 (defn editor  "co.fwoar.moldable.store/editor, with what this request may read." [snapshot & args] (drawing snapshot (apply store/editor snapshot args)))
