@@ -122,6 +122,8 @@
                                        :mode mode))))))))
         (.catch (fn [_] (swap! searches assoc k :none))))))
 
+(def ^:private output-cache (ui/make-output-cache))
+
 (defn- drawn
   "Draw a UI document (its EDN text) in a state ({slot value}) with `draw`
   (co.fwoar.moldable.ui/render or /panes, which take the same arguments) -> a
@@ -139,6 +141,8 @@
            out (binding [views/*namespaces* namespaces]
                  (draw snapshot (ui/parse source)
                             {:library library
+                             :cache output-cache
+                             :cap-version [(count @texts) (count @listings) (count @searches)]
                              ;; the graph's attributes, as the server gives them
                              :schema (fn [] (views/schema-view snapshot))
                              :state (into {} (for [[k v] state] [(keyword k) v]))
