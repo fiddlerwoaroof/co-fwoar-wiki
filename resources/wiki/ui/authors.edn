@@ -3,7 +3,7 @@
 ;; (See the wiki page moldable-ui: state, commands and translators.)
 {:ui/title "Authors and their works"
  :ui/doc   "Authors and their works: choosing an object sets the state, and the views that read it redraw."
- :ui/exemplifies [:choose :value :button :table :timeline :graph :list]
+ :ui/exemplifies [:choose :value :button :table :timeline :graph :list :heading]
 
  :ui/state {:author nil}
  ;; what each slot holds: the views offered for it are those that fit
@@ -12,6 +12,9 @@
  :ui/sources
  {:authors   {:query [:find ?a (count ?w)
                       :where [?w :work/author ?a]]}
+  ;; the author chosen, for a heading to name
+  :chosen    {:query  [:find ?a :in $ ?a :where [_ :work/author ?a]]
+              :inputs [[:state :author]]}
   :works     {:query  [:find ?w ?year
                        :in $ ?a
                        :where [?w :work/author ?a] [?w :work/year ?year]]
@@ -56,6 +59,7 @@
    [:choose {:source :authors :slot :author :label "Author"}]
    [:value {:slot :author :label "Showing" :empty "no author chosen"}]
    [:button {:command [:show-author] :label "Pick an author…"}]]
+  [:heading {:source :chosen :level 3}]
   [:row {:ratio [1 2]}
    [:table {:source :authors :title "Authors by number of works"}]
    [:stack
