@@ -1363,8 +1363,15 @@ order:
         the keyword's text in JavaScript), and a rule that keeps nothing — known when
         the grammar is made — shares one empty log.
       - *An e-mail address written bare was tried at the start of every word.* A
-        construct now says what text it cannot be without
-        (`co.fwoar.markdown/needs`: an address, an "@"), asked once of each text.
+        construct now says what texts it cannot be without
+        (`co.fwoar.markdown/needs`), asked once of each text. What an address needs
+        is not written by hand: the grammar works out, for every rule, the texts any
+        match of it must hold (`co.fwoar.peg/needs`, as it works out what a rule can
+        begin with — a sequence needs what each part does, a choice only what all its
+        alternatives do, what may be absent nothing), and the construct declares
+        that — an "@" and a "." — so the hint cannot come apart from the rule
+        (`ticket:bf3518bc`, the author's instruction). It is a test of the whole text: one
+        "@" in a paragraph has the address tried at every word of it again.
       - *Every line of a paragraph was put in lower case and tried as each kind of
         HTML block*; a line with no "<" is not looked at.
       What is left of the parse (about 180 ms of this page's first drawing) is spread
@@ -1606,4 +1613,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#35ac3598]] (this documentation came with the tool)
+- [[facts#0cb3c173]] (this documentation came with the tool)
