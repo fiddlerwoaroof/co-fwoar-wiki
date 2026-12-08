@@ -1,4 +1,4 @@
-// wiki-native-inputs: 0a40d1eb4b7dd7b20b3afd824fe6858aa4d484f20991e8dc4c2f52722d579c4f (scripts/build-native.sh; checked by check-links) — generated from wiki.native, do not edit
+// wiki-native-inputs: 19145fd9184a438ca9f24105e475055fddb0683063b0d643304ee34619be83a2 (scripts/build-native.sh; checked by check-links) — generated from wiki.native, do not edit
 var shadow$provide = {};
 (function(){
 shadow$provide[0]=function(Ce,Xb,gb){(function(hb,ya){typeof gb==="object"&&typeof Xb==="object"?Xb.exports=ya():typeof define==="function"&&define.amd?define([],ya):typeof gb==="object"?gb.katex=ya():hb.katex=ya()})(typeof self!=="undefined"?self:this,function(){return function(){function hb(a){if(typeof a!=="string")return a.enum[0];switch(a){case "boolean":return!1;case "string":return"";case "number":return 0;case "object":return{};default:throw Error("Unexpected schema type; settings must declare an explicit default.");

@@ -132,40 +132,50 @@
   Drawing is synchronous and a page's text is fetched, so a document that draws
   pages is drawn, the texts it asked for and did not have are fetched, and it is
   drawn again — until it asks for none it lacks."
-  ([draw source state] (drawn draw source state 0))
-  ([draw source state round]
+  ([draw source state] (drawn draw source state nil 0))
+  ([draw source state extra] (drawn draw source state extra 0))
+  ([draw source state extra round]
    (js-await [{:keys [snapshot library namespaces] :as loaded} (load!)]
      (let [missing (volatile! #{})
            unlisted (volatile! #{})
            unsearched (volatile! #{})
            out (binding [views/*namespaces* namespaces]
                  (draw snapshot (ui/parse source)
-                            {:library library
-                             :cache output-cache
-                             :cap-version [(count @texts) (count @listings) (count @searches)]
-                             ;; the graph's attributes, as the server gives them
-                             :schema (fn [] (views/schema-view snapshot))
-                             :state (into {} (for [[k v] state] [(keyword k) v]))
-                             :text (fn [ref]
-                                     (let [t (get @texts ref)]
-                                       (cond (string? t) t
-                                             (= :none t) nil
-                                             :else (do (vswap! missing conj ref) nil))))
-                             :listing (fn [ref]
-                                        (let [l (get @listings ref)]
-                                          (cond (vector? l) l
-                                                (= :none l) nil
-                                                :else (do (vswap! unlisted conj ref) nil))))
-                             :search (fn [q mode]
-                                       (let [found (get @searches [q mode])]
-                                         (cond (map? found) found
-                                               (= :none found) nil
-                                               :else (do (vswap! unsearched conj [q mode]) nil))))}))]
+                            (merge
+                             {:library library
+                              :cache output-cache
+                              :cap-version [(count @texts) (count @listings) (count @searches)]
+                              ;; the graph's attributes, as the server gives them
+                              :schema (fn [] (views/schema-view snapshot))
+                              :state (into {} (for [[k v] state] [(keyword k) v]))
+                              :text (fn [ref]
+                                      (let [t (get @texts ref)]
+                                        (cond (string? t) t
+                                              (= :none t) nil
+                                              :else (do (vswap! missing conj ref) nil))))
+                              :listing (fn [ref]
+                                         (let [l (get @listings ref)]
+                                           (cond (vector? l) l
+                                                 (= :none l) nil
+                                                 :else (do (vswap! unlisted conj ref) nil))))
+                              :search (fn [q mode]
+                                        (let [found (get @searches [q mode])]
+                                          (cond (map? found) found
+                                                (= :none found) nil
+                                                :else (do (vswap! unsearched conj [q mode]) nil))))}
+                             extra)))]
        (if (or (and (empty? @missing) (empty? @unlisted) (empty? @unsearched)) (>= round 4))
          out
          (js-await [_ (js/Promise.all (clj->js (concat (map fetch-text! @missing) (map fetch-listing! @unlisted)
                                                          (map #(fetch-search! % loaded) @unsearched))))]
-           (drawn draw source state (inc round))))))))
+           (drawn draw source state extra (inc round))))))))
+
+(defn render-records
+  "Draw a UI document (its EDN text) into an output-record tree given `state`
+  and `known` ({uid token}) -> a promise as co.fwoar.moldable.ui/render-records."
+  ([source state] (render-records source state nil))
+  ([source state known]
+   (drawn ui/render-records source state {:known-tokens (or known {})})))
 
 (defn render
   "Draw a UI document (its EDN text) in a state ({slot value}) -> a promise of
@@ -197,6 +207,31 @@
          "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
          "state"   (ui/plain (or state {}))
          "table"   (ui/table (ui/parse source) (:db snapshot))}))))
+
+(defn page-records
+  "Incremental record-tree counterpart of `page` -> {\"name\" \"records\"
+  \"regions\" \"state\" \"table\"} for `replay/replay-into!`."
+  [name given known]
+  (js-await [{:keys [snapshot documents]} (load!)]
+    (js-await [source (if-let [text (get documents name)]
+                        (js/Promise.resolve text)
+                        (-> (fetch-json (str "/api/ui/" (js/encodeURIComponent name)))
+                            (.then (fn [^js out] (.-source out)))))]
+      (js-await [{:keys [records state regions]} (render-records source given known)]
+        {"name"    name
+         "records" records
+         "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
+         "state"   (ui/plain (or state {}))
+         "table"   (ui/table (ui/parse source) (:db snapshot))}))))
+
+(defn ^:export page-records-js
+  "For JavaScript and tests: (name, state object, known tokens object) -> a
+  promise of what `page-records` gives, as a JavaScript object."
+  [name given known]
+  (js-await [out (page-records name (js->clj (or given #js {})) (js->clj (or known #js {})))]
+    (clj->js out)))
+
+(set! (.-uiLocalPageRecords js/window) page-records-js)
 
 (defn ^:export page-js
   "For JavaScript and the browser test: (name, state object) -> a promise of
