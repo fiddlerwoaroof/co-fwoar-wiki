@@ -301,6 +301,12 @@ a graph attribute they query.
   behaviours, and the script for both is ClojureScript under `libs/wiki/src/wiki/ui/` (`wiki.ui.page`,
   `wiki.ui.shell`).
   What is left in it goes the same way when it is next touched.
+- **A drawing is made again by its difference from the last one**
+  (`co.fwoar.moldable.dom/draw!`), never by `innerHTML` over something already drawn and
+  never by comparing the page with the new drawing: what did not change keeps its
+  elements — and with them the focus, what was typed, what a script added. A component
+  needs no mark to be redrawn, and browser code that draws a place more than once draws
+  it with `draw!`.
 - **Components adapt to their box, not the window**: CSS container queries (`@container`,
   `cqi`), never `@media`.
 - **Alignment is the components', not the document's.** Every view is a panel of one anatomy

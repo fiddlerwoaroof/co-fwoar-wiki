@@ -47,6 +47,11 @@ one of them is an edit to the same document.
   (the author's instruction).
 - `:ui/commands`, `:ui/translators`, `:ui/types` — the document's command table (see
   Interaction).
+- `:ui/internal` — `true` on an internal template or frame document (such as `page`,
+  `source`, `document`, `preview`, or `shell`) that serves a route or sheet rather than a
+  standalone destination: omitted from `Go To` in native apps while kept grouped under
+  **Templates & views** in `/ui` so every UI remains browseable and designable
+  (the author's instruction).
 
 A document is **data only**. Nothing in it is evaluated: tagged literals other than EDN's
 own are refused, and its queries run under the same limits as any other query (the
@@ -104,7 +109,7 @@ components are registered through the same call, so a new one is a new namespace
 | `:list` | view | one item per row: the first column, the rest as a note; `:presents` types its plain values |
 | `:stat` | view | one big value: the first column of the first row |
 | `:value` | control | what a slot holds, as a presentation, with a ✕ to clear it |
-| `:input` | control | a text field: what is typed goes into a slot as a plain value (a word, or a whole query for a source whose `:query` is `[:state :slot]`) |
+| `:input` | control | a text field: what is typed goes into a slot as a plain value (a word, or a whole query for a source whose `:query` is `[:state :slot]`; `:code true` marks code, queries, refs or Markdown source) |
 | `:button` | control | runs a command; an argument it lacks is asked for by pointing |
 | `:reply` | control | a box to answer in: what is typed is recorded as a fact about an object (of a review item, its answer) when its button is pressed |
 | `:upload` | control | a drop target for source files: what is dropped is uploaded under a name, filed in `raw/` and queued for ingest when its button is pressed |
@@ -457,7 +462,23 @@ together; `ui/authors.edn` uses all of it.
   `:keys`, `:sheet`, `:order`) so native ports render both menu bar and toolbar actions from
   one table. After one that changes the state the
   viewer asks for the UI again in the new state (`GET /api/ui/<name>?state={…}`) and
-  swaps in only the views whose markup differs. The state is also in the address
+  changes on the page **what differs between the last drawing and the new one**
+  (`co.fwoar.moldable.dom/draw!`, `ticket:e2aa4fb1`, the author's instruction). The page is the
+  last drawing plus what scripts and the person have done to it since — a formula
+  typeset, a graph dragged, a table sorted, text typed, the focus — and none of that is
+  in either drawing; so the two drawings are compared with each other, never the page
+  with the new one, and the difference is applied: a part they agree on is not touched,
+  a text or an attribute they differ on is changed in place, a field's value is set
+  unless it is the one being typed in. A part scripts make their own (a view, a region,
+  drawn Markdown, a sheet) is replaced whole when the drawings differ on it, and given
+  its behaviour again; so is an element a script has added to, which can no longer be
+  matched up — and the focus, if it was inside, is given to what stands in its place.
+  The last drawing is kept per element drawn into (`dom/remember!` takes a server's
+  first render as it came). The designer's pane and the editor of a property in it are
+  drawn the same way, so a cell edited in the routes table leaves the focus where it
+  went. Before this a redraw matched up only the marked parts of the page and of the new
+  drawing: a heading or a label fed from the state was never written again, and a part
+  that changed took the focus with it. The state is also in the address
   (`/ui/authors?author=example-author`), so a view of a UI can be linked to and the back
   button undoes a choice.
 - A translator's `:when` and `:value` queries stay on the server: after each draw the
@@ -1160,8 +1181,9 @@ The client and the designer were first written as plain JavaScript and then port
       added for it, both in the one listener: one that **takes a file** (`data-file-command`:
       the file is given to the store, `POST <api>/import-file`, and its command is issued with
       the name it was kept under) and one that **sends a form** (`data-form-command`: its
-      command, with what the fields of the box it is in hold as the last argument). A
-      component whose drawing follows the state marks itself `ui-part` to be drawn again.
+      command, with what the fields of the box it is in hold as the last argument). (A
+      component whose drawing follows the state once had to mark itself `ui-part` to be
+      drawn again; every drawing is now compared whole, and the mark does nothing.)
     - Checked in a browser (`libs/moldable/test/run-browser.sh`): a file chosen, its mapping
       corrected, imported, and its rows found by a query.
     - **The mapping is the schema, loaded in one go** (the author's instruction: the schema screen
@@ -1914,7 +1936,9 @@ The client and the designer were first written as plain JavaScript and then port
     edited where it is. All three always ask (`:sheet`), through
     `ui/components/annotate-values.edn`, `highlight-values.edn` and
     `note-rewrite-values.edn`; what they arrive with is proposed. A `:field` with `:lines`
-    above one is a text area (a gadget `text-area`), for a note. In the browser the selection
+    above one is a text area (a gadget `text-area`), for a note; `:code true` on a
+    `:field` or `:input` marks a query, ref, schema spec or Markdown source rather than
+    prose so native ports turn off smart punctuation and autocorrection. In the browser the selection
     toolbar and the card's ✎ are still how it is done; the commands' effects there file the
     note and load the page again. A native port uses them ([[moldable-native]]).
   - **A page's own writing from a sheet** (the author's instruction): **`page-save`** (a page, its
@@ -2231,4 +2255,4 @@ server's for all of them.
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#be79e6da]] (this documentation came with the tool)
+- [[facts#7b18a840]] (this documentation came with the tool)

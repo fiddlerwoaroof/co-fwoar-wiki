@@ -833,6 +833,10 @@
     ":graph/layer": "pipeline",
     ":graph/doc": "true of a document or a view that comes with the framework, where this knowledge base has not made its own."
   },
+  ":moldable/internal": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "true of a UI document that is an internal template or view host rather than a standalone destination."
+  },
   ":moldable/uses": {
     ":db/valueType": ":db.type/ref",
     ":db/cardinality": ":db.cardinality/many",
