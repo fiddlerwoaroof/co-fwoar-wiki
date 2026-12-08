@@ -1353,7 +1353,22 @@ order:
         The core keeps the object made of a large part, weakly, by the part
         (`co.fwoar.moldable-native.api`'s `object-of`).
       What is left of a drawing after the first is the panes themselves, their
-      queries asked again; of a first drawing, the parse (`ticket:b28fdd08`).
+      queries asked again; of a first drawing, the parse.
+      **The parse** (`ticket:b28fdd08`, 2026-12-07, without a JIT, the first drawing):
+      this page 439 → 358 ms, the index 383 → 321 ms; every Markdown page, source and
+      raw file parses to the same tree as before.
+      - *A grammar's rule was found by name, in two maps, at every match*, and a match
+        made a log for captures whether or not the rule keeps any. A grammar
+        (`co.fwoar.peg`'s `Grammar`) now holds its rules in a table of the host's (by
+        the keyword's text in JavaScript), and a rule that keeps nothing — known when
+        the grammar is made — shares one empty log.
+      - *An e-mail address written bare was tried at the start of every word.* A
+        construct now says what text it cannot be without
+        (`co.fwoar.markdown/needs`: an address, an "@"), asked once of each text.
+      - *Every line of a paragraph was put in lower case and tried as each kind of
+        HTML block*; a line with no "<" is not looked at.
+      What is left of the parse (about 180 ms of this page's first drawing) is spread
+      over the block and inline engines themselves, with no one cost standing out.
     - **The server says what drawing took**: a pane tree or page from `/api/ui/<name>`
       carries `Server-Timing: draw;dur=…, encode;dur=…` (milliseconds).
     - **The apps time every request**: MoldableCore's `RequestLog` keeps the last 200
@@ -1591,4 +1606,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#48938e2c]] (this documentation came with the tool)
+- [[facts#35ac3598]] (this documentation came with the tool)
