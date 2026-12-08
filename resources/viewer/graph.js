@@ -403,8 +403,11 @@ async function hydrateForceGraph(box, handlers = {}) {
     if (drag && drag.node) {
       const n = drag.node;
       sim.alphaTarget(0);
-      if (!drag.moved && handlers.onNodeClick && !isModifiedClick(ev)) {
-        handlers.onNodeClick(n.id);
+      const allowNodeClick =
+        !isModifiedClick(ev) ||
+        (handlers.allowAlt && ev.altKey && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !(ev.button > 0));
+      if (!drag.moved && handlers.onNodeClick && allowNodeClick) {
+        handlers.onNodeClick(n.id, ev);
       } else if (!drag.moved && n.href) {
         history.pushState(null, "", n.href);
         window.dispatchEvent(new PopStateEvent("popstate"));
@@ -659,7 +662,7 @@ function takeSsrBlocks(root) {
   }
 }
 
-async function hydrateDatalogBlocks(root, pageRef) {
+async function hydrateDatalogBlocks(root, pageRef, handlers = {}) {
   const blocks = [...root.querySelectorAll(".dl-block")];
   const adopted = new Map(ssrBlocks);
   ssrBlocks.clear(); // only the first page's render can adopt them
@@ -674,9 +677,9 @@ async function hydrateDatalogBlocks(root, pageRef) {
         // the server's rendering, moved in whole; only hydration runs
         outEl.replaceWith(pre.querySelector(".dl-out"));
         b.querySelector(".dl-open").replaceWith(pre.querySelector(".dl-open"));
-        await hydrateView(b.querySelector(".dl-out"), q);
+        await hydrateView(b.querySelector(".dl-out"), q, handlers);
       } else {
-        const r = await renderInto(outEl, q);
+        const r = await renderInto(outEl, q, handlers);
         b.querySelector(".dl-open").setAttribute("href", r.explorer);
       }
     } catch (e) {

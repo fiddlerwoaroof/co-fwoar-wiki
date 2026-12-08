@@ -15,7 +15,7 @@
             [datascript.core :as d]
             [wiki.graph.core :as g]
             #?(:clj [wiki.namespaces :as nss]))
-  #?(:clj (:import (java.net URLEncoder)
+  #?(:clj (:import (java.net URLDecoder URLEncoder)
                    (java.nio.charset StandardCharsets))))
 
 (def max-rows mv/max-rows)
@@ -101,6 +101,30 @@
       (re-find #"^(source|raw):.*\.[A-Za-z0-9]+$" ref) "source"
       (re-find #"^(source|raw):" ref)                  "folder"
       :else                                            "page")))
+
+(defn url-decode
+  "Decode one URL component encoded with `url-encode`."
+  [s]
+  #?(:clj (URLDecoder/decode (str/replace (str s) "+" "%2B") StandardCharsets/UTF_8)
+     :cljs (try (js/decodeURIComponent (str s)) (catch :default _ (str s)))))
+
+(defn ref-of-href
+  "Turn a local viewer path (`/Thomas_Aquinas`, `/wp:Thomas_Aquinas#sec`) into
+  its wiki ref, or nil when `href` leaves the wiki or names a route (`/graph`,
+  `/ui/...`, `/m/...`, `/api/...`, `/raw/...`)."
+  [href]
+  (when (and (string? href)
+             (str/starts-with? href "/")
+             (not (str/starts-with? href "//")))
+    (let [no-q          (first (str/split href #"\?" 2))
+          [path anchor] (str/split no-q #"#" 2)
+          tail          (subs path 1)]
+      (when (and (seq tail)
+                 (not (#{"graph" "ui" "m"} tail))
+                 (not (some #(str/starts-with? tail %) ["ui/" "m/" "api/" "raw/"])))
+        (let [decoded (str/join "/" (map url-decode (str/split tail #"/" -1)))]
+          (cond-> decoded
+            (seq anchor) (str "#" (url-decode anchor))))))))
 
 (defn- path-of-ref
   "The file behind a ref, relative to the knowledge base, as
@@ -299,6 +323,16 @@
          "label"       (label (str canon (when anchor (str "#" anchor))))
          "title"       title
          "annotatable" ann?}))))
+
+(defn fallback-presentation-type
+  "The entity presentation type for a ref that is not present in the graph db:
+  specials -> \"special\", wiki pages -> \"page\", otherwise the namespace name."
+  [ref]
+  (let [{:strs [kind ns]} (describe-ref ref)]
+    (cond
+      (#{"index" "log" "facts"} kind) "special"
+      (or (= "wiki" ns) (= "page" kind)) "page"
+      :else (or ns "page"))))
 
 ;; ------------------------------------------------- a page's place in the graph
 

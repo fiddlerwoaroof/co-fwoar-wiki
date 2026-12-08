@@ -52,7 +52,7 @@
   :hydrate-view! (fn [box {:keys [src inputs view opts]} on-node-click]
                    (js/hydrateView box
                                    #js {:src src :inputs inputs :view view :opts (clj->js (or opts {}))}
-                                   #js {:onNodeClick on-node-click}))
+                                   #js {:onNodeClick on-node-click :allowAlt true}))
   :render-into! (fn [box {:keys [src view]}]
                   (js/renderInto box #js {:src src :inputs #js [] :view view :opts #js {}}))
   :ui-page (fn [name given]
@@ -69,6 +69,9 @@
 (unchecked-set js/window "markActive" route/current!)
 ;; a gadget in the shell's places issues its command through the one command loop
 (reset! page/run-command (fn [command at] (run-command! command {} at)))
+(reset! page/node-click (fn [box eid ev] (client/node-click! box eid ev)))
+(reset! page/accepting? #(some? (:accepting @rt)))
+(when-let [cat ($ "#catalog")] (client/listen! cat))
 
 ;; ------------------------------------------------------- what is added to a drawing
 
@@ -346,6 +349,8 @@
     ;; the page's parts are presentations (its links, its headings): the one command
     ;; loop hears the article (once: it stays), as it hears a UI's root
     (client/hear! art)
+    (doseq [sel ["#catalog" "#ann-index" "#margin-notes" "#backlinks" "#graph-panel"]]
+      (client/listen! ($ sel)))
     (js/updateEditButton)
     (js/updateRefineButton)
     (js/updateShareButton)
@@ -354,7 +359,7 @@
     (math/typeset! art)
     (math/typeset! ($ "#margin-notes"))
     (page/behave!)
-    (js/hydrateDatalogBlocks art (:ref current))
+    (js/hydrateDatalogBlocks art (:ref current) #js {:onNodeClick (fn [eid ev] (client/node-click! art eid ev)) :allowAlt true})
     (js/markActive (first active) (second active))
     (if arrive (arrive) (js/scrollToLocationHash))))
 
@@ -457,7 +462,9 @@
                    (js/setArticle (get-in ui ["regions" "article"] ""))
                    (dom/html! ($ "#page-behaviours") (get-in ui ["regions" "page-behaviours"] ""))
                    (swap! rt merge {:name "search" :table (get ui "table") :state (get ui "state" {})
-                                    :context "command" :accepting nil :tested {} :draw nil :source nil}))))
+                                    :context "command" :accepting nil :tested {} :draw nil :source nil})
+                   (client/hear! ($ "#article"))
+                   (when-let [cat ($ "#catalog")] (client/listen! cat)))))
         (.catch (fn [e]
                   (when-not (stale?)
                     (js/setArticle (str "<p class=\"no-results\">search unavailable: " (esc (.-message e)) "</p>"))))))))

@@ -395,7 +395,12 @@
             (merge {;; a Markdown link leaves the wiki: it is marked so and opens beside it
                     ;; (as the viewer has always drawn one; a title is not kept)
                     :link (fn [{:keys [href]} inner]
-                            (str "<a class=\"ext\" href=\"" (md/esc href) "\" target=\"_blank\" rel=\"noopener\">"
-                                 inner "</a>"))
+                            (if (and (string? href)
+                                     (str/starts-with? href "/")
+                                     (not (str/starts-with? href "//"))
+                                     (not (str/starts-with? href "/raw/")))
+                              (str "<a class=\"wl\" href=\"" (md/esc href) "\">" inner "</a>")
+                              (str "<a class=\"ext\" href=\"" (md/esc href) "\" target=\"_blank\" rel=\"noopener\">"
+                                   inner "</a>")))
                     :heading-id (fn [[_ attrs :as node]] (or (:id attrs) (slug (md/text-of node))))}
                    opts))))

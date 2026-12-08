@@ -27,6 +27,7 @@
   draw-component) and the program's own Markdown engine."
   (:require [clojure.string :as str]
             [wiki.markdown.wiki :as markdown]
+            [wiki.views :as views]
             [co.fwoar.moldable.ui :as ui]
             [co.fwoar.moldable.dom :as dom :refer [$ $$ esc]]
             [co.fwoar.moldable.live :refer [apply-folds! observe-scroll!]]
@@ -127,6 +128,12 @@
                        (esc (js-invoke js/NS "href" target)) "\">"
                        (esc (if (seq label) label (js-invoke js/NS "label" target))) "</a>"))})))
 
+(defn- browser-namespaces []
+  (some-> (when (exists? js/NS) js/NS)
+          (unchecked-get "registry")
+          not-empty
+          (js->clj :keywordize-keys true)))
+
 (defn- rebuild-index!
   "The rail's note index, drawn again from the cards there are — by the
   component that drew it."
@@ -142,9 +149,10 @@
           ;; a row with no marked text says its note
           note  (fn [ref]
                   {:text (str/trim (or (some-> (card-of (subs ref 4)) ($ ".ann-note") .-textContent) ""))})]
-      (dom/html! idx (ui/draw-component :note-index
-                                        {:source (ui/rows-source :notes ["id" "kind" "text" "orphan"] rows)}
-                                        {:page note}))
+      (binding [views/*namespaces* (browser-namespaces)]
+        (dom/html! idx (ui/draw-component :note-index
+                                          {:source (ui/rows-source :notes ["id" "kind" "text" "orphan"] rows)}
+                                          {:page note})))
       (set! (.-hidden idx) (empty? rows))
       (apply-folds!))))
 
@@ -220,9 +228,10 @@
   others and put among them in the order of the marks."
   [id kind text note]
   (let [margin ($ "#margin-notes")
-        html   (ui/draw-component :margin-notes
-                                  {:source (ui/rows-source :notes ["id" "kind" "text"] [[id kind text]])}
-                                  {:page (fn [_] {:html (note-html note) :source note})})
+        html   (binding [views/*namespaces* (browser-namespaces)]
+                 (ui/draw-component :margin-notes
+                                    {:source (ui/rows-source :notes ["id" "kind" "text"] [[id kind text]])}
+                                    {:page (fn [_] {:html (note-html note) :source note})}))
         card   (.-firstElementChild (.-content (doto (.createElement js/document "template") (dom/html! html))))
         order  (distinct (map #(dom/data % "ann") ($$ js/document "#article mark.ann")))
         after  (some card-of (rest (drop-while #(not= id %) order)))]
@@ -327,83 +336,23 @@
 
 ;; ------------------------------------------------------------------ attaching
 
-(defn- rebuild-toc!
-  "The rail's heading index, made from the headings the script has just drawn
-  (a federated page's are known only then) — by the component that draws it.
-  Each heading is given an id, as the viewer gives them: its text in lower case
-  with hyphens, numbered where it repeats."
-  []
-  (let [toc      ($ "#toc")
-        headings ($$ ($ "#article") "h2, h3")
-        used     (atom #{})
-        rows     (vec (for [h headings]
-                        (let [given (.-id h)
-                              id    (if (or (str/blank? given) (contains? @used given))
-                                      (let [base (-> (str/lower-case (.-textContent h))
-                                                     (str/replace #"[^a-z0-9]+" "-") (str/replace #"^-|-$" ""))
-                                            base (if (str/blank? base) "section" base)]
-                                        (first (remove @used (cons base (map #(str base "-" %) (iterate inc 2))))))
-                                      given)]
-                          (set! (.-id h) id)
-                          (swap! used conj id)
-                          [(if (= "H3" (.-tagName h)) 3 2) id (str/trim (.-textContent h))])))
-        observer (asked "scroll-observer")]
-    (when toc
-      (dom/html! toc (ui/draw-component :contents
-                                        {:source  (ui/rows-source :sections ["level" "id" "text"] rows)
-                                         :follows {:live (some-> observer (dom/data "live"))}}
-                                        {}))
-      (set! (.-hidden toc) (< (count rows) 2))
-      ;; what watches the scroll is told which headings there now are
-      (when observer (dom/data! observer "ids" (str/join " " (map second rows))))
-      (apply-folds!)
-      (observe-scroll!))))
+(defonce ^{:doc "Set by wiki.ui.shell: (fn [box eid ev]) runs a graph node click through the command loop."}
+  node-click (atom nil))
 
-(defn- hydrate-wikitext!
-  "A federated page arrives with its wikitext undrawn: draw it (the viewer's
-  wtf_wikipedia, in the browser), mark in it the notes anchored to the page,
-  put their cards in the order of the marks — those whose quote is not there
-  first, and saying so — and make the heading index. -> a promise."
-  [box]
-  (let [text    (or (some-> ($ box ".wikitext-source") .-textContent) "")
-        anchors (vec (for [a ($$ box ".standoff-anchor")]
-                       {:id (dom/data a "ann") :quote (.-textContent a)
-                        :occurrence (js/parseInt (or (dom/data a "occurrence") "1") 10)}))
-        article ($ "#article")
-        margin  ($ "#margin-notes")]
-    (-> (js/renderWikitext text (dom/data box "ns") (dom/data box "slug"))
-        (.then
-         (fn [html]
-           (when (.-isConnected box) ; still this page
-             (set! (.-outerHTML box) html)
-             (let [orphans (vec (distinct (for [{:keys [id quote occurrence]} anchors
-                                                :when (not (js/anchorQuote article id quote occurrence))]
-                                            id)))
-                   marked  (distinct (map #(dom/data % "ann") ($$ article "mark.ann")))]
-               (doseq [id orphans]
-                 (some-> (card-of id) ($ ".ann-label span") (dom/text! "⚠ quote not found on this page")))
-               (doseq [id (concat orphans (remove (set orphans) marked))]
-                 (when-let [card (card-of id)] (.append margin card)))
-               (rebuild-index!)
-               (rebuild-toc!)
-               (place-notes!)
-               (when (str/starts-with? (.-hash js/location) "#ann:")
-                 (focus-note! (js/decodeURIComponent (subs (.-hash js/location) 5))))
-               (js/scrollToLocationHash))))))))
+(defonce ^{:doc "Set by wiki.ui.shell: (fn []) -> true while the command loop is accepting an argument."}
+  accepting? (atom (constantly false)))
 
 (defn behave!
   "Attach to a page just put in place what its marks ask for."
   []
-  (doseq [box ($$ js/document "[data-hydrate=\"wikitext\"]")]
-    (.removeAttribute box "data-hydrate")
-    (hydrate-wikitext! box))
   (apply-folds!)
   (place-notes!)
   (observe-scroll!)
   ;; a graph that came drawn is made one that can be dragged (graph.js)
   (doseq [box ($$ js/document "[data-hydrate=\"graph\"]")]
     (.removeAttribute box "data-hydrate")
-    (dom/hydrate-view! box {:src "" :inputs [] :view "graph"} nil))
+    (dom/hydrate-view! box {:src "" :inputs [] :view "graph"}
+                       (fn [eid ev] (when-let [f @node-click] (f box eid ev)))))
   (when (and (asked "note-placement") (str/starts-with? (.-hash js/location) "#ann:"))
     (focus-note! (js/decodeURIComponent (subs (.-hash js/location) 5)))))
 
@@ -445,39 +394,42 @@
                            (reset! rest (js/setTimeout on-selection 350)))))
     ;; in the capture phase: these clicks are this script's, before the
     ;; hand-written viewer's own handlers for the same elements
-    (.addEventListener
-     js/document "click"
-     (fn [ev]
-       (let [target (.-target ev)]
-         ;; a gadget of the shell's own (the top bar's buttons, the sidebar's) issues
-         ;; its command whatever is showing
-         (when-let [gadget (some-> (dom/closest target "[data-command]")
-                                   (as-> g (when (dom/closest g "#doc-actions, .stacks > .search-modes, .stacks > .catalog-toggle") g)))]
-           (issue! ev gadget "data-command"))
-         (when ($ "#page-behaviours [data-behaviour]")
-           (cond
-             ;; the toolbar and the panel
-             (and (asked "annotate-selection") (dom/closest target "#sel-toolbar, #ann-panel"))
-             (cond
-               (dom/closest target "#ann-btn")       (do (.stopPropagation ev) (open-panel! "annotation"))
-               (dom/closest target "#highlight-btn") (do (.stopPropagation ev) (open-panel! "highlight"))
-               (dom/closest target "#ann-cancel")    (do (.stopPropagation ev) (set! (.-hidden ($ "#ann-panel")) true))
-               (dom/closest target "#ann-save")      (do (.stopPropagation ev) (file-note!)))
+     (.addEventListener
+      js/document "click"
+      (fn [ev]
+        (let [target     (.-target ev)
+              unmodified (not (or (.-altKey ev) (.-metaKey ev) (.-ctrlKey ev) (.-shiftKey ev)
+                                  (not= 0 (.-button ev)) (@accepting?)))]
+          ;; a gadget of the shell's own (the top bar's buttons, the sidebar's) issues
+          ;; its command whatever is showing
+          (when unmodified
+            (when-let [gadget (some-> (dom/closest target "[data-command]")
+                                      (as-> g (when (dom/closest g "#doc-actions, .stacks > .search-modes, .stacks > .catalog-toggle") g)))]
+              (issue! ev gadget "data-command")))
+          (when ($ "#page-behaviours [data-behaviour]")
+            (cond
+              ;; the toolbar and the panel
+              (and (asked "annotate-selection") (dom/closest target "#sel-toolbar, #ann-panel"))
+              (cond
+                (dom/closest target "#ann-btn")       (do (.stopPropagation ev) (open-panel! "annotation"))
+                (dom/closest target "#highlight-btn") (do (.stopPropagation ev) (open-panel! "highlight"))
+                (dom/closest target "#ann-cancel")    (do (.stopPropagation ev) (set! (.-hidden ($ "#ann-panel")) true))
+                (dom/closest target "#ann-save")      (do (.stopPropagation ev) (file-note!)))
 
-             ;; a mark: its card is brought to attention
-             (and (asked "note-placement") (dom/closest target "#article mark.ann[data-ann]"))
-             (let [m (dom/closest target "#article mark.ann[data-ann]")
-                   id (dom/data m "ann")]
-               (when (= m (mark-of id))
-                 (when-let [card (card-of id)]
-                   (.stopPropagation ev)
-                   (flash! card)
-                   (.scrollIntoView card #js {:behavior "smooth" :block "nearest"}))))
+              ;; a mark: its card is brought to attention
+              (and unmodified (asked "note-placement") (dom/closest target "#article mark.ann[data-ann]"))
+              (let [m (dom/closest target "#article mark.ann[data-ann]")
+                    id (dom/data m "ann")]
+                (when (= m (mark-of id))
+                  (when-let [card (card-of id)]
+                    (.stopPropagation ev)
+                    (flash! card)
+                    (.scrollIntoView card #js {:behavior "smooth" :block "nearest"}))))
 
-             :else
-             (when-let [gadget (gadget-at target "data-command")]
-               (issue! ev gadget "data-command"))))))
-     true)
+              unmodified
+              (when-let [gadget (gadget-at target "data-command")]
+                (issue! ev gadget "data-command"))))))
+      true)
     ;; a gadget that is typed in: its text is the last argument of the command it
     ;; names — as it is typed (data-typing-command, once the typing rests), and
     ;; when Enter is pressed (data-enter-command)

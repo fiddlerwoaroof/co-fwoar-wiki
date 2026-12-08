@@ -28,8 +28,7 @@
    [:catalog-toggle]
    [:catalog-drawers
     {:source :catalogued
-     :follows :current
-     :order ["Concepts" "Entities" "Recipes" "Sources" "Meta"]}]
+     :follows :current}]
    [:place {:name "stats", :role "footer", :class "colophon"}]]
   [:main
    {:id "main"}

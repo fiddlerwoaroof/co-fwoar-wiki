@@ -191,32 +191,69 @@
   done with the page — open, inspect, describe — can be done from the link; nil
   where the graph has no such page."
   [db lattice target]
-  (let [base (first (str/split (str target) #"#" 2))
-        eid  (d/entid db [:node/ref base])]
-    (when (and eid (:node/exists (d/entity db eid)))
-      (let [type (g/primary-type db eid)
-            also (g/extra-types db @lattice eid type)]
-        ;; "href": where the link goes (a section of the page), for a port to follow
-        (cond-> {"type" type "object" base "eid" eid
-                 "title" (views/label target) "href" (views/href target)}
-          (seq also) (assoc "also" (vec also)))))))
+  (when db
+    (let [base (first (str/split (str target) #"#" 2))
+          eid  (d/entid db [:node/ref base])]
+      (when (and eid (:node/exists (d/entity db eid)))
+        (let [type (g/primary-type db eid)
+              also (g/extra-types db @lattice eid type)]
+          ;; "href": where the link goes (a section of the page), for a port to follow
+          (cond-> {"type" type "object" base "eid" eid
+                   "title" (views/label target) "href" (views/href target)}
+            (seq also) (assoc "also" (vec also))))))))
+
+(defn- ref-presentation
+  "What a component's link to `target` presents in a drawing over `db`: when the
+  graph knows `target` as a node, its full entity presentation; otherwise a fallback
+  entity presentation keyed by `target` and its namespace/special type."
+  [db lattice target & [fallback-title]]
+  (let [base  (first (str/split (str target) #"#" 2))
+        title (or (not-empty fallback-title) (views/label target))]
+    (or (when-let [p (page-presentation db lattice target)]
+          (if (not-empty fallback-title) (assoc p "title" title) p))
+        (when-let [eid (when db (d/entid db [:node/ref base]))]
+          (let [type (g/primary-type db eid)
+                also (g/extra-types db @lattice eid type)]
+            (cond-> {"type" type "object" base "eid" eid
+                     "title" title "href" (views/href target)}
+              (seq also) (assoc "also" (vec also)))))
+        {"type"   (views/fallback-presentation-type base)
+         "object" base
+         "title"  title
+         "href"   (views/href target)})))
+
+(defn- default-present
+  "Fallback presentation resolver when `:wiki-meta` is omitted (e.g. `draw-component`)."
+  [ref & [title]]
+  (ref-presentation nil nil ref title))
+
+(defn- pres-attrs-str
+  "Render `markdown-presentations/html-attributes` for `p` as HTML attribute pairs."
+  [p]
+  (apply str (for [[k v] (when p (markdown-presentations/html-attributes p))]
+               (str " " k "=\"" (esc v) "\""))))
 
 (defn- markdown-opts
   "How Markdown is drawn in a UI over a graph: a query block as its result (the
   page `ref` its input), a wikilink as the viewer's link, marked missing where
   the graph has no such page; each part of the document a presentation
-  (co.fwoar.moldable.markdown-presentations), a wikilink of the page it names."
+  (co.fwoar.moldable.markdown-presentations), a wikilink or internal link of the
+  page it names."
   [snapshot ref]
   (let [db      (:db snapshot)
-        lattice (delay (g/type-lattice db))
+        lattice (delay (when db (g/type-lattice db)))
         present (fn [_ [tag attrs]]
-                  (when (= :wikilink tag) (page-presentation db lattice (:ref attrs))))]
+                  (case tag
+                    :wikilink (page-presentation db lattice (:ref attrs))
+                    :a        (when-let [r (views/ref-of-href (:href attrs))]
+                                (ref-presentation db lattice r))
+                    nil))]
     {:query-block (fn [info query] (views/block snapshot query info ref))
      :present present
      :attributes (markdown-presentations/attributes present)
      :wikilink (fn [target label]
                  (let [base   (first (str/split target #"#" 2))
-                       eid    (d/entid db [:node/ref base])
+                       eid    (when db (d/entid db [:node/ref base]))
                        known? (or (#{"index" "log" "facts"} base)
                                   (boolean (and eid (:node/exists (d/entity db eid)))))]
                    (str "<a class=\"wl" (when-not known? " missing") "\" href=\"" (esc (views/href target)) "\">"
@@ -305,13 +342,24 @@
   [{:keys [snapshot] :as env} ref]
   (when-let [text (when-let [text-of (:text (:given env))] (text-of ref))]
     (cond
-      ;; a federated page: what the cache holds of it; its wikitext is drawn in the browser
+      ;; a federated page: parsed and drawn on the server via wiki.wikitext
       (views/federated ref)
-      (let [held #?(:clj (json/read-str text) :cljs (js->clj (js/JSON.parse text)))
-            [ns slug] (views/federated ref)]
-        {:headings [] :marks [] :mark-texts [] :kind nil :text "" :source (get held "wikitext")
-         :federated {:ns ns :slug slug :title (get held "title") :url (get held "url")
-                     :revision (get held "revision") :fetched (get held "fetched")}})
+      (let [held      #?(:clj (json/read-str text) :cljs (js->clj (js/JSON.parse text)))
+            [ns slug] (views/federated ref)
+            wikitext  (str (get held "wikitext"))
+            tree      (markdown/parse (wikitext/markdown wikitext (str ns) (str slug)))
+            opts      (dissoc (markdown-opts snapshot ref) :query-block)
+            read      (read-tree tree)]
+        {:headings   (:headings read)
+         :marks      []
+         :mark-texts []
+         :kind       nil
+         :text       (:text read)
+         :source     wikitext
+         :html       (delay (markdown/html tree opts))
+         :doc        (delay (page-doc-of snapshot tree ref opts))
+         :federated  {:ns ns :slug slug :title (get held "title") :url (get held "url")
+                      :revision (get held "revision") :fetched (get held "fetched")}})
 
       (and (file-ref? ref) (not (re-find #"\.[mM][dD]$" ref)))
       ;; plain text: preformatted — an extraction a page at a time, a raw file whole
@@ -388,6 +436,17 @@
   "(fn [ref]) -> the Markdown document a ref names, read and drawn: {:html (its wikilinks as the viewer's links, marked missing where the graph has no such page; its query blocks as their results; its annotation marks with their kind) :headings [{:level :id :text} ...] :marks [annotation id ...] :mark-texts [{:id :text} ...] :kind (a note's) :text (as a reader would read it out) :source (its Markdown, for a gadget that edits it)}, or nil when its text is not at hand. The text comes from whoever is drawing (`render`'s :text): the server reads the file, under the reader's authority; the browser has fetched it."
   ;; read once per drawing, however many components show the page
   (fn [env] (fn [ref] (m/page-of env :page ref #(grant-page env %)))))
+
+(m/capability! :wiki-meta
+  "Graph-derived metadata and entity presentation resolver for wiki components: {:categories [...] :present (fn [ref & [title]])}."
+  (fn [{:keys [snapshot]}]
+    (let [db      (:db snapshot)
+          lattice (delay (when db (g/type-lattice db)))
+          cats    (or (not-empty (get-in (:schema snapshot) [":node/category" ":graph/values"]))
+                      ["Concepts" "Entities" "Recipes" "Sources" "Meta"])]
+      {:categories cats
+       :present    (fn [ref & [title]]
+                     (ref-presentation db lattice ref title))})))
 
 ;; ------------------------------------------------------------ the components
 
@@ -570,12 +629,15 @@
    :render (fn [ctx props children] (:html (anchored ctx props children)))})
 
 (defn- crumbs-data
-  "The ancestor links of a file or folder: [{\"ref\" \"href\" \"title\"} ...]."
-  [prefix root segs]
-  (let [link (fn [ref title] {"ref" ref "href" (views/href ref) "title" title})]
-    (vec (cons (assoc (link prefix root) "href" (str "/" prefix))
-               (for [i (range (dec (count segs)))]
-                 (link (str prefix (str/join "/" (take (inc i) segs))) (nth segs i)))))))
+  "The ancestor links of a file or folder: [{\"ref\" \"href\" \"title\" ...} ...]."
+  ([prefix root segs] (crumbs-data prefix root segs nil))
+  ([prefix root segs present]
+   (let [link (fn [ref title]
+                (cond-> {"ref" ref "href" (views/href ref) "title" title}
+                  present (assoc "presentation" (present ref title))))]
+     (vec (cons (assoc (link prefix root) "href" (str "/" prefix))
+                (for [i (range (dec (count segs)))]
+                  (link (str prefix (str/join "/" (take (inc i) segs))) (nth segs i))))))))
 
 (defn- crumbs-html
   "The path back through a file's or a folder's folders, drawn from `crumbs-data`
@@ -583,8 +645,8 @@
   [crumbs leaf]
   (str "<nav class=\"raw-crumbs mono\">"
        (str/join "<span class=\"sep\">/</span>"
-                 (concat (for [{:strs [href title]} crumbs]
-                           (str "<a class=\"wl\" href=\"" (esc href) "\">" (esc title) "</a>"))
+                 (concat (for [{:strs [href title presentation]} crumbs]
+                           (str "<a class=\"wl\" href=\"" (esc href) "\"" (pres-attrs-str presentation) ">" (esc title) "</a>"))
                          (when (some? leaf)
                            [(str "<span>" (esc leaf) "</span>")])))
        "</nav>"))
@@ -593,18 +655,23 @@
   {:kind :control
    :doc "a folder of sources or of raw files, as the viewer lists it: the path back, its name as the title, and a link to each thing in it, folders first"
    :props {:object {:type :object :required true :doc "the folder: a source: or raw: ref, or [:state slot] for the one a slot holds"}}
-   :needs #{:listing}
-   :prepare (fn [{:keys [listing]} {:keys [object]} _]
-              (let [raw?   (str/starts-with? (str object) "raw:")
-                    prefix (if raw? "raw:" "source:")
-                    root   (if raw? "raw" "sources")
-                    segs   (vec (remove str/blank? (str/split (subs (str object) (count prefix)) #"/")))
-                    held   (when object (listing object))
-                    link   (fn [ref title] {"ref" ref "href" (views/href ref) "title" title})]
+   :needs #{:listing :wiki-meta}
+   :prepare (fn [{:keys [listing wiki-meta]} {:keys [object]} _]
+              (let [raw?    (str/starts-with? (str object) "raw:")
+                    prefix  (if raw? "raw:" "source:")
+                    root    (if raw? "raw" "sources")
+                    segs    (vec (remove str/blank? (str/split (subs (str object) (count prefix)) #"/")))
+                    held    (when object (listing object))
+                    present (or (:present wiki-meta) default-present)
+                    link    (fn [ref title]
+                              {"ref" ref
+                               "href" (views/href ref)
+                               "title" title
+                               "presentation" (present ref title)})]
                 (if (nil? held)
                   {"waiting" ["listing"]}
                   (cond-> {"title"   (str (or (last segs) root) "/")
-                           "crumbs"  (crumbs-data prefix root segs)
+                           "crumbs"  (crumbs-data prefix root segs present)
                            "entries" (vec (for [{:keys [name dir]} held]
                                             (assoc (link (str prefix (str/join "/" (conj segs name))) (str name (when dir "/")))
                                                    "dir" (boolean dir))))}
@@ -617,45 +684,68 @@
                   (if (empty? entries)
                     "<p class=\"no-results\">empty directory</p>"
                     (apply str
-                           (for [{:strs [href dir] entry-title "title"} entries]
-                             (str "<a class=\"raw-entry" (when dir " dir") "\" href=\"" (esc href) "\">\n              "
+                           (for [{:strs [href dir presentation] entry-title "title"} entries]
+                             (str "<a class=\"raw-entry" (when dir " dir") "\" href=\"" (esc href) "\""
+                                  (pres-attrs-str presentation) ">\n              "
                                   (esc entry-title) "</a>"))))
                   "</div>")))})
 
+(defn- anchored-wikitext
+  "A :wikitext page's drawn body with its standoff anchors marked, once per drawing
+  -> wiki.standoff/anchor's answer, with :kinds {id kind} and :rows [...], or nil
+  when the page is not at hand."
+  [{:keys [once page]} {:keys [object anchors]}]
+  (when-let [{:keys [html]} (when object (page object))]
+    (once [:wikitext (str object)]
+          (fn []
+            (let [rows (vec (for [[ann quote occurrence kind] (when anchors (rows-of anchors)) :when (map? ann)]
+                              {:id (str/replace (str (:ref ann)) #"^ann:" "") :quote (str quote)
+                               :occurrence occurrence :kind (str kind)}))
+                  body (if (delay? html) @html (str html))]
+              (assoc (standoff/anchor body rows)
+                     :kinds (into {} (map (juxt :id :kind) rows))
+                     :rows  rows))))))
+
 (register! :wikitext
   {:kind :control
-   :doc "a federated wiki's page, as the viewer shows it: its title, where it came from and when, and its text — which the viewer's script draws from the wikitext in the browser (the page says it is being consulted until then), marking the notes anchored to it, and which a port that draws no HTML is given read as Markdown. It provides those notes for the rail and the margin"
+   :doc "a federated wiki's page, as the viewer shows it: its title, where it came from and when, and its text drawn from wikitext on the server with standoff notes anchored in it. It provides those notes for the rail and the margin and its headings for the table of contents"
    :props {:object  {:type :object :required true :doc "the page: a wp: (or other federated) ref, or [:state slot] for the one a slot holds"}
            :anchors {:type :source :doc "the anchors on the page, one per row: the annotation, the quote, which occurrence, the annotation's kind"}}
-   :needs #{:page :markdown-doc}
+   :needs #{:page}
    :provides
-   {:notes    {:doc "the notes anchored to the page, as the graph lists them (the script puts them in the order of their marks once the text is drawn)"
+   {:notes    {:doc "the notes anchored to the page, in the order of their marks (those whose quote was not found first)"
                :columns ["id" "kind" "text" "orphan"]
-               :rows (fn [_ {:keys [anchors]} _]
-                       (distinct (for [[ann _ _ kind] (when anchors (rows-of anchors)) :when (map? ann)]
-                                   [(str/replace (str (:ref ann)) #"^ann:" "")
-                                    (if (= "highlight" (str kind)) "highlight" "annotation") "" false])))}
-    :sections {:doc "its headings: none where it is drawn — they are known once the script has drawn the text"
+               :rows (fn [ctx {:keys [anchors] :as props} _]
+                       (if-let [{:keys [kinds marks orphans]} (anchored-wikitext ctx props)]
+                         (let [kind (fn [id] (if (= "highlight" (kinds id)) "highlight" "annotation"))]
+                           (concat (for [id orphans] [id (kind id) "" true])
+                                   (for [{:keys [id text]} marks] [id (kind id) text false])))
+                         (distinct (for [[ann _ _ kind] (when anchors (rows-of anchors)) :when (map? ann)]
+                                     [(str/replace (str (:ref ann)) #"^ann:" "")
+                                      (if (= "highlight" (str kind)) "highlight" "annotation") "" false]))))}
+    :sections {:doc "the headings a table of contents lists: the second and third level"
                :columns ["level" "id" "text"]
-               :rows (fn [_ _ _] [])}}
-   ;; the string keys are what a port draws from; the keyword ones are the HTML's alone
-   ;; (the wikitext the browser's script draws, and each anchor it marks there)
-   :prepare (fn [{:keys [page markdown-doc]} {:keys [object anchors]} _]
-              (if-let [{:keys [federated source]} (when object (page object))]
+               :rows (fn [{:keys [page]} {:keys [object]} _]
+                       (for [{:keys [level id text]} (:headings (when object (page object))) :when (#{2 3} level)]
+                         [level id text]))}}
+   :prepare (fn [{:keys [page] :as ctx} {:keys [object] :as props} _]
+              (if-let [{:keys [federated doc]} (when object (page object))]
                 (let [{:keys [ns slug title url revision fetched]} federated
-                      shown (fn [x] (if (or (nil? x) (= "" x) (false? x)) "?" (str x)))]
-                  (cond-> {"title"    (str (if (seq title) title slug))
-                           "wiki"     (str ns)
-                           "url"      (str url)
-                           "revision" (shown revision)
-                           "fetched"  (shown fetched)
-                           :slug      slug
-                           :source    (str source)
-                           :anchors   (vec (for [[ann quote occurrence] (when anchors (rows-of anchors)) :when (map? ann)]
-                                             [(str/replace (str (:ref ann)) #"^ann:" "") (str occurrence) (str quote)]))}
-                    markdown-doc (assoc "doc" (delay (markdown-doc (wikitext/markdown (str source) (str ns) (str slug)))))))
+                      shown    (fn [x] (if (or (nil? x) (= "" x) (false? x)) "?" (str x)))
+                      anchored (anchored-wikitext ctx props)
+                      rows     (:rows anchored)]
+                  (cond-> {"title"     (str (if (seq title) title slug))
+                           "wiki"      (str ns)
+                           "url"       (str url)
+                           "revision"  (shown revision)
+                           "fetched"   (shown fetched)
+                           :body-html  (:html anchored)}
+                    doc (assoc "doc" (delay (let [d (if (delay? doc) @doc doc)]
+                                              (if (seq rows)
+                                                (:doc (standoff/anchor-doc "" d rows))
+                                                d))))))
                 {"waiting" ["page"]}))
-   :html (fn [{:strs [waiting title wiki url revision fetched] :keys [slug source anchors]} _ _ _]
+   :html (fn [{:strs [waiting title url revision fetched] :keys [body-html]} _ _ _]
            (if waiting
              "<div class=\"ui-markdown ui-waiting\"></div>"
              (str "<h1>" (esc title) "</h1>\n     <div class=\"meta-card\">\n"
@@ -663,15 +753,8 @@
                   "\" target=\"_blank\" rel=\"noopener\">" (esc url) "</a></div>\n"
                   "       <div><span class=\"k\">revision</span>" (esc revision) "\n"
                   "            <span class=\"k\" style=\"margin-left:1.2rem\">fetched</span>" (esc fetched) "</div>\n"
-                  "     </div>"
-                  ;; what the script draws from: the wikitext, and each anchor to mark in it
-                  "<div class=\"wikitext\" data-hydrate=\"wikitext\" data-ns=\"" (esc wiki) "\" data-slug=\"" (esc slug) "\">"
-                  "<p class=\"no-results\">consulting " (esc wiki) "…</p>"
-                  "<pre class=\"wikitext-source\" hidden>" (esc source) "</pre>"
-                  (apply str (for [[id occurrence quote] anchors]
-                               (str "<span class=\"standoff-anchor\" hidden data-ann=\"" (esc id)
-                                    "\" data-occurrence=\"" (esc occurrence) "\">" (esc quote) "</span>")))
-                  "</div>")))})
+                  "     </div>\n"
+                  body-html)))})
 
 (def ^:private search-heads
   "A search's words, by mode: what leads the results, and what is said of none."
@@ -714,12 +797,13 @@
    :doc "what a search of the knowledge base finds, as the viewer shows it: a line saying what was looked for, a card for each hit — score, title, where it is, how it ranked, a passage or a snippet with the terms marked — and, where the hits are of several kinds, buttons to show one kind (nothing while there is nothing to look for)"
    :props {:query {:type :slot :required true :doc "the slot holding what to look for"}
            :mode  {:type :slot :doc "the slot holding how: \"hybrid\" (the default), \"semantic\" or \"lexical\""}}
-   :needs #{:search}
-   :prepare (fn [{:keys [search]} {:keys [query mode]} _]
+   :needs #{:search :wiki-meta}
+   :prepare (fn [{:keys [search wiki-meta]} {:keys [query mode]} _]
               (let [strip (fn [v] (let [v (str v)] (if (value? v) (subs v (count value-mark)) v)))
                     q     (strip (:value query))
                     mode  (let [m (strip (:value mode))] (if (search-heads m) m "hybrid"))
-                    [head none] (search-heads mode)]
+                    [head none] (search-heads mode)
+                    present (or (:present wiki-meta) default-present)]
                 (if-not (re-find #"[^ \t\n\r]" q)
                   {}
                   (let [{:keys [hits error lexical-only] :as found} (search q mode)
@@ -729,7 +813,8 @@
                       error {"empty" (str "semantic search unavailable: " error ".")}
                       :else
                       (cond-> {"head" head "query" q "terms" terms
-                               "hits" (vec (for [{:keys [ref ann on title heading preview text score ranks facet]} hits]
+                               "hits" (vec (for [{:keys [ref ann on title heading preview text score ranks facet]} hits
+                                                 :let [p-ref (if ann (str "ann:" ann) ref)]]
                                              (cond-> {"title" (str title) "score" (fixed score (if (= "hybrid" mode) 4 3))
                                                       "path" (if ann (str "annotation · on " (or on "unanchored")) (str ref))
                                                       "href" (cond (and ann ref) (str (views/href ref) "#ann:" (views/url-encode ann))
@@ -741,6 +826,7 @@
                                                (some? preview) (assoc "preview" true)
                                                ref (assoc "ref" ref)
                                                heading (assoc "heading" heading)
+                                               (seq p-ref) (assoc "presentation" (present p-ref (str title)))
                                                (= "hybrid" mode)
                                                (assoc "ranks" (str/join " · " (remove nil? [(when-let [r (get ranks "bm25")] (str "bm25 #" (inc r)))
                                                                                             (when-let [r (get ranks "vec")] (str "vec #" (inc r)))]))))))}
@@ -769,11 +855,11 @@
                     (if (empty? hits)
                       (str "<p class=\"no-results\">" empty "</p>")
                       (apply str
-                             (for [{:strs [ann title heading score path href text facet preview ranks]} hits]
+                             (for [{:strs [ann title heading score path href text facet preview ranks presentation]} hits]
                                (str "<div class=\"result-card" (when ann " ann-result") "\""
                                     (when kinds (str " data-facet=\"" (esc4 facet) "\"")) ">\n"
                                     "      <span class=\"score\">" score "</span>\n"
-                                    "      <div class=\"r-title\"><a href=\"" href "\">" (esc4 title) "</a>"
+                                    "      <div class=\"r-title\"><a href=\"" href "\"" (pres-attrs-str presentation) ">" (esc4 title) "</a>"
                                     (when heading (str " › " (esc4 heading))) "</div>\n"
                                     "      <div class=\"r-path\">" (esc4 path)
                                     (when (seq ranks) (str " <span class=\"prov\">" ranks "</span>"))
@@ -860,22 +946,30 @@
   {:kind :view
    :doc "the viewer's sidebar catalog: a drawer for each category, in the order given, and in it a link to each page of that category by its title, in the order of their refs. One page per row of the source: its category, the page"
    :props {:source {:type :source :required true :doc "the catalogued pages: category, page"}
-           :order  {:type :value :doc "the categories, in the order of their drawers (any other follows, by name)"}
+           :order  {:type :value :doc "the categories, in the order of their drawers (any other follows, by name; defaults to the schema's categories)"}
            :follows {:type :source :doc "a live source of what is being shown, keyed by a page's ref: the :router's :current — the page's link is then marked"}}
-   :prepare (fn [_ {:keys [source order follows]} _]
-              (cond-> {"drawers" (vec (for [[label pages] (catalog-groups source order)]
-                                        {"label" label
-                                         "pages" (vec (for [{:keys [ref title]} pages]
-                                                        {"ref" ref "href" (views/href ref) "title" (if (seq title) title ref)}))}))}
-                (:live follows) (assoc "follows" (:live follows))))
+   :needs #{:wiki-meta}
+   :prepare (fn [{:keys [wiki-meta]} {:keys [source order follows]} _]
+              (let [order   (or order (:categories wiki-meta))
+                    present (or (:present wiki-meta) default-present)]
+                (cond-> {"drawers" (vec (for [[label pages] (catalog-groups source order)]
+                                          {"label" label
+                                           "pages" (vec (for [{:keys [ref title]} pages
+                                                              :let [t (if (seq title) title ref)]]
+                                                          {"ref" ref
+                                                           "href" (views/href ref)
+                                                           "title" t
+                                                           "presentation" (present ref t)}))}))}
+                  (:live follows) (assoc "follows" (:live follows)))))
    :html (fn [{:strs [drawers follows]} _ _ _]
            (str "<div id=\"catalog\" class=\"catalog\">"
             (apply str
                   (for [{:strs [label pages]} drawers]
                     (str "\n      <div class=\"drawer\""
                          (when follows (str " data-follows=\"" (esc4 follows) "\"")) ">\n        <div class=\"drawer-label\">" (esc4 label) "</div>\n        "
-                         (apply str (for [{:strs [ref href title]} pages]
-                                      (str "<a href=\"" (esc4 href) "\" data-ref=\"" (esc4 ref) "\" data-key=\"" (esc4 ref) "\">"
+                         (apply str (for [{:strs [ref href title presentation]} pages]
+                                      (str "<a href=\"" (esc4 href) "\" data-ref=\"" (esc4 ref) "\" data-key=\"" (esc4 ref) "\""
+                                           (pres-attrs-str presentation) ">"
                                            (esc4 title) "</a>")))
                          "\n      </div>")))
             "</div>"))})
@@ -918,13 +1012,14 @@
   {:kind :control
    :doc "a raw file that is not text, as the viewer shows it: the path back, and the file itself in a frame — a PDF in the browser's own viewer, a web page sandboxed"
    :props {:object {:type :object :required true :doc "the raw file: a raw: ref, or [:state slot] for the one a slot holds"}}
+   :needs #{:wiki-meta}
    ;; what a port needs to draw it itself: the path back, the file's address on the
    ;; server and what kind of file it is (a PDF a port draws natively)
-   :prepare (fn [_ {:keys [object]} _]
+   :prepare (fn [{:keys [wiki-meta]} {:keys [object]} _]
               (let [path (str/replace (str object) #"^raw:" "")
                     segs (vec (remove str/blank? (str/split path #"/")))]
                 {"ref"    (str object)
-                 "crumbs" (crumbs-data "raw:" "raw" segs)
+                 "crumbs" (crumbs-data "raw:" "raw" segs (or (:present wiki-meta) default-present))
                  "leaf"   (last segs)
                  "title"  (str (last segs))
                  "path"   (str "/raw/" (str/join "/" (map views/url-encode segs)))
@@ -941,14 +1036,15 @@
   {:kind :control
    :doc "the head of a source's or a raw file's page, as the viewer shows it: the path back through its folders, and its name as the title (a source: its whole name, and the path only for one in a folder; a raw file: its last part)"
    :props {:object {:type :object :required true :doc "the source or raw file: a ref, or [:state slot] for the one a slot holds"}}
-   :prepare (fn [_ {:keys [object]} _]
+   :needs #{:wiki-meta}
+   :prepare (fn [{:keys [wiki-meta]} {:keys [object]} _]
               (let [raw?   (str/starts-with? (str object) "raw:")
                     prefix (if raw? "raw:" "source:")
                     name   (subs (str object) (count prefix))
                     segs   (vec (remove str/blank? (str/split name #"/")))]
                 (cond-> {"title" (if raw? (str (last segs)) name)}
                   (or raw? (str/includes? name "/"))
-                  (assoc "crumbs" (crumbs-data prefix (if raw? "raw" "sources") segs)
+                  (assoc "crumbs" (crumbs-data prefix (if raw? "raw" "sources") segs (or (:present wiki-meta) default-present))
                          "leaf"   (last segs)))))
    :html (fn [{:strs [title crumbs leaf]} _ _ _]
            (str (when crumbs (crumbs-html crumbs leaf))
@@ -1020,14 +1116,18 @@
   {:kind :view
    :doc "the index of a page's notes and highlights, as the viewer's rail shows it: how many, and a row for each — a glyph by kind, the text it marks, a link that brings the note to attention (nothing where there are none)"
    :props note-props
-   :needs #{:page}
-   :prepare (fn [{:keys [page]} {:keys [source]} _]
-              {"notes" (vec (for [[id kind text orphan?] (rows-of source)]
-                              {"id" (str id)
-                               "kind" (if (= "highlight" kind) "highlight" "annotation")
-                               "text" (note-line page id text)
-                               "orphan" (boolean orphan?)
-                               "command" ["focus-note" (str id)]}))})
+   :needs #{:page :wiki-meta}
+   :prepare (fn [{:keys [page wiki-meta]} {:keys [source]} _]
+              (let [present (or (:present wiki-meta) default-present)]
+                {"notes" (vec (for [[id kind text orphan?] (rows-of source)
+                                    :let [id   (str id)
+                                          line (note-line page id text)]]
+                                {"id" id
+                                 "kind" (if (= "highlight" kind) "highlight" "annotation")
+                                 "text" line
+                                 "orphan" (boolean orphan?)
+                                 "command" ["focus-note" id]
+                                 "presentation" (present (str "ann:" id) line)}))}))
    :html (fn [{:strs [notes]} _ _ _]
            (if (empty? notes)
              ""
@@ -1035,10 +1135,11 @@
                   "<button class=\"rail-collapse\" type=\"button\"" (command-attr ["fold" "notes"]) ">▾</button></div>"
                   "<div class=\"rail-scroll\"><ul>"
                   (apply str
-                         (for [{:strs [id kind text orphan command]} notes
+                         (for [{:strs [id kind text orphan command presentation]} notes
                                :let [highlight? (= "highlight" kind)]]
                            (str "<li class=\"" (if highlight? "highlight" "annotation") (when orphan " orphan") "\">"
                                 "<a href=\"#ann:" (esc (views/url-encode id)) "\" data-ann=\"" (esc id) "\""
+                                (pres-attrs-str presentation)
                                 (command-attr command) ">"
                                 "<span class=\"ann-index-glyph\" aria-hidden=\"true\">" (cond orphan "⚠" highlight? "🖌" :else "✎") "</span>"
                                 "<span class=\"ann-index-text\">" (esc text) "</span></a></li>")))
@@ -1048,31 +1149,34 @@
   {:kind :view
    :doc "a page's notes and highlights as the cards of the viewer's margin, one for each row of the source: its kind, the two tools (edit, trash), and the note drawn from its Markdown. The script the :note-placement component asks for sets each level with its mark"
    :props note-props
-   :needs #{:page}
+   :needs #{:page :wiki-meta}
    ;; each note's card as data — its kind, the note as a document (drawn as any
    ;; Markdown is), the command a click on the card issues, and its tools: the
    ;; browser's ✎ and ✕, the first rewriting the note in a sheet on a port
-   :prepare (fn [{:keys [page]} {:keys [source]} _]
-              {"notes" (vec (for [[id kind _ orphan?] (rows-of source)
-                                  :let [{:keys [doc] text :source} (page (str "ann:" id))
-                                        id (str id)]]
-                              (cond-> {"id" id
-                                       "kind" (str kind)
-                                       "orphan" (boolean orphan?)
-                                       "command" ["note-mark" id]
-                                       "tools" [{"label" "edit this note" "symbol" "pencil"
-                                                 "command" ["note-rewrite" id {"value" (str/replace (str text) #"\n$" "")}]}
-                                                {"label" "move to trash" "symbol" "trash"
-                                                 "command" ["note-trash" id]}]}
-                                (nil? text)                   (assoc "missing" true)
-                                (and doc (not (blank? text))) (assoc "doc" (delay (let [d (if (delay? doc) @doc doc)] (when (some? d) d)))))))})
+   :prepare (fn [{:keys [page wiki-meta]} {:keys [source]} _]
+              (let [present (or (:present wiki-meta) default-present)]
+                {"notes" (vec (for [[id kind _ orphan?] (rows-of source)
+                                    :let [{:keys [doc] text :source} (page (str "ann:" id))
+                                          id (str id)]]
+                                (cond-> {"id" id
+                                         "kind" (str kind)
+                                         "orphan" (boolean orphan?)
+                                         "command" ["note-mark" id]
+                                         "presentation" (present (str "ann:" id) (str "ann:" id))
+                                         "tools" [{"label" "edit this note" "symbol" "pencil"
+                                                   "command" ["note-rewrite" id {"value" (str/replace (str text) #"\n$" "")}]}
+                                                  {"label" "move to trash" "symbol" "trash"
+                                                   "command" ["note-trash" id]}]}
+                                  (nil? text)                   (assoc "missing" true)
+                                  (and doc (not (blank? text))) (assoc "doc" (delay (let [d (if (delay? doc) @doc doc)] (when (some? d) d)))))))}))
    :html (fn [{:strs [notes]} {:keys [page]} _ _]
            (apply str
-                  (for [{:strs [id kind orphan command missing tools]} notes
+                  (for [{:strs [id kind orphan command missing tools presentation]} notes
                         :let [{:keys [html source]} (page (str "ann:" id))
                               trash-cmd (get-in tools [1 "command"])]]
                     (str "<aside class=\"ann-card" (when (= "highlight" kind) " highlight") "\" data-ann=\"" (esc id) "\""
                          " data-source=\"" (esc (str/replace (str source) #"\n$" "")) "\""
+                         (pres-attrs-str presentation)
                          (command-attr command)
                          " data-double-command=\"" (attr-json ["note-edit" id]) "\">"
                          "<div class=\"ann-label\"><span>" (if orphan "⚠ quote not found on this page" (esc kind))
@@ -1104,8 +1208,9 @@
            (if (empty? pages)
              ""
              (str "<div class=\"bl-label\">cited by</div>"
-                  (apply str (for [{:strs [object title]} pages]
-                               (str "<a href=\"" (esc (views/href object)) "\">" (esc (if (seq title) title object)) "</a>"))))))})
+                  (apply str (for [{:strs [object title] :as p} pages]
+                               (str "<a href=\"" (esc (views/href object)) "\"" (pres-attrs-str p) ">"
+                                    (esc (if (seq title) title object)) "</a>"))))))})
 
 (def ^:private excerpt-chars "How much of a page a preview shows (characters of Markdown)." 720)
 
