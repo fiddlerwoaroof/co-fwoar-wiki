@@ -609,7 +609,13 @@ order:
     (`/api/ingest`).
   - **Ask** (step 5, `WikiKit/Ask.swift`). The toolbar's *Ask* (⌘K) runs `ask-model`, whose
     sheet shows the question and the models (`ask-model-values.edn`): nothing is asked of a
-    model before the person has seen them and one is chosen. *Refine Page…* runs
+    model before the person has seen them and one is chosen. The models are listed as the
+    registry lists them, and the menu begins on the one asked last on this device, else
+    the registry's default (the author's instruction): the menu's gadget says `"remember"`, the
+    core's `prepareSheet` is given what the device kept (`Remembered`, in
+    `UserDefaults`) and answers with the sheet's values — the kept one where it is still
+    an option — and with what to keep when the sheet is accepted. The port decides
+    nothing: it stores and hands back. *Refine Page…* runs
     `refine-current`, which issues `refine-page` (its sheet: the model, a focus); its effect
     reads the page's source and hands it to the model as a draft to improve. The question
     goes to `POST /api/ask` through `Transport.stream`: Server-Sent Events, read as they
@@ -1640,4 +1646,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#597bf081]] (this documentation came with the tool)
+- [[facts#59bd5b9f]] (this documentation came with the tool)

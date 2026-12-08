@@ -11,11 +11,12 @@
            :model :chosen
            :note  :focus}
  :sources {:models {:from :registry :relation :models}
+           :deeper {:from :registry :relation :reviewer}
            :which  {:from :page :relation :value}
            :chosen {:from :model :relation :value}
            :focus  {:from :note :relation :value}}
  :layout  [:stack
            [:model-registry {:as :registry}]
            [:field {:as :page :label "page" :code true :value [:prop :page]}]
-           [:menu {:as :model :source :models :label "refine with"}]
+           [:menu {:as :model :source :models :label "refine with" :initial :deeper :remember "refine-model"}]
            [:field {:as :note :label "focus" :placeholder "optional: what should this pass attend to?"}]]}

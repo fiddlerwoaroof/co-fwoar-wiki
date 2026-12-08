@@ -901,12 +901,17 @@
 
 (register! :model-registry
   {:kind :behaviour
-   :doc "invisible: it provides the models that can be asked — id, label, role, those that review first — for a menu to choose among"
+   :doc "invisible: it provides the models that can be asked — id, label, role, in the registry's own order — for a menu to choose among, and which of them a menu begins with: the registry's default, or the first that reviews"
    :props {}
    :needs #{:models}
-   :provides {:models {:doc "the models available: id, label, role" :columns ["id" "label" "role"]
-                       :rows (fn [{:keys [models]} _ _]
-                               (sort-by (fn [[_ _ role]] (if (= "review" role) 0 1)) (or (models) [])))}}
+   :provides {:models   {:doc "the models available, as the registry lists them: id, label, role" :columns ["id" "label" "role"]
+                         :rows (fn [{:keys [models]} _ _] (mapv #(vec (take 3 %)) (or (models) [])))}
+              :default  {:doc "the model the registry names as its default, where it can be asked" :columns ["id"]
+                         :rows (fn [{:keys [models]} _ _]
+                                 (vec (for [[id _ _ default?] (or (models) []) :when default?] [id])))}
+              :reviewer {:doc "the first model that reviews" :columns ["id"]
+                         :rows (fn [{:keys [models]} _ _]
+                                 (vec (take 1 (for [[id _ role] (or (models) []) :when (= "review" role)] [id]))))}}
    :render (fn [_ _ _] "")})
 
 (register! :raw-frame

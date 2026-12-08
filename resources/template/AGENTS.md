@@ -204,10 +204,13 @@ new namespace or federated wiki is added there and nowhere else.**
   run `bin/wiki review list --answered`** and act on each: correct the pages citing the
   fact, then `bin/wiki review resolve ID "what was done"`. Items are never deleted.
 - **Work that outlasts a session is a ticket** ([[tickets]]): file it with `bin/wiki ticket
-  add "title" --cites facts#ID --about REF`, citing the fact that asked for it; `start` it
-  when work begins and `done` it naming the commits (or `drop` it saying why). **At the
-  start of a session run `bin/wiki ticket`** and pick up what is being done. Tickets are
-  never deleted.
+  add "title" --cites facts#ID --about REF`, citing the fact that asked for it; take it
+  when work begins — `bin/wiki ticket start ID --as NAME`, NAME saying who you are (the
+  session's id) — and `done` it naming the commits (or `drop` it saying why). **A ticket is
+  a lock**: one that will not start has someone already; leave it and take other work, and
+  never `stop --force` a ticket another agent holds unless the operator says so. Give back
+  (`stop ID --as NAME`) what you will not finish. **At the start of a session run
+  `bin/wiki ticket`** and pick up what is assigned to you. Tickets are never deleted.
 - **Act on the health report's errors and warnings during ingest and lint**
   (`bin/wiki check-links` prints them; `bin/wiki graph-check` is the full report). Stale
   pages: `draft-graph-tx --stale`.

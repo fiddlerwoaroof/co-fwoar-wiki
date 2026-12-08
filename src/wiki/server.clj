@@ -535,10 +535,12 @@
 (def ^:private list-dir ui-store/list-dir)
 
 (defn- available-models
-  "The models that can be asked, for a drawing that offers them: [[id label role] ...]."
+  "The models that can be asked, for a drawing that offers them, in the registry's
+  order: [[id label role default?] ...] — default? for the one the registry names."
   []
-  (vec (for [m (get (models/payload) "models") :when (get m "available")]
-         [(get m "id") (get m "label") (get m "role")])))
+  (let [{:strs [models default]} (models/payload)]
+    (vec (for [m models :when (get m "available")]
+           [(get m "id") (get m "label") (get m "role") (= default (get m "id"))]))))
 
 (defn- page-listing
   "What a drawing may list of a folder, under a reader's authority: (fn [ref])."

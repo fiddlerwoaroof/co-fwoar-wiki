@@ -801,7 +801,7 @@ edits a working copy of a document that is written nowhere until **Save**.
   can be carried out in a `view:<tag>` document, and is refused (`[]`) in a plain one
   (the author's instruction). They are applied to a copy and
   the result is checked and *drawn* — a problem it introduces, or a query of its that
-  fails, goes back to the model once, with why. What comes back is a **proposal**: the
+  fails, goes back to the model (up to twice), with why. What comes back is a **proposal**: the
   canvas shows the result, the commands are listed above it, and it is accepted (one
   undoable change) or discarded. Any model in `models.json` can be chosen; it needs the
   `ask` operation. `bin/wiki ui NAME --prompt "…" [--model ID] [--write]` does the same
@@ -1906,6 +1906,23 @@ The client and the designer were first written as plain JavaScript and then port
     draws it: `GET /api/ui-accept`). The arguments the command already has reach the view as
     props of those names. Where no view accepts the command the sheet holds a field for each
     argument.
+  - **What a menu begins on** (the author's instruction: the Ask sheet listed its models in no
+    order the operator could recognise and always began on the first, so the model wanted
+    had to be chosen again each time). A `:menu` begins on its first row unless it says
+    otherwise: `:initial <source>` names a source whose first value is chosen where it is
+    one of the options, and `:remember "<name>"` has the port keep, under that name, the
+    choice made when the sheet was last *accepted* (not one given up), and begin on it the
+    next time where it is still offered — the browser in `localStorage`
+    (`co.fwoar.moldable.sheet/recall!`, `keep!`), a native port on the device
+    ([[moldable-native]]). What is remembered wins over `:initial`. The wiki's
+    `:model-registry` provides the models **in the registry's own order** (`models.json`,
+    as the operator wrote it — it used to put the models that review first, which
+    scattered the rest), and beside them `:default` (the registry's default, where it can
+    be asked) and `:reviewer` (the first that reviews). So the Ask sheet begins on the
+    model asked last, else the registry's default; the Refine sheet on the one refined
+    with last, else the first reviewer. A composite's props that name one of its own
+    sources are all pointed at the instance's copies, whichever prop it is — before, only
+    `:source` was.
   - **The arguments are data sources.** The view's `:args` says, for each argument it
     supplies, which of its sources holds it — and that source is a component's data
     (`{:from <node> :relation :value}`): **`:field`** provides the text typed in it and
@@ -1977,10 +1994,15 @@ The client and the designer were first written as plain JavaScript and then port
 - **What the designer's Ask checks** (the author's instruction: "How does the ask tool here verify
   the results? Here it generated empty queries"). A model's answer is a list of designer
   commands; before it is taken it passes three tests, and may be asked again.
+  - *It can be read*: an answer that is not valid JSON is first read again mended
+    (`prompt/lenient-json`: a trailing comma dropped, a bare `nil` made `null`, brackets
+    and a string left open closed — never anything inside a string) before it goes back
+    to the model (the author's instruction).
   - *It can be applied*: the commands are run on a copy of the document.
   - *It is well formed and its queries run* (`verify`): the copy is checked (unknown
     components, props, sources, slots) and drawn, and a query that throws is a problem. Any
-    of these goes back to the model once, with what was wrong; an answer still wrong is not
+    of these — or an answer that could not be read even mended — goes back to the model up
+    to twice (`max-repairs`), each time with what was wrong; an answer still wrong is not
     used.
   - *It shows something* (`advise`, new): a source the answer added or changed whose query
     finds nothing, and a graph, tree or timeline given a source with no entities in its
@@ -1989,10 +2011,16 @@ The client and the designer were first written as plain JavaScript and then port
     answer but is said to the reader with it ("…but the source :types finds nothing").
     Before this, an empty result was only shown to the model with a request to correct it,
     and not at all to a model that had already looked something up.
-  - The requests do not form a conversation: each Ask sends the system prompt, the
-    components, the graph's schema, **the document as it now stands** and the new request.
-    Continuity is the document. Within one request there are a few rounds: up to three
-    look-ups, the showing of what the proposed queries find, and one correction of each kind.
+  - The requests form a short history, not a conversation: each Ask sends the system
+    prompt, the components, the graph's schema, **the document as it now stands**, the new
+    request — and the designer's last eight requests of the session with what became of
+    each (accepted, taken, discarded, set aside by an edit of one's own, no change, could not
+    be used — and why) and the commands it was (the author's instruction). The history is kept in
+    the designer's memory (`:history`, sent as `history` to `POST /api/ui-prompt`), so it
+    lasts until the designer is opened again; the prompt says a discarded proposal was not
+    wanted and what was accepted is already in the document. Within one request there are a
+    few rounds: up to three look-ups, the showing of what the proposed queries find, one
+    correction when the result shows nothing, and up to two when it cannot be used.
     (The viewer's Ask over the wiki is the same: each question stands alone; *refine* passes
     the last answer as a draft, not the exchange.)
 - **How a graph's nodes are named** (the author's instruction). There is no title column: a row of a
@@ -2305,4 +2333,4 @@ We also evaluated wrapping layout-only chrome—`shell.edn`'s `:place` regions w
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
 - the author's instruction, clim-output-records (the operator: plan CLIM output recording and incremental redisplay as a tree of Safari-compatible tickets building on `dom/draw!` instead of Shadow DOM web components)
-- [[facts#597bf081]] (this documentation came with the tool)
+- [[facts#59bd5b9f]] (this documentation came with the tool)
