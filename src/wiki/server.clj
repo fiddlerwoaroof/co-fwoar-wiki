@@ -234,7 +234,8 @@
                    (permitted? request "read" {:ns (:name (first (nss/split-ref ref))) :ref ref})))
    :may-graph? (permitted? request "read" {:ns "*"})
    :may-embed? (permitted? request "embed" nil)
-   :may-ask?   (fn [model] (permitted? request "ask" {:model model}))})
+   :may-ask?   (fn [model]
+                 (permitted? request "ask" {:model model}))})
 
 (defn- reader-snapshot
   "The graph a request's pages are drawn from: the whole snapshot for a reader
