@@ -167,8 +167,9 @@
        :title  (or (non-blank (:node/title p))
                    (when (non-blank (:log/title p))
                      (str (:log/date p) " " (:log/title p)))
-                   (when (non-blank (:tx/label p))
-                     (str "tx: " (:tx/source p) " · " (:tx/label p)))
+                   (when (or (non-blank (:tx/label p)) (non-blank (:tx/source p)))
+                     (str "tx: " (or (non-blank (:tx/source p)) "llm")
+                          (when (non-blank (:tx/label p)) (str " · " (:tx/label p)))))
                    ;; the graph's own vocabulary: a type by its name, an attribute by its ident
                    (non-blank (:type/name p))
                    (some-> (:attr/ident p) str non-blank)
@@ -179,7 +180,7 @@
                    (str "#" eid))
        :ns     (or (non-blank (:node/ns p))
                    (cond (non-blank (:log/title p)) "log"
-                         (non-blank (:tx/label p))  "tx"
+                         (or (non-blank (:tx/label p)) (non-blank (:tx/source p))) "tx"
                          (non-blank (:type/name p)) "type"
                          (some? (:attr/ident p))    "attr"
                          (some? (:moldable/ident p)) (:moldable/kind p)))

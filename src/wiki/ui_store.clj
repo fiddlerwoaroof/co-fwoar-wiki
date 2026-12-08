@@ -112,7 +112,10 @@
   (co.fwoar.moldable.meta/transaction): this knowledge base's documents and
   views, the framework's, and every component, command and capability."
   []
-  ((requiring-resolve 'co.fwoar.moldable.meta/transaction)))
+  ((requiring-resolve 'co.fwoar.moldable.meta/transaction)
+   (fn [ident kind _title]
+     [[":node/ref" ident]
+      [":entity/type" (str "ui-" kind)]])))
 
 (defmacro ^:private drawing
   "Run `body` with the framework's drawings handed what this request may read:
