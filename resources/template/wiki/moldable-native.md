@@ -1331,9 +1331,22 @@ order:
         described by its ref, title and namespace alone
         (`wiki.graph.core/describe`), and a result laid out by a component
         (`co.fwoar.moldable.views/records`) no longer finds computed types.
-      What is left: the frame still grows with the number of pages (about 170 µs a
-      page without a JIT) — to be rid of that the app keeps the frame's tree with its
-      offline copy (`ticket:07a5daee`).
+      What was left: the frame still grows with the number of pages (about 170 µs a
+      page without a JIT).
+      **The frame's tree is kept with the offline copy** (`ticket:07a5daee`,
+      2026-12-07): as a frame is drawn — by the server, or by the core over the copy —
+      its pane tree is written beside the copy (`OfflineCache.saveFrame`, with the
+      version of the graph the copy held), and a launch begins from the one kept
+      (`Session.loadFrame`): it is shown at once, the first page is asked for
+      meanwhile, and the server's tree takes its place when it comes (nothing is drawn
+      again where it is the same tree). So a launch waits neither on the server's
+      answer for the frame nor on the core's drawing of it (about 100 ms without a
+      JIT here). With the server out of reach the kept tree stands while the copy's
+      graph is the one it was drawn over; over a newer copy the core draws it again,
+      and keeps that. A tree the server drew is marked with the copy's version, not
+      the server's graph's, so a frame kept from the server may list a page a
+      somewhat older copy does not hold. Tested in the session (kept, shown before
+      the server is asked, standing without it); not timed on a device.
       **A long page's drawings after the first** (`ticket:d61ebeeb`, 2026-12-07, without
       a JIT, the mean of the drawings after the first): this page 138 → 42 ms, the index
       54 → 33 ms (with a JIT 25 → 9 and 9 → 5 ms; the first drawing is as it was).
@@ -1613,4 +1626,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#0cb3c173]] (this documentation came with the tool)
+- [[facts#13292887]] (this documentation came with the tool)
