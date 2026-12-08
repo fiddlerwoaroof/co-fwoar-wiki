@@ -7,12 +7,13 @@
  :example  {:object "example-work"}
  :sources  {:authors {:query [:find ?a :in $ ?w :where [?w :work/author ?a]] :inputs [[:prop :object]]}
             :whole   {:query [:find ?x :in $ ?w :where [?w :rel/part-of ?x]] :inputs [[:prop :object]]}
+            ;; (each branch binds all three by a pattern: a branch that is only a
+            ;; predicate is not planned by every Datalog engine)
             :parts   {:query [:find ?p ?whole :in $ ?w
                               :where
-                              [?p :rel/part-of ?whole]
                               (or-join [?p ?w ?whole]
-                                       [(= ?whole ?w)]
-                                       [?whole :rel/part-of ?w])]
+                                       (and [?p :rel/part-of ?w] [?p :rel/part-of ?whole] [(= ?whole ?w)])
+                                       (and [?whole :rel/part-of ?w] [?p :rel/part-of ?whole]))]
                       :inputs [[:prop :object]]}
             :about   {:query [:find ?rel ?x :in $ ?w
                               :where
