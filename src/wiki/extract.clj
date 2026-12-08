@@ -339,7 +339,14 @@
   <sup> that holds nothing else) and each note's number is replaced by a
   private marker, which `anchored-footnotes` turns into `[^N]` and `[^N]: `.
   Nothing is guessed from numbering, so a document's own numbered paragraphs
-  are left alone."
+  are left alone.
+
+  Two looser shapes are also read. A link written with the page's own address
+  before the fragment (`href=\"http://…/article.htm#N_1_\"`, as a page saved
+  from the web has it) points at an anchor of this page when the fragment names
+  one. And where no note links back, the notes are the named anchors (not links
+  themselves) that an earlier link points at — and a superscript that repeats a
+  note's number at its start (`1. <sup>1</sup> text`) is dropped."
   [^Element root]
   (let [anchors (vec (.select root "a"))
         order   (java.util.IdentityHashMap.)
@@ -348,26 +355,55 @@
                                :let [n (unescape-fragment (anchor-name a))]
                                :when (not (str/blank? n))]
                            [n a]))
+        target  (fn [^Element a]
+                  (or (anchor-target a)
+                      (let [h (.attr a "href") i (str/index-of h "#")]
+                        (when (and i (< (inc i) (count h)))
+                          (let [frag (unescape-fragment (subs h (inc i)))] (when (named frag) frag))))))
         ;; the note anchors: each the later of two anchors naming each other
-        notes   (->> (for [[n ^Element a] named
-                           :let [b (get named (anchor-target a))]
+        mutual  (->> (for [[n ^Element a] named
+                           :let [b (get named (target a))]
                            :when (and b (not (identical? a b))
-                                      (= n (anchor-target b))
+                                      (= n (target b))
                                       (> (.get order a) (.get order b)))]
                        a)
                      (sort-by #(.get order %))
-                     vec)]
+                     vec)
+        ;; …or, where none links back, each named anchor an earlier link points at
+        one-way (when (< (count mutual) 2)
+                  (->> (for [[n ^Element a] named
+                             :when (str/blank? (.attr a "href"))
+                             :when (some (fn [^Element b] (and (= n (target b)) (< (.get order b) (.get order a)))) anchors)]
+                         a)
+                       (sort-by #(.get order %))
+                       vec))
+        notes   (if (>= (count one-way) 2) one-way mutual)]
     (when (>= (count notes) 2)
       (let [number (into {} (map-indexed (fn [i ^Element a] [(unescape-fragment (anchor-name a)) (inc i)]) notes))
             note?  (java.util.IdentityHashMap.)]
         (doseq [a notes] (.put note? a true))
         (doseq [^Element a anchors
                 :when (not (.containsKey note? a))
-                :let [n (number (anchor-target a))]
+                :let [n (number (target a))]
                 :when n]
           (let [^Element sup (.parent a)
                 host (if (and sup (= "sup" (.normalName sup)) (= (str/trim (.text sup)) (str/trim (.text a)))) sup a)]
             (.replaceWith host (TextNode. (str mark-open "r" n mark-close)))))
+        ;; the number again, as a superscript, where a note's text begins: the first
+        ;; <sup> after the note's anchor (and before the next note) that holds it alone
+        (let [all  (vec (.getAllElements root))
+              pos  (java.util.IdentityHashMap.)
+              _    (doseq [[i e] (map-indexed vector all)] (.put pos e i))
+              sups (filterv #(= "sup" (.normalName ^Element %)) all)]
+          (doseq [[^Element a nxt] (map vector notes (concat (rest notes) [nil]))
+                  :let [own (str/replace (.text a) #"[^0-9]" "")
+                        from (.get pos a)
+                        to   (if nxt (.get pos nxt) (count all))]
+                  :when (seq own)]
+            (when-let [^Element sup (first (filter #(let [p (.get pos %)]
+                                                       (and (> p from) (< p to) (= own (str/trim (.text ^Element %)))))
+                                                    sups))]
+              (.remove sup))))
         (doseq [^Element a notes]
           (.replaceWith a (TextNode. (str mark-open "d" (number (unescape-fragment (anchor-name a))) mark-close))))
         (count notes)))))
@@ -399,6 +435,10 @@
                (let [[before notes] (split b)]
                  (recur (inc i) (into (cond-> out (not (str/blank? before)) (conj (str/trim before)))
                                       (map (fn [[n body]] (note n body)) notes))))
+               ;; a note whose number stands alone (its text in the next block, as a page
+               ;; that sets each note's number apart has it): that block is its text
+               (some->> (peek out) (re-matches #"\[\^\d+\]:\s*"))
+               (recur (inc i) (conj (pop out) (str (str/trimr (peek out)) " " b)))
                ;; between two notes: more of the note before it
                (and last-def (< i last-def) (some-> (peek out) (str/starts-with? "[^")))
                (recur (inc i) (conj (pop out) (str (peek out) "\n\n" (prefix-lines "    " "    " b))))
@@ -450,14 +490,28 @@
                  {:name "last" :doc "last page"}]
    :options [{:long "--scale" :arg "N" :type :double :default 2.0 :doc "render scale"}]})
 
+(defn- gunzipped
+  "A gzipped document (`name.html.gz`) unpacked to a temporary file of its inner name
+  (`name.html`), so it is extracted as that kind of document; deleted on exit."
+  ^File [^File f]
+  (let [inner (subs (.getName f) 0 (- (count (.getName f)) 3))
+        dir   (.toFile (java.nio.file.Files/createTempDirectory "wiki-extract" (make-array java.nio.file.attribute.FileAttribute 0)))
+        out   (File. dir inner)]
+    (with-open [in (java.util.zip.GZIPInputStream. (io/input-stream f))]
+      (io/copy in out))
+    (.deleteOnExit out) (.deleteOnExit dir)
+    out))
+
 (defn run
-  "The extract command: FILE [first [last]] -> text on stdout. -> exit code."
+  "The extract command: FILE [first [last]] -> text on stdout. -> exit code. A gzipped
+  file (`.gz`) is extracted as the document inside it."
   [args]
   (cli/handle!
    "extract" extract-spec args
    (fn [{:keys [pos opts]}]
      (let [[path first-page last-page] pos
-           f (existing path)]
+           f (existing path)
+           f (if (= "gz" (extension f)) (gunzipped f) f)]
        (case (extension f)
          "pdf" (print (pdf-text f (or (some-> first-page parse-long) 1) (some-> last-page parse-long)))
          ("html" "htm") (println (html-markdown (text/read-text f) (boolean (opts "--all"))))

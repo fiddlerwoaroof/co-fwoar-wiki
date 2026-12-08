@@ -254,8 +254,12 @@ PyYAML, is in pyproject.toml).
   reads well in the viewer: HTML (the page's main content; `--all` keeps the whole body) and
   Word/RTF/ODT/EPUB come out as Markdown — headings, emphasis, links, lists, quotes, tables,
   and notes made into real footnotes (`[^N]`): by the page's own links where its references
-  and notes are anchored to each other, else a trailing run of numbered notes (`1.`, `(1)`,
-  `[1]`) that the text refers to — saved as `sources/<same basename>.md`. A PDF has no structure to keep: plain
+  and notes are anchored to each other — or where only the references link to the notes, and
+  where a link carries the page's own address before the fragment, as a page saved from the
+  web has it (a note's number set apart from its text, and repeated as a superscript, is
+  read as one note) — else a trailing run of numbered notes (`1.`, `(1)`,
+  `[1]`) that the text refers to — saved as `sources/<same basename>.md`. A gzipped file
+  (`name.html.gz`) is extracted as the document inside it (`sources/name.md`). A PDF has no structure to keep: plain
   text with `--- page N ---` markers, saved as `.txt`. Mirror raw/'s folders (a file under
   `raw/letters/` goes to `sources/letters/`) and cite as `[[source:<name>.txt]] (page N)`, or by paragraph or line
   where there are no pages. **New documents only**: existing `sources/` files came from older extractors
