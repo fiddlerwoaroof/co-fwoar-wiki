@@ -1296,11 +1296,13 @@ iframe.raw-frame {
   color: var(--ink-soft);
 }
 
-/* ---------- entrance ---------- */
+/* ---------- entrance ----------
+   The animation fills backwards only: what it begins from holds through the
+   delay, and when it ends nothing of it is left on the element. Filled forwards,
+   its last frame stayed for good, and with it a compositing layer the height of
+   the whole document, which WebKit then paints tile by tile on every scroll. */
 .reveal > * {
-  opacity: 0;
-  transform: translateY(10px);
-  animation: rise 0.5s cubic-bezier(0.2, 0.6, 0.2, 1) forwards;
+  animation: rise 0.5s cubic-bezier(0.2, 0.6, 0.2, 1) backwards;
 }
 .reveal > *:nth-child(1) {
   animation-delay: 0.02s;
@@ -1321,17 +1323,15 @@ iframe.raw-frame {
   animation-delay: 0.22s;
 }
 @keyframes rise {
-  to {
-    opacity: 1;
-    transform: none;
+  from {
+    opacity: 0;
+    transform: translateY(10px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .reveal > * {
     animation: none;
-    opacity: 1;
-    transform: none;
   }
 }
 
