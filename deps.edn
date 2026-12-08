@@ -14,11 +14,11 @@
         ;; the libraries it is built on. (A repository that keeps them beside this one
         ;; names them itself, by path: a dependency it names takes these ones' place.)
         co.fwoar/peg {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-peg"
-                      :git/sha "13eef9060235b03ecc6c520311b9feca1c1074cf"}
+                      :git/sha "79650f832e7256ab78285d5271534ce7c3fc9f8d"}
         co.fwoar/markdown {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-markdown"
-                           :git/sha "a97df2e45c84168c53d19034ad2ea53b4e4ab409"}
+                           :git/sha "11624b039868dca8138509ea809a7a529c78d437"}
         co.fwoar/moldable {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-moldable"
-                           :git/sha "8a43671354d3fc4a4ea5abbddc5e9cb3ee762c0d"}
+                           :git/sha "93fa1114f3d70f3fac52e07d5dd1dfdf621edb35"}
         datascript/datascript {:mvn/version "1.8.1"}
         org.clojure/data.json {:mvn/version "2.5.1"}
         clj-commons/clj-yaml {:mvn/version "1.0.29"}
