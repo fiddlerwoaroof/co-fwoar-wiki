@@ -3,6 +3,7 @@
 ;; "cited by" and no place in the graph to show.
 {:ui/title "Document"
  :ui/doc   "The index or the log as the viewer shows it: its Markdown and the rail's heading index."
+ :ui/internal true
  :ui/state  {:page "index"}
 
  :ui/sources

@@ -2,6 +2,7 @@
 ;; frame, under the path back, with the pages that cite it.
 {:ui/title "Framed file"
  :ui/doc   "A raw PDF or web page as the viewer shows it: the path back, the file in a frame, and what cites it."
+ :ui/internal true
  :ui/exemplifies [:raw-frame]
  :ui/state  {:page "raw:Attention_Is_All_You_Need.pdf"}
 

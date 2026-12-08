@@ -47,7 +47,9 @@ final class RecordedWiki: Transport, @unchecked Sendable {
     /// A link's preview (the UI `preview`), as the server draws it for example-concept.
     let preview: JSON
 
-    func listing() async throws -> [UIEntry] { [UIEntry(name: "page", title: "Page"), UIEntry(name: "browse", title: "Browse")] }
+    func listing() async throws -> [UIEntry] {
+        [UIEntry(name: "page", title: "Page", isInternal: true), UIEntry(name: "browse", title: "Browse")]
+    }
 
     func panes(name: String, state: JSON) async throws -> PaneTree {
         asked.append(name == "page" ? "page:\(state["page"]?.string ?? "")" : name)

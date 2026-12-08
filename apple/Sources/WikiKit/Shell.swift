@@ -106,24 +106,38 @@ private func wikiLinkSymbol(route: String, address: String) -> String {
 struct UIGallery: View {
     let pane: JSON
     let ctx: PaneContext
+
     var body: some View {
+        let listed = ctx.session.uis.filter { $0.name != "shell" }
+        let primary = listed.filter { !$0.isInternal }
+        let templates = listed.filter(\.isInternal)
         VStack(alignment: .leading, spacing: 10) {
             Text("UIs").font(.largeTitle.bold())
-            ForEach(ctx.session.uis.filter { $0.name != "shell" }) { ui in
-                Button {
-                    Task { _ = await ctx.session.follow("/ui/" + ui.name) }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(ui.title).font(.headline)
-                        if !ui.doc.isEmpty { Text(ui.doc).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+            ForEach(primary) { row($0) }
+            if !templates.isEmpty {
+                DisclosureGroup("Templates & views (\(templates.count))") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(templates) { row($0) }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                    .padding(.top, 6)
                 }
-                .buttonStyle(.plain)
-                .fingerSized()
             }
         }
+    }
+
+    private func row(_ ui: UIEntry) -> some View {
+        Button {
+            Task { _ = await ctx.session.follow("/ui/" + ui.name) }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(ui.title).font(.headline)
+                if !ui.doc.isEmpty { Text(ui.doc).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fingerSized()
     }
 }
 

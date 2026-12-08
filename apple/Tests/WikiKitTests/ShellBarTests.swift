@@ -94,4 +94,34 @@ final class ShellBarTests: XCTestCase {
             TableCommand.toolbarGroup("primary", in: reader.session.commandTable).first { $0.name == "ask-model" }?
                 .toolbarShortcut)
     }
+
+    func testGoToIncludesShellTopLinksAndOmitsInternalTemplates() async throws {
+        let wiki = try RecordedWiki()
+        let core = try wiki.makeCore()
+        let reader = WikiReader(session: Session(transport: wiki, core: core))
+        await reader.start(at: "/example-concept")
+        let browser = WikiBrowser(reader: reader, changeWiki: {})
+
+        let labels: ([BarMenuEntry]) -> [String] = { entries in
+            entries.map { entry in
+                switch entry {
+                case .button(let title, _, _, _, _): title
+                case .submenu(let title, _, _): title
+                case .divider: "---"
+                }
+            }
+        }
+        XCTAssertEqual(labels(browser.goToEntries()), ["Index", "---", "Browse"])
+
+        let fixtures = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
+        let offline = try JSON.parse(Data(contentsOf: fixtures.appendingPathComponent("offline-copy.json")))
+        let shellCore = try wiki.makeCore()
+        try shellCore.load(snapshot: try XCTUnwrap(offline["snapshot"]).serialized)
+        try shellCore.setLibrary(try XCTUnwrap(offline["library"]?.object).compactMapValues(\.string))
+        reader.session.frameTree = try shellCore.panes(source: wiki.shell)
+
+        let goWithFrame = labels(browser.goToEntries())
+        XCTAssertEqual(goWithFrame, ["Index", "Log", "Facts", "Graph", "UIs", "In", "---", "Browse"])
+        XCTAssertFalse(goWithFrame.contains("Page"), "internal template UIs are omitted from Go To")
+    }
 }

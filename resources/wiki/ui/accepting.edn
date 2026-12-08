@@ -3,6 +3,7 @@
 ;; be shown in a sheet of its own.
 {:ui/title "Accepting values"
  :ui/doc   "Sheets, and commands that ask for their values: a view that accepts a command, a field made for an argument, and a dialog showing a view."
+ :ui/internal true
  :ui/exemplifies [:dialog :field :menu :model-registry]
  :ui/state  {:said nil :sheet nil}
 

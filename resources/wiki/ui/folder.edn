@@ -2,6 +2,7 @@
 ;; name, and what is in it. A raw folder also shows the pages that cite it.
 {:ui/title "Folder"
  :ui/doc   "A folder of sources or raw files as the viewer lists it: crumbs, title, its folders and files, and for a raw folder what cites it."
+ :ui/internal true
  :ui/exemplifies [:folder]
  :ui/state  {:page "source:De_Anima"}
 

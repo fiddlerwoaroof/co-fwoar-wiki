@@ -4,6 +4,7 @@
 ;; pages that cite it. A source's file is never touched: its notes are stand-off.
 {:ui/title "Source"
  :ui/doc   "A source as the viewer shows it: its title and text, the notes anchored to it by quotation, the rail's heading index and note index, the margin's notes, and what cites it."
+ :ui/internal true
  :ui/exemplifies [:standoff :source-title]
  :ui/state  {:page "source:STII-IIq0078.md"}
 

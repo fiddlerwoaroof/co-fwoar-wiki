@@ -3,5 +3,6 @@
 ;; answered (POST /api/ui-panes, the answer being too long for an address).
 {:ui/title "Answer"
  :ui/doc   "An answer to a question put to the wiki, drawn as a page's Markdown is: the text in the slot `text`."
+ :ui/internal true
  :ui/state {:text ""}
  :ui/layout [:markdown {:text [:state :text]}]}

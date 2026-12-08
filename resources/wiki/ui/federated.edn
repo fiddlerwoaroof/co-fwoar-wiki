@@ -4,6 +4,7 @@
 ;; text, marks the notes in it and makes the heading index.
 {:ui/title "Federated page"
  :ui/doc   "A federated wiki's page as the viewer shows it: its head, its wikitext (drawn in the browser), the notes anchored to it and what cites it."
+ :ui/internal true
  :ui/exemplifies [:wikitext]
  :ui/state  {:page "wp:Memex"}
 

@@ -495,16 +495,30 @@ public struct WikiBrowser: View {
     }
 
     @MainActor
-    private func goToSubmenu() -> BarMenuEntry {
+    func goToEntries() -> [BarMenuEntry] {
         let reader = self.reader
-        var destinations: [BarMenuEntry] = [
-            .button(title: "Index") { Task { await reader.session.follow("/") } }
-        ]
-        for ui in reader.session.uis where ui.name != "page" && ui.name != "shell" {
-            let name = ui.name
-            destinations.append(.button(title: ui.title) { Task { await reader.session.follow("/ui/" + name) } })
+        let frameLinks = FrameParts.links(in: reader.session.frameTree?.root)
+        let topLinks = frameLinks.isEmpty ? [(label: "Index", href: "/")] : frameLinks
+        let topHrefs = Set(topLinks.map(\.href))
+        var destinations: [BarMenuEntry] = topLinks.map { link in
+            .button(title: link.label) { Task { await reader.session.follow(link.href) } }
         }
-        return .submenu(title: "Go To", systemImage: "list.bullet", items: destinations)
+        let customUIs = reader.session.uis.filter {
+            !$0.isInternal && $0.name != "shell" && !(topHrefs.contains("/m/ingest") && $0.name == "ingest")
+        }
+        if !customUIs.isEmpty {
+            destinations.append(.divider)
+            for ui in customUIs {
+                let name = ui.name
+                destinations.append(.button(title: ui.title) { Task { await reader.session.follow("/ui/" + name) } })
+            }
+        }
+        return destinations
+    }
+
+    @MainActor
+    private func goToSubmenu() -> BarMenuEntry {
+        .submenu(title: "Go To", systemImage: "list.bullet", items: goToEntries())
     }
 
     @MainActor

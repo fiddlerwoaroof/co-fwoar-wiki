@@ -1,6 +1,7 @@
 ;; The facts file as the viewer shows it: what the operator said directly, a row a line.
 {:ui/title "Facts"
  :ui/doc   "facts.md as the viewer shows it: each recorded prompt with its id and timestamp."
+ :ui/internal true
  :ui/exemplifies [:facts]
 
  :ui/layout [:stack

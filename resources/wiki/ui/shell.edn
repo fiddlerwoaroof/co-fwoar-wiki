@@ -1,6 +1,7 @@
 {:ui/title "Shell"
  :ui/doc
  "The viewer's frame: the sidebar, the main column and the places a page fills, the routes."
+ :ui/internal true
  :ui/exemplifies [:sidebar :main :rail :place :router :links :search-box :catalog-drawers :doc-actions]
  :ui/sources
  {:catalogued {:query [:find ?category ?page :where [?page :node/category ?category]]}

@@ -5,6 +5,7 @@
 ;; only attaches the page's behaviour to what was drawn.
 {:ui/title "Page"
  :ui/doc   "A wiki page as the viewer shows it: the article, the rail's heading index and note index, the margin's notes, and what cites it — each a component, drawn for its place in the shell."
+ :ui/internal true
  :ui/exemplifies [:region :measure :markdown :contents :scroll-observer :note-placement :annotate-selection :note-index :margin-notes :backlinks :graph-panel :link-cards]
  :ui/state  {:page "example-concept"}
 
