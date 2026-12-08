@@ -222,4 +222,4 @@ serves no plugins. Embedding models are configured by environment variables, not
 
 - `libs/wiki/src/wiki/plugin.clj`, `libs/wiki/src/wiki/main.clj`, `libs/wiki/src/wiki/anthropic.clj`, `plugins/*.clj`
   (the code described)
-- [[facts#13292887]] (this documentation came with the tool)
+- [[facts#be79e6da]] (this documentation came with the tool)

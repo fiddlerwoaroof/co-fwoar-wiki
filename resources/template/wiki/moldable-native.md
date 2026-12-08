@@ -609,8 +609,18 @@ order:
     `refine-current`, which issues `refine-page` (its sheet: the model, a focus); its effect
     reads the page's source and hands it to the model as a draft to improve. The question
     goes to `POST /api/ask` through `Transport.stream`: Server-Sent Events, read as they
-    arrive (`HTTPExchange.lines` — URLSession streams; a carrier that cannot, Iroh's,
-    hands the lines over whole at the end). An `AskRun` keeps what has come in — the model,
+    arrive (`HTTPExchange.lines` — URLSession streams, and so does Iroh's carrier; one
+    that cannot hands the lines over whole at the end). Over Iroh (`ticket:62533cf1`)
+    the server's bridge writes the answer's head and then each event to the request's
+    stream as it is made (a response that is `:co.fwoar.moldable/stream`, with no length
+    said), and `IrohExchange.lines` reads the stream as it arrives: the head, then every
+    whole line handed over at once (`HTTP1.lines`, which takes the bytes however they
+    are cut — in the middle of the head, of a line, of a character). A response that
+    says its length (a refusal) is read whole. Someone who stops reading has the
+    server told to stop sending; a question none of which was sent, because the
+    connection had gone stale, goes on a new one, and one that may have reached the
+    server is never asked twice. Tested with the bytes cut every way and with an
+    event handed over while the next is held back; not yet run on a device over Iroh. An `AskRun` keeps what has come in — the model,
     the pages it was seeded from (each opens), what it consulted, its reasoning, the answer
     — and a view of its own (`ask-run`, presented with the command table of what it
     replaced) shows it as it grows. Once the answer is in it is drawn as a page's Markdown
@@ -1444,8 +1454,8 @@ order:
       dead connection.
     - Kept: a failure still lets the endpoint go as well as the connection, as it was
       written for iOS closing a suspended app's sockets; reusing the endpoint waits on
-      what a device shows. Moved out: Ask's answer streamed over Iroh, which the bridge
-      cannot carry yet (`ticket:62533cf1`).
+      what a device shows. Moved out, and since done: Ask's answer streamed over Iroh
+      (`ticket:62533cf1`).
     - **Launch asks for the listing beside the first page**, not before it.
   - **Answers asked for again by their version** (`ticket:ed8c1113`, the author's instruction):
     - The bridge gives every successful GET an ETag (a hash of its body, unless the
@@ -1626,4 +1636,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#13292887]] (this documentation came with the tool)
+- [[facts#be79e6da]] (this documentation came with the tool)
