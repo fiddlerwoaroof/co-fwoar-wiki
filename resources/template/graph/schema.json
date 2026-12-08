@@ -709,6 +709,10 @@
     ":graph/layer": "pipeline",
     ":graph/doc": "The day work on a ticket began."
   },
+  ":ticket/assignee": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Who is doing a ticket's work: the agent or person that started it. Starting a ticket that has one is refused, so two agents never take the same work; giving it back (stop) or reopening clears it, and a closed ticket keeps it as who did the work."
+  },
   ":ticket/closed": {
     ":graph/layer": "pipeline",
     ":graph/doc": "The day a ticket was done or dropped."

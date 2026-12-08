@@ -27,6 +27,7 @@ ticket.
 | `:ticket/part-of` | the larger ticket it is a part of |
 | `:ticket/cites` | the facts it was asked for in: its ground truth |
 | `:ticket/note` | the facts the operator stated about it since |
+| `:ticket/assignee` | who is doing it: the agent or person that started it (kept when it closes, as who did it) |
 | `:ticket/opened`, `:ticket/started`, `:ticket/closed` | the days |
 | `:ticket/outcome` | what was done (its commits, the pages changed), or why it was dropped |
 
@@ -41,7 +42,8 @@ deleted: closed, it is the record of why the work was done.
 bin/wiki ticket                       # open and doing
 bin/wiki ticket add "title" [--kind K] [--about REF]... [--after ID]... [--part-of ID]
                   [--cites facts#ID]... [--detail T]
-bin/wiki ticket start ID
+bin/wiki ticket start ID --as NAME    # take it; refused if it is already assigned
+bin/wiki ticket stop ID --as NAME     # give it back: open again, no assignee (--force: whoever has it)
 bin/wiki ticket done ID "what was done"
 bin/wiki ticket drop ID "why"
 bin/wiki ticket reopen ID
@@ -53,6 +55,28 @@ Work asked for that outlasts a session is filed with `--cites` naming the fact t
 for it; closing it names the commits. `--help` (or `-h`) at any subcommand prints the usage
 line without writing a ticket, and unknown `-` flags fail with usage rather than being taken
 as a title (`ticket:d5ca1cc9`, part of `ticket:f09e6a1e`).
+
+## A ticket is a lock
+
+Agents working on the same knowledge base keep out of each other's way through tickets
+(the author's instruction). Starting a ticket names who takes it (`--as NAME`, required) and is
+refused — with who has it, and since when — when the ticket already has an assignee, when it
+is marked `doing` without one (from before there were assignees), or when it is closed
+(`reopen` it first). So of two agents that go for the same work, one gets it and the other
+is told to find something else.
+
+- `stop ID --as NAME` gives a ticket back: open again, its assignee and start day cleared.
+  Only who has it may give it back; `--force` does so whoever has it — for a ticket left by
+  an agent that is gone, and only on the operator's word.
+- `reopen` clears the assignee too; `done` and `drop` keep it, as the record of who did the
+  work.
+- The check and the write are one step, under a lock on the tickets' directory
+  (`graph/tickets/.lock`, a file lock, ignored by git): it holds between processes as well
+  as threads, so two `wiki ticket start` run at the same moment in one checkout cannot both
+  succeed (the tests race eight threads; two separate processes were raced by hand). Filing
+  (`add`) and noting take the same lock, so neither writes over a start. Checkouts on
+  different branches are not covered: they meet only when merged, and a merge of two
+  assignees is a conflict in the ticket's file, settled by hand.
 
 ## The board
 

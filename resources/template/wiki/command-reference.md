@@ -84,10 +84,12 @@ PyYAML, is in pyproject.toml).
   done, saying what was done. With no arguments it lists what is open or answered.
 - `bin/wiki ticket [list [--open|--doing|--done|--all]] | add "title" [--kind K] [--about
   REF]... [--after ID]... [--part-of ID] [--cites facts#ID]... [--detail T] | show ID |
-  start ID | done ID "what was done" | drop ID "why" | reopen ID` — the [[tickets]]: the
-  work on the knowledge base and its tool, each a committed entity under `graph/tickets/`.
-  `add` files one (kinds: feature, bug, chore, idea), citing the fact it was asked for in;
-  `start`, `done` and `drop` move it, `done` and `drop` saying what was done or why. The
+  start ID --as NAME | stop ID (--as NAME | --force) | done ID "what was done" | drop ID
+  "why" | reopen ID` — the [[tickets]]: the work on the knowledge base and its tool, each a
+  committed entity under `graph/tickets/`. `add` files one (kinds: feature, bug, chore,
+  idea), citing the fact it was asked for in; `start` takes one for NAME and is refused when
+  it is already assigned or being done (a ticket is a lock between agents), `stop` gives it
+  back; `done` and `drop` close it, saying what was done or why. The
   `/ui/tickets` board files one through `POST /api/ticket`, and a note on one through
   `POST /api/reply`. With no arguments it lists what is open or being done.
 

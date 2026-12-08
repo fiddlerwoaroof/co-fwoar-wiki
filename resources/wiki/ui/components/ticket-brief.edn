@@ -1,4 +1,4 @@
-;; A ticket in brief: what it is, where it stands, what it concerns and waits on.
+;; A ticket in brief: what it is, where it stands (and who has it), what it concerns and waits on.
 ;; Useful on its own (a tab of the inspector) and as the head of ticket-card.
 {:doc      "a ticket in brief: the work, where it stands, what it concerns and what it waits on"
  :presents :ticket
@@ -10,6 +10,7 @@
             :status  {:query [:find ?s . :in $ ?t :where [?t :ticket/status ?s]] :inputs [[:prop :object]]}
             :kind    {:query [:find ?k . :in $ ?t :where [?t :ticket/kind ?k]] :inputs [[:prop :object]]}
             :opened  {:query [:find ?d . :in $ ?t :where [?t :ticket/opened ?d]] :inputs [[:prop :object]]}
+            :assignee {:query [:find ?a . :in $ ?t :where [?t :ticket/assignee ?a]] :inputs [[:prop :object]]}
             :about   {:query [:find ?p :in $ ?t :where [?t :ticket/about ?p]] :inputs [[:prop :object]]}
             :after   {:query [:find ?a ?s :in $ ?t :where [?t :ticket/after ?a] [?a :ticket/status ?s]] :inputs [[:prop :object]]}
             :part-of {:query [:find ?p :in $ ?t :where [?t :ticket/part-of ?p]] :inputs [[:prop :object]]}}
@@ -17,7 +18,8 @@
             [:row
              [:stat {:source :status :label "status"}]
              [:stat {:source :kind :label "kind"}]
-             [:stat {:source :opened :label "opened"}]]
+             [:stat {:source :opened :label "opened"}]
+             [:stat {:source :assignee :label "assignee"}]]
             [:list {:source :title :title "The work"}]
             [:list {:source :about :title "About"}]
             [:table {:source :after :title "Waits on"}]

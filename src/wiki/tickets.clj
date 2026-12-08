@@ -16,14 +16,21 @@
   why the work was done.
 
   Status: \"open\" -> \"doing\" -> \"done\", or \"dropped\" (saying why); reopened, open
-  again."
+  again; given back (`stop!`), open again.
+
+  A ticket is also how agents keep out of each other's way: starting one names who takes
+  it (`:ticket/assignee`) and is refused when it already has someone, or is already being
+  done. The check and the write are made under a lock on the tickets' directory, so of two
+  agents working in one checkout that start the same ticket at once, one gets it and the
+  other is told who has it. (Checkouts on other branches meet only when merged: there the
+  lock cannot reach.)"
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
             [wiki.cli :as cli]
             [wiki.journal :as journal]
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson])
-  (:import (java.io File)
+  (:import (java.io File RandomAccessFile)
            (java.nio.charset StandardCharsets)
            (java.nio.file Files StandardCopyOption)
            (java.security MessageDigest)
@@ -41,7 +48,8 @@
 (def graph-attrs
   "The attributes a ticket's file holds, in file order."
   [":node/title" ":ticket/detail" ":ticket/kind" ":ticket/status" ":ticket/about" ":ticket/after"
-   ":ticket/part-of" ":ticket/cites" ":ticket/opened" ":ticket/started" ":ticket/closed" ":ticket/note"
+   ":ticket/part-of" ":ticket/cites" ":ticket/opened" ":ticket/started" ":ticket/assignee" ":ticket/closed"
+   ":ticket/note"
    ":ticket/outcome"])
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
@@ -108,6 +116,17 @@
 (defn- merged-refs [old k more]
   (refs (distinct (concat (map second (get old k)) more))))
 
+(defn- locked
+  "(f) run holding the lock on the tickets' directory: a file lock, so it excludes other
+  processes (another agent's `wiki ticket`) as well as other threads of this one."
+  [f]
+  (let [lock (nss/file dir ".lock")]
+    (.mkdirs (.getParentFile lock))
+    (locking locked
+      (with-open [raf (RandomAccessFile. lock "rw")
+                  _   (.lock (.getChannel raf))]
+        (f)))))
+
 (defn add!
   "File a ticket -> its entity. `about` is the refs of the pages concerned, `after` the
   tickets it waits on, `part-of` the larger ticket it is part of, `cites` the facts it
@@ -118,28 +137,61 @@
     (when (= title "") (fail "a ticket needs a title"))
     (when-not (kinds kind) (fail "unknown kind " kind " (known: " (str/join " " (sort (keys kinds))) ")"))
     (doseq [t (concat after (when part-of [part-of]))] (the-ticket t))
-    (let [id  (ticket-id title)
-          old (read-ticket id)]
-      (write! id (entity id (merge {":node/title"     title
-                                    ":ticket/kind"    kind
-                                    ":ticket/status"  "open"
-                                    ":ticket/opened"  (str (LocalDate/now))}
-                                   old
-                                   (when (and (not old) (not-empty (one-line detail)))
-                                     {":ticket/detail" (one-line detail)})
-                                   (when part-of {":ticket/part-of" [":node/ref" (ref-of part-of)]})
-                                   {":ticket/about" (merged-refs old ":ticket/about" about)
-                                    ":ticket/after" (merged-refs old ":ticket/after" (map ref-of after))
-                                    ":ticket/cites" (merged-refs old ":ticket/cites" cites)}))))))
+    (locked
+     (fn []
+      (let [id  (ticket-id title)
+            old (read-ticket id)]
+        (write! id (entity id (merge {":node/title"     title
+                                      ":ticket/kind"    kind
+                                      ":ticket/status"  "open"
+                                      ":ticket/opened"  (str (LocalDate/now))}
+                                     old
+                                     (when (and (not old) (not-empty (one-line detail)))
+                                       {":ticket/detail" (one-line detail)})
+                                     (when part-of {":ticket/part-of" [":node/ref" (ref-of part-of)]})
+                                     {":ticket/about" (merged-refs old ":ticket/about" about)
+                                      ":ticket/after" (merged-refs old ":ticket/after" (map ref-of after))
+                                      ":ticket/cites" (merged-refs old ":ticket/cites" cites)}))))))))
 
-(defn- moved! [id-or-ref m]
-  (let [id (bare-id id-or-ref)]
-    (write! id (entity id (merge (the-ticket id) m)))))
+(defn- moved!
+  "Change a ticket, under the lock; `check` (fn [ticket]) may refuse by throwing."
+  ([id-or-ref m] (moved! id-or-ref m nil))
+  ([id-or-ref m check]
+   (let [id (bare-id id-or-ref)]
+     (locked (fn []
+               (let [t (the-ticket id)]
+                 (when check (check t))
+                 (write! id (entity id (merge t m)))))))))
 
 (defn start!
-  "Work on a ticket begins."
-  [id-or-ref]
-  (moved! id-or-ref {":ticket/status" "doing" ":ticket/started" (str (LocalDate/now))}))
+  "Work on a ticket begins, by `assignee` (who takes it: an agent's or a person's name).
+  Refused when the ticket already has an assignee or is already being done — so two
+  agents never take the same work — and when it is closed (reopen it first)."
+  [id-or-ref assignee]
+  (let [assignee (one-line assignee)]
+    (when (= assignee "") (fail "say who takes it: start ID --as NAME"))
+    (moved! id-or-ref
+            {":ticket/status" "doing" ":ticket/started" (str (LocalDate/now)) ":ticket/assignee" assignee}
+            (fn [t]
+              (let [ref (get t ":node/ref") status (get t ":ticket/status") holder (get t ":ticket/assignee")]
+                (cond
+                  (#{"done" "dropped"} status) (fail ref " is " status ": reopen it first")
+                  (seq holder) (fail ref " is already assigned to " holder
+                                     (when (= status "doing") (str " (doing since " (get t ":ticket/started") ")")))
+                  (= status "doing") (fail ref " is already being done (since " (get t ":ticket/started")
+                                           ", by no one named): stop it first")))))))
+
+(defn stop!
+  "Give a ticket back: it is open again and has no assignee. `assignee` must be who has
+  it, unless `force?` (a ticket left by an agent that is gone)."
+  [id-or-ref assignee force?]
+  (moved! id-or-ref {":ticket/status" "open" ":ticket/started" nil ":ticket/assignee" nil}
+          (fn [t]
+            (let [ref (get t ":node/ref") holder (get t ":ticket/assignee")]
+              (when-not (= "doing" (get t ":ticket/status")) (fail ref " is not being done"))
+              (when-not (or force? (= (one-line assignee) (str holder)))
+                (fail ref " is assigned to " (or (not-empty holder) "no one") ", not " (pr-str (one-line assignee))
+                      " (--force gives it back anyway)"))))))
 
 (defn done!
   "A ticket's work is done, saying what was done (its commits, the pages changed)."
@@ -157,7 +209,7 @@
   "A closed ticket is open again (what was said when it closed is kept until it closes
   again)."
   [id-or-ref]
-  (moved! id-or-ref {":ticket/status" "open" ":ticket/closed" nil}))
+  (moved! id-or-ref {":ticket/status" "open" ":ticket/closed" nil ":ticket/started" nil ":ticket/assignee" nil}))
 
 (defn note!
   "What the operator says of a ticket: a fact, linked from it -> the fact's id."
@@ -167,8 +219,10 @@
         text   (one-line text)]
     (when (= text "") (fail "an empty note"))
     (let [fact (journal/append-fact! (str "About ticket:" id " (" (get ticket ":node/title") "): " text))]
-      (write! id (entity id (assoc ticket ":ticket/note"
-                                   (conj (vec (get ticket ":ticket/note")) [":node/ref" (str "facts#" fact)]))))
+      (locked (fn []
+                (let [ticket (the-ticket id)]
+                  (write! id (entity id (assoc ticket ":ticket/note"
+                                               (conj (vec (get ticket ":ticket/note")) [":node/ref" (str "facts#" fact)])))))))
       fact)))
 
 (defn file!
@@ -188,6 +242,7 @@
   (println (str (get e ":node/ref") "  [" (get e ":ticket/status") ", " (get e ":ticket/kind") "]  "
                 (get e ":ticket/opened")))
   (println (str "  " (get e ":node/title")))
+  (when-let [a (get e ":ticket/assignee")] (println (str "  assignee: " a (when-let [s (get e ":ticket/started")] (str " (since " s ")")))))
   (when-let [d (get e ":ticket/detail")] (println (str "  — " d)))
   (when-let [p (get e ":ticket/part-of")] (println (str "  part of: " (second p))))
   (doseq [[label k] [["about" ":ticket/about"] ["after" ":ticket/after"] ["cites" ":ticket/cites"] ["notes" ":ticket/note"]]]
@@ -216,9 +271,13 @@
     ["show"   {:doc "show a ticket's full details"
                :positionals [{:name "ID" :required true}]
                :options []}]
-    ["start"  {:doc "mark a ticket doing"
+    ["start"  {:doc "take a ticket: mark it doing, assigned to NAME; refused if it is already assigned"
                :positionals [{:name "ID" :required true}]
-               :options []}]
+               :options [{:long "--as" :arg "NAME" :doc "who takes it (required)"}]}]
+    ["stop"   {:doc "give a ticket back: open again, with no assignee"
+               :positionals [{:name "ID" :required true}]
+               :options [{:long "--as" :arg "NAME" :doc "who has it (required unless --force)"}
+                         {:long "--force" :doc "give it back whoever has it"}]}]
     ["done"   {:doc "mark a ticket done with a closing outcome"
                :positionals [{:name "ID" :required true}
                              {:name "OUTCOME" :required true :doc "what was done"}]
@@ -259,7 +318,8 @@
          (println (get e ":node/ref")))
 
        "show"   (print-ticket (the-ticket (first pos)))
-       "start"  (do (start! (first pos)) (println "doing"))
+       "start"  (do (start! (first pos) (opts "--as")) (println "doing"))
+       "stop"   (do (stop! (first pos) (opts "--as") (opts "--force")) (println "open"))
        "done"   (do (done! (first pos) (second pos)) (println "done"))
        "drop"   (do (drop! (first pos) (second pos)) (println "dropped"))
        "reopen" (do (reopen! (first pos)) (println "open")))
