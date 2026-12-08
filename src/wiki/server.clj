@@ -1574,7 +1574,8 @@
                                                {:request  (str (get req "prompt" ""))
                                                 :selected (let [p (get req "selected")] (when (sequential? p) (vec p)))
                                                 :model    (not-empty (str (get req "model" "")))
-                                                :state    (let [st (get req "state")] (if (map? st) st {}))}
+                                                :state    (let [st (get req "state")] (if (map? st) st {}))
+                                                :history  (get req "history")}
                                                (search/grant may-read?)))))
         ;; a model's account of what a view's query finds (`ask`, checked above)
         (= path "/api/ui-explain")
