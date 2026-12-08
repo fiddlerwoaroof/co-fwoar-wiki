@@ -55,8 +55,10 @@
                                    #js {:onNodeClick on-node-click}))
   :render-into! (fn [box {:keys [src view]}]
                   (js/renderInto box #js {:src src :inputs #js [] :view view :opts #js {}}))
-  :describe-entity! (fn [box eid]
-                      (-> (js/ensureGraph) (.then (fn [g] (js/renderEntityOverview box g eid)))))})
+  :ui-page (fn [name given]
+             (if (seq js/WIKI_BASE)
+               (local/page name given)
+               (dom/fetch-json (ui-path name given))))})
 
 ;; the knowledge base's plugins that run here (plugins/*.cljs, *.cljc): each its own
 ;; script, added once; a share has none

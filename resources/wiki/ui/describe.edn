@@ -1,7 +1,7 @@
 ;; An object described: every fact the graph holds of it, what it points at and what points
 ;; at it — the wiki's Facts view of any object (entity-facts, which stands in for the
-;; framework's object-facts) as a UI of its own, which a native port shows in a sheet for
-;; the command `describe` (the browser draws describe itself, in a sheet of its own).
+;; framework's object-facts) as a UI of its own, drawn in a sheet for the command
+;; `describe` across browser and native ports alike.
 {:ui/title "Describe"
  :ui/doc   "Every fact about an object: what the graph says of it, what it points at and what points at it."
  :ui/internal true

@@ -336,13 +336,21 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
   "`db` holding only what is said about covered pages, and only their relations
   to each other. `pages` is the pages, or a predicate of a ref."
   [db pages]
-  (let [keep  (if (fn? pages) pages (set pages))
-        ;; the covered pages, and the type hierarchy (vocabulary, not content)
-        nodes (into (set (for [[e r] (d/q '[:find ?e ?r :where [?e :node/ref ?r]] db) :when (keep r)] e))
-                    (map first (d/q '[:find ?t :where [?t :type/name]] db)))
-        ref?  (set (for [[a m] (:schema db) :when (= :db.type/ref (:db/valueType m))] a))]
-    (d/init-db (filter (fn [dt] (and (nodes (:e dt))
-                                     (or (not (ref? (:a dt))) (nodes (:v dt)))))
+  (let [keep    (if (fn? pages) pages (set pages))
+        ;; the covered pages, plus vocabulary entities (:type/* and non-sensitive :attr/*)
+        allowed (set (for [[e r] (d/q '[:find ?e ?r :where [?e :node/ref ?r]] db) :when (keep r)] e))
+        t-eids  (set (map first (d/q '[:find ?t :where [?t :type/name]] db)))
+        a-eids  (set (map first (d/q '[:find ?s :where [?s :attr/ident] (not [?s :attr/sensitive true])] db)))
+        vocab   (into t-eids a-eids)
+        nodes   (into allowed vocab)
+        ref?    (set (for [[a m] (:schema db) :when (= :db.type/ref (:db/valueType m))] a))]
+    (d/init-db (filter (fn [dt]
+                         (let [e (:e dt) a (:a dt)]
+                           (and (nodes e)
+                                (or (allowed e)
+                                    (and (t-eids e) (= "type" (namespace a)))
+                                    (and (a-eids e) (= "attr" (namespace a))))
+                                (or (not (ref? a)) (nodes (:v dt))))))
                        (d/datoms db :eavt))
                (:schema db))))
 

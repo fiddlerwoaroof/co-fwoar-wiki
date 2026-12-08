@@ -3,11 +3,10 @@ import MoldableSwiftUI
 import SwiftUI
 
 // An object described — the framework's `describe`: every fact the graph holds of it, what
-// it points at and what points at it. The browser draws it in a sheet of its own; here it
-// is the UI `describe` (the wiki's Facts view of any object, `entity-facts`), drawn by the
-// server or from the offline copy as any UI is, in a sheet over what is shown. It routes
-// nowhere: describe is not in the route table, so the address, the history and what a
-// phone shows stay as they are.
+// it points at and what points at it. It is the UI `describe` (the wiki's Facts view of
+// any object, `entity-facts`), drawn by the server or from the offline copy as any UI is,
+// in a sheet over what is shown. It routes nowhere: describe is not in the route table, so
+// the address, the history and what a phone shows stay as they are.
 
 /// An object described: what it is, and its facts drawn.
 public struct Described: Identifiable {

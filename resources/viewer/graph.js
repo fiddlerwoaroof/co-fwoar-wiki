@@ -169,7 +169,7 @@ async function renderEntityOverview(box, g, eid) {
   const rank = (a) =>
     ({ llm: 0, meta: 1, pipeline: 2 })[(schema[a] || {})[":graph/layer"]] ?? 3;
   const own = Object.keys(p)
-    .filter((a) => a !== ":db/id")
+    .filter((a) => a !== ":db/id" && !(schema[a] || {})[":graph/sensitive"])
     .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   const incoming = new Map();
   for (const [a, x] of incomingRows) {
@@ -498,6 +498,7 @@ async function showGraph() {
   $("#g-schema").innerHTML =
     `<table class="g-table"><thead><tr><th>attribute</th><th>layer</th><th>type</th><th>doc</th></tr></thead><tbody>` +
     Object.entries(g.schema)
+      .filter(([, v]) => !v[":graph/sensitive"])
       .map(
         ([a, v]) =>
           `<tr><td><code>${escapeHtml(a)}</code></td><td>${escapeHtml(v[":graph/layer"] || "")}</td><td class="mono">${v[":db/valueType"] === ":db.type/ref" ? "ref" : ""}${v[":db/cardinality"] === ":db.cardinality/many" ? " many" : ""}${v[":db/unique"] ? " unique" : ""}</td><td>${escapeHtml(v[":graph/doc"] || "")}</td></tr>`,

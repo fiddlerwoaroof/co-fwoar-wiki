@@ -30,6 +30,7 @@
                              [?e ?rel ?x]
                              [?s :attr/ident ?rel]
                              [?s :attr/kind "ref"]
+                             (not [?s :attr/sensitive true])
                              (not [(contains? #{:node/links-to :node/cites} ?rel)])]
                     :inputs [[:prop :object]]}
             :in    {:query  [:find ?x ?rel
@@ -38,6 +39,7 @@
                              [?x ?rel ?e]
                              [?s :attr/ident ?rel]
                              [?s :attr/kind "ref"]
+                             (not [?s :attr/sensitive true])
                              (not [(contains? #{:node/links-to :node/cites} ?rel)])]
                     :inputs [[:prop :object]]}}
  :layout   [:stack
