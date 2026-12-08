@@ -261,7 +261,11 @@ the device never holds a bearer token (the author's instruction, the author's in
   default: `--allow` is required, and a device reads only if `read` is among them
   (the author's instruction) — and marks the pairing token used. A route without a QR
   code: the phone shows its id, and the operator approves it with
-  `wiki device add <id> --allow …`.
+  `wiki device add <id> --allow …`. What a paired device may do is changed with
+  `wiki device modify <id> --allow …`: a new token, the old one revoked, in effect on the
+  device's next request. The registry keeps only each endpoint's token and date; its
+  operations and name are the token's own and are not written beside it
+  (the author's instruction, the author's instruction).
   A device paired already can pair again with a new code: the pairing address is asked
   with the token the device sends, not the one the registry gives it (which never allows
   `pair`), and the new pairing replaces its token. A code past its ten minutes is refused
@@ -462,7 +466,7 @@ order:
     route that revokes the token as it uses it).
   - The wiki ([[clojure-backend]], [[command-reference]]): `wiki serve --iroh` (capabilities
     on; the key in `.wiki-iroh`; preset `:n0`); `wiki.devices`, the registry `.wiki-devices`
-    (owner-only, like the key); `wiki device list|add|remove`; `wiki pair`, a QR code in the
+    (owner-only, like the key); `wiki device list|add|modify|remove`; `wiki pair`, a QR code in the
     terminal holding the server's ticket and a pairing token (`allow pair`, `once`, ten
     minutes, `mode device <ops>`); and `POST /api/pair`, operation `pair` spent, which revokes
     the pairing token and mints the device's token (`allow <ops>`, `endpoint <id>`) into the
@@ -1636,4 +1640,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#7b18a840]] (this documentation came with the tool)
+- [[facts#597bf081]] (this documentation came with the tool)

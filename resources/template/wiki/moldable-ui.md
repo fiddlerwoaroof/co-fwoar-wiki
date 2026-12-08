@@ -720,7 +720,7 @@ edits a working copy of a document that is written nowhere until **Save**.
   click, an inspector field, the outline's arrows and the EDN pane each issue a command
   from one table (`wiki.ui/edit-commands`), and `wiki.ui/edit` applies it:
   `add-node`, `remove-node`, `move-node`, `wrap-node`, `set-prop`, `set-text`,
-  `set-source`, `remove-source`, `set-slot`, `remove-slot`, `set-slot-type`, `set-key`, `set-title`,
+  `set-source`, `set-data-source` (a source that is what a component provides), `remove-source`, `set-slot`, `remove-slot`, `set-slot-type`, `set-key`, `set-title`,
   `set-doc`, `replace`. A node is addressed by its path — child indexes from the
   layout's root. This is the point of the design: drag and drop, and a model answering a
   prompt, are two more ways of producing the same commands, checked and undone like
@@ -789,9 +789,17 @@ edits a working copy of a document that is written nowhere until **Save**.
 - **Prompts.** The bar under the title asks a model for a change — "add a timeline of
   people by birth year", "make this a list" (about the selected component). The model
   does not write the document: `POST /api/ui-prompt` gives it the document, its layout
-  by path, the selection, the component vocabulary, the command effects from
-  `effect-specs`, the designer's command table and
-  the graph's schema, and it answers with **commands**. They are applied to a copy and
+  by path, the selection, the component vocabulary (with what each component
+  `:provides`, and the command a composite `:accepts` or the kind it `:edits`), the
+  application's commands (`ui/app-commands`: the global table's and those added with
+  `extend-table!`, each with its arguments and whether it asks in a sheet), the command
+  effects from `effect-specs`, the designer's command table and
+  the graph's schema, and it answers with **commands**. Both system prompts say how a view
+  gathers a command's arguments: fields named with `as`, a source made of each with the
+  designer command `set-data-source` (`{:from <node> :relation :value}`), and `:accepts`
+  and `:args` set in `:ui/view` — so a request like "use this view when filing a ticket"
+  can be carried out in a `view:<tag>` document, and is refused (`[]`) in a plain one
+  (the author's instruction). They are applied to a copy and
   the result is checked and *drawn* — a problem it introduces, or a query of its that
   fails, goes back to the model once, with why. What comes back is a **proposal**: the
   canvas shows the result, the commands are listed above it, and it is accepted (one
@@ -2250,9 +2258,51 @@ once, over whatever graph there is. Each has a native pane (`Layout.swift`:
 `DisclosureGroup`), and the conformance document holds the core's panes equal to the
 server's for all of them.
 
+### CLIM output recording and incremental redisplay
+
+Instead of compiling UI templates to Shadow DOM custom elements, redraws stay in Light DOM
+and follow CLIM's `updating-output` output-record protocol (clim-output-records,
+the author's instruction). Each node emitted by UI expansion carries a hierarchical unique id
+(`:ui/uid`, assigned over component kind, path segment, or slot key), dependency inputs
+(`db-identity`, snapshot token, relevant state slice, and `:needs` capability keys), and a
+content-addressed cache key (`ui/render`, `ui/panes`, `ui/render-records`). During redisplay,
+`make-output-cache` / `begin-redisplay` / `end-redisplay!` look up `(uid, cache-key)` in a
+per-session cache: a matching record reuses the server or JS worker subtree (`carry-descendants!`
+promotes its nested records to the new frame) without re-running queries, while changed
+subtrees re-expand under a capability/authority gate (`:authority` token + read grant).
+
+Across the HTTP boundary, `POST /api/ui-records` accepts `{:name :state :known}` and pairs
+the persistent cache with a browser DOM replayer (`co.fwoar.moldable.replay`). Unchanged
+records whose 64-bit cache tokens appear in `:known` serialize as compact `{"reuse": true}`
+stubs instead of HTML (`strip-known`); `replay/replay-into!` resolves those tokens against
+live DOM nodes via `dom/draw-fragment!`, delegating subtree diffing to `dom/draw!`.
+`dom/draw!` reconciles children by CLIM unique-id (`data-uid`), presentation row/list key,
+and structural position without inserting illegal wrappers inside `<tbody>` or lists, preserves
+element identity and text focus (`move-keeping-focus!`), and invokes WeakMap-registered
+`on-evict!` teardowns (stopping active D3 force simulations when removed) and ephemeral element
+guards (`mark-ephemeral!`).
+
+We also evaluated wrapping layout-only chrome—`shell.edn`'s `:place` regions with
+`slotchange` rail visibility (replaces `#toc`/`#margin-notes` checks), `:tabs` with
+`slotAssignment: "manual"`, and designer `:keep ".ud-editor"` panes—in minimal Shadow-chrome
+`<slot>` boundaries rather than moving page content inside Shadow DOM:
+
+- **Light DOM keeps global layout and annotations intact**: `#main:has(> #article > .ui-root)`
+  CSS rules, `#toc` smooth anchor scrolling, delegated click/menu command handlers, and
+  cross-node `Selection` ranges used by wiki annotations all assume slotted or light DOM. In
+  Safari 17.5+, cross-shadow `Selection` APIs still fragment across Shadow boundaries, and
+  Safari explicitly does not implement customized built-in elements (`is="..."`).
+- **Verdict**: keeping Light DOM with CLIM keyed output records and WeakMap `on-evict!` hooks
+  solves incremental reuse, scroll/focus stability, and island teardown uniformly across Chrome
+  and Safari 17.5+ without `:host` selector duplication. Any optional Shadow-chrome container
+  for `:place` or manual-slot `:tabs` remains unnecessary while `#main:has(...)` CSS and
+  delegated commands manage visibility cleanly, and can be adopted per-chrome widget later if
+  needed without touching output-record caching.
+
 ## Sources
 
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
-- [[facts#7b18a840]] (this documentation came with the tool)
+- the author's instruction, clim-output-records (the operator: plan CLIM output recording and incremental redisplay as a tree of Safari-compatible tickets building on `dom/draw!` instead of Shadow DOM web components)
+- [[facts#597bf081]] (this documentation came with the tool)

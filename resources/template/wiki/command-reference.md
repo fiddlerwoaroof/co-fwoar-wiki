@@ -388,10 +388,17 @@ PyYAML, is in pyproject.toml).
   writes), so a device reaches it from off the home network at once. `--text`
   prints the code's text as well, to paste where there is no camera (`wiki-app --pair`, the
   iOS app's paste field); it is as much a credential as the QR code.
-- `bin/wiki device list | add ENDPOINT-ID [--allow OPS] [--name NAME] | remove ENDPOINT-ID` —
+- `bin/wiki device list | add ENDPOINT-ID --allow OPS [--name NAME] | modify ENDPOINT-ID
+  --allow OPS [--name NAME] | remove ENDPOINT-ID` —
   the paired devices (`.wiki-devices`, a secret: never commit or print it). `add` pairs a
-  device by the id it shows, without a code; `remove` revokes its token. A device is given
-  `read,annotate` unless `--allow` says otherwise, never `pair`.
+  device by the id it shows, without a code; `modify` gives a paired device a new token
+  with the operations named (all it is to have, not ones to add) and revokes the old one,
+  the device's next request carrying the new — no pairing again; `remove` revokes its
+  token. `--allow` is required, and a device is never given `pair`. The registry holds,
+  for each endpoint, its token and when it was paired, and nothing else: what a device may
+  do and what it is called are read from the token (`list` shows them so), because a
+  copy beside it could say something the token does not — a registry edited by hand to
+  list more operations granted none (the author's instruction, the author's instruction).
 - `bin/wiki share REF [--mode page|viewer] [--depth N] [--without REFS] [--expires WHEN]
   [--note TEXT] [--base URL]`,
   `share --list`, `share --revoke NAME` — a share link `/s/<five-words>/` to a wiki,
@@ -535,4 +542,4 @@ PyYAML, is in pyproject.toml).
 
 ## Sources
 
-- [[facts#7b18a840]] (this documentation came with the tool)
+- [[facts#597bf081]] (this documentation came with the tool)

@@ -100,4 +100,4 @@ this knowledge base's own work.
 ## Sources
 
 - `libs/wiki/src/wiki/tickets.clj`; the documents `tickets`, `ticket-brief` and `ticket-card` in `libs/wiki/resources/wiki/ui/`
-- [[facts#7b18a840]] (this documentation came with the tool)
+- [[facts#597bf081]] (this documentation came with the tool)

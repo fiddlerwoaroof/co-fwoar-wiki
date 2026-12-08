@@ -4,8 +4,10 @@
   A device is known by its Iroh endpoint id, which the connection proves (the public
   half of the device's secret key). The id grants nothing itself: it selects the
   device's capability from the registry, `.wiki-devices` — {endpoint-id {\"token\"
-  \"name\" \"ops\" \"added\"}} — and the transport presents that token for every request
-  on the connection. Each device's token carries `endpoint <id>`, so it holds for that
+  \"added\"}} — and the transport presents that token for every request on the
+  connection. What a device may do and what it is called are what its token says
+  (`allow`, `note device <name>`) and are written nowhere else, so nothing beside
+  the token can disagree with it: `device modify` mints it a new one. Each device's token carries `endpoint <id>`, so it holds for that
   device's connection and nowhere else, and `cap revoke` (or `device remove`) takes a
   lost device away. The registry is a secret, like `.wiki-secret`: never committed,
   never printed.
@@ -56,24 +58,52 @@
     (owner-only! f)))
 
 (defn all
-  "The registry: {endpoint-id {\"token\" \"name\" \"ops\" \"added\"}}."
+  "The registry: {endpoint-id {\"token\" \"added\"}}."
   []
   (let [f (registry-file)]
     (if (.exists f) (json/read-str (slurp f)) {})))
 
-(defn- save! [m] (write-secret! (registry-file) (json/write-str (into (sorted-map) m) :indent true)))
+(defn- save!
+  "Write the registry: of each device only its token and when it was paired (a
+  registry from before held its name and operations too, copies of what the token
+  says that could differ from it)."
+  [m]
+  (write-secret! (registry-file)
+                 (json/write-str (into (sorted-map) (map (fn [[id e]] [id (select-keys e ["token" "added"])])) m)
+                                 :indent true)))
 
 (defn token
   "The capability a paired endpoint's requests carry, or nil for one not paired."
   [endpoint-id]
   (get-in (all) [endpoint-id "token"]))
 
-(defn- endpoint-id? [s] (boolean (re-matches #"[0-9a-f]{64}" (str s))))
+(defn ops
+  "The operations a paired endpoint's token allows it, in the keeper's order; none
+  for an endpoint not paired or a token that is no longer this server's."
+  [endpoint-id]
+  (let [t (some-> (token endpoint-id) cap/decode)]
+    (if (and t (cap/authentic? t))
+      (vec (cap/allowed-ops (:caveats t) {:endpoint endpoint-id}))
+      [])))
+
+(defn device-name
+  "What a paired endpoint is called: its token's `note device <name>`."
+  [endpoint-id]
+  (some (fn [c] (second (re-matches #"note device (.*)" c)))
+        (:caveats (some-> (token endpoint-id) cap/decode))))
+
+(defn- described
+  "What is said of a paired endpoint, without its token."
+  [endpoint-id]
+  {"name" (device-name endpoint-id) "ops" (ops endpoint-id) "added" (get-in (all) [endpoint-id "added"])})
+
+(defn- endpoint-id? [s]
+  (boolean (re-matches #"[0-9a-f]{64}" (str s))))
 
 (defn add!
   "Pair an endpoint: mint its token (its operations, bound to the endpoint) into the
   registry -> what is recorded of it, without the token."
-  [endpoint-id {:keys [ops name]}]
+  [endpoint-id {:keys [ops name added]}]
   (when-not (endpoint-id? endpoint-id)
     (throw (ex-info "an endpoint id is 64 hexadecimal characters" {:status 400})))
   (let [ops   (vec (granted ops))
@@ -82,11 +112,21 @@
     (when (some #{"pair"} ops) (throw (ex-info "a device is not given `pair`" {:status 400})))
     (let [name  (or (not-empty (str name)) (subs endpoint-id 0 10))
           t     (cap/mint [(str "allow " (str/join "," ops)) (str "endpoint " endpoint-id) (str "note device " name)])
-          entry {"token" t "name" name "ops" ops "added" (str (Instant/now))}]
+          entry {"token" t "added" (or added (str (Instant/now)))}]
       ;; a device paired again replaces its old token, which is revoked
       (when-let [old (token endpoint-id)] (some-> (cap/decode old) :id cap/revoke!))
       (save! (assoc (all) endpoint-id entry))
-      (dissoc entry "token"))))
+      (described endpoint-id))))
+
+(defn modify!
+  "Give a paired endpoint a new token with `ops` (and `name`, else the one it has):
+  the old token is revoked, and the device's next request carries the new one -> what
+  is recorded of it, or nil for an endpoint not paired."
+  [endpoint-id {:keys [ops name]}]
+  (when-let [entry (get (all) endpoint-id)]
+    (add! endpoint-id {:ops ops
+                       :name (or (not-empty (str name)) (device-name endpoint-id))
+                       :added (get entry "added")})))
 
 (defn remove!
   "Unpair an endpoint: revoke its token and forget it -> whether it was paired."
@@ -193,6 +233,10 @@
                :positionals [{:name "ENDPOINT-ID" :required true :doc "64-hex endpoint id"}]
                :options [{:long "--allow" :arg "OPS" :doc "comma-separated operations"}
                          {:long "--name" :arg "NAME" :doc "human-readable device label"}]}]
+    ["modify" {:doc "give a paired device a new token with these operations (the old one is revoked)"
+               :positionals [{:name "ENDPOINT-ID" :required true :doc "64-hex endpoint id"}]
+               :options [{:long "--allow" :arg "OPS" :doc "comma-separated operations: all the device is to have"}
+                         {:long "--name" :arg "NAME" :doc "a new label (default: the one it has)"}]}]
     ["remove" {:doc "unpair a device and revoke its token"
                :positionals [{:name "ENDPOINT-ID" :required true :doc "64-hex endpoint id"}]
                :options []}]]})
@@ -237,14 +281,19 @@
    (fn [{:keys [sub pos opts]}]
      (case sub
        "list"
-       (do (doseq [[id {:strs [name ops added]}] (sort-by key (all))]
-             (println (subs id 0 16) "…" name (str "[" (str/join "," ops) "]") added))
+       (do (doseq [[id {:strs [added]}] (sort-by key (all))]
+             (println (subs id 0 16) "…" (device-name id) (str "[" (str/join "," (ops id)) "]") added))
            (when (empty? (all)) (println "no paired devices"))
            0)
        "add"
        (do (println (pr-str (add! (first pos) {:ops (some-> (opts "--allow") (str/split #","))
                                                :name (opts "--name")})))
            0)
+       "modify"
+       (if-let [entry (modify! (first pos) {:ops (some-> (opts "--allow") (str/split #","))
+                                            :name (opts "--name")})]
+         (do (println (pr-str entry)) 0)
+         (do (println "no such device") 1))
        "remove"
        (if (remove! (first pos))
          (do (println "removed, and its token revoked") 0)

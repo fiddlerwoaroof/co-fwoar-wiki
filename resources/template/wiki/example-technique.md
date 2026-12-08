@@ -9,4 +9,4 @@ Resting a dough before it is rolled, so that it does not spring back: an invente
 
 ## Sources
 
-- [[facts#7b18a840]] (this documentation came with the tool)
+- [[facts#597bf081]] (this documentation came with the tool)

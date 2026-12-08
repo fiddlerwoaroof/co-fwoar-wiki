@@ -480,6 +480,10 @@ a graph attribute they query.
   the framework's own application has its own (`co.fwoar.moldable.app/keeper`, operations
   `read ask edit design`). A new caveat or a change to how a token is checked is made in the
   library; a new operation is added to the keeper that has it.
+- **Nothing cheap to compute is stored beside what it is computed from**: a copy goes
+  stale and then says something false (a device's operations are read from its token,
+  never kept next to it). Store a derived value only where computing it is expensive
+  (`embeddings/`), and then say how it is rebuilt.
 - **Access is granted by a capability and by nothing else.** What a drawing reads on a
   request's behalf it reads through functions made from that request's token (`may-read?`, a
   snapshot cut down to it); a share's reads ask the share token. Code that draws never takes a
