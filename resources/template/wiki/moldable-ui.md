@@ -2350,4 +2350,4 @@ We also evaluated wrapping layout-only chrome—`shell.edn`'s `:place` regions w
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
 - the author's instruction, clim-output-records (the operator: plan CLIM output recording and incremental redisplay as a tree of Safari-compatible tickets building on `dom/draw!` instead of Shadow DOM web components)
-- [[facts#ef248167]] (this documentation came with the tool)
+- [[facts#1469969f]] (this documentation came with the tool)

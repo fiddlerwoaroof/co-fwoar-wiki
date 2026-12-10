@@ -1316,6 +1316,40 @@ order:
     they were. Measured (`iroh`, repeated draws): the server 11.5 → 3.1 ms; the core in
     node 131 → 13 ms, and without a JIT (as a stand-in for JavaScriptCore on iOS)
     293 → 51 ms; `moldable-native`, the longest page, 1,480 → 373 ms without a JIT.
+  - **Fetching ahead by the graph's structure** (`ticket:c735b6e6`, the author's instruction).
+    After a tree is drawn the session asks the server for the trees the reader is likely
+    to open next, so the one tapped is at hand when it is tapped.
+    - **The framework offers the hook and nothing else** (MoldableCore's `Ahead`, the
+      session's `ahead`): `candidates` is the application's — what a tree reaches, in
+      its order, each a UI and the state it would be shown in. With none set, nothing is
+      fetched ahead. `anticipate` fetches one now, ahead of the rest.
+    - **The order is the wiki's core's** (`wiki.ahead/reaches`, offered to the port as
+      `reaches`; WikiKit's `Ahead.swift`): the links in what is drawn, in reading order;
+      what else the page links to (`:node/links-to`); the pages that link to it; its
+      neighbours by a relation (any reference attribute named `rel/…`, out and then in);
+      the other pages of its category. Never the page itself, a place in a journal
+      (`facts#id`) or something the graph does not say exists. With no copy of the graph
+      only what is drawn is known. A link the pointer rests on or a finger holds (its
+      preview card) is fetched at once.
+    - **Within limits**: two at a time, six at most for one page (of the twelve the core
+      ranks), and no more once 400 KB of trees have come for it — a quarter of that
+      where the last request went through a relay or the system says the network is
+      expensive (cellular, a hotspot), nothing in Low Data Mode (`NWPath.isConstrained`).
+      The bytes counted are the trees' JSON as sent before compression.
+    - **A navigation drops** what is still on its way and what was fetched and not
+      taken. What came with a tree fetched ahead is kept as for any tree (the pages'
+      texts: so a page's neighbours can be read offline before they are opened).
+    - **A tree at hand is shown at once, and the server is still asked for it**: its
+      answer takes the tree's place only where the drawing differs (the reader's place
+      on the page kept). So nothing stale stays on screen longer than a request takes;
+      the gain is that the page is there on the tap. This is the server's own drawing
+      from moments before, not the device's (drawing from the device's copy first is a
+      separate question, review:e8dd00d8).
+    - **Measured**: `session.ahead.stats` counts navigations, those whose tree was at
+      hand (the hit rate), and the trees and bytes fetched; each navigation and each
+      fetch is logged (subsystem `co.fwoar.moldable`, category `ahead`: `log stream
+      --predicate 'subsystem == "co.fwoar.moldable" && category == "ahead"'`). Not yet
+      measured on a device over Iroh: no hit rate is known.
   - **Measuring** (`ticket:3dfe4b8e`, the author's instruction, the author's instruction). Three
     instruments:
     - `clojure -M:test -m wiki.native-bench [--doubled] [--repeat N] [PAGE ...]` draws
@@ -1652,4 +1686,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#ef248167]] (this documentation came with the tool)
+- [[facts#1469969f]] (this documentation came with the tool)

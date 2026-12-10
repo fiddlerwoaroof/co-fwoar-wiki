@@ -35,6 +35,12 @@
                                        JSON {query, inputs} (the graph panel's
                                        \"explore neighbourhood\"), or null where the
                                        graph loaded has no such page
+    reaches(ref, shown, limit)         what a reader of the page `ref` is likely to open
+                                       next, the likeliest first (wiki.ahead/reaches):
+                                       `shown` the refs linked in what is drawn, in
+                                       reading order, as a JSON array; then what the
+                                       graph loaded says is near. JSON [{ref, why} …]:
+                                       what the port fetches ahead
 
   The graph's attributes are read from the graph loaded (wiki.views/schema-view).
   What only the server has — a folder's listing, a search, the models — is not
@@ -44,6 +50,7 @@
   (:require [co.fwoar.moldable.ui :as ui]
             [co.fwoar.moldable-native.api :as api]
             [datascript.core :as d]
+            [wiki.ahead :as ahead]
             [wiki.graph.core]
             [wiki.math :as math]
             [wiki.ui]
@@ -107,5 +114,12 @@
             (fn [ref]
               (when-let [explore (get-in (views/page-panel-data (api/snapshot) ref) ["ego" "explore"])]
                 (js/JSON.stringify (clj->js explore)))))
+
+(api/offer! "reaches"
+            (fn [ref shown limit]
+              (let [shown (try (js->clj (js/JSON.parse shown)) (catch :default _ []))
+                    limit (let [n (js/parseInt limit 10)] (if (js/isNaN n) 24 n))]
+                (js/JSON.stringify
+                 (clj->js (ahead/reaches (:db (api/snapshot)) ref (filterv string? shown) limit))))))
 
 (api/install!)
