@@ -13,6 +13,7 @@
             [wiki.files :as files]
             [wiki.graph.checks :as checks]
             [wiki.graph.store :as store]
+            [wiki.journal :as journal]
             [wiki.namespaces :as nss]
             [wiki.plugin :as plugin]
             [wiki.text :as text]))
@@ -223,6 +224,18 @@
                (str/starts-with? rel "wiki/") (update :wiki-text conj [rel s]))))
          {:linked #{} :wiki-text []}
          (concat pages annotations ["index.md" "log.md"]))]
+
+    ;; ---- no tag is left bare in the journals (a merge or a hand edit may leave one)
+    (doseq [rel ["facts.md" "log.md"]
+            :let [jf (nss/file rel)]
+            :when (.exists jf)
+            :let [s     (text/read-text jf)
+                  safe  (journal/protect s)]
+            :when (not= s safe)
+            [i [was now]] (map-indexed vector (map vector (str/split s #"\n" -1) (str/split safe #"\n" -1)))
+            :when (not= was now)]
+      (problem! "bare HTML tag at " rel ":" (inc i)
+                " (drawn as an element, it can hide the rest of the page): put it in a code span"))
 
     ;; ---- annotation markers come in pairs
     (doseq [[rel s] wiki-text
