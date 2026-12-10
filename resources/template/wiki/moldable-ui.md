@@ -1118,7 +1118,14 @@ The client and the designer were first written as plain JavaScript and then port
     - **An input may be optional** (the author's instruction). A source waits until every slot among
       its inputs holds something; `[:optional [:state :venue]]` does not make it wait — the
       query is given `nil` while the slot is empty and says what that means itself:
-      `(or [(nil? ?chosen)] [(= ?v ?chosen)])` is "that venue, or any while none is chosen".
+      `[(nil? ?chosen) ?none] [(= ?v ?chosen) ?same] [(or ?none ?same)]` is "that venue, or
+      any while none is chosen". Each test's result is bound and the two combined, because an
+      `or` or `or-join` whose branches are only tests is read differently by the engines:
+      datascript filters by it, Datahike drops an `or-join`'s tests without an error (every
+      row comes back) and fails on a plain `or`'s (`ticket:65dab61e`, datahike-trial). So
+      **every branch of an `or` or `or-join` in a document's query binds by a pattern or a
+      rule**, and `ui --check` reports one that does not; the designer's prompt teaches the
+      same form.
       Once the slot is filled the view's heading shows it, with its ✕, as for any input.
     - **One query, one relation** (the author's instruction). The first concert card joined a concert's
       composers and its eras in one query, which pairs every composer with every era: the
@@ -2343,4 +2350,4 @@ We also evaluated wrapping layout-only chrome—`shell.edn`'s `:place` regions w
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
 - the author's instruction, clim-output-records (the operator: plan CLIM output recording and incremental redisplay as a tree of Safari-compatible tickets building on `dom/draw!` instead of Shadow DOM web components)
-- [[facts#38de8d5b]] (this documentation came with the tool)
+- [[facts#ef248167]] (this documentation came with the tool)

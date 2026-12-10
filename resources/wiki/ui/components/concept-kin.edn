@@ -14,9 +14,9 @@
  :sources  {:kin     {:query [:find ?n ?b :in $ ?c
                               :where
                               [?n :rel/broader ?b]
-                              (or-join [?c ?n ?b]
-                                       [(= ?n ?c)]
-                                       [(= ?b ?c)])]
+                              [(= ?n ?c) ?narrower]
+                              [(= ?b ?c) ?broader]
+                              [(or ?narrower ?broader)]]
                       :inputs [[:prop :object]]}
             :opposed {:query [:find ?x ?rel :in $ ?c
                               :where
