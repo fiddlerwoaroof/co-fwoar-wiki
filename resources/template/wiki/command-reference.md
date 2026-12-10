@@ -503,15 +503,15 @@ PyYAML, is in pyproject.toml).
   `libs/wiki/resources/viewer/favicon.svg`, for every other platform (the author's instruction): the
   viewer's `apple-touch-icon.png` (180 px, square and opaque: Safari on iOS takes no SVG for a
   home-screen icon), the iOS app's `AppIcon` asset catalog
-  (`libs/wiki/apple/Apps/Wiki.swiftpm/Sources/Assets.xcassets`, 1024 px, square and opaque:
-  the system masks it) and the Mac app's `libs/wiki/apple/Resources/AppIcon.icns` (the
+  (`libs/wiki-apple/Apps/Wiki.swiftpm/Sources/Assets.xcassets`, 1024 px, square and opaque:
+  the system masks it) and the Mac app's `libs/wiki-apple/Resources/AppIcon.icns` (the
   rounded drawing on macOS's grid, 824 px of 1024, which `swift.sh bundle` copies in). Run it
   after changing the favicon; the outputs are committed. Host-only (`iconutil`), under
   `nix develop` (`rsvg-convert`, `magick`).
 - `scripts/build-native.sh` — compile the core the wiki's native apps run (`wiki.native`:
   the moldable native core's API, `co.fwoar.moldable-native.api`, with the wiki's objects,
   components and Markdown; shadow-cljs build `:native`, advanced, datascript's externs) and
-  install `libs/wiki/apple/Sources/WikiKit/Resources/wiki-core.js`, stamped `//
+  install `libs/wiki-apple/Sources/WikiKit/Resources/wiki-core.js`, stamped `//
   wiki-native-inputs: <sha256>` over the same portable code as `ui.js` and
   `libs/moldable-native`'s sources ([[moldable-native]]). Host-only, under `nix develop`.
   Its conformance test is `wiki.native-test` (in `clojure -M:test:run-tests`: node runs the
@@ -571,4 +571,4 @@ PyYAML, is in pyproject.toml).
 
 ## Sources
 
-- [[facts#1d807ce5]] (this documentation came with the tool)
+- [[facts#38de8d5b]] (this documentation came with the tool)

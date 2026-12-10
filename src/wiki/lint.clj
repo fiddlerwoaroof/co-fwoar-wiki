@@ -84,7 +84,7 @@
     :stamp "wiki-ui-inputs" :script "scripts/build-ui.sh"}
    ;; the core the wiki's native apps run: the native core's API and the portable code
    ;; it shares with the server and the browser
-   {:bundle "libs/wiki/apple/Sources/WikiKit/Resources/wiki-core.js"
+   {:bundle "libs/wiki-apple/Sources/WikiKit/Resources/wiki-core.js"
     :src ["libs/wiki/src/wiki" "libs/wiki/src/wiki/graph" "libs/wiki/src/wiki/markdown"
           "libs/peg/src/co/fwoar" "libs/markdown/src/co/fwoar" "libs/markdown/src/co/fwoar/markdown"
           "libs/moldable/src/co/fwoar" "libs/moldable/src/co/fwoar/moldable"

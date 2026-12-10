@@ -195,6 +195,32 @@ arithmetic, simple predicates, `str`/`subs`/`count`/`get`, the regular-expressio
 `rand-int` and `sample`, the printing functions, `meta`, `type`, `complement`. Adding a
 function is adding its name to the list.
 
+**The same list on Datahike** (`co.fwoar.moldable.db.datahike-limits`, `ticket:3f7d8062`
+the author's instruction). Embedded Datahike has five such vars where datascript has three, and
+left alone it is wider open: besides any var named with its namespace, a clause can call
+every public function of `clojure.core` but `eval` without naming the namespace, any Java
+method of a bound value (`[(.getBytes ?s) ?b]`, by reflection), and a nested `q`.
+
+| Var | What it is | Becomes |
+|---|---|---|
+| `datahike.query/built-ins` | its table of functions | exactly the listed names |
+| `datahike.query/clj-core-built-ins` | all of `clojure.core` | nothing |
+| `datahike.query/built-in-aggregates` | its aggregates | only the listed aggregates |
+| `datahike.query/resolve-sym` | the lookup of any other var | only what the caller granted |
+| `datahike.query/resolve-method` | `(.method ?x)` | nothing |
+
+Datahike's table lacks some listed functions that it reached through `clojure.core` or by
+name (`get`, `keyword`, `re-pattern`, the `clojure.string` predicates); they are put into
+the table from their vars, so a listed name means the same on either engine. Its own entry
+is kept where it has one, except `empty?`, which Datahike binds to `empty`. `*granted*` is
+the same var and works the same way. The namespace is loaded only where Datahike is on the
+classpath (the library does not depend on it), applies to the whole process, and fails
+closed like the other: its probes run when it loads, and it throws if any of them shows a
+limit that did not take. Whatever hands a Datahike db to query text requires it first. Its
+test runs with Datahike named: in `libs/moldable`, `clojure -M:test:datahike -e …`
+(`co.fwoar.moldable-datahike-test`). A refused clause is logged by Datahike as an error
+before it is thrown.
+
 **Granting a query more, per call.** The replacement for `resolve-sym` looks in the dynamic
 var `wiki.graph.core/*granted*`, a map from symbol to function that is empty by default. A
 caller binds it for one call to functions of its own — `{'wiki/page-text (fn [ref] …)}` —
@@ -893,4 +919,4 @@ a forth library").
 ## Sources
 
 - the author's instruction (operator: shadow-cljs in the REPL's JVM; `(cljs!)` and `(cljs-stop!)` in dev/user.clj, described in [[plugins]])
-- [[facts#1d807ce5]] (this documentation came with the tool)
+- [[facts#38de8d5b]] (this documentation came with the tool)

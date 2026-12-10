@@ -220,10 +220,10 @@ first prototype skip JavaScriptCore.
   - **The jar is large:** about 25 MB, about 67 MB with all four native libraries. It belongs
     in `libs/moldable-native`'s `deps.edn`, so only a program that wants the native apps pulls
     it in.
-- **Fallback, no code:** `dumbpipe listen-tcp --host localhost:<port>` forwards every Iroh
-  connection to the server's local port and prints a ticket (dumbpipe,
-  dumbpipe-readme). This is enough for a first prototype. It gives no endpoint id to check
-  against a token, so it suits the prototype only.
+- **No sidecar** (the author's instruction): the endpoint runs inside the server and dumbpipe is
+  not used. The plan had `dumbpipe listen-tcp --host localhost:<port>` as a fallback needing no
+  code — it forwards every Iroh connection to the server's local port and prints a ticket
+  (dumbpipe-readme) — and it gives no endpoint id to check against a token.
 - **Only the operator starts it**, as with any tunnel: `wiki serve --iroh`.
 - **Relays:** about 10–20% of connections cannot be made directly and go through a relay. n0's
   default relays have capped bandwidth (dumbpipe-homepage). That is enough for scenes and
@@ -291,11 +291,12 @@ the device never holds a bearer token (the author's instruction, the author's in
   device; a Face ID gate can be added on top. The server keeps its own key in `.wiki-iroh`
   (a secret: with it, anyone could pose as the server to paired phones), so its ticket stays
   valid across restarts.
-- **Never authorize through a forwarded pipe.** `dumbpipe listen-tcp` hands the server an
+- **Never authorize through a forwarded pipe** (why the sidecar was not taken,
+  the author's instruction). `dumbpipe listen-tcp` hands the server an
   ordinary loopback connection, so the device's identity is lost on the way. The server trusts
   a loopback peer only for the client address it logs, not for authority, but the anonymous
   capability is `read` by default, so anyone holding a dumbpipe ticket could read the whole
-  wiki. A dumbpipe prototype runs with `--anonymous none` and a token
+  wiki. A dumbpipe prototype would have had to run with `--anonymous none` and a token
   (dumbpipe-readme, [[clojure-backend]]).
 
 ## The ports
@@ -361,9 +362,13 @@ the pane trees.)*
 - It sets the shell: `ui/shell.edn`'s route table decides which address shows what, so a deep
   link (`wiki://<ref>`) goes through the same `co.fwoar.moldable.routes` as the browser does.
 
-It lives in `libs/wiki/apple/` (the program is the wiki library, and its app is part of the
-program). A knowledge base's own look stays a theme; nothing of this knowledge base goes in
-the app.
+It lives in `libs/wiki-apple/`, a library of its own beside `libs/wiki` and
+`libs/moldable-native`. The plan had put it in `libs/wiki/apple/`, as part of the program, and
+it was built there; the operator decided it belongs in a separate place and chose this one
+(the author's instruction, the author's instruction; moved in `ticket:fce914cc`). Its package names
+MoldableKit and MoldableIroh by path (`../moldable-native/swift`, `swift-iroh`), and one test
+reads the shell the program ships from `../wiki/resources/wiki/ui/`. A knowledge base's own look
+stays a theme; nothing of this knowledge base goes in the app.
 
 ## Keeping it splittable
 
@@ -399,7 +404,8 @@ the app.
    offline.
 4. **iOS.** The same port with phone layouts (columns → stack, tables → rows, long-press
    menus) and the wiki's app target with native `:markdown`.
-5. **Iroh.** Use `dumbpipe listen-tcp` for a first prototype. Then the in-JVM endpoint with
+5. **Iroh.** (The plan began with `dumbpipe listen-tcp` for a first prototype; the operator
+   ruled it out, the author's instruction.) The in-JVM endpoint with
    `computer.iroh:iroh`, the device registry with the `endpoint` caveat, and pairing by a single-use token in a QR code. The plain HTTPS transport
    stays.
 6. **Writing back.** Add reply, annotate (selection in native Markdown → a stand-off anchor)
@@ -473,8 +479,7 @@ order:
     registry — the device is never sent it. A device is given `read,annotate` unless the
     operator says otherwise, and never `pair`.
   - Not yet: a run against the operator's own server.
-  - The dumbpipe prototype needs no code: `wiki serve --anonymous none`, a token, and
-    `dumbpipe listen-tcp --host localhost:8788`, which the operator starts.
+  - No dumbpipe prototype: the endpoint is the server's own (the author's instruction).
 
 - **The frame, natively** (the author's instruction: on the Mac the wiki's app showed a page as the
   `page` UI alone — its regions one after another under the document's title, its
@@ -808,8 +813,8 @@ order:
     follows its `href`) and, while a page is wanted, answers it. Inside `Text` a link
     has no menu of its own yet. The session does `navigate`, `scroll-to`, `copy` and
     `copy-link` (the platform's pasteboard) and `open-url` (the system).
-- **The wiki's app** (`libs/wiki/apple/`, as the plan placed it — still an open question,
-  review:189dd8c5):
+- **The wiki's app** (`libs/wiki-apple/`; built in `libs/wiki/apple/` and moved,
+  the author's instruction):
   - `WikiKit`: a `WikiReader` over a wiki's server. A page is the `page` UI in the state
     `{page: ref}`; `show-page` and `show-home` are its effects; the shell's route table
     (`ui/shell.edn`, fetched as the `shell` document's source) decides what a link shows;
@@ -1632,10 +1637,11 @@ order:
 
 ## Open questions
 
-These are filed in the [[review-queue]]: where the wiki's app target lives
-(review:189dd8c5); and whether the host's Iroh endpoint is a sidecar or runs in the JVM
-(review:23abd508; the captured docs now show the JVM binding is official, and the plan
-recommends it). How much offline the first iOS version promises (review:9c230326) was
+Both questions filed in the [[review-queue]] are answered. Where the wiki's app target lives
+(review:189dd8c5): a separate place, not `libs/wiki/apple/` (the author's instruction) — `libs/wiki-apple/`
+(the author's instruction; moved in `ticket:fce914cc`). Whether the host's Iroh endpoint is a
+sidecar or runs in the JVM (review:23abd508): inside the server, without dumbpipe
+(the author's instruction) — as it was built. How much offline the first iOS version promises (review:9c230326) was
 answered (the author's instruction): reading offline, with no outbox.
 
 ## Sources
@@ -1646,4 +1652,4 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
-- [[facts#1d807ce5]] (this documentation came with the tool)
+- [[facts#38de8d5b]] (this documentation came with the tool)

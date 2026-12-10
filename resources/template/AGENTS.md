@@ -361,6 +361,9 @@ a graph attribute they query.
   path; its own names them by a published commit. Nothing of this knowledge base's content
   goes in it. Its build scripts, its tests and the edge Worker's glue are still the
   repository's (`scripts/`, `test/`, `edge/`): they are written against this checkout.
+- **The wiki's native app is a library beside the program, `libs/wiki-apple`** (WikiKit and the
+  Mac and iOS apps; its package names `libs/moldable-native`'s by path). Nothing of it goes
+  back under `libs/wiki`.
 - **Nothing that is only this knowledge base's goes under `libs/`**: no typeface or other
   licensed file, no address of the operator's machines or sites, no secret. A knowledge
   base's look is a theme (`wiki.plugin/assets!`, a directory under `plugins/`); its servers
@@ -514,7 +517,7 @@ a graph attribute they query.
   package's (`libs/moldable-native/swift-iroh/swift.sh test`; its live test only with
   `MOLDABLE_IROH_TICKET`), the iOS app packages' builds (`swift.sh xcodebuild -scheme MoldableWiki|Moldable
   -destination 'generic/platform=iOS Simulator' build` in `Apps/*.swiftpm`: the Mac's tests
-  do not compile the iOS code), and the wiki's app's (`libs/wiki/apple/swift.sh test`; its fixtures are the example pages' pane
+  do not compile the iOS code), and the wiki's app's (`libs/wiki-apple/swift.sh test`; its fixtures are the example pages' pane
   trees, `bin/wiki ui page --panes`, written again when the page's pane changes); and for any
   Swift, `scripts/swift-lint.sh` at no findings (`--fix` formats first; each library's
   `.swift-format` and `.swiftlint.yml` configure it). A port draws
