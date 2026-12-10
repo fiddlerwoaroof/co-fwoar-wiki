@@ -118,6 +118,20 @@
   [{:keys [schema namespaces pipeline llm-files]}]
   (mg/build-db {:schema schema :base pipeline :authored llm-files :opts (store-opts namespaces)}))
 
+;; The steps `build-db` is made of, for a store that lasts (wiki.graph.ledger).
+
+(def load-base! mg/load-base!)
+
+(defn apply-llm!
+  "Apply one LLM file, {:file :data :committed} (co.fwoar.moldable.graph/apply-tx!)."
+  [conn vocab namespaces entry]
+  (mg/apply-tx! conn vocab (store-opts namespaces) entry))
+
+(defn derive!
+  "What follows from the two layers (co.fwoar.moldable.graph/derive!). -> [warnings]."
+  [conn vocab namespaces]
+  (mg/derive! conn vocab (store-opts namespaces)))
+
 (defn derived-types
   "For every node, :entity/isa (co.fwoar.moldable.graph/derived-types)."
   [db]

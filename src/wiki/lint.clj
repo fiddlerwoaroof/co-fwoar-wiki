@@ -13,6 +13,7 @@
             [wiki.cli :as cli]
             [wiki.files :as files]
             [wiki.graph.checks :as checks]
+            [wiki.graph.ledger :as ledger]
             [wiki.graph.store :as store]
             [wiki.journal :as journal]
             [wiki.namespaces :as nss]
@@ -243,6 +244,11 @@
                                                  :dir (str nss/*root*))]
               :when (and (zero? exit) (not (str/starts-with? (text/read-text (nss/file rel)) out)))]
         (problem! rel " is append-only: what the last commit holds of it was changed or removed")))
+
+    ;; ---- a transaction file states what it did when it was committed: a store that has
+    ;; applied it does not apply it again (nor is this asked in the middle of a merge)
+    (when (and (.exists (nss/file ".git")) (.isDirectory (nss/file "graph" "llm")) (not (.exists (nss/file ".git" "MERGE_HEAD"))))
+      (run! problem! (try (doall (ledger/changed-files)) (catch clojure.lang.ExceptionInfo _ nil))))
 
     ;; ---- no tag is left bare in the journals (a merge or a hand edit may leave one)
     (doseq [rel (mapcat nss/journal-files ["facts" "log"])

@@ -495,7 +495,7 @@ what they load is an export — `serializable` gives datascript's form whatever 
 
 **Datahike behind it** is `co.fwoar.moldable.db.datahike`, used by the tests only: nothing
 requires it, and neither the program nor the library depends on Datahike. This knowledge
-base's graph built on it exports the same snapshot, byte for byte. Three things are done for
+base's graph built on it exports the same snapshot, byte for byte. Four things are done for
 that to hold:
 
 - **Numbering.** Datahike keeps the schema as entities. They are written with the first
@@ -504,6 +504,12 @@ that to hold:
 - **A fact said again.** Datahike writes a single-valued attribute's value again under the new
   transaction even when it is the same, which would date the fact from its last repetition. A
   transaction is worked out first (`with`) and only what it changes is written.
+- **Values stay as they are.** Datahike edits its indexes in place within a transaction, and
+  the sorted set it does that with (`io.replikativ/persistent-sorted-set` 0.3.116) then writes
+  into nodes that older database values still hold: after a removal and an insertion, lookups
+  in a value someone is reading can miss facts it has. Only the in-place editing is at fault,
+  so the adapter turns it off and refuses to load if that did not take. Datascript's own build
+  of the set does not have the fault.
 - **One sorted set.** Each engine depends on its own build of `persistent-sorted-set`, with the
   same class names. With both on the classpath its order decides which is loaded, and Datahike
   fails on datascript's. The `:datahike` aliases leave datascript's out.
@@ -515,6 +521,39 @@ UI_E2E_ENGINE=datahike test/ui/run.sh                    # the browser's tests
 ```
 
 What still reads differently there is in datahike-trial.
+
+## The ledger: a transaction file is applied once
+
+For a store that lasts, the LLM layer is not rebuilt: each file of `graph/llm/` is applied
+once, and the store records which it has (`wiki.graph.ledger`, `ticket:83c70d7e`,
+the author's instruction, the author's instruction). Nothing uses it yet but its tests: `build-index`
+still builds the graph from the files, until the page-derived layer is in the store too
+(`ticket:7d8dca8d`).
+
+- **The line** is the history of `graph/llm/` along `git log --first-parent`, oldest first: an
+  entry for each file a commit added, changed or deleted, read from git and never from the
+  working tree. It is the source of truth, and a new store is made by applying all of it. A
+  file's number is only a name. Files written on two branches are applied in the order they
+  are merged, so Datahike's own norms, which go by file name, do not serve.
+- **The ledger** is in the store. Each entry is one transaction, which records the file
+  (`:tx/file`), its git blob (`:tx/hash`) and the commit (`:tx/commit`). Interrupted, a store
+  goes on from where it was.
+- **What a file states is fixed once it is committed.** Later files were written over it, so it
+  is corrected by another file. What it says of its own transaction (label, date, citations,
+  basis) may be amended, and the amendment is applied to that transaction (`:tx/amends`).
+  `check-links` reports a file whose statements changed, or that is gone.
+- **An entry that cannot be applied** (not JSON, statements changed, a file deleted) is recorded
+  with the reason (`:tx/error`) and changes nothing else. It is in git's history for good, and
+  must not stop every store made after it. Mended, the file is applied then.
+- **Rewritten history.** Entries are compared by file and blob. If what a store applied is still
+  how the line begins, it goes on, and learns the commits' new names (an amended message, a
+  rebase that kept the files). If not, it has diverged: that is an error, the store is left as
+  it was, and it is made again from the line. A shallow clone is refused.
+
+This knowledge base's own history is a test of it. On 2026-12-09 it had 411 entries, 37 of them
+amendments of citations or a date, and 15 files that arrived out of the order of their
+numbers. Applied along the line they give the same facts as building from the files by name;
+only the time two files were written differs, which were written in merge commits.
 
 ## The moldable UI is in the graph
 

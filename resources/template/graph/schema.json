@@ -329,6 +329,25 @@
     ":graph/layer": "meta",
     ":graph/doc": "UTC time the graph/llm/ file was last written (latest commit, else mtime), stamped by the snapshot; a page modified after every transaction asserting about it is stale."
   },
+  ":tx/hash": {
+    ":graph/layer": "meta",
+    ":graph/doc": "In a store that lasts, the git blob of the graph/llm/ file as this transaction applied it (\"deleted\" for one deleted): with :tx/file and :tx/commit, the ledger of what the store has applied."
+  },
+  ":tx/commit": {
+    ":graph/layer": "meta",
+    ":graph/doc": "In a store that lasts, the commit of the branch's first-parent line that this transaction applied."
+  },
+  ":tx/amends": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "meta",
+    ":graph/doc": "The transaction whose own description (label, date, citations, basis) this one changed, its file having been edited after it was applied.",
+    ":graph/label": "amends",
+    ":graph/inverse": "amended by"
+  },
+  ":tx/error": {
+    ":graph/layer": "meta",
+    ":graph/doc": "Why an entry of the history of graph/llm/ was recorded and not applied."
+  },
   ":tx/basis": {
     ":db/valueType": ":db.type/ref",
     ":db/cardinality": ":db.cardinality/many",

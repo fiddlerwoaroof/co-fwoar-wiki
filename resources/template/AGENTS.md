@@ -186,6 +186,9 @@ new namespace or federated wiki is added there and nowhere else.**
   in the index: `:node/category` (one of the schema's `:graph/values` for it) and
   `:node/summary`** (one line, no date; assert it again when a page changes enough to make it
   wrong) — never pipeline or derived attributes.
+  **A committed file's statements are never changed and the file is never deleted**: correct it
+  with another transaction. Only what it says of itself (the `datomic.tx` map: label, date,
+  citations, basis) may be amended. `check-links` reports the rest ([[graph-store]]).
   Format: datascript tx-data, entity maps keyed by `":node/ref"` with lookup-ref values
   `[":node/ref", "<ref>"]`, plus the tx-metadata entity `{":db/id": "datomic.tx",
   ":tx/label", ":tx/date", ":tx/cites": [fact ids], ":tx/basis": [refs of the pages read]}`.
