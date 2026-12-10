@@ -535,6 +535,15 @@ still builds the graph from the files, until the page-derived layer is in the st
   working tree. It is the source of truth, and a new store is made by applying all of it. A
   file's number is only a name. Files written on two branches are applied in the order they
   are merged, so Datahike's own norms, which go by file name, do not serve.
+- **On a branch** the line is main's, as far as the branch has it, and then the branch's own
+  commits (the author's instruction). Main merged into a branch therefore does not put main's files after the
+  branch's, and what the merge only brings from main is not an entry again. Main is the local
+  branch, or origin's where that is further on (`WIKI_MAIN_BRANCH` names another).
+- **Main's line only grows.** Fast-forward main to a branch that main was merged into, and the
+  branch's commits become main's line and main's own a side of it; nothing in the commits says
+  which was which. So a branch is merged into main with `--no-ff`, and nothing is rebased:
+  `scripts/git-rules.sh` sets a clone up for both, and `check-links` reports a main whose line
+  no longer has origin's main on it.
 - **The ledger** is in the store. Each entry is one transaction, which records the file
   (`:tx/file`), its git blob (`:tx/hash`) and the commit (`:tx/commit`). Interrupted, a store
   goes on from where it was.

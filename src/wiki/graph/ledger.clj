@@ -5,7 +5,9 @@
   **The line** is the history of graph/llm along `git log --first-parent`, oldest first: one
   entry for each file a commit added, changed or deleted. It is the source of truth, and a
   new store is made by applying all of it. A file's number is only a name: files written on
-  two branches arrive in the order they are merged.
+  two branches arrive in the order they are merged. On another branch the line is main's as
+  far as the branch has it, and then the branch's own commits: main merged into a branch
+  does not put main's files after the branch's.
 
   **The ledger** is in the store. Every entry applied is one transaction that records the
   file (:tx/file), the git blob it was (:tx/hash) and the commit (:tx/commit). A store is
@@ -24,6 +26,7 @@
             [clojure.java.shell :as sh]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
+            [wiki.env :as env]
             [wiki.graph.core :as g]
             [wiki.namespaces :as nss])
   (:import (java.io ByteArrayOutputStream)
@@ -72,6 +75,54 @@
         :else (recur (next lines) commit date out))
       out)))
 
+;; Which commits are main's is what its first-parent line says, so that line may only grow
+;; (scripts/git-rules.sh). Fast-forwarded to a branch that main was merged into, main has the
+;; branch's line and its own has become the side: nothing in the commits says which was which.
+
+(defn- commits [& args] (remove str/blank? (str/split-lines (apply git "rev-list" args))))
+
+(defn- main-branch
+  "Main's refs that exist here: {:local :published}."
+  []
+  (let [main  (or (env/get "WIKI_MAIN_BRANCH") "main")
+        have  (set (str/split-lines (git "for-each-ref" "--format=%(refname)" "refs/heads" "refs/remotes/origin")))]
+    {:local     (have (str "refs/heads/" main))
+     :published (have (str "refs/remotes/origin/" main))}))
+
+(defn- has? "Is commit `a` in the history of `b`?" [a b] (empty? (commits "-n1" a (str "^" b))))
+
+(defn- left-main
+  "The last commit of main's line that `rev` has in its history; nil where there is none. Main
+  is the local branch, or origin's where that is further on."
+  [rev]
+  (let [{:keys [local published]} (main-branch)]
+    (when-let [main (if (and local published) (if (has? local published) published local) (or local published))]
+      (some (set (commits rev)) (commits "--first-parent" main)))))
+
+(defn swapped
+  "A line for the lint where main no longer continues origin's: what was published has become
+  a side branch of it. nil where it does."
+  []
+  (let [{:keys [local published]} (main-branch)]
+    (when (and local published (has? published local)
+               (not-any? #{(first (commits "-n1" published))} (commits "--first-parent" local)))
+      (str "main's first-parent line no longer has origin's main on it (main was fast-forwarded to a branch, or "
+           "pulled with commits of its own): before pushing, start from origin's main and merge the rest with --no-ff"))))
+
+(defn- along
+  "The entries of the first-parent line of `revs`."
+  [& revs]
+  (entries (concat ["--first-parent" "--reverse" "--diff-merges=first-parent"] revs ["--" dir])))
+
+(defn- news
+  "Of a branch's own entries, those that change what is there after `before`: a merge of main
+  brings again what main's line has already."
+  [before own]
+  (second (reduce (fn [[there out] {:keys [file hash] :as e}]
+                    (if (= hash (get there file ::none)) [there out] [(assoc there file hash) (conj out e)]))
+                  [(into {} (map (juxt :file :hash)) before) []]
+                  own)))
+
 (defn line
   "The line up to `rev` (HEAD): [{:commit :date :file :hash}], oldest first, the files of one
   commit by name. :date is when the file was written as it is (the commit that wrote it, on
@@ -80,9 +131,12 @@
   ([rev]
    (let [written (reduce (fn [m {:keys [file hash date]}] (update m [file hash] #(if (and % (neg? (compare date %))) % date)))
                          {}
-                         (entries ["--no-merges" rev "--" dir]))]
+                         (entries ["--no-merges" rev "--" dir]))
+         left    (left-main rev)
+         main    (if left (along left) [])
+         own     (news main (if left (along rev (str "^" left)) (along rev)))]
      (mapv (fn [{:keys [file hash] :as e}] (update e :date #(get written [file hash] %)))
-           (entries ["--first-parent" "--reverse" "--diff-merges=first-parent" rev "--" dir])))))
+           (into main own)))))
 
 (defn- blobs
   "{blob its text}, read in one process."

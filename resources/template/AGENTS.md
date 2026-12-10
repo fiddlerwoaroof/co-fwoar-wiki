@@ -585,6 +585,10 @@ Full reference: [[command-reference]].
   session writes (`log/`, `index.md`, `facts/`, `embeddings/`, `graph/summaries/`) goes in a
   commit of its own, taken whole, never split into hunks; a session's own files go in its commits.
   Never stash, revert or discard what another session changed.
+- **Merge, never rebase**, and merge a branch into main from main, with `--no-ff`: the graph's
+  stores follow main's first-parent line, which may only grow ([[graph-store]]). Never
+  fast-forward main to a branch. `scripts/git-rules.sh` sets a clone up for this: run it once
+  in a new one, and never pass `--no-verify` to a rebase unless the operator says so.
 - **Meta-docs**: the wiki documents its own tooling, so any change to the viewer, the
   scripts, or this schema updates the corresponding wiki page(s) in the same change — treat
   tooling work as an ingest of itself.

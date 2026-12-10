@@ -537,6 +537,9 @@ PyYAML, is in pyproject.toml).
 
 ## Setup and deployment
 
+- `scripts/git-rules.sh` — run once in each clone (`scripts/init.sh` runs it): a `pre-rebase`
+  hook that refuses `git rebase`, and the settings by which a branch merged into main always
+  makes a merge commit while `git pull` still fast-forwards. Why: [[graph-store]], "The ledger".
 - `scripts/init.sh` — refresh the working copy: merge `origin/main` into the `agent` branch
   (the agent may only push to `agent`, so canonical updates arrive this way; the agent's own
   commits are preserved), hydrate all Git LFS objects (embedding vectors + raw/ sources), and
