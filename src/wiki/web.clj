@@ -14,7 +14,7 @@
   map key is its name, sets and seqs are arrays."
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
-            [datascript.core :as d]
+            [co.fwoar.moldable.db :as d]
             [wiki.ask :as ask]
             [wiki.embeddings :as embeddings]
             [wiki.embed :as e]

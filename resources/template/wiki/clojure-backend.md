@@ -212,7 +212,8 @@ method of a bound value (`[(.getBytes ?s) ?b]`, by reflection), and a nested `q`
 Datahike's table lacks some listed functions that it reached through `clojure.core` or by
 name (`get`, `keyword`, `re-pattern`, the `clojure.string` predicates); they are put into
 the table from their vars, so a listed name means the same on either engine. Its own entry
-is kept where it has one, except `empty?`, which Datahike binds to `empty`. `*granted*` is
+is kept where it has one, except `empty?`, which Datahike binds to `empty`, and `max` and
+`min`, which it binds to the aggregates (a `:where` calling `(max ?a ?b)` failed). `*granted*` is
 the same var and works the same way. The namespace is loaded only where Datahike is on the
 classpath (the library does not depend on it), applies to the whole process, and fails
 closed like the other: its probes run when it loads, and it throws if any of them shows a

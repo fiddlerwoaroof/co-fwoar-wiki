@@ -525,7 +525,7 @@ PyYAML, is in pyproject.toml).
   `scripts/graph.cjs` too. `test/edge/run.sh` is the end-to-end test: a throwaway knowledge
   base, the real server with a share listener, and the compiled Worker in node
   (`test/edge/worker-host.mjs`, in-memory R2 and Durable Objects).
-- `test/ui/run.sh` — the [[moldable-ui]] end-to-end test: this knowledge base's server on
+- `test/ui/run.sh` (`UI_E2E_ENGINE=datahike`: with Datahike behind the graph, [[graph-store]]) — the [[moldable-ui]] end-to-end test: this knowledge base's server on
   a spare port and headless Chrome driven over the DevTools protocol (`test/ui/e2e.mjs`,
   no dependencies) through the UIs — presentations, translators, state, accepting an
   argument, the inspector, and the designer from a new document to a saved file. Host-only

@@ -48,7 +48,7 @@
   wherever the server is reachable)."
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
-            [datascript.core :as d]
+            [co.fwoar.moldable.db :as d]
             [wiki.cap :as cap]
             [wiki.cli :as cli]
             [wiki.edge :as edge]
@@ -344,15 +344,15 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
         vocab   (into t-eids a-eids)
         nodes   (into allowed vocab)
         ref?    (set (for [[a m] (:schema db) :when (= :db.type/ref (:db/valueType m))] a))]
-    (d/init-db (filter (fn [dt]
-                         (let [e (:e dt) a (:a dt)]
-                           (and (nodes e)
-                                (or (allowed e)
-                                    (and (t-eids e) (= "type" (namespace a)))
-                                    (and (a-eids e) (= "attr" (namespace a))))
-                                (or (not (ref? a)) (nodes (:v dt))))))
-                       (d/datoms db :eavt))
-               (:schema db))))
+    (d/from-datoms (filter (fn [dt]
+                             (let [e (:e dt) a (:a dt)]
+                               (and (nodes e)
+                                    (or (allowed e)
+                                        (and (t-eids e) (= "type" (namespace a)))
+                                        (and (a-eids e) (= "attr" (namespace a))))
+                                    (or (not (ref? a)) (nodes (:v dt))))))
+                           (d/datoms db :eavt))
+                   (:schema db))))
 
 (def ^:private scoped-dbs (atom {}))
 

@@ -2,7 +2,7 @@
   "In-process access to the graph snapshot (graph/db.json) from the JVM backend —
   what scripts/graph_store.py reached by shelling out to node."
   (:require [clojure.data.json :as json]
-            [datascript.core :as d]
+            [co.fwoar.moldable.db :as d]
             [wiki.graph.core :as g]
             [wiki.namespaces :as nss]))
 

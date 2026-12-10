@@ -20,7 +20,7 @@
   (:require [clojure.data.json :as json]
             [clojure.java.shell :as sh]
             [clojure.string :as str]
-            [datascript.core :as d]
+            [co.fwoar.moldable.db :as d]
             [wiki.annotations :as ann]
             [wiki.cli :as cli]
             [wiki.embed :as embed]

@@ -9,7 +9,7 @@
   summary and the date the page last changed — so that it is there to be read
   first, as ever, by a person or a model, and nobody keeps it by hand."
   (:require [clojure.data.json :as json]
-            [datascript.core :as d]
+            [co.fwoar.moldable.db :as d]
             [wiki.namespaces :as nss]))
 
 (def ^:private preamble

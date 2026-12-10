@@ -7,7 +7,7 @@
                  :items [{:ref :detail}]}.
   See the [[graph-store]] wiki page."
   (:require [clojure.string :as str]
-            [datascript.core :as d]))
+            [co.fwoar.moldable.db :as d]))
 
 (def llm-rel
   "The typed relations the LLM layer asserts."

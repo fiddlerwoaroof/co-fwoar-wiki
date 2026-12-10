@@ -481,6 +481,41 @@ derived types — and reading, running and shaping queries are the moldable UI f
 functions too and supplies what is the wiki's: its layers (pipeline, LLM), how a ref with no
 page is minted, what a node is called, and the wording of its warnings. See [[moldable-ui]].
 
+## One way to the database
+
+Every JVM namespace reaches the database through `co.fwoar.moldable.db` (`ticket:0c4aa9bf`,
+the author's instruction): `create-conn`, `transact!`, `q`, `pull`, `entity`, `entid`, `datoms`,
+`db-with`, and `serializable` / `from-serializable` for the snapshot, under datascript's own
+names. Datascript is what stands behind it. Another engine can: which one is chosen only where
+a database is made (`*connect*`) or loaded from a snapshot (`*open*`), and every other call
+follows the value it is handed. Only that namespace and the limits on a query
+(`co.fwoar.moldable.graph`) name datascript; a test holds to it. In ClojureScript the names are
+datascript's themselves: the browser, node, the edge Worker and the native core keep it, and
+what they load is an export — `serializable` gives datascript's form whatever the engine.
+
+**Datahike behind it** is `co.fwoar.moldable.db.datahike`, used by the tests only: nothing
+requires it, and neither the program nor the library depends on Datahike. This knowledge
+base's graph built on it exports the same snapshot, byte for byte. Three things are done for
+that to hold:
+
+- **Numbering.** Datahike keeps the schema as entities. They are written with the first
+  transaction, under ids above the transactions', so every other entity and transaction has
+  the number it has in datascript.
+- **A fact said again.** Datahike writes a single-valued attribute's value again under the new
+  transaction even when it is the same, which would date the fact from its last repetition. A
+  transaction is worked out first (`with`) and only what it changes is written.
+- **One sorted set.** Each engine depends on its own build of `persistent-sorted-set`, with the
+  same class names. With both on the classpath its order decides which is loaded, and Datahike
+  fails on datascript's. The `:datahike` aliases leave datascript's out.
+
+```
+clojure -M:test:datahike -m wiki.on-datahike test        # the JVM tests on Datahike
+clojure -M:test:datahike -m wiki.on-datahike <command>   # any command of the wiki's
+UI_E2E_ENGINE=datahike test/ui/run.sh                    # the browser's tests
+```
+
+What still reads differently there is in datahike-trial.
+
 ## The moldable UI is in the graph
 
 Besides nodes, types and attributes, the graph has the parts of the moldable UI itself —

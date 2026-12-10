@@ -14,7 +14,7 @@
   attributes and had to). See the [[graph-store]] wiki page."
   (:require [clojure.string :as str]
             [co.fwoar.moldable.graph :as mg]
-            [datascript.core :as d]))
+            [co.fwoar.moldable.db :as d]))
 
 ;; ------------------------------------------- the framework's half, by its names
 ;;

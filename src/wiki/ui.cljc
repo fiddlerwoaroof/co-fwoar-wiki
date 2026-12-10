@@ -15,7 +15,7 @@
             [co.fwoar.moldable.graph :as g]
             [co.fwoar.moldable.markdown-data :as markdown-data]
             [co.fwoar.moldable.markdown-presentations :as markdown-presentations]
-            [datascript.core :as d]
+            [co.fwoar.moldable.db :as d]
             [wiki.markdown.wiki :as markdown]
             [wiki.standoff :as standoff]
             [wiki.views :as views]

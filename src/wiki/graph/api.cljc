@@ -8,7 +8,7 @@
   Results are spelled as the node CLI spells them (wiki.graph.interop/->js): a
   namespaced keyword is \":ns/name\" wherever it appears, a plain keyword used as a
   map key is its name, sets and seqs are vectors."
-  (:require [datascript.core :as d]
+  (:require [co.fwoar.moldable.db :as d]
             [wiki.graph.checks :as checks]
             [co.fwoar.moldable.api :as api]
             [wiki.graph.core :as g]

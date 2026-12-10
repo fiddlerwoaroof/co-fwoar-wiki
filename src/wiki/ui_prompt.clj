@@ -7,7 +7,7 @@
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [datascript.core :as d]
+            [co.fwoar.moldable.db :as d]
             [wiki.ask :as ask]
             [wiki.models :as models]
             [wiki.namespaces :as nss]

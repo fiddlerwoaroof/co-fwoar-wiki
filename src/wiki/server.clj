@@ -444,7 +444,7 @@
 
 (def ^:private no-graph
   "A snapshot of nothing: what the frame is drawn over before any graph is built."
-  (delay {:db ((requiring-resolve 'datascript.core/empty-db)) :built "none" :stats {} :schema {}}))
+  (delay {:db ((requiring-resolve 'co.fwoar.moldable.db/empty-db)) :built "none" :stats {} :schema {}}))
 
 (defn- page-view
   "What the shell arrives with for a page, drawn by the UI document that shows

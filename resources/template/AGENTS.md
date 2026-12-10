@@ -189,6 +189,10 @@ new namespace or federated wiki is added there and nowhere else.**
   Format: datascript tx-data, entity maps keyed by `":node/ref"` with lookup-ref values
   `[":node/ref", "<ref>"]`, plus the tx-metadata entity `{":db/id": "datomic.tx",
   ":tx/label", ":tx/date", ":tx/cites": [fact ids], ":tx/basis": [refs of the pages read]}`.
+- **JVM code reaches the database through `co.fwoar.moldable.db`, never `datascript.*`**
+  ([[graph-store]]): another engine can stand behind it. A change to it, or to how the graph is
+  built or queried, is also tested on Datahike (`clojure -M:test:datahike -m wiki.on-datahike
+  test`; `UI_E2E_ENGINE=datahike test/ui/run.sh`).
 - **Types are in the graph**: `graph/types.json` declares every type with its supertypes
   (`isa`) and, for a computed type, the query (`when`) that finds its members. A new type is
   added there and nowhere else. Ask for a kind with `[?e :entity/isa "agent"]`;

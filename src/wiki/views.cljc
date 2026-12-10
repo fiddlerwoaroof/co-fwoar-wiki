@@ -12,7 +12,7 @@
   (:require [clojure.string :as str]
             [co.fwoar.moldable.graph :as mg]
             [co.fwoar.moldable.views :as mv]
-            [datascript.core :as d]
+            [co.fwoar.moldable.db :as d]
             [wiki.graph.core :as g]
             #?(:clj [wiki.namespaces :as nss]))
   #?(:clj (:import (java.net URLDecoder URLEncoder)
