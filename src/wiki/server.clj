@@ -427,19 +427,22 @@
           (sort-by (fn [[id _]] [(if (= id "shell") 0 1) id]) regions)))
 
 (def ^:private shell-parts-of
-  "The shell's own parts (the sidebar catalog) as drawn from a snapshot: the last
-  one asked for is kept, since they depend on nothing else — and a share's
-  sitemap draws every page of the share over one snapshot."
+  "The shell's own parts (the sidebar catalog, search model options, colophon) as
+  drawn from a snapshot: the last one asked for is kept when snapshot and model
+  registry match, since they depend on nothing else — and a share's sitemap
+  draws every page of the share over one snapshot."
   (let [kept (atom nil)]
-    (fn [snapshot]
-      (let [[for-snapshot parts] @kept]
-        (if (identical? for-snapshot snapshot)
+    (fn [snapshot models]
+      (let [ms (when models (models))
+            [for-snapshot for-models parts] @kept]
+        (if (and (identical? for-snapshot snapshot) (= for-models ms))
           parts
-          (let [ui    (ui-store/page snapshot "shell" {} nil)
+          (let [ui    (binding [ui-store/*models* (when models (constantly ms))]
+                        (ui-store/page snapshot "shell" {} nil))
                 ;; with its regions, the command table every page has (the route table's commands)
                 parts (assoc (get ui "regions") "shell-ui"
                              (str/replace (json/write-str (select-keys ui ["table"])) "</" "<\\/"))]
-            (reset! kept [snapshot parts])
+            (reset! kept [snapshot ms parts])
             parts))))))
 
 (def ^:private no-graph
@@ -451,25 +454,26 @@
   its kind -> (fn [ref]) -> {region html}: the page's regions, what its commands
   run on (\"page-ui\": the viewer then asks for nothing), and the shell's own
   parts (the sidebar catalog). Everything is read through what is given — the
-  snapshot, `text` (fn [ref]) and `listing` (fn [ref]) — which carry the
-  reader's authority; nothing else is consulted."
-  [snapshot text listing]
-  (fn [ref]
-    (binding [ui-store/*text* text ui-store/*listing* listing]
-      (merge
-       (shell-parts-of snapshot)
-       (try
-         ;; which UI document shows this kind of page
-         ;; (views/shown-by: the rule the viewer and the native apps follow too; a wiki
-         ;; page is drawn only where it is there)
-         (when-let [ui (some-> (if (summaries/wiki-ref? ref)
-                                 "page"
-                                 (let [doc (views/shown-by ref)] (when-not (= "page" doc) doc)))
-                               (as-> doc (ui-store/page snapshot doc {"page" ref} nil)))]
-           (assoc (get ui "regions") "page-ui"
-                  (str/replace (json/write-str (select-keys ui ["table" "state"]))
-                               "</" "<\\/")))
-         (catch Exception _ nil))))))
+  snapshot, `text` (fn [ref]), `listing` (fn [ref]), and `models` (fn []) — which
+  carry the reader's authority; nothing else is consulted."
+  ([snapshot text listing] (page-view snapshot text listing nil))
+  ([snapshot text listing models]
+   (fn [ref]
+     (binding [ui-store/*text* text ui-store/*listing* listing ui-store/*models* models]
+       (merge
+        (shell-parts-of snapshot models)
+        (try
+          ;; which UI document shows this kind of page
+          ;; (views/shown-by: the rule the viewer and the native apps follow too; a wiki
+          ;; page is drawn only where it is there)
+          (when-let [ui (some-> (if (summaries/wiki-ref? ref)
+                                  "page"
+                                  (let [doc (views/shown-by ref)] (when-not (= "page" doc) doc)))
+                                (as-> doc (ui-store/page snapshot doc {"page" ref} nil)))]
+            (assoc (get ui "regions") "page-ui"
+                   (str/replace (json/write-str (select-keys ui ["table" "state"]))
+                                "</" "<\\/")))
+          (catch Exception _ nil)))))))
 
 (defn render-shell
   "The SPA shell (the viewer's index.html) with per-page Open Graph tags and, for a
@@ -1146,7 +1150,7 @@
                                    ;; the frame and the page's view, drawn into the shell. The
                                    ;; frame is drawn whatever there is to show: where there is no
                                    ;; graph yet, over an empty one
-                                   (page-view (or snapshot @no-graph) (page-text may-read?) (page-listing may-read?))))}
+                                   (page-view (or snapshot @no-graph) (page-text may-read?) (page-listing may-read?) available-models)))}
             {:status 404 :headers {"Content-Type" "text/plain; charset=utf-8"} :body "File not found"})))))
 
 (def ^:private not-found

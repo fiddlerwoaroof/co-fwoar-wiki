@@ -168,8 +168,9 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
   - Its behaviour is no longer this script's (the author's instruction): what is described above —
     folding, the section being read, the notes beside their marks, bringing a note to
     attention, editing in place, the trash, the selection toolbar and filing — is ported to
-    `libs/wiki/src/wiki/ui/page.cljs` as commands and behaviours of the components, and `app.js` stands
-    down while such a page shows. The browser tests run the same checks of that behaviour
+    `libs/wiki/src/wiki/ui/page.cljs` as selection/note-placement behaviours (`annotate-selection`,
+    `note-placement`) while generic gadgets and presentation gestures across every region
+    dispatch through `#shell`'s root command loop (`ticket:1bed7ee1`, the author's instruction). The browser tests run the same checks of that behaviour
     against both views. The heading index is fed by the Markdown block as a data source, and
     the section being read by an invisible scroll observer (the author's instruction).
   - Two things differ in the adopted page, each to keep it as this viewer has it: it opens at
@@ -227,8 +228,7 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
   `:search-results`, `:catalog-drawers`, `:note-index`, `:margin-notes`, `:backlinks`) as well as
   ego and Datalog force-graph nodes (`client/listen!`, `client/node-click!`) emit typed entity
   presentations (`data-pt`, `data-pobj`, `data-eid`, `data-pisa`); `Alt-click` / `describe` opens
-  the built-in `describe.edn` sheet filtered by `:attr/sensitive` (the author's instruction). The command loop's listener is on `#article` (and attached across those page regions), so hovering, clicking and
-  the menu act on them by their translators, as in any UI. A click that selects text
+  the built-in `describe.edn` sheet filtered by `:attr/sensitive` (the author's instruction). The command loop's single root listener is mounted once on `#shell` (`client/hear!`, with nested `[data-ui-listening]` ownership and `.ud-designing` inertness so inner standalone UIs and the designer do not double-fire), so gadgets and presentations across `#article`, `#toc`, `#ann-index`, `#margin-notes`, `#backlinks`, `#graph-panel`, `#doc-actions`, and `.stacks` (`#search`, `.search-modes`, `#catalog-toggle`, `#catalog`, `#ask-model`) act through one command loop without parallel CSS allowlists, while shell place transitions reconcile in place via `dom/draw!` (`draw-places!`, `:lost`, `:colophon`, `:model-registry` feeding `:search-box`). A click that selects text
   (a double click, a drag, a click leaving text selected) is never taken for a gesture,
   and the link under it is not followed (the author's instruction).
 - On a direct / clean-URL hit the server renders a wiki page's markdown into `#article`
@@ -417,7 +417,7 @@ is the classic failure:
   400 ms poll while a card is visible. That covers the cases where no `mouseleave` ever fires: the
   page scrolls under a still pointer, or the content is re-rendered.
 - A card whose link has left the DOM hides at once.
-- The card also hides on view change (`setArticle`, popstate), Escape, any pointer-down outside it,
+- The card also hides on view change (`draw-places!`, popstate), Escape, any pointer-down outside it,
   window blur or resize, the pointer leaving the window, and the tab being hidden.
 - Mouse only: touch and pen taps just navigate.
 
@@ -707,4 +707,4 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
-- [[facts#1469969f]] (this documentation came with the tool)
+- [[facts#f9185601]] (this documentation came with the tool)

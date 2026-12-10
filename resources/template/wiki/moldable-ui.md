@@ -917,7 +917,7 @@ The client and the designer were first written as plain JavaScript and then port
   accepting an argument, redrawing what differs.
 - `designer.cljs` — the designer.
 - `dom.cljs` — DOM helpers, JSON over fetch as Clojure data, and the calls into the
-  hand-written viewer (`setArticle`, `hydrateView`, `NS.href`, …), each by a string so
+  hand-written viewer (`drawArticle`, `hydrateView`, `NS.href`, …), each by a string so
   that advanced compilation cannot rename it.
 - **The framework as a library** (the author's instruction: "split out the UI framework as a library the
   wiki depends on: it should include the full moldable experience and the basic components
@@ -1566,22 +1566,27 @@ The client and the designer were first written as plain JavaScript and then port
     `markActive`, the `show…` functions and the `show:` entries of the namespace table.
     `window.uiRunCommand([name, arg…])` runs a command by name.
   - **Drawn by the shell so far**: the routes, the sidebar catalog, the top links (`:links`,
-    following the router) and the top bar's buttons (`:doc-actions`: refine, share, edit, each
+    following the router), the colophon (`:colophon` over the graph's `:indexed` count into `#stats`),
+    the model registry (`:model-registry` feeding `:search-box`'s `#ask-model` `<select>` with
+    `data-remember="ask-model"` and seeding `state.models` without `/api/models` DOM writes), `:lost`
+    for missing/binary addresses, and the top bar's buttons (`:doc-actions`: refine, share, edit, each
     naming a command — `refine-current`, `share-current`, `edit-current` — issued through the
     command loop; where each shows is still said by the script). A live relation's follower may
     be one row itself (`data-follows` and `data-key` on the same element). Also the wordmark
     (`:wordmark`), the catalog's toggle (`:catalog-toggle`, the command `toggle-catalog`) and
     the search (`:search-box`): its box names the command `search` for what is typed and `ask`
     for Enter, each way of looking is a button naming `search-mode`, and the way in use is the
-    component's live data (`search/mode`), which the buttons follow. Two new kinds of gadget
-    serve it, for a control that is typed in: `data-typing-command` (issued once the typing
-    rests, the text its last argument) and `data-enter-command`. The sidebar measures the same
-    as before, element for element, wide and narrow.
-  - **What is still the script's in the frame**: the model picker's choices, the kicker's
-    text and the count of documents are written by `app.js`; where each of the top bar's
-    buttons shows is said by it too; the selection toolbar and the note panel are elements the
-    page's script drives, not yet a `:dialog` whose buttons name commands. `app.js` (739 lines)
-    still holds those, the editor, sign-in from a token, and the wikitext parser's loader.
+    component's live data (`search/mode`), which the buttons follow. Generic gadget attributes
+    (`data-double-command`, `data-typing-command`, `data-enter-command`, `select[data-remember]`)
+    live in `co.fwoar.moldable.client/listen!` mounted once at `#shell` (`client/hear!`), with
+    `owned?` preventing double-dispatch inside nested `[data-ui-listening]` `.ui-root` containers
+    and keeping `.ud-designing` inert; `#ui-pointer-doc` sits inside `#main` after `#article`.
+    Shell place updates and `wiki.ui.shell/filed!` reconcile via `dom/draw!` (`draw-places!`) and
+    `client/redraw!` / `route/dispatch!` rather than `app.js` `.innerHTML` resets or `location.reload()` (`ticket:1bed7ee1`, the author's instruction).
+  - **What is still the script's in the frame**: the kicker's text and where each of the top bar's
+    buttons shows are still toggled by script; the selection toolbar and the note panel are elements the
+    page's script drives (`annotate-selection`, `note-placement`), not yet a `:dialog` whose buttons name commands. `app.js`
+    keeps boot companions, the editor, sign-in from a token, and Ask gating.
 - **A view drawn where there is no server** (the author's instruction: "redo the UI framework in a
   way shares can use so we can handle search results without the legacy code"). The renderer
   is portable, so what decides whether a view can be drawn somewhere is only whether its
@@ -2224,9 +2229,10 @@ draws. So `shell.edn` reads as a sidebar of five things and a main column of pla
 ```clojure
 [:region {:name "shell"}
  [:grain]
+ [:model-registry {:as :models}]
  [:sidebar {:class "stacks"}
-  [:wordmark] [:search-box {:as :search}] [:links {…}] [:catalog-toggle]
-  [:catalog-drawers {…}] [:place {:name "stats" :role "footer" :class "colophon"}]]
+  [:wordmark] [:search-box {:as :search, :models :models, :initial :default-model}] [:links {…}] [:catalog-toggle]
+  [:catalog-drawers {…}] [:colophon {:source :indexed}]]
  [:main {:id "main"}
   [:place {:name "kicker" :class "kicker mono"}] [:doc-actions]
   [:place {:name "article" :role "article" :class "reveal"}]
@@ -2350,4 +2356,4 @@ We also evaluated wrapping layout-only chrome—`shell.edn`'s `:place` regions w
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
 - the author's instruction, clim-output-records (the operator: plan CLIM output recording and incremental redisplay as a tree of Safari-compatible tickets building on `dom/draw!` instead of Shadow DOM web components)
-- [[facts#1469969f]] (this documentation came with the tool)
+- [[facts#f9185601]] (this documentation came with the tool)

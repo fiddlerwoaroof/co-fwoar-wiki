@@ -22,8 +22,8 @@
 
 /* Shared page-global scope (classic scripts, no modules). Borrowed from
    siblings; lent to them. wtf comes from a vendored UMD script. */
-/* global NS, WIKI_BASE, wikiPath, showPage, showSearchView, showAskView, showRefineSetupView, initShare, share, shareHome, updateShareButton, sessionMay, anchorQuote, countOccurrenceForSelection, stripFrontmatter, datalogBlockHtml, hydrateDatalogBlocks, takeSsrBlocks, showUi, renderGraphPanel, hidePreview, addTypeFacets */
-/* exported revalidatedLoad, annotationHref, scrollToFragment, showLost */
+/* global NS, WIKI_BASE, wikiPath, showRefineSetupView, showAskView, syncShellModels, drawArticle, initShare, share, shareHome, updateShareButton, sessionMay, anchorQuote, countOccurrenceForSelection, stripFrontmatter, datalogBlockHtml, hydrateDatalogBlocks, takeSsrBlocks, renderGraphPanel, hidePreview, addTypeFacets */
+/* exported revalidatedLoad, annotationHref, scrollToFragment */
 
 const state = {
   idx: null, // catalog.json ({n_docs, docs}; a graph query): titles and structure. Search runs on the server.
@@ -146,7 +146,6 @@ async function boot() {
     NS.init(),
   ]);
   fetchText("index.md").catch(() => null); // a link card reads a page's summary from it (preview.js)
-  $("#stats").textContent = `${state.idx.n_docs} docs · bm25 + embeddings`;
   // Which address shows what is the router's (ui.js, co.fwoar.moldable.route: the table the
   // shell's :router component draws). Before another view shows, the shell tidies.
   window.addEventListener("wiki:navigate", () => {
@@ -162,10 +161,7 @@ async function boot() {
       $("#search").value = "";
     }
   });
-  // (the search box, the ways to look and the catalog's toggle name commands: search,
-  // ask, search-mode, toggle-catalog)
-  setupAskModels();
-  // (the top bar's buttons name commands: edit-current, refine-current, share-current)
+  syncShellModels();
   route();
 }
 
@@ -235,28 +231,6 @@ function setCatalogOpen(open) {
 }
 
 /* ---------------- routing & views ---------------- */
-
-function setArticle(html) {
-  hidePreview(); // never let a link preview outlive the view it came from
-  // what a page's components asked of the script goes with the page
-  $("#page-behaviours").innerHTML = "";
-  const art = $("#article");
-  art.classList.remove("reveal");
-  void art.offsetWidth; // restart entrance animation
-  art.innerHTML = html;
-  art.classList.add("reveal");
-  // the rail, the notes, the panel and what links here belong to a page: its view
-  // fills them (co.fwoar.moldable.client), and any other view shows without them
-  for (const id of ["margin-notes", "graph-panel", "backlinks", "toc", "ann-index"]) {
-    $("#" + id).innerHTML = "";
-  }
-  $("#toc").hidden = true;
-  $("#ann-index").hidden = true;
-  window.scrollTo({ top: 0 });
-  updateEditButton();
-  updateRefineButton();
-  updateShareButton();
-}
 
 /* ---------------- page editing (CodeMirror; see editor.js) ---------------- */
 
@@ -373,16 +347,8 @@ async function enterEdit(ref) {
     alert("could not open the editor: " + e.message);
     return;
   }
-  $("#edit-btn").hidden = true;
-  // no notes, heading index or note index over the raw-source editor
-  for (const id of ["margin-notes", "backlinks", "toc", "ann-index"]) {
-    $("#" + id).innerHTML = "";
-  }
-  $("#toc").hidden = true;
-  $("#ann-index").hidden = true;
-  const art = $("#article");
-  art.classList.remove("reveal");
-  art.innerHTML = `<div class="editor-bar">
+  drawArticle(
+    `<div class="editor-bar">
        <span class="editor-where mono">editing ${escapeHtml(ref)}</span>
        <span class="editor-msg" id="editor-msg"></span>
        <span class="editor-actions">
@@ -390,7 +356,9 @@ async function enterEdit(ref) {
          <button id="editor-save">save ⌘S</button>
        </span>
      </div>
-     <div id="editor-mount" class="editor-mount"></div>`;
+     <div id="editor-mount" class="editor-mount"></div>`,
+    false,
+  );
   const ctrl = window.WikiEditor.open({
     mount: $("#editor-mount"),
     doc: data.text,
@@ -403,6 +371,7 @@ async function enterEdit(ref) {
     ctrl,
     materialized: data.materialized || [],
   };
+  $("#edit-btn").hidden = true;
   $("#editor-save").addEventListener("click", saveEdit);
   $("#editor-cancel").addEventListener("click", cancelEdit);
 }
@@ -467,24 +436,6 @@ function cancelEdit() {
   route(); // re-render the original (unchanged cache)
 }
 
-function showLost(what) {
-  state.current = { kind: "lost" };
-  $("#kicker").textContent = "not on the shelf";
-  setArticle(
-    `<div class="lost">No card found for <code>${escapeHtml(what)}</code>.</div>`,
-  );
-  $("#backlinks").innerHTML = "";
-}
-
-/* A wiki page is shown by the hand-written view below. The page view built on the
-   UI framework (ui/page.edn, shown by ui.js showPage) is a preview, asked for with
-   ?view=page: it does not yet look and behave as this view does, nor arrive whole in
-   the server's first render, and until it does both it is not the default. */
-/* Pages are shown by the views built on the UI framework (ui/page.edn and the
-   rest). A tab opened with ?view=classic on an address shows them by the
-   hand-written code below instead (the links followed from there too) until it
-   is reloaded without. A share link shows them by their views too: each page's
-   own address serves it drawn, which is what the share's mirror keeps. */
 /* ---------------- annotations ---------------- */
 
 function flash(el) {
@@ -507,46 +458,6 @@ function updateAskAccess() {
     el.hidden = !ok;
   });
   updateRefineButton();
-}
-
-/* Load the model registry (/api/models) into the sidebar picker. Availability and
-   labels come from models.json; the chosen id is remembered in localStorage. */
-async function setupAskModels() {
-  const sel = $("#ask-model");
-  if (!sel) {
-    return;
-  }
-  try {
-    state.models = await (await fetch("/api/models")).json();
-  } catch {
-    state.models = { default: "", models: [] };
-  }
-  const saved = localStorage.getItem("ask-model");
-  sel.innerHTML = "";
-  for (const m of state.models.models) {
-    const opt = document.createElement("option");
-    opt.value = m.id;
-    opt.textContent = m.available ? m.label : `${m.label} (set API key)`;
-    opt.disabled = !m.available;
-    if (m.note) {
-      opt.title = m.note;
-    }
-    sel.appendChild(opt);
-  }
-  const pick =
-    (saved &&
-      state.models.models.some((m) => m.id === saved && m.available) &&
-      saved) ||
-    state.models.default ||
-    (state.models.models.find((m) => m.available) || {}).id ||
-    "";
-  if (pick) {
-    sel.value = pick;
-  }
-  sel.addEventListener("change", () =>
-    localStorage.setItem("ask-model", sel.value),
-  );
-  updateRefineButton(); // models may have loaded after the first render; reveal refine now
 }
 
 /* The review-tier models (deeper handoff targets), available ones first. */

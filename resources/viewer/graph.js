@@ -20,7 +20,7 @@
    demand). The entity overview, health list and page panel are still built here,
    from entities described in one batched call (ensureInfo). */
 
-/* global WIKI_BASE, wikiPath, $, state, escapeHtml, NS, setArticle, markActive, revalidatedLoad */
+/* global WIKI_BASE, wikiPath, $, state, escapeHtml, NS, drawArticle, markActive, revalidatedLoad */
 /* exported showGraph, datalogBlockHtml, hydrateDatalogBlocks, takeSsrBlocks, renderGraphPanel, addTypeFacets */
 
 function loadScriptOnce(src) {
@@ -436,7 +436,6 @@ function graphHref(q, { inputs = [], view = "table" } = {}) {
 async function showGraph() {
   state.current = { kind: "graph" };
   $("#kicker").textContent = "graph store · datascript";
-  $("#backlinks").innerHTML = "";
   markActive("graph", null);
   document.title = "Graph — llm-wiki";
   const params = new URLSearchParams(location.search);
@@ -444,7 +443,7 @@ async function showGraph() {
   try {
     g = await ensureGraph(); // the presets come with the snapshot's metadata
   } catch (e) {
-    setArticle(
+    drawArticle(
       `<h1>Graph</h1><p class="g-empty">graph unavailable: ${escapeHtml(e.message)}</p>`,
     );
     return;
@@ -461,7 +460,7 @@ async function showGraph() {
       : presets[0].inputs || [];
   const view0 = params.get("view") || "table";
   const ent0 = params.get("ent");
-  setArticle(`<h1>Graph</h1>
+  drawArticle(`<h1>Graph</h1>
     <div class="g-intro">Datalog over the wiki's metadata store: deterministic facts
     extracted by <code>bin/wiki build-graph</code> plus the LLM layer in
     <code>graph/llm/</code> (see <a class="wl" href="/graph-store">graph store</a>).

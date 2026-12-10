@@ -91,6 +91,20 @@
 
 (defonce ^:private searches (atom {})) ; [q mode] -> what the cards show (wiki.views/search-hits), or :none
 (defonce ^:private catalog (atom nil)) ; a promise of the catalog's documents, by path
+(defonce ^:private models-cache (atom :unloaded)) ; [[id label role default?] ...], or :unloaded
+
+(defn- fetch-models!
+  "Fetch available models into `models-cache` -> a promise."
+  []
+  (if (share?)
+    (do (reset! models-cache []) (js/Promise.resolve []))
+    (-> (fetch-json "/api/models")
+        (.then (fn [out]
+                 (let [{:strs [models default]} (js->clj out)]
+                   (reset! models-cache
+                           (vec (for [m models :when (get m "available")]
+                                  [(get m "id") (get m "label") (get m "role") (= default (get m "id"))]))))))
+        (.catch (fn [_] (reset! models-cache []))))))
 
 (defn- file-text
   "A file of the knowledge base by its path -> a promise of its text, or nil."
@@ -139,14 +153,20 @@
      (let [missing (volatile! #{})
            unlisted (volatile! #{})
            unsearched (volatile! #{})
+           unmodeled (volatile! false)
            out (binding [views/*namespaces* namespaces]
                  (draw snapshot (ui/parse source)
                             (merge
                              {:library library
                               :cache output-cache
-                              :cap-version [(count @texts) (count @listings) (count @searches)]
+                              :cap-version [(count @texts) (count @listings) (count @searches)
+                                            (if (vector? @models-cache) (count @models-cache) -1)]
                               ;; the graph's attributes, as the server gives them
                               :schema (fn [] (views/schema-view snapshot))
+                              :models (fn []
+                                        (if (= :unloaded @models-cache)
+                                          (do (vreset! unmodeled true) nil)
+                                          @models-cache))
                               :state (into {} (for [[k v] state] [(keyword k) v]))
                               :text (fn [ref]
                                       (let [t (get @texts ref)]
@@ -164,10 +184,11 @@
                                                 (= :none found) nil
                                                 :else (do (vswap! unsearched conj [q mode]) nil))))}
                              extra)))]
-       (if (or (and (empty? @missing) (empty? @unlisted) (empty? @unsearched)) (>= round 4))
+       (if (or (and (empty? @missing) (empty? @unlisted) (empty? @unsearched) (not @unmodeled)) (>= round 4))
          out
          (js-await [_ (js/Promise.all (clj->js (concat (map fetch-text! @missing) (map fetch-listing! @unlisted)
-                                                         (map #(fetch-search! % loaded) @unsearched))))]
+                                                         (map #(fetch-search! % loaded) @unsearched)
+                                                         (when @unmodeled [(fetch-models!)]))))]
            (drawn draw source state extra (inc round))))))))
 
 (defn render-records

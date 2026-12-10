@@ -506,14 +506,23 @@
 
 (register! :search-box
   {:kind :control
-   :doc "the viewer's search: a box whose text is looked for as it is typed (the command search) and put to a model on Enter (the command ask), the ways to look — each a button naming search-mode, the one in use marked — and the model to ask with, which the script fills. It provides, live, the way in use as :mode"
-   :props {}
+   :doc "the viewer's search: a box whose text is looked for as it is typed (the command search) and put to a model on Enter (the command ask), the ways to look — each a button naming search-mode, the one in use marked — and the model to ask with, filled from :models (and recalled via localStorage). It provides, live, the way in use as :mode"
+   :props {:models  {:type :source :doc "the models that can be asked: id, label, role (:model-registry's :models)"}
+           :initial {:type :source :doc "the model to begin on: id (:model-registry's :default)"}}
    :provides {:mode {:doc "the way of looking in use (made in the browser)" :columns ["mode"] :live true :rows (fn [_ _ _] [])}}
    ;; a port asks the server's search (GET /api/search) itself
-   :prepare (fn [_ {:keys [as]} _]
-              (cond-> {"placeholder" "consult the catalog…"}
-                as (assoc "live" (live-name as :mode))))
-   :html (fn [{:strs [placeholder live]} _ _ _]
+   :prepare (fn [_ {:keys [as models initial]} _]
+              (let [ms (when models
+                         (vec (for [[id label] (rows-of models)]
+                                {"id" (str id) "label" (str label)})))
+                    default-id (when models
+                                 (or (some-> (ffirst (rows-of initial)) str not-empty)
+                                     (get (first ms) "id")
+                                     ""))]
+                (cond-> {"placeholder" "consult the catalog…"}
+                  as     (assoc "live" (live-name as :mode))
+                  models (assoc "models" ms "default" default-id))))
+   :html (fn [{:strs [placeholder live models default]} _ _ _]
            (let [mode (fn [id k label active?]
                         (str "<button id=\"" id "\" data-mode=\"" k "\"" (when active? " class=\"active\"") " role=\"tab\""
                              (when live (str " data-follows=\"" (esc live) "\""))
@@ -529,7 +538,11 @@
                   "</div>"
                   "<div class=\"search-hint mono\">type to search<span class=\"ask-only\" hidden> · <kbd>↵</kbd> to ask</span></div>"
                   "<div class=\"ask-model-row ask-only mono\" hidden><label for=\"ask-model\">ask with</label>"
-                  "<select id=\"ask-model\" class=\"ask-model\" aria-label=\"Ask model\"></select></div>")))})
+                  "<select id=\"ask-model\" class=\"ask-model\" aria-label=\"Ask model\" data-remember=\"ask-model\">"
+                  (apply str (for [{:strs [id label]} models]
+                               (str "<option value=\"" (esc id) "\"" (when (= id default) " selected") ">"
+                                    (esc label) "</option>")))
+                  "</select></div>")))})
 
 (register! :catalog-toggle
   {:kind :control
@@ -1017,7 +1030,44 @@
               :reviewer {:doc "the first model that reviews" :columns ["id"]
                          :rows (fn [{:keys [models]} _ _]
                                  (vec (take 1 (for [[id _ role] (or (models) []) :when (= "review" role)] [id]))))}}
-   :render (fn [_ _ _] "")})
+   :render (fn [{:keys [models]} _ _]
+             (if-let [rows (seq (and models (models)))]
+               (let [default-id (or (first (for [[id _ _ default?] rows :when default?] id)) "")
+                     payload    {"default" default-id
+                                 "models"  (mapv (fn [[id label role]]
+                                                   {"id" id "label" label "role" role "available" true})
+                                                 rows)}
+                     attr-val   #?(:clj  (esc (json/write-str payload :escape-unicode false :escape-slash false))
+                                   :cljs (attr-json payload))]
+                 (str "<span data-behaviour=\"model-registry\" data-models=\"" attr-val "\" hidden></span>"))
+               ""))})
+
+(register! :colophon
+  {:kind :control
+   :doc "the sidebar's colophon: how many documents are indexed, over bm25 + embeddings"
+   :props {:source {:type :source :required true :doc "the count of indexed documents (one row, one number)"}}
+   :prepare (fn [_ {:keys [source]} _]
+              (let [n (long (or (ffirst (rows-of source)) 0))]
+                {"count" n
+                 "text"  (str n " docs · bm25 + embeddings")}))
+   :html (fn [{:strs [text]} _ _ _]
+           (str "<footer id=\"stats\" class=\"colophon\">" (esc text) "</footer>"))})
+
+(register! :lost
+  {:kind :control
+   :doc "what the viewer shows when there is no card or text view for an address; offers a raw binary file as itself"
+   :props {:object {:type :value :required true :doc "the missing ref or path"}}
+   :prepare (fn [_ {:keys [object]} _]
+              (let [what (str object)
+                    raw  (when-let [[_ path] (re-matches #"raw:(.*\.[A-Za-z0-9]+)" what)]
+                           (str "/raw/" (str/join "/" (map views/url-encode (remove str/blank? (str/split path #"/"))))))]
+                (cond-> {"what" what}
+                  raw (assoc "href" raw))))
+   :html (fn [{:strs [what href]} _ _ _]
+           (str "<div class=\"lost\">No card found for <code>" (esc what) "</code>."
+                (when href
+                  (str " <a class=\"ext\" href=\"" (esc href) "\" target=\"_blank\" rel=\"noopener\">Open the file itself</a>."))
+                "</div>"))})
 
 (register! :raw-frame
   {:kind :control

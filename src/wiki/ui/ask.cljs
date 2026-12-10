@@ -227,9 +227,11 @@
     (set! (.-title js/document) (str "“" q "” — llm-wiki"))
     (dom/html! ($ "#backlinks") "")
     (js/markActive nil nil)
-    (js/setArticle (ui/draw-component :ask {:query {:value (str "=" q)}} {}))
+    (dom/set-content! (ui/draw-component :ask {:query {:value (str "=" q)}} {}))
     ;; what the frame's gadgets need of the shell: a mark that this UI is showing
-    (dom/html! ($ "#page-behaviours") (ui/behaviour-mark "ask" {:asked "1"}))
+    (when-let [pb ($ "#page-behaviours")]
+      (when-not (dom/drawn? pb) (dom/remember! pb))
+      (dom/draw! pb (ui/behaviour-mark "ask" {:asked "1"})))
     (when (> (count chain) 1)
       (let [c ($ "#ask-chain")]
         (set! (.-hidden c) false)

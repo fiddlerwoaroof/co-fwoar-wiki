@@ -2,18 +2,25 @@
  :ui/doc
  "The viewer's frame: the sidebar, the main column and the places a page fills, the routes."
  :ui/internal true
- :ui/exemplifies [:sidebar :main :rail :place :router :links :search-box :catalog-drawers :doc-actions]
+ :ui/exemplifies [:sidebar :main :rail :place :router :links :search-box :catalog-drawers :doc-actions :model-registry :colophon]
  :ui/sources
  {:catalogued {:query [:find ?category ?page :where [?page :node/category ?category]]}
+  :indexed {:query [:find (count-distinct ?path) .
+                    :where [?e :node/indexed true]
+                           [?e :node/path ?path]
+                           [?e :node/title _]]}
+  :models {:from :models, :relation :models}
+  :default-model {:from :models, :relation :default}
   :current {:from :route, :relation :current}}
  :ui/layout
  [:region
   {:name "shell"}
   [:grain]
+  [:model-registry {:as :models}]
   [:sidebar
    {:class "stacks"}
    [:wordmark]
-   [:search-box {:as :search}]
+   [:search-box {:as :search, :models :models, :initial :default-model}]
    [:links
     {:id "toplinks"
      :class "toplinks"
@@ -29,7 +36,7 @@
    [:catalog-drawers
     {:source :catalogued
      :follows :current}]
-   [:place {:name "stats", :role "footer", :class "colophon"}]]
+   [:colophon {:source :indexed}]]
   [:main
    {:id "main"}
    [:place {:name "kicker", :class "kicker mono"}]

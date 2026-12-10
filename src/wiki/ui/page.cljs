@@ -29,6 +29,7 @@
             [wiki.markdown.wiki :as markdown]
             [wiki.views :as views]
             [co.fwoar.moldable.ui :as ui]
+            [co.fwoar.moldable.client :as client]
             [co.fwoar.moldable.dom :as dom :refer [$ $$ esc]]
             [co.fwoar.moldable.live :refer [apply-folds! observe-scroll!]]
             [wiki.ui.math :as math]))
@@ -149,10 +150,11 @@
           ;; a row with no marked text says its note
           note  (fn [ref]
                   {:text (str/trim (or (some-> (card-of (subs ref 4)) ($ ".ann-note") .-textContent) ""))})]
+      (when-not (dom/drawn? idx) (dom/remember! idx))
       (binding [views/*namespaces* (browser-namespaces)]
-        (dom/html! idx (ui/draw-component :note-index
-                                          {:source (ui/rows-source :notes ["id" "kind" "text" "orphan"] rows)}
-                                          {:page note})))
+        (dom/draw! idx (ui/draw-component :note-index
+                                         {:source (ui/rows-source :notes ["id" "kind" "text" "orphan"] rows)}
+                                         {:page note})))
       (set! (.-hidden idx) (empty? rows))
       (apply-folds!))))
 
@@ -339,9 +341,6 @@
 (defonce ^{:doc "Set by wiki.ui.shell: (fn [box eid ev]) runs a graph node click through the command loop."}
   node-click (atom nil))
 
-(defonce ^{:doc "Set by wiki.ui.shell: (fn []) -> true while the command loop is accepting an argument."}
-  accepting? (atom (constantly false)))
-
 (defn behave!
   "Attach to a page just put in place what its marks ask for."
   []
@@ -356,27 +355,10 @@
   (when (and (asked "note-placement") (str/starts-with? (.-hash js/location) "#ann:"))
     (focus-note! (js/decodeURIComponent (subs (.-hash js/location) 5)))))
 
-(defonce ^{:doc "Set by co.fwoar.moldable.client: (fn [command at]) runs a command of the table."}
-  run-command (atom nil))
-
-(defn- gadget-at
-  "The gadget a click on `target` is for, among the shell's places a page's
-  components fill — or nil: a link, a button or a box inside a gadget is its
-  own."
-  [target attr]
-  (when-let [gadget (dom/closest target (str "[" attr "]"))]
-    (when (dom/closest gadget "#toc, #ann-index, #margin-notes, #article .g-facets, #article .ask-actions, #article .ask-refine")
-      (let [inner (dom/closest target "a[href], button, textarea, input, select")]
-        (when (or (nil? inner) (= inner gadget) (not (.contains gadget inner)))
-          gadget)))))
-
-(defn- issue! [ev gadget attr]
-  (.preventDefault ev)
-  (.stopPropagation ev)
-  (when-let [run @run-command]
-    (run (js->clj (js/JSON.parse (.getAttribute gadget attr))) gadget)))
-
-(defonce ^{:doc "The listeners, installed once; each acts only where a page's marks ask for it."}
+(defonce ^{:doc "The listeners, installed once; each acts only where a page's behaviours ask for it.
+  Generic gadget and presentation events belong to the single root listener on `#shell`
+  (`co.fwoar.moldable.client/hear!`); only `note-placement` and `annotate-selection`
+  page-specific behaviours stay here."}
   listeners
   (let [place (soon place-notes!)
         rest  (atom nil)]
@@ -392,74 +374,32 @@
                          (when (coarse?)
                            (js/clearTimeout @rest)
                            (reset! rest (js/setTimeout on-selection 350)))))
-    ;; in the capture phase: these clicks are this script's, before the
-    ;; hand-written viewer's own handlers for the same elements
-     (.addEventListener
-      js/document "click"
-      (fn [ev]
-        (let [target     (.-target ev)
-              unmodified (not (or (.-altKey ev) (.-metaKey ev) (.-ctrlKey ev) (.-shiftKey ev)
-                                  (not= 0 (.-button ev)) (@accepting?)))]
-          ;; a gadget of the shell's own (the top bar's buttons, the sidebar's) issues
-          ;; its command whatever is showing
-          (when unmodified
-            (when-let [gadget (some-> (dom/closest target "[data-command]")
-                                      (as-> g (when (dom/closest g "#doc-actions, .stacks > .search-modes, .stacks > .catalog-toggle") g)))]
-              (issue! ev gadget "data-command")))
-          (when ($ "#page-behaviours [data-behaviour]")
-            (cond
-              ;; the toolbar and the panel
-              (and (asked "annotate-selection") (dom/closest target "#sel-toolbar, #ann-panel"))
-              (cond
-                (dom/closest target "#ann-btn")       (do (.stopPropagation ev) (open-panel! "annotation"))
-                (dom/closest target "#highlight-btn") (do (.stopPropagation ev) (open-panel! "highlight"))
-                (dom/closest target "#ann-cancel")    (do (.stopPropagation ev) (set! (.-hidden ($ "#ann-panel")) true))
-                (dom/closest target "#ann-save")      (do (.stopPropagation ev) (file-note!)))
-
-              ;; a mark: its card is brought to attention
-              (and unmodified (asked "note-placement") (dom/closest target "#article mark.ann[data-ann]"))
-              (let [m (dom/closest target "#article mark.ann[data-ann]")
-                    id (dom/data m "ann")]
-                (when (= m (mark-of id))
-                  (when-let [card (card-of id)]
-                    (.stopPropagation ev)
-                    (flash! card)
-                    (.scrollIntoView card #js {:behavior "smooth" :block "nearest"}))))
-
-              unmodified
-              (when-let [gadget (gadget-at target "data-command")]
-                (issue! ev gadget "data-command"))))))
-      true)
-    ;; a gadget that is typed in: its text is the last argument of the command it
-    ;; names — as it is typed (data-typing-command, once the typing rests), and
-    ;; when Enter is pressed (data-enter-command)
-    (let [resting (atom nil)
-          issue-text! (fn [gadget attr]
-                        (when-let [run @run-command]
-                          (run (conj (js->clj (js/JSON.parse (.getAttribute gadget attr)))
-                                     {"value" (.-value gadget)})
-                               gadget)))]
-      (.addEventListener
-       js/document "input"
-       (fn [ev]
-         (when-let [gadget (some-> (.-target ev) (dom/closest "[data-typing-command]"))]
-           (js/clearTimeout @resting)
-           (reset! resting (js/setTimeout #(issue-text! gadget "data-typing-command") 130)))))
-      (.addEventListener
-       js/document "keydown"
-       (fn [ev]
-         (when (= "Enter" (.-key ev))
-           (when-let [gadget (some-> (.-target ev) (dom/closest "[data-enter-command]"))]
-             (when (seq (str/trim (.-value gadget)))
-               (.preventDefault ev)
-               (js/clearTimeout @resting) ; what was being typed is not also looked for
-               (.blur gadget)
-               (issue-text! gadget "data-enter-command")))))))
+    ;; in the capture phase: annotate-selection's toolbar/panel and clicking an
+    ;; annotation mark run where those behaviours are active on the page
     (.addEventListener
-     js/document "dblclick"
+     js/document "click"
      (fn [ev]
-       (when ($ "#page-behaviours [data-behaviour]")
-         (when-let [gadget (gadget-at (.-target ev) "data-double-command")]
-           (issue! ev gadget "data-double-command"))))
+       (let [target     (.-target ev)
+             unmodified (not (or (.-altKey ev) (.-metaKey ev) (.-ctrlKey ev) (.-shiftKey ev)
+                                 (not= 0 (.-button ev)) (some? (:accepting @client/rt))))]
+         (when ($ "#page-behaviours [data-behaviour]")
+           (cond
+             ;; the toolbar and the panel
+             (and (asked "annotate-selection") (dom/closest target "#sel-toolbar, #ann-panel"))
+             (cond
+               (dom/closest target "#ann-btn")       (do (.stopPropagation ev) (open-panel! "annotation"))
+               (dom/closest target "#highlight-btn") (do (.stopPropagation ev) (open-panel! "highlight"))
+               (dom/closest target "#ann-cancel")    (do (.stopPropagation ev) (set! (.-hidden ($ "#ann-panel")) true))
+               (dom/closest target "#ann-save")      (do (.stopPropagation ev) (file-note!)))
+
+             ;; a mark: its card is brought to attention
+             (and unmodified (asked "note-placement") (dom/closest target "#article mark.ann[data-ann]"))
+             (let [m  (dom/closest target "#article mark.ann[data-ann]")
+                   id (dom/data m "ann")]
+               (when (= m (mark-of id))
+                 (when-let [card (card-of id)]
+                   (.stopPropagation ev)
+                   (flash! card)
+                   (.scrollIntoView card #js {:behavior "smooth" :block "nearest"}))))))))
      true)
     true))
