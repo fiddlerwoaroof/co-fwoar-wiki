@@ -185,6 +185,17 @@
                     pages)
             [(text-block (str text))]))))
 
+(defn- href-of
+  "Where a link to `target` goes, in a drawing over `db`. A fact's is the page of
+  the month that holds it — which its timestamp names, and its ref alone does not:
+  without the graph the link goes to the facts' newest month."
+  [db target]
+  (let [target (str target)]
+    (or (when (and db (str/starts-with? target "facts#"))
+          (when-let [t (:fact/time (d/entity db [:node/ref target]))]
+            (str (views/href (str "facts:" (subs (str t) 0 7))) "#" (subs target 6))))
+        (views/href target))))
+
 (defn- page-presentation
   "What a link to a page presents, in a drawing over `db`: the page itself, as any
   presentation of an entity (its type, its computed types, its id), so what can be
@@ -199,7 +210,7 @@
               also (g/extra-types db @lattice eid type)]
           ;; "href": where the link goes (a section of the page), for a port to follow
           (cond-> {"type" type "object" base "eid" eid
-                   "title" (views/label target) "href" (views/href target)}
+                   "title" (views/label target) "href" (href-of db target)}
             (seq also) (assoc "also" (vec also))))))))
 
 (defn- ref-presentation
@@ -215,12 +226,12 @@
           (let [type (g/primary-type db eid)
                 also (g/extra-types db @lattice eid type)]
             (cond-> {"type" type "object" base "eid" eid
-                     "title" title "href" (views/href target)}
+                     "title" title "href" (href-of db target)}
               (seq also) (assoc "also" (vec also)))))
         {"type"   (views/fallback-presentation-type base)
          "object" base
          "title"  title
-         "href"   (views/href target)})))
+         "href"   (href-of db target)})))
 
 (defn- default-present
   "Fallback presentation resolver when `:wiki-meta` is omitted (e.g. `draw-component`)."
@@ -256,7 +267,7 @@
                        eid    (when db (d/entid db [:node/ref base]))
                        known? (or (#{"index" "log" "facts"} base)
                                   (boolean (and eid (:node/exists (d/entity db eid)))))]
-                   (str "<a class=\"wl" (when-not known? " missing") "\" href=\"" (esc (views/href target)) "\">"
+                   (str "<a class=\"wl" (when-not known? " missing") "\" href=\"" (esc (href-of db target)) "\">"
                         (esc (if (seq label) label (views/label target))) "</a>")))}))
 
 (defn- page-doc
@@ -1050,10 +1061,39 @@
            (str (when crumbs (crumbs-html crumbs leaf))
                 "<h1>" (esc title) "</h1>"))})
 
+(register! :journal-pages
+  {:kind :view
+   :doc "the months of a journal (the log, the facts), each a link to that month's page, newest first, the one shown marked (nothing where there is one month only). One month per row of the source"
+   :props {:source  {:type :source :required true :doc "the months that have a page: one \"YYYY-MM\" per row"}
+           :journal {:type :string :required true :doc "which journal: \"log\" or \"facts\""}
+           :title   {:type :string :doc "a title to head the page with, where what is shown below has none (a month of the log is entries only)"}
+           :object  {:type :object :doc "the page shown: the journal itself (its newest month) or one month of it (log:2026-12)"}}
+   :prepare (fn [_ {:keys [source journal object title]} _]
+              (let [months (->> (when-not (:waiting source) (rows-of source))
+                                (map (comp str first))
+                                (filter #(re-matches #"[0-9]{4}-[0-9]{2}" %))
+                                distinct sort reverse vec)
+                    named  (second (str/split (str object) #":" 2))
+                    shown  (or (when (some #{named} months) named) (first months))]
+                {"title"  (str title)
+                 "months" (vec (for [m months]
+                                 {"month" m "ref" (str journal ":" m)
+                                  "href" (views/href (str journal ":" m))
+                                  "current" (= m shown)}))}))
+   :html (fn [{:strs [title months]} _ _ _]
+           (str
+            (when (seq title) (str "<h1>" (esc title) "</h1>"))
+            (when (> (count months) 1)
+             (str "<nav class=\"journal-pages mono\" aria-label=\"Months\">"
+                  (apply str (for [{:strs [month href current]} months]
+                               (str "<a href=\"" (esc href) "\"" (when current " class=\"current\" aria-current=\"page\"") ">"
+                                    (esc month) "</a>")))
+                  "</nav>"))))})
+
 (register! :facts
   {:kind :control
-   :doc "the facts file as the viewer shows it: a row for each line — its id and timestamp, and the prompt drawn as Markdown — under the title and a note of what the file is"
-   :props {:object {:type :object :required true :doc "the facts file: the ref facts"}}
+   :doc "one month of the facts as the viewer shows it: a row for each line — its id and timestamp, and the prompt drawn as Markdown — under the title and a note of what the file is"
+   :props {:object {:type :object :required true :doc "the facts: the ref facts (the newest month) or one month's (facts:2026-12)"}}
    :needs #{:page :markdown :markdown-doc}
    :prepare (fn [{:keys [page markdown-doc]} {:keys [object]} _]
               (if-let [{:keys [source]} (when object (page object))]

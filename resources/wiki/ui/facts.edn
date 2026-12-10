@@ -1,11 +1,21 @@
-;; The facts file as the viewer shows it: what the operator said directly, a row a line.
+;; The facts as the viewer shows them, a month at a time: what the operator said
+;; directly, a row a line, and the other months to go to.
 {:ui/title "Facts"
- :ui/doc   "facts.md as the viewer shows it: each recorded prompt with its id and timestamp."
+ :ui/doc   "One month of the facts as the viewer shows it: each recorded prompt with its id and timestamp, under links to the other months."
  :ui/internal true
- :ui/exemplifies [:facts]
+ :ui/exemplifies [:facts :journal-pages]
+ :ui/state  {:page "facts"}
+
+ :ui/sources
+ {;; the months that hold a fact: a fact is filed under the month of its timestamp
+  :months {:query [:find ?m
+                   :where
+                   [_ :fact/time ?t]
+                   [(subs ?t 0 7) ?m]]}}
 
  :ui/layout [:stack
              [:region {:name "page-behaviours"}
               [:link-cards]]
              [:region {:name "article"}
-              [:facts {:object "facts"}]]]}
+              [:journal-pages {:source :months :journal "facts" :object [:state :page]}]
+              [:facts {:object [:state :page]}]]]}

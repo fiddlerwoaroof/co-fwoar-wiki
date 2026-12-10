@@ -96,7 +96,7 @@ the server records the operator's words as a fact (`Ticket: <title> — <detail>
 ticket citing it, waits for the graph and the board is drawn again.
 
 **A note** is the `:reply` gadget, as a review item's answer is: `POST /api/reply` with a
-ticket's ref appends `About ticket:<id> (<title>): <text>` to `facts.md` and links the fact
+ticket's ref appends `About ticket:<id> (<title>): <text>` to the facts and links the fact
 from the ticket.
 
 **The board shows the graph, the command the files.** `bin/wiki ticket list` reads `graph/tickets/*.json` as they are; the board (in the browser and in the native apps) reads the built graph. A ticket filed from the board is in the graph at once, since the server rebuilds it after its own writes; one filed, started or closed from the command line is written to its file and nothing else, so a running server notices: before it answers anything read from the graph it compares the time of `graph/tickets/` and `graph/review/` (each write moves a file into place, which stamps the directory) with when the graph was last built or a rebuild last asked for, and rebuilds first if either is newer. The first request after such a write therefore waits for the rebuild (some seconds); with no server running the graph is brought up to date by the next `bin/wiki build-index`, as before (`ticket:c1030246`, the author's instruction).
@@ -124,4 +124,4 @@ this knowledge base's own work.
 ## Sources
 
 - `libs/wiki/src/wiki/tickets.clj`; the documents `tickets`, `ticket-brief` and `ticket-card` in `libs/wiki/resources/wiki/ui/`
-- [[facts#7dd596b5]] (this documentation came with the tool)
+- [[facts#1d807ce5]] (this documentation came with the tool)

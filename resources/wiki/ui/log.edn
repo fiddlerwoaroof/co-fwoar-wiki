@@ -1,0 +1,27 @@
+;; The log as the viewer shows it, a month at a time: that month's entries drawn, the
+;; rail's heading index, and the other months to go to. (It was one file once, and
+;; one page: a page that grew with every entry.)
+{:ui/title "Log"
+ :ui/doc   "One month of the log as the viewer shows it: its entries, the rail's heading index, and links to the other months."
+ :ui/internal true
+ :ui/state  {:page "log"}
+
+ :ui/sources
+ {:sections {:from :body :relation :sections}
+  :reading  {:from :scroll :relation :reading}
+  ;; the months that hold an entry: an entry is filed under the month of its date
+  :months   {:query [:find ?m
+                     :where
+                     [_ :log/date ?d]
+                     [(subs ?d 0 7) ?m]]}}
+
+ :ui/layout [:stack
+             [:region {:name "page-behaviours"}
+              [:link-cards]
+              [:scroll-observer {:as :scroll :source :sections}]]
+             [:region {:name "article"}
+              [:measure {:width "56rem"}
+               [:journal-pages {:source :months :journal "log" :title "Log" :object [:state :page]}]
+               [:markdown {:as :body :object [:state :page] :plain true}]]]
+             [:region {:name "toc"}
+              [:contents {:source :sections :follows :reading}]]]}

@@ -39,8 +39,8 @@ on any directory laid out this way.
 | `sources/` | Text extracted from raw documents, citable by page or line | The LLM, write-once |
 | `wiki/` | The wiki: one markdown page per file, linked with `[[ref]]` | The LLM |
 | `index.md` | The catalog: every page, by category, with a one-line summary | The LLM |
-| `log.md` | An append-only record of what was done and when | The LLM |
-| `facts.md` | What the operator said directly, one line each, cited by id | Append-only |
+| `log/` | An append-only record of what was done and when, a file a month | The LLM |
+| `facts/` | What the operator said directly, one line each, cited by id, a file a month | Append-only |
 | `annotations/` | The operator's margin notes and highlights on any page | The operator's words |
 | Federated caches | Local copies of pages from outside wikis (Wikipedia and others), fetched only when the operator asks | Cache |
 | `graph/` | A graph database of the wiki's metadata: types, relations, records | Derived, plus the LLM's judgments |
@@ -92,7 +92,7 @@ be processed. The LLM:
 6. rebuilds the search index, the graph and the embeddings;
 7. runs the lint and clears what it reports.
 
-A statement made directly by the operator is recorded in `facts.md` first, so the pages
+A statement made directly by the operator is recorded in the facts first, so the pages
 built on it have something to cite.
 
 ### Tabular data

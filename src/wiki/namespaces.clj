@@ -54,7 +54,56 @@
   []
   (filterv :federated (all)))
 
-(def specials {"index" "index.md" "log" "log.md" "facts" "facts.md"})
+(def specials
+  "The refs that name no page of a namespace: the index (a file), and the two
+  journals (each a directory of files, a month in each — `journals`)."
+  {"index" "index.md" "log" "log" "facts" "facts"})
+
+(def journals
+  "The append-only records, kept a file a month: the special ref -> its directory
+  (`log/2026-12.md`, `facts/2026-12.md`). One month is one page of the viewer
+  (the namespaces `log:` and `facts:` of namespaces.json name them:
+  `log:2026-12`); the special ref alone is the newest."
+  {"log" "log" "facts" "facts"})
+
+(defn journal-files
+  "A journal's files, oldest first -> [\"log/2026-06.md\" ...] (a month sorts as
+  its name does)."
+  [journal]
+  (let [dir (journals journal)]
+    (->> (.listFiles (io/file *root* dir))
+         (keep (fn [^java.io.File f]
+                 (when (and (.isFile f) (re-matches #"\d{4}-\d{2}\.md" (.getName f)))
+                   (str dir "/" (.getName f)))))
+         sort
+         vec)))
+
+(defn journal-file
+  "The file of a journal that holds a month (\"2026-12\"), whether or not it is
+  there yet."
+  [journal month]
+  (str (journals journal) "/" month ".md"))
+
+(defn fact-rel
+  "The facts file that holds a fact, by its id, or nil: the months are read,
+  newest first, for a line that begins with it. (Only where one fact is asked
+  for by name — `readable-file` of `facts#<id>`; a ref is resolved without it.)"
+  [id]
+  (let [head (str id " ")]
+    (when (re-matches #"[0-9a-f]+" (str id))
+      (some (fn [rel]
+              (when (some #(str/starts-with? % head) (str/split-lines (slurp (io/file *root* rel))))
+                rel))
+            (rseq (journal-files "facts"))))))
+
+(defn- special-rel
+  "The file a special ref names: the index, or a journal's newest month (this
+  month's, where it has none yet)."
+  [base]
+  (if (contains? journals base)
+    (or (peek (journal-files base))
+        (journal-file base (subs (str (java.time.LocalDate/now)) 0 7)))
+    (specials base)))
 
 (defn- posix-join
   "Join path pieces the way pathlib does: empty and `.` segments vanish."
@@ -89,8 +138,9 @@
 
 (defn resolve-rel
   "Resolve a [[ref]] (including <ann:/>ann: markers and specials) to a
-  repo-relative path, or nil. A `#anchor` is ignored for specials: `facts#<id>`
-  locates a spot within facts.md, which still resolves to that file."
+  repo-relative path, or nil. A journal's special ref is its newest month's file;
+  a `#anchor` is ignored (`facts#<id>` names a fact, whichever month holds it:
+  `fact-file` finds that)."
   [ref]
   (let [ref (text/strip ref)]
     (cond
@@ -98,7 +148,7 @@
       (rel-path (by-name "ann") (second (str/split ref #":" 2)))
 
       (contains? specials (first (str/split ref #"#" 2)))
-      (specials (first (str/split ref #"#" 2)))
+      (special-rel (first (str/split ref #"#" 2)))
 
       :else
       (let [[ns rest] (split-ref ref)]
@@ -110,15 +160,19 @@
 
   A ref names an object *within its namespace*: `raw:x` something under raw/,
   `source:x` under sources/, a wiki ref under wiki/, `ann:x` under annotations/;
-  the specials index, log and facts name their fixed files. The resolved file —
+  the specials index, log and facts name the index and each journal's newest
+  month. The resolved file —
   symlinks followed — must lie inside that namespace's directory, so nothing
   outside the namespaces (.wiki-secret, .env, .git, .wiki-shares, the code) can
   be designated at all, however the ref is spelled. Within a namespace, hidden
   paths are unpublished, as on the static route."
   ^java.io.File [ref]
   (let [ref (text/strip (str ref))]
-    (if-let [special (specials (first (str/split ref #"#" 2)))]
-      (file special)
+    (if (contains? specials (first (str/split ref #"#" 2)))
+      (let [[base anchor] (str/split ref #"#" 2)]
+        ;; facts#<id>: the month that holds the fact (else, as `facts`, the newest)
+        (file (or (when (and (= "facts" base) (seq anchor)) (fact-rel anchor))
+                  (special-rel base))))
       (when-let [rel (resolve-rel ref)]
         (let [[ns]  (split-ref ref)
               base  (.getCanonicalPath (file (:directory ns)))

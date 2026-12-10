@@ -7,6 +7,7 @@
   Ports of scripts/check_links.py and scripts/linkify_raw.py."
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
+            [clojure.java.shell :as shell]
             [clojure.string :as str]
             [wiki.annotations :as ann]
             [wiki.cli :as cli]
@@ -171,17 +172,20 @@
         out         (volatile! [])
         problem!    (fn [& xs] (vswap! out conj (apply str xs)))
 
-        facts-file  (nss/file "facts.md")
         fact-ids    (set
-                     (when (.exists facts-file)
-                       (keep-indexed
-                        (fn [i ln]
-                          (cond
-                            (= "" (text/strip ln)) nil
-                            (re-find fact-line ln) (first (re-seq #"(?U)\S+" ln))
-                            :else (do (problem! "malformed fact (must be one line `<id> <iso>: prompt`) at facts.md:" (inc i))
-                                      nil)))
-                        (text/splitlines (text/read-text facts-file)))))
+                     (for [rel (nss/journal-files "facts")
+                           [i ln] (map-indexed vector (text/splitlines (text/read-text (nss/file rel))))
+                           :let [id (cond
+                                      (= "" (text/strip ln)) nil
+                                      (re-find fact-line ln)
+                                      (do ;; a fact is in the file of the month its timestamp names
+                                        (when-not (= rel (nss/journal-file "facts" (subs (second (re-seq #"(?U)\S+" ln)) 0 7)))
+                                          (problem! "fact in the wrong month's file at " rel ":" (inc i)))
+                                        (first (re-seq #"(?U)\S+" ln)))
+                                      :else (do (problem! "malformed fact (must be one line `<id> <iso>: prompt`) at " rel ":" (inc i))
+                                                nil))]
+                           :when id]
+                       id))
         index-file  (nss/file "search-index.json")
         index-docs  (if (.exists index-file)
                       (try (get (json/read-str (slurp index-file)) "docs" {})
@@ -223,13 +227,26 @@
              (cond-> (update acc :linked scan-links rel s)
                (str/starts-with? rel "wiki/") (update :wiki-text conj [rel s]))))
          {:linked #{} :wiki-text []}
-         (concat pages annotations ["index.md" "log.md"]))]
+         (concat pages annotations ["index.md"] (nss/journal-files "log")))]
+
+    ;; ---- nothing is left in the single files the journals were (a program from before
+    ;; the split, still running, appends there, and nothing reads it)
+    (doseq [rel ["facts.md" "log.md"] :when (.exists (nss/file rel))]
+      (problem! rel " is not read any more: the journals are a file a month (wiki split-journals moves it)"))
+
+    ;; ---- the journals are append-only: a month's file still begins with what the last
+    ;; commit holds of it (not asked in the middle of a merge, whose union of two
+    ;; sides' appends is committed before it is the file's past)
+    (when (and (.exists (nss/file ".git")) (not (.exists (nss/file ".git" "MERGE_HEAD"))))
+      (doseq [rel (mapcat nss/journal-files ["facts" "log"])
+              :let [{:keys [exit out]} (shell/sh "git" "-c" "core.quotepath=false" "show" (str "HEAD:" rel)
+                                                 :dir (str nss/*root*))]
+              :when (and (zero? exit) (not (str/starts-with? (text/read-text (nss/file rel)) out)))]
+        (problem! rel " is append-only: what the last commit holds of it was changed or removed")))
 
     ;; ---- no tag is left bare in the journals (a merge or a hand edit may leave one)
-    (doseq [rel ["facts.md" "log.md"]
-            :let [jf (nss/file rel)]
-            :when (.exists jf)
-            :let [s     (text/read-text jf)
+    (doseq [rel (mapcat nss/journal-files ["facts" "log"])
+            :let [s     (text/read-text (nss/file rel))
                   safe  (journal/protect s)]
             :when (not= s safe)
             [i [was now]] (map-indexed vector (map vector (str/split s #"\n" -1) (str/split safe #"\n" -1)))

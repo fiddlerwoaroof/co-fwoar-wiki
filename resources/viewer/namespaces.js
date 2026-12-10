@@ -66,6 +66,17 @@ const NS_BEHAVIOR = {
   },
 };
 
+/* A namespace this script has nothing particular to say about (the journals'
+   months, log: and facts:): what namespaces.json says of it is enough. */
+function plainBehavior(rec) {
+  return {
+    href: (rest) => "/" + rec.prefix + encodeRawPath(rest),
+    filePath: (rest) => `${rec.directory}/${rest}${rec.suffix || ""}`,
+    label: (rest) => rest.replace(/_/g, " "),
+    exists: () => true, // not prefetched
+  };
+}
+
 function federatedBehavior(name, dir) {
   return {
     href: (rest) => `/${name}:` + encodeRawPath(rest.replace(/ /g, "_")),
@@ -85,8 +96,9 @@ const NS = {
       href: "/index",
       path: "index.md",
     },
-    log: { href: "/log", path: "log.md" },
-    facts: { href: "/facts", path: "facts.md" },
+    // the journals: a file a month (log:2026-12); the special alone is the newest
+    log: { href: "/log", path: "log/" },
+    facts: { href: "/facts", path: "facts/" },
     // the Datalog explorer over graph/db.json (viewer/graph.js); no backing file
     graph: { href: "/graph", path: null },
   },
@@ -98,7 +110,7 @@ const NS = {
       dir: rec.directory,
       ...(rec.federated
         ? federatedBehavior(rec.name, rec.directory)
-        : NS_BEHAVIOR[rec.name]),
+        : NS_BEHAVIOR[rec.name] || plainBehavior(rec)),
     }));
   },
 

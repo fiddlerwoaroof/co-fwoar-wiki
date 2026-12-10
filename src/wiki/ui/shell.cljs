@@ -282,18 +282,39 @@
   "How the viewer shows a ref by its view: derived from `wiki.views/describe-ref`
   plus the browser's catalog title and scroll arrival."
   [raw]
-  (let [{:strs [ref kind ns rest ui path kicker annotatable]} (describe-ref raw)
+  (let [{:strs [ref kind ns rest ui path kicker annotatable] named "title"} (describe-ref raw)
         ns-obj (when ns (js-invoke js/NS "byName" ns))]
     (case kind
-      ("index" "log")
+      "index"
       {:ui ui :path kicker :active [kind nil] :title (catalog-title path)
        :current {:kind kind :path path :ns nil :rest nil :ref nil :view "page"}}
 
+      ;; the log — its newest month — or one month of it (log:2026-12)
+      "log"
+      {:ui ui :path kicker :active [kind nil] :title named
+       :current {:kind kind :path path :ns nil :rest nil :ref nil :view "page"}}
+
+      ;; the facts, likewise a month at a time
       "facts"
-      {:ui ui :path kicker :title "Facts" :active ["facts" nil]
+      {:ui ui :path kicker :title named :active ["facts" nil]
        :current {:kind "facts" :view "page"}
-       ;; a fact named in the address (#<id>) is brought into view and flashed
-       :arrive (fn [] (js/scrollToLocationHash (fn [id] (str "fact-" id)) #js {:behavior "smooth" :block "center"} true))}
+       ;; a fact named in the address (#<id>) is brought into view and flashed. An
+       ;; address from before the facts were a file a month (/facts#<id>) names no
+       ;; month: where the fact is not on this page the server is asked for the text
+       ;; of the month that holds it, whose line for the fact gives the month to show
+       :arrive (fn []
+                 (let [id (some-> (.-hash js/location) (subs 1) js/decodeURIComponent not-empty)]
+                   (if (or (nil? id) (.getElementById js/document (str "fact-" id)) (not= "facts" ref))
+                     (js/scrollToLocationHash (fn [id] (str "fact-" id)) #js {:behavior "smooth" :block "center"} true)
+                     (-> (js/fetch (str js/WIKI_BASE "/api/markdown?ref=" (js/encodeURIComponent (str "facts#" id))))
+                         (.then (fn [^js r] (when (.-ok r) (.json r))))
+                         (.then (fn [^js out]
+                                  (when-let [[_ month] (some->> (some-> out .-text str/split-lines)
+                                                                (some #(when (str/starts-with? % (str id " ")) %))
+                                                                (re-find #"^[^ ]+ ([0-9]{4}-[0-9]{2})"))]
+                                    (.replaceState js/history nil "" (str js/WIKI_BASE "/facts:" month "#" (js/encodeURIComponent id)))
+                                    (dom/route!))))
+                         (.catch (fn [_] nil))))))}
 
       "federated"
       {:ui ui :path kicker :title nil :active [nil nil]

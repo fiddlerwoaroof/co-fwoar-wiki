@@ -86,7 +86,8 @@
 (defn shown-by
   "The UI document that shows a ref, by its namespace and kind — the one rule the
   server (wiki.server's page-view), the viewer and the native apps follow: the index
-  and the log are documents, the facts are \"facts\", a federated wiki's page is
+  is a document, the log and the facts — each a month at a time — are \"log\" and
+  \"facts\", a federated wiki's page is
   \"federated\", a raw PDF or web page is shown in a \"frame\", any other file under
   source: or raw: is a \"source\", a source: or raw: path with no extension on its last
   part a \"folder\", and anything else a \"page\". (Whether a page is there is not
@@ -94,8 +95,10 @@
   [ref]
   (let [ref (str ref)]
     (cond
-      (#{"index" "log"} ref)                           "document"
-      (= "facts" ref)                                  "facts"
+      (= "index" ref)                                  "document"
+      ;; a journal — its newest month — or one month of it (log:2026-12)
+      (or (= "log" ref) (str/starts-with? ref "log:")) "log"
+      (or (= "facts" ref) (str/starts-with? ref "facts:")) "facts"
       (federated ref)                                  "federated"
       (re-find #"(?i)^raw:.*\.(pdf|html?)$" ref)       "frame"
       (re-find #"^(source|raw):.*\.[A-Za-z0-9]+$" ref) "source"
@@ -133,7 +136,8 @@
   #?(:clj (nss/resolve-rel ref)
      :cljs (let [base (first (str/split (str/trim (str ref)) #"#" 2))
                  nss  (namespaces-list)]
-             (or ({"index" "index.md" "log" "log.md" "facts" "facts.md"} base)
+             ;; (a journal is a file a month: which is its newest the server knows)
+             (or ({"index" "index.md" "log" "log/" "facts" "facts/"} base)
                  (let [[ns rest] (split-ref base)
                        ns   (if (:directory ns) ns (first (filter #(= "wiki" (:name %)) nss)))
                        rest (cond
@@ -277,8 +281,8 @@
   (let [raw           (str/trim (str raw))
         [base anchor] (str/split raw #"#" 2)
         special       ({"index" ["index.md" "Index"]
-                        "log"   ["log.md"   "Log"]
-                        "facts" ["facts.md" "Facts"]} base)]
+                        "log"   ["log/"     "Log"]
+                        "facts" ["facts/"   "Facts"]} base)]
     (if-let [[path title] special]
       {"ref"         base
        "kind"        base
@@ -308,9 +312,11 @@
             seg        (or (last (remove str/blank? (str/split rest #"/")))
                            (:directory ns)
                            canon)
-            title      (if (#{"wiki" "raw"} ns-name)
-                         seg
-                         (str/replace seg "_" " "))
+            title      (cond
+                         (#{"wiki" "raw"} ns-name)  seg
+                         ;; a month of a journal: "Log 2026-12"
+                         (#{"log" "facts"} ns-name) (str ({"log" "Log" "facts" "Facts"} ns-name) " " seg)
+                         :else                      (str/replace seg "_" " "))
             ann?       (boolean (and (:annotatable ns) (#{"page" "source" "federated"} ui)))]
         {"ref"         canon
          "kind"        (cond (:federated ns) "federated" (= "wiki" ns-name) "page" :else ns-name)

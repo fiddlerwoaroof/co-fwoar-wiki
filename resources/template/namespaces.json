@@ -69,6 +69,22 @@
     "standoff": false
   },
   {
+    "name": "log",
+    "prefix": "log:",
+    "directory": "log",
+    "suffix": ".md",
+    "annotatable": false,
+    "standoff": false
+  },
+  {
+    "name": "facts",
+    "prefix": "facts:",
+    "directory": "facts",
+    "suffix": ".md",
+    "annotatable": false,
+    "standoff": false
+  },
+  {
     "name": "wiki",
     "prefix": "",
     "directory": "wiki",

@@ -14,7 +14,7 @@ wikilink namespaces — resolution depends only on the namespace, consistently i
 
 - `/` — the [[index]] (catalog, also rendered as the sidebar)
 - `/log` — the operations [[log]]
-- `/facts` — a log view of facts.md, each fact shown with its citable `[[facts#<id>]]` reference;
+- `/facts` — a log view of the facts, a month at a time (`/facts:2026-12`; `/log` likewise — [[command-reference]], the author's instruction), each fact shown with its citable `[[facts#<id>]]` reference;
   `/facts#<id>` scrolls to and flashes that fact
 - `/graph` — the Datalog explorer over the [[graph-store]] (`libs/wiki/resources/viewer/graph.js`): query editor,
   presets, schema, sortable table / force-graph / timeline / tree views; state lives in the URL
@@ -707,4 +707,4 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
-- [[facts#7dd596b5]] (this documentation came with the tool)
+- [[facts#1d807ce5]] (this documentation came with the tool)

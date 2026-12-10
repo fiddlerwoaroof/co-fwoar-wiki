@@ -25,7 +25,7 @@ Facts reach the store in two ways, split by whether working them out takes judgm
   (`:node/links-to`), the citations in each page's `## Sources` section (`:node/cites`), the
   [[index]] category, summary and touched date, word counts and headings, git
   created/modified dates, annotation anchors and quotes, [[log]] entries and the pages they
-  mention, facts.md entries, federated-wiki sidecars, which `sources/` extraction came
+  mention, the facts, federated-wiki sidecars, which `sources/` extraction came
   from which `raw/` file, each document's embedding record (`:embed/hash`,
   `:embed/chunks`, `:embed/tokens` from `embeddings/manifest.json`, plus `:embed/stale`
   when its current text no longer hashes to what was embedded), and page summaries
@@ -277,7 +277,7 @@ errors and warnings in its own run and fails on errors only with `--graph-strict
   time their graph/llm/ file was last written (from `graph/meta.json`, which `build-graph`
   writes). Second resolution matters, because day-granular dates miss same-day edits.
 - **cycles** (warn) in `:rel/broader` and `:rel/part-of`, which must be acyclic.
-- **uncited facts** (warn): facts.md entries no wiki page cites.
+- **uncited facts** (warn): facts no wiki page cites.
 - **org-roam duplicates** (warn): two raw notes sharing an org-roam `:ID:` (`:node/org-id`,
   read from raw `.org` property drawers and the `org-id:` lines of their sources/ exports),
   that is, two versions of one note.
@@ -491,4 +491,4 @@ is made of what (`:moldable/uses`) and what needs what (`:moldable/needs`). See 
 
 ## Sources
 
-- [[facts#7dd596b5]] (this documentation came with the tool)
+- [[facts#1d807ce5]] (this documentation came with the tool)

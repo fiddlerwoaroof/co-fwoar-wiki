@@ -36,7 +36,7 @@ page says what it says.
 ## Answering is stating a fact
 
 The operator's answer is a fact like any other the operator states. Recording it appends
-a line to `facts.md` — `In reply to review:<id> (<the question>): <the answer>` — so it has
+a line to the facts — `In reply to review:<id> (<the question>): <the answer>` — so it has
 an id and can be cited, links that fact from the item, and marks the item `answered`. The
 LLM then does what the answer says (corrects the page, citing `[[facts#<id>]]`) and marks
 the item `resolved`, saying what was done.
@@ -92,4 +92,4 @@ too: of a ticket, as a note on it ([[tickets]]); of anything else, as a fact tha
 
 ## Sources
 
-- [[facts#7dd596b5]] (this documentation came with the tool)
+- [[facts#1d807ce5]] (this documentation came with the tool)

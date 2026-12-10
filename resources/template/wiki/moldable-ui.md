@@ -1320,7 +1320,7 @@ The client and the designer were first written as plain JavaScript and then port
     them, so `/ui/browse`, `/ui/query`, `/ui/schema`, `/ui/import` and `/ui/moldable` are
     there, listed among its UIs. Where they overlap, the wiki's stands:
     - a **document** of the wiki's with the same name takes the framework's place — its own
-      `inspect` (the inspector) and `facts` (the page facts.md);
+      `inspect` (the inspector) and `facts` (the facts' page);
     - a **view** takes a framework view's place when it has the same tag, *or presents the
       same type under the same title*: the wiki's `entity-facts` is the Facts tab, so the
       framework's is not a second one.
@@ -1818,7 +1818,7 @@ The client and the designer were first written as plain JavaScript and then port
     the heading index gives it there; a task item's attribute order.
 - **The index, the log and the facts** (the author's instruction). `ui/document.edn` shows the index
   and the log — Markdown and the rail's heading index, with no notes, citations or graph panel,
-  as the viewer shows them. `ui/facts.edn` shows facts.md by the **`:facts`** component: a row
+  as the viewer shows them. `ui/facts.edn` shows a month of the facts by the **`:facts`** component (and the other months by **`:journal-pages`**, as `ui/log.edn` does the log's): a row
   a line, its id and timestamp, the prompt drawn as Markdown, and a fact named in the address
   brought into view and flashed. The component holds text, not a page, so it declares the need
   **`:markdown`**: a capability that draws a piece of Markdown as a page's is drawn (a query
@@ -2343,4 +2343,4 @@ We also evaluated wrapping layout-only chrome—`shell.edn`'s `:place` regions w
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
 - the author's instruction, clim-output-records (the operator: plan CLIM output recording and incremental redisplay as a tree of Safari-compatible tickets building on `dom/draw!` instead of Shadow DOM web components)
-- [[facts#7dd596b5]] (this documentation came with the tool)
+- [[facts#1d807ce5]] (this documentation came with the tool)

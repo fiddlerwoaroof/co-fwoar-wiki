@@ -507,6 +507,8 @@
         (cond
           (= ref "index") ["llm·wiki" site "website"]
           (seq (get row "summary")) [(or (not-empty (get row "title")) ref) (get row "summary") "article"]
+          ;; a journal, or a month of one: "Log", "Facts 2026-12"
+          (#{"log" "facts"} (views/shown-by ref)) [(get (views/describe-ref ref) "title") site "article"]
           :else ; not a wiki page, or one not yet summarized
           (let [pretty (text/strip (-> (last (str/split ref #":" -1)) (str/replace "-" " ") (str/replace "_" " ")))]
             [(if (= pretty "") ref pretty) site "article"]))

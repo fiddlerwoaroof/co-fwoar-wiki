@@ -19,7 +19,7 @@
   to show: a view's :example that names one of them comes with the view. Those
   pages cite facts, link to pages
   and cite sources that a new knowledge base does not have, so they are taken
-  with what they need and without what they cannot have: facts.md is not
+  with what they need and without what they cannot have: the facts are not
   shipped (a new knowledge base starts with one fact, saying where its
   documentation came from, and the pages cite that), a link to a page outside the
   template becomes its text, and a citation of a source, a raw file, a note or
@@ -85,7 +85,7 @@
 
 (defn- portable-page
   "A meta page as a new knowledge base can hold it -> {:text}. A link to a page
-  in `kept` stays; **a fact is not shipped** — facts.md is what the operator of
+  in `kept` stays; **a fact is not shipped** — the facts are what the operator of
   the knowledge base the template was made in said, and stays there — so a
   fact's citation in the text becomes the words `the author's instruction`, an
   entry of `## Sources` that cites only facts goes, and the page cites instead
@@ -138,7 +138,8 @@
         fact     (let [body (str (.format (java.time.format.DateTimeFormatter/ofPattern "yyyy-MM-dd'T'HH:mm:ssxxx")
                                           (.truncatedTo (java.time.OffsetDateTime/now) java.time.temporal.ChronoUnit/SECONDS))
                                  ": " (get cfg "shipped_fact"))]
-                   {:id (journal/fact-id body) :line (str (journal/fact-id body) " " body "\n")})
+                   {:id (journal/fact-id body) :line (str (journal/fact-id body) " " body "\n")
+                    :file (nss/journal-file "facts" (subs body 0 7))})
         made     (for [{:keys [ref]} pages :let [t (text (str "wiki/" ref ".md"))] :when t]
                    [ref (portable-page t kept prefixes (:id fact))])
         ;; what the graph's LLM layer says of each page — what kind of thing it is
@@ -204,9 +205,9 @@
            ;; base's ui/ holds only what it makes or changes of them (wiki.ui-store)
            (for [[rel t _] (concat reviews tickets)] [rel t])
            (for [[ref {:keys [text]}] made] [(str "wiki/" ref ".md") text])
-           ;; facts.md holds that one fact and nothing of the knowledge base the template
+           ;; the facts hold that one fact and nothing of the knowledge base the template
            ;; was made in: what its operator said is not the tool's to give away
-           [["facts.md" (:line fact)]
+           [[(:file fact) (:line fact)]
             ;; each page's place in the index: what the graph is told of it, so that
             ;; index.md is written with them (wiki.catalog)
             ["graph/llm/0001-meta-documentation.json"
@@ -326,7 +327,6 @@
         fresh (not (initialized? root))
         extra (merge {".gitattributes" (get cfg "gitattributes")
                       ".gitignore"     (get cfg "gitignore")
-                      "log.md"         ""
                       "index.md"       ""}
                      ;; what runs the program here — for a directory that is being made a
                      ;; knowledge base, not one that already is (it has its own way)

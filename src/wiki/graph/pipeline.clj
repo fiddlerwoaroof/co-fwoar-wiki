@@ -2,7 +2,7 @@
   "Deterministic metadata pipeline for the graph store.
 
   Extracts every fact about the corpus that a program can determine without
-  judgment — titles, [[links]], ## Sources citations, git dates, annotation anchors, log.md entries, facts.md entries,
+  judgment — titles, [[links]], ## Sources citations, git dates, annotation anchors, the log's entries, the facts,
   federated-wiki sidecars, source<->raw extraction pairs, embedding coverage
   (embeddings/manifest.json), page summaries (graph/summaries/) — and writes them to
   graph/transactions.json: a JSON array of transactions, one per extractor, each
@@ -365,23 +365,23 @@
                 (contains? a "quote")      (assoc ":anchor/quote" (str (get a "quote")))
                 (some? (get a "occurrence")) (assoc ":anchor/occurrence" (get a "occurrence"))))))))
 
-        ;; ---- facts.md
+        ;; ---- the facts (a file a month under facts/, oldest first)
         facts-tx
         (vec
-         (when (.exists (nss/file "facts.md"))
-           (for [line (text/splitlines (text/read-text (nss/file "facts.md")))
-                 :let [[_ id time fact] (re-find fact-line line)]
-                 :when id
-                 :let [ref (str "facts#" id)
-                       _   (node! ref ":node/title" (text/truncate fact 80))]]
-             (array-map ":node/ref" ref ":fact/time" time ":fact/text" fact))))
+         (for [rel  (nss/journal-files "facts")
+               line (text/splitlines (text/read-text (nss/file rel)))
+               :let [[_ id time fact] (re-find fact-line line)]
+               :when id
+               :let [ref (str "facts#" id)
+                     _   (node! ref ":node/title" (text/truncate fact 80))]]
+           (array-map ":node/ref" ref ":fact/time" time ":fact/text" fact)))
         known-facts (set (map #(get % ":node/ref") facts-tx))
         _ (doseq [ref (keys @nodes) :when (fact-ref? ref)]
             (vswap! nodes assoc-in [ref ":node/exists"] (contains? known-facts ref)))
 
-        ;; ---- log.md
+        ;; ---- the log (a file a month under log/, oldest first, read as one)
         entries
-        (loop [lines (text/splitlines (text/read-text (nss/file "log.md"))), out []]
+        (loop [lines (mapcat #(text/splitlines (text/read-text (nss/file %))) (nss/journal-files "log")), out []]
           (if-let [line (first lines)]
             (if-let [[_ date op title] (re-find log-head line)]
               (recur (rest lines) (conj out [date op (text/strip title) []]))
@@ -543,8 +543,8 @@
                            ["org-roam ids" (into raw-org-tx src-org-tx)]
                            ["federated sidecars" fed-tx]
                            ["annotations" ann-tx]
-                           ["facts.md" facts-tx]
-                           ["log.md" log-tx]
+                           ["facts" facts-tx]
+                           ["log" log-tx]
                            ["embeddings" embed-tx]
                            ["page summaries" summary-tx]
                            ["records" records-tx]

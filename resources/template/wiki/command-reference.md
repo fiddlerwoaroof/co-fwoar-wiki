@@ -109,7 +109,7 @@ PyYAML, is in pyproject.toml).
   various core files, including the meta documentation"). It writes the schema (`AGENTS.md`,
   `ABOUT.md`, `CLAUDE.md`), the namespaces, the graph's vocabulary (`graph/schema.json`,
   `graph/types.json`), the UI documents and components, the tool's documentation as wiki
-  pages, `facts.md`, `log.md` (its first entry), `.gitignore` and `.gitattributes`, makes
+  pages, the facts and the log (each its first month's file: one fact, one entry), `.gitignore` and `.gitattributes`, makes
   `raw/`, `wiki/`, `sources/`, `annotations/`, and then builds the graph and the index, so
   the directory can be served and searched at once. Where the directory is not inside a git
   repository it is made one (nothing is committed). **Nothing that is there is written
@@ -161,10 +161,33 @@ PyYAML, is in pyproject.toml).
     program as it was run (the commit of its repository, or the directory it ran from) with a
     `:run` alias, and a `bin/wiki` that is `clojure -M:run` there. Neither is written over,
     and neither is written in a directory that is already a knowledge base.
-- `bin/wiki append-fact "prompt"` — append `<id> <iso>: prompt` to facts.md (newlines
-  collapsed; prints the citable `[[facts#<id>]]`). Body may come from stdin.
-- `bin/wiki append-log <op> "<title>" ["body"]` — append a log.md entry (`op` ∈
-  init/ingest/query/lint/schema; body from arg or stdin).
+- `bin/wiki append-fact "prompt"` — append `<id> <iso>: prompt` to this month's facts
+  (`facts/<YYYY-MM>.md`; newlines
+  collapsed; prints the citable `[[facts#<id>]]`). Body may come from stdin. **A tag written
+  in the open is put in a code span** (`wiki.journal/protect`, in `append-log` too;
+  the author's instruction): both files are drawn as Markdown, which hands raw HTML to the browser —
+  a placeholder such as `<name>` vanished from the page, and one bare `<dialog>` in a log
+  entry, never closed, hid every entry after it. `check-links` reports a tag a merge or a hand
+  edit left bare. A fact whose tags were protected after it was recorded keeps its id.
+- `bin/wiki append-log <op> "<title>" ["body"]` — append an entry to this month's log
+  (`log/<YYYY-MM>.md`; `op` ∈ init/ingest/query/lint/schema; body from arg or stdin).
+- **The journals are a file a month, and append-only** (the author's instruction, the author's instruction).
+  The log and the facts were one file each, and each one page of the viewer, which grew with
+  every entry (the log had 523 headings on one page). Now `log/2026-12.md` and
+  `facts/2026-12.md` hold a month — a fact that of its timestamp, an entry that of its date —
+  and a month is a page: `/log:2026-12`, `/facts:2026-12` (the namespaces `log:` and `facts:`
+  of `namespaces.json`); `/log` and `/facts` alone are the newest month, with links to the
+  others (the `:journal-pages` component, its months a query over `:log/date` and
+  `:fact/time`). `[[facts#<id>]]` is unchanged: drawn over the graph, the link goes to the
+  page of the month the fact's timestamp names, and an address from before the split
+  (`/facts#<id>`) is sent on by the viewer, which asks the server for the text of the month
+  that holds the fact (`wiki.namespaces/readable-file` of `facts#<id>`). Appends go to the
+  current month only, so an earlier file never changes, and `check-links` reports a
+  journal file that does not begin with what the last commit holds of it, a fact in
+  another month's file than its timestamp's, and a `facts.md` or `log.md` left at the root.
+- `bin/wiki split-journals` — for a knowledge base made before that: moves its `facts.md`
+  and `log.md` into the month files (same lines, same order; the old log's preamble, which
+  was no entry, is left out) and removes the two.
 
 **Search and similarity**
 
@@ -548,4 +571,4 @@ PyYAML, is in pyproject.toml).
 
 ## Sources
 
-- [[facts#7dd596b5]] (this documentation came with the tool)
+- [[facts#1d807ce5]] (this documentation came with the tool)

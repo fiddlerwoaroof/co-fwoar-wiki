@@ -35,7 +35,7 @@ and graph panel, and no page errors.
 
 A knowledge base, for these purposes, is a directory with `wiki/`, `raw/`, `sources/`,
 `annotations/`, `graph/` (`schema.json`, `llm/`), the federated caches, `index.md`,
-`log.md`, `facts.md`, `namespaces.json` and `models.json`. Not yet separated:
+`log/`, `facts/`, `namespaces.json` and `models.json`. Not yet separated:
 `namespaces.json` and `graph/schema.json` are configuration that still lives in the
 knowledge base with no built-in default.
 
@@ -559,7 +559,7 @@ and unbalanced markers, stand-off markers moved, deleted and malformed), trashin
 filing answers including an overwrite with its two git checkpoints. All 48 responses
 match (23 successes, 23 refusals, 2 conflicts), and afterwards the two trees are
 identical: every file under `wiki/`, `annotations/`, `trash/`, `sources/` and `raw/`,
-`facts.md` (ids and times aside), the git history and the git status. Separately,
+the facts (ids and times aside), the git history and the git status. Separately,
 every annotation file already in the repository is reproduced byte for byte when
 parsed and rewritten. That needed care: PyYAML single-quotes a multi-line quote where
 the Java library, though a port of it, would write a block scalar or a multi-line
@@ -893,4 +893,4 @@ a forth library").
 ## Sources
 
 - the author's instruction (operator: shadow-cljs in the REPL's JVM; `(cljs!)` and `(cljs-stop!)` in dev/user.clj, described in [[plugins]])
-- [[facts#7dd596b5]] (this documentation came with the tool)
+- [[facts#1d807ce5]] (this documentation came with the tool)

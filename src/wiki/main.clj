@@ -97,6 +97,7 @@
    "linkify-raw"      (assoc lint/linkify-spec :run lint/linkify-command)
    "append-fact"      (assoc journal/fact-spec :run journal/fact-command)
    "append-log"       (assoc journal/log-spec :run journal/log-command)
+   "split-journals"   (assoc journal/split-spec :run journal/split-command)
    "graph-query"      (assoc graph/query-spec :run graph/query)
    "draft-graph-tx"   (assoc draft/cli-spec :run draft/run)
    "graph-check"      (assoc graph/check-spec :run graph/check)

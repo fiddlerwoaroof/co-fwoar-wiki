@@ -517,7 +517,8 @@
                 (str "# " heading "\n\n" answer "\n\n## Sources\n\n" bullet "\n")))
       (let [[ok detail] (if (and refine? (git-repo?))
                           ;; commit the refined page + its provenance fact; best-effort
-                          (git-commit! [rel "facts.md"] (str "wiki: refine " ref (by " (model: ")))
+                          ;; (this month's facts: where the fact was appended)
+                          (git-commit! [rel (nss/resolve-rel "facts")] (str "wiki: refine " ref (by " (model: ")))
                           [false "nothing to commit"])]
         (array-map "ok" true "ref" ref "fact" id "mtime" (mtime f) "committed" (boolean ok)
                    "warnings" (if (or ok (= detail "nothing to commit"))

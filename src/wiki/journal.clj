@@ -1,12 +1,15 @@
 (ns wiki.journal
-  "Appending to the knowledge base's two append-only records.
+  "Appending to the knowledge base's two append-only records, each kept a file a
+  month (`facts/2026-12.md`, `log/2026-12.md`: wiki.namespaces/journals), so that
+  no page of the viewer grows without end.
 
-  facts.md — one fact per line, `<id> <iso timestamp>: prompt`, where <id> is a
+  facts/ — one fact per line, `<id> <iso timestamp>: prompt`, where <id> is a
   truncated SHA-256 of the fact content (`<iso>: prompt`). Citing by id rather
   than line number keeps citations stable across merges. A fact is exactly one
-  line (newlines in the input collapse to spaces): facts.md merges line by line.
+  line (newlines in the input collapse to spaces): the files merge line by line.
+  A fact is filed under the month of its own timestamp.
 
-  log.md — the operations log, entries headed `## [YYYY-MM-DD] <op> | <title>`.
+  log/ — the operations log, entries headed `## [YYYY-MM-DD] <op> | <title>`.
 
   Both are drawn as Markdown, which passes raw HTML through: what is appended has
   its bare tags put in code spans (`protect`), and the lint reports any that a
@@ -97,11 +100,12 @@
           :else                                          (recur more nil (conj out (protect-line line))))))))
 
 (defn- append! [^java.io.File f ^String entry separator]
+  (.mkdirs (.getParentFile f))
   (let [existing (if (.exists f) (slurp f) "")
         existing (if (and (not= existing "") (not (str/ends-with? existing "\n")))
                    (str existing "\n")
                    existing)]
-    (spit f (str existing separator entry))))
+    (spit f (str existing (when (not= existing "") separator) entry))))
 
 (defn append-fact!
   "Append a fact; -> its id. Throws on an empty fact."
@@ -113,7 +117,8 @@
                          (.truncatedTo (OffsetDateTime/now) ChronoUnit/SECONDS))
           body  (str stamp ": " prompt)
           id    (fact-id body)]
-      (append! (nss/file "facts.md") (str id " " body "\n") "")
+      ;; (the month the fact's own timestamp names: where a fact is follows from it)
+      (append! (nss/file (nss/journal-file "facts" (subs stamp 0 7))) (str id " " body "\n") "")
       id)))
 
 (defn append-log!
@@ -125,23 +130,81 @@
   (let [title (protect (one-line title))]
     (when (= title "")
       (throw (ex-info "empty title" {:wiki/error true})))
-    (let [header (str "## [" (LocalDate/now) "] " op " | " title)
+    (let [today  (str (LocalDate/now))
+          header (str "## [" today "] " op " | " title)
           body   (protect (text/strip body))]
-      (append! (nss/file "log.md") (str header (when (not= body "") (str "\n\n" body)) "\n") "\n")
+      (append! (nss/file (nss/journal-file "log" (subs today 0 7))) (str header (when (not= body "") (str "\n\n" body)) "\n") "\n")
       header)))
+
+;; ------------------------------------------------- from one file to a file a month
+
+(defn split!
+  "Move what a knowledge base kept in one `facts.md` and one `log.md` into the
+  journals' month files, and remove the two -> {file count-moved}. A fact goes to
+  the month of its timestamp, a log entry to the month of its date; what a month's
+  file already holds (appended since) stays after them. The old log's preamble —
+  whatever stood before its first entry — is not an entry and is left out. Where
+  neither old file is there, nothing is done."
+  []
+  (let [old-facts (nss/file "facts.md")
+        old-log   (nss/file "log.md")
+        facts     (when (.isFile old-facts)
+                    (for [line (str/split-lines (slurp old-facts)) :when (not (str/blank? line))
+                          :let [month (some-> (second (str/split line #" " 3)) (subs 0 7))]]
+                      (do (when-not (and month (re-matches #"\d{4}-\d{2}" month))
+                            (throw (ex-info (str "facts.md: no timestamp in: " (subs line 0 (min 60 (count line))))
+                                            {:wiki/error true})))
+                          [(nss/journal-file "facts" month) (str line "\n")])))
+        entries   (when (.isFile old-log)
+                    (->> (str/split-lines (slurp old-log))
+                         (partition-by (let [n (volatile! 0)]
+                                         (fn [line] (when (re-find #"^## \[\d{4}-\d{2}-\d{2}\]" line) (vswap! n inc)) @n)))
+                         (keep (fn [lines]
+                                 (when-let [[_ month] (re-find #"^## \[(\d{4}-\d{2})-\d{2}\]" (first lines))]
+                                   [(nss/journal-file "log" month) (str (text/strip (str/join "\n" lines)) "\n")])))))
+        write!    (fn [pieces separator]
+                    (into {}
+                          (for [[rel group] (group-by first pieces)]
+                            (let [f     (nss/file rel)
+                                  kept  (if (.isFile f) (slurp f) "")
+                                  moved (str/join separator (map second group))]
+                              (.mkdirs (.getParentFile f))
+                              (spit f (str moved (when (not= kept "") separator) kept))
+                              [rel (count group)]))))
+        done      (merge (write! facts "") (write! entries "\n"))]
+    (when (.isFile old-facts) (.delete old-facts))
+    (when (.isFile old-log) (.delete old-log))
+    done))
+
+(def split-spec
+  "Structured CLI specification for `wiki split-journals`."
+  {:doc "move a single facts.md and log.md into a file a month under facts/ and log/ (once, for a knowledge base made before the journals were split)"
+   :positionals []
+   :options []})
+
+(defn split-command
+  "split-journals: prints each month's file and how many it was given. -> exit code."
+  [args]
+  (cli/handle!
+   "split-journals" split-spec args
+   (fn [_]
+     (let [done (split!)]
+       (doseq [[rel n] (sort done)] (println rel n))
+       (when (empty? done) (println "nothing to move: no facts.md or log.md here"))
+       0))))
 
 (defn- stdin-text []
   (if (System/console) "" (slurp *in*)))
 
 (def fact-spec
   "Structured CLI specification for `wiki append-fact`."
-  {:doc "append a timestamped fact to facts.md; prints its [[facts#id]]"
+  {:doc "append a timestamped fact to this month's file under facts/; prints its [[facts#id]]"
    :positionals [{:name "PROMPT" :repeat true :doc "prompt text (or read from stdin when omitted)"}]
    :options []})
 
 (def log-spec
   "Structured CLI specification for `wiki append-log`."
-  {:doc "append an entry to log.md (op: init, ingest, query, lint, schema)"
+  {:doc "append an entry to this month's file under log/ (op: init, ingest, query, lint, schema)"
    :positionals [{:name "OP" :required true :doc "operation name"}
                  {:name "TITLE" :required true :doc "entry title"}
                  {:name "BODY" :doc "entry body (or read from stdin when omitted)"}]
