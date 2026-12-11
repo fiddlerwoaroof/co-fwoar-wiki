@@ -217,7 +217,7 @@
   may ask for -> a promise of it. For a view the server is not there to draw: a
   share link's, whose mirror keeps files and answers a search but draws nothing."
   [name given]
-  (js-await [{:keys [snapshot documents]} (load!)]
+  (js-await [{:keys [snapshot documents library]} (load!)]
     (js-await [source (if-let [text (get documents name)]
                         (js/Promise.resolve text)
                         (-> (fetch-json (str "/api/ui/" (js/encodeURIComponent name)))
@@ -227,13 +227,13 @@
          "html"    html
          "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
          "state"   (ui/plain (or state {}))
-         "table"   (ui/table (ui/parse source) (:db snapshot))}))))
+         "table"   (ui/table (ui/parse source) (:db snapshot) library)}))))
 
 (defn page-records
   "Incremental record-tree counterpart of `page` -> {\"name\" \"records\"
   \"regions\" \"state\" \"table\"} for `replay/replay-into!`."
   [name given known]
-  (js-await [{:keys [snapshot documents]} (load!)]
+  (js-await [{:keys [snapshot documents library]} (load!)]
     (js-await [source (if-let [text (get documents name)]
                         (js/Promise.resolve text)
                         (-> (fetch-json (str "/api/ui/" (js/encodeURIComponent name)))
@@ -243,7 +243,7 @@
          "records" records
          "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
          "state"   (ui/plain (or state {}))
-         "table"   (ui/table (ui/parse source) (:db snapshot))}))))
+         "table"   (ui/table (ui/parse source) (:db snapshot) library)}))))
 
 (defn ^:export page-records-js
   "For JavaScript and tests: (name, state object, known tokens object) -> a
