@@ -1080,7 +1080,8 @@
     (= path "/api/ui-editor")
     (if-not (:may-graph? (read-authority request))
       (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
-      (if-let [out (ui-store/editor (or (web/load-snapshot) @no-graph) (query-param request "kind") (not-empty (query-param request "value")))]
+      (if-let [out ((if (= "panes" (query-param request "format")) ui-store/editor-panes ui-store/editor)
+                    (or (web/load-snapshot) @no-graph) (query-param request "kind") (not-empty (query-param request "value")))]
         (respond-json 200 out)
         (respond-json 404 {"error" "no view edits that kind of value"})))
     (= path "/api/search") (web-search request (read-authority request))
