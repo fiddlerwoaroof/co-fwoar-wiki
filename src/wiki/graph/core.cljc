@@ -52,8 +52,43 @@
 
 ;; ------------------------------------------------------------- building the db
 
-(def vocabulary mg/vocabulary)
 (def tx->edn mg/tx->edn)
+
+(defn renames
+  "graph/schema.json -> {old new}, both spelled as the file spells them (\":ns/name\"): an
+  attribute renamed says what it was called in :graph/was, a list, and a file of the LLM
+  layer written before that still says the old name, which means the new one. (A name the
+  schema still has is not a rename.)"
+  [schema]
+  (into {} (for [[a spec] schema
+                 :when (map? spec)
+                 old (get spec ":graph/was")
+                 :when (not (contains? schema old))]
+             [old a])))
+
+(defn vocabulary
+  "graph/schema.json -> co.fwoar.moldable.graph/vocabulary's, and :renamed, its `renames`."
+  [schema]
+  (assoc (mg/vocabulary schema) :renamed (renames schema)))
+
+(defn renamed
+  "A transaction as a file has it (JSON-shaped), with every attribute that was renamed
+  under its present name: as a key, in a datom, in a lookup ref."
+  [{:keys [renamed]} tx-json]
+  (if (empty? renamed)
+    tx-json
+    (let [nm     (fn [a] (get renamed a a))
+          lookup (fn [v] (if (and (vector? v) (= 2 (count v)) (string? (first v))) [(nm (first v)) (second v)] v))
+          value  (fn [v] (cond (and (vector? v) (= 2 (count v)) (string? (first v)) (contains? renamed (first v))) (lookup v)
+                               (sequential? v) (mapv lookup v)
+                               :else v))]
+      (mapv (fn [item]
+              (cond
+                (map? item)    (into (empty item) (map (fn [[k v]] [(nm k) (value v)])) item)
+                (vector? item) (let [[op e a & more] item]
+                                 (into [op (lookup e) (nm a)] (map value) more))
+                :else          item))
+            tx-json))))
 
 (defn ns-of-ref
   "Namespace name of a ref, from namespaces.json (a list of {\"name\" \"prefix\" ...})."
@@ -106,7 +141,7 @@
   "Validate one LLM transaction against the vocabulary and the current db
   (co.fwoar.moldable.graph/prepare-tx, as the wiki's LLM layer)."
   [db vocab namespaces tx-json file committed]
-  (mg/prepare-tx db vocab (store-opts namespaces) tx-json file committed))
+  (mg/prepare-tx db vocab (store-opts namespaces) (renamed vocab tx-json) file committed))
 
 (declare derive!)
 
@@ -124,7 +159,8 @@
         opts    (store-opts namespaces)
         conn    (d/create-conn (:ds vocab))
         _       (mg/load-base! conn vocab {:schema schema :base pipeline})
-        applied (mapv #(mg/apply-tx! conn vocab opts %) llm-files)
+        applied (mapv #(mg/apply-tx! conn vocab opts (update % :data (fn [data] (cond->> data (sequential? data) (renamed vocab)))))
+                      llm-files)
         derived (derive! conn vocab namespaces)]
     {:db         @conn
      :warnings   (into (vec (mapcat :warnings applied)) derived)
@@ -137,7 +173,8 @@
 (defn apply-llm!
   "Apply one LLM file, {:file :data :committed} (co.fwoar.moldable.graph/apply-tx!)."
   [conn vocab namespaces entry]
-  (mg/apply-tx! conn vocab (store-opts namespaces) entry))
+  (mg/apply-tx! conn vocab (store-opts namespaces)
+                (update entry :data #(cond->> % (sequential? %) (renamed vocab)))))
 
 (defn derive!
   "What follows from the two layers: what the framework derives — the vocabulary's own

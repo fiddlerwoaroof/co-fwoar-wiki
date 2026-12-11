@@ -28,6 +28,7 @@
             [co.fwoar.moldable.db :as d]
             [wiki.env :as env]
             [wiki.graph.core :as g]
+            [wiki.graph.migrate :as migrate]
             [wiki.namespaces :as nss])
   (:import (java.io ByteArrayOutputStream)
            (java.time OffsetDateTime ZoneOffset)
@@ -282,7 +283,8 @@
   "Bring a store along the line: apply what it lacks of it, each entry once. `schema` and
   `namespaces` are graph/schema.json and namespaces.json as read, `line` the line to follow.
   -> {:state (as it was found) :applied n :warnings [strings]}. A store that has diverged is
-  an error, and is left as it was."
+  an error, and is left as it was. The store is first brought to `schema`, where it has
+  another (wiki.graph.migrate)."
   [conn {:keys [schema namespaces line]}]
   (let [done (applied @conn)
         {:keys [state at pending renamed]} (standing done line)]
@@ -291,6 +293,8 @@
             " does not begin with what it applied: make it again from the history"))
     (when (and (seq pending) (= "true" (str/trim (git "rev-parse" "--is-shallow-repository"))))
       (fail "this is a shallow clone: the history a store is made from is not all here (git fetch --unshallow)"))
+    ;; (the schema as read, which is not said to be any commit's)
+    (migrate/migrate! conn {:schema schema :namespaces namespaces})
     (when (seq renamed)
       (d/transact! conn (conj (mapv (fn [[tx commit]] {:db/id tx :tx/commit commit}) renamed)
                               {:db/id "datomic.tx" :tx/source "ledger" :tx/label "commits renamed"})))

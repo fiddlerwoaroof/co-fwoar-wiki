@@ -26,7 +26,9 @@
             [co.fwoar.moldable.db :as d]
             [co.fwoar.moldable.graph :as mg]
             [wiki.graph.core :as g]
+            [wiki.graph.migrate :as migrate]
             [wiki.graph.pipeline :as pipeline]
+            [wiki.graph.types :as types]
             [wiki.namespaces :as nss]))
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
@@ -180,21 +182,18 @@
            (sort-by first) last second))
 
 (defn- retype!
-  "What is derived, again: each object's types, and none it no longer has."
+  "What is derived, again: each object's types, and none it no longer has (wiki.graph.types)."
   [conn schema namespaces]
-  (let [warnings (g/derive! conn (g/vocabulary schema) namespaces)
-        want     (into {} (map (juxt :db/id (comp set :entity/isa))) (:tx (g/derived-types @conn)))
-        stale    (vec (for [{:keys [e v]} (d/datoms @conn :aevt :entity/isa)
-                            :when (not (contains? (get want e) v))]
-                        [:db/retract e :entity/isa v]))]
-    (when (seq stale)
-      (d/transact! conn (conj stale {:db/id "datomic.tx" :tx/source "derived" :tx/label "types no longer held"})))
+  (let [warnings (g/derive! conn (g/vocabulary schema) namespaces)]
+    (types/retype! conn)
     warnings))
 
 (defn advance!
   "Bring the store's page-derived layer to what the pipeline's transactions `txs` (derived at
-  `commit`) say, then what follows from it. -> {:asserted :retracted :removed :warnings}."
+  `commit`) say, then what follows from it; the store is first brought to `schema`, where
+  it has another (wiki.graph.migrate). -> {:asserted :retracted :removed :warnings}."
   [conn {:keys [schema namespaces txs commit]}]
+  (migrate/migrate! conn {:schema schema :namespaces namespaces :commit commit})
   (let [{:keys [tx minted] :as diff} (difference @conn schema namespaces txs commit)]
     (when tx (d/transact! conn tx))
     (when minted (d/transact! conn minted))
