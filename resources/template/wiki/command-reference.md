@@ -33,6 +33,16 @@ PyYAML, is in pyproject.toml).
 - `bin/wiki build-graph [--no-snapshot] [--strict] [--quiet]` — the deterministic graph
   pipeline alone: writes `graph/transactions.json`, then snapshots schema + pipeline +
   `graph/llm/*.json` into `graph/db.json` in-process (prints LLM-tx warnings).
+- `bin/wiki replay [--from REV] [--to REV] [--store DIR] [--check] [--allow-failed] [--quiet]` — make a store
+  by replaying the graph's history along `--to`'s first-parent line (HEAD) from where the
+  graph began, a commit at a time (`wiki.graph.replay`, see [[graph-store]]): in memory,
+  printing the store's datom count and fingerprint (two replays of one history print the
+  same), or with `--store` as a Datahike store with history in an empty `DIR` (run it with
+  the alias: `clojure -M:datahike:run replay --store DIR`). `--check` compares the store at
+  the end with what `--to`'s files say, derived again from nothing. It exits 1 where the check
+  finds a difference or a commit could not be derived (recorded in the store; `--allow-failed`
+  takes that for success), and stops with an error, recording nothing of the commit, where
+  git or the disk fails. A line per commit unless `--quiet`.
 - `bin/wiki check-links [--graph-strict]` — lint: broken links, orphan pages, missing
   citations, malformed facts, annotation marker pairing and stand-off anchor validity,
   stale graph-store bundles (inputs stamp mismatch), plus the graph health report's errors

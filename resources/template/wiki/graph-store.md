@@ -633,8 +633,7 @@ ledger (`ticket:eb90c844`).
 - **At a commit.** The files are a detached checkout of the commit, never the working tree,
   whose uncommitted changes are not the history's. The checkout is moved from one commit to the
   next, so only what changed is written, but the pipeline still reads every file: about 2.2 s a
-  commit. Reading only the files a commit changed is part of the replay (`ticket:66da959c`),
-  where that cost is paid 600 times.
+  commit. The replay (below) pays only for what a commit changed.
 - **The check** (`drift`) is the same comparison without transacting: what the store lacks of
   what the files say, and what of the pipeline's it holds that they do not say. It needs no old
   file.
@@ -1038,6 +1037,115 @@ prefix of seven or more is read where it names one commit of the store.
   `wiki/*.md` has 8 components, the largest 439 of 615 pages, and a change to one page reaches
   a median 596 of them; so the summary is chunked by the key's hash (a Merkle Search Tree or a
   prolly tree whose boundaries are decided by `hash(entity ref)`), as the ticket records.
+
+## The replay: a store made from git
+
+Every store is made by replaying the graph's history along the first-parent line
+(`wiki.graph.replay`, `ticket:66da959c`, the author's instruction, the author's instruction,
+the author's instruction): from the commit the graph began with (the first to bring a file of
+`graph/llm/`, `fc8b73e2` here), oldest first, each commit is brought in as the page-derived
+layer's difference from what the store holds to what the commit's files say, then the LLM
+layer's entries that commit brought (the ledger), then what follows from both (types, the
+health checks), derived once. `replay!` brings a store along a range of the line and
+`make!` makes one from nothing; `bin/wiki replay` runs it ([[command-reference]]).
+
+- **Each transaction names its commit and is dated by it.** Every transaction of a commit
+  carries `:tx/commit`, and on an engine that keeps history (Datahike) its `:db/txInstant`
+  is the commit's committer date, held back to the one before where a clock went backwards,
+  so dates never decrease along the line. A store with history then answers `as-of` a date
+  as git's history does. (Datascript keeps no time, and is told none.) The line is read in
+  its own order (`--topo-order`), not by date; so is the ledger's.
+- **Repeatable.** The same history replayed by the same code is the same store: the same
+  datoms, under the same entity and transaction numbers, with the same dates. `fingerprint`
+  hashes a store so to compare it. This is what lets an id a client holds outlive the store it
+  came from (the author's instruction). Datahike's own commit ids are not of this kind: they hash a
+  store's random id and creation time, so a remade store has others.
+- **Today's code over the old files.** A commit is derived by the code running now, not by
+  its own: when the graph began it was derived by Python and node (`scripts/build_graph.py`),
+  and the code has since moved (`src/` to `libs/wiki/src/`), so a checkout and a JVM per
+  commit would not even run the same program, and would cost a JVM's start each time.
+  The store's schema and `namespaces.json` are those of HEAD, which go with the code; a
+  schema's own history is its migrations'. Two consequences: what the files said under an
+  older schema that the present one cannot hold — a value where a reference is now declared,
+  as the cellar's producers before they were made entities — is left out and counted; and a
+  journal kept in one file (`facts.md`, `log.md`, as here until 2026-12-09) is read as one, so
+  the facts are in the history from the beginning.
+- **A commit that changes only code** (`libs/`, `scripts/`, `test/` and the like) changes
+  nothing derived, and is passed over: of 699 commits, 86.
+- **A commit whose graph cannot be derived** by today's code is recorded — a transaction with
+  `:tx/error` under its commit, the message saying nothing of where the files were on the
+  machine — and passed over: the store keeps what it had, and the next commit's difference
+  brings what both changed. Git's history cannot be mended, so one such commit must not stop
+  every store made after it; the ledger treats a file it cannot apply the same way. A part a
+  build of the working tree passes over with a word on stderr (the UIs) fails the commit in a
+  replay (`pipeline/*strict*`). `bin/wiki replay` exits 1 when a commit failed, unless given
+  `--allow-failed`. None of this knowledge base's commits fails.
+- **A failure of the machine is not the commit's.** Git failing, a file of the replay's own
+  that cannot be written, and, inside the derivation, only what the machine says of itself
+  (no space left on the device, too many files open, permission denied): the replay stops
+  there with an error and records nothing of that commit, so another run on a sound machine
+  gives the same store. Anything else the deriving code throws is the commit's, though Java
+  may call it an IOException: a committed JSON file cut short (an `EOFException`) fails its
+  commit on every machine, and is recorded.
+- **Only what changed is read.** The files are not checked out: they are written from git
+  into a directory of the replay's own (`git diff-tree`, then the changed blobs in one `git
+  cat-file`), so there is no index to refresh. What the deriving code learns of a file — its
+  text, a page's links, a source's word count, a table's rows, a folder's listing — is kept
+  while the file is unchanged (`wiki.text/kept`, bound only in a replay), and forgotten
+  when a commit changes it or anything under the folder. (The UI framework's component
+  library is read again when a component's text changes, not its time and size: files
+  replaced from git may keep both.) Git's dates for the pages are
+  worked out from the commit before (`git log` of the new commits only). The difference
+  looks only at the entities the files now say something else of. Each of these was checked
+  against a fresh build of every commit of three ranges (40, 31 and 41 commits, across the
+  journals' split and the change to `namespaces.json`): the same transactions, every one.
+- **What git holds, and nothing else.** Large files stored outside git (LFS) are their
+  pointers, so a replay does not depend on what a machine has fetched; their word counts
+  therefore differ from a build of the working tree, which has the files (21 facts here, the
+  PDFs under `sources/`). A symbolic link is likewise the file git holds for it, whose text is
+  where it points: a replay never follows a link, where a build of the working tree reads
+  what is at the other end. A link under `raw/` may point out of the repository, at notes
+  kept elsewhere on the operator's machine; followed, it would make the store depend on the
+  machine. So a replayed store differs from the working tree's build in such files' facts
+  (an org note's `:node/org-id`), and is the same everywhere.
+- **The same as a build of the commit.** A commit replayed is what a build of its checkout
+  says, links and large files aside: the test (`a-commit-replayed-is-its-checkout-built`)
+  compares every commit of a history with a table of records, a change to `namespaces.json`
+  and a merge whose files are its second parent's. Two things had to hold for that. Git's
+  dates for a file count every commit that changed it, the sides of merges included
+  (`--full-history`, in a build of the working tree too): without it git, simplifying, follows
+  only the side of a merge whose result is that side's, and which side that is depends on where
+  the log begins, so a history read a commit at a time was not the one read at once. And where
+  the files give an attribute of one value two values (a link's target minted as a missing
+  page, then a record of that name), the difference takes the last, as applying the
+  transactions in order does. `--check` (`:check?`) derives `to`'s files again from nothing,
+  with none of what the replay kept, and compares the store with them.
+- **Not onto a later history.** A replay refuses a store that holds a transaction dated after
+  the first commit it would bring in (of the transactions that say their `:tx/source`, as all of
+  the wiki's do): its history would go backwards, `as-of` a date answering with what came
+  after it. A store brought on by the clock — the working tree laid over it, a branch's store
+  (`ticket:7d4565a9`) — is therefore not replayed onto; one made by a replay is brought on by
+  the replay, from the commit after its last, and its dates go on from the date a replay of
+  the whole line gives the commit before (which a clock that went backwards may have held
+  later than the next commit's own): the store is dated as if replayed whole.
+
+Measured on this knowledge base on 2026-12-11, the whole line from `fc8b73e2` (701 commits,
+613 of them derived, the 439 entries of `graph/llm/` applied, none failing):
+
+| | time | store |
+|---|---|---|
+| datascript, in memory | 305 s (0.4 s a commit early in the line, about 1 s late) | 154,157 datoms |
+| Datahike, on disk with history | 1,553 s (about 2.2 s a commit) | 2.3 GB in 166,000 files, before garbage collection |
+
+Both end with nothing between the store and the last commit's files. Two replays of the
+whole line on datascript gave the same fingerprint (305 s and 337 s). Of a late commit's second on datascript, about a third
+is the deriving (the pipeline's joins, the records, the UIs), a quarter what follows (every
+object's types and the health checks, worked out over the whole graph), a fifth the
+difference. On Datahike the writes are most of it: a commit is about ten transactions (the
+difference, the ledger's entries, and the derived layer's several), each written to disk. The
+naive way — the whole graph built again at every commit and compared — was estimated at an
+hour; the first version of this replay, deriving every file at every commit from a checkout,
+took 590 s on datascript.
 
 ## The moldable UI is in the graph
 
