@@ -116,7 +116,7 @@ PyYAML, is in pyproject.toml).
 
 **The Datahike store**
 
-- `clojure -M:datahike:run store [status] | cut [--again] | sweep | collect` — the clone's Datahike
+- `clojure -M:datahike:run store [status] | cut [--again] | bring | conflicts REV | sweep | collect` — the clone's Datahike
   store and its branches ([[graph-store]], "A store per branch"). The program does not
   depend on Datahike yet, so the command runs only with the alias that names it; `bin/wiki
   store` says so. With no arguments: the store's id and where it is, each git branch's store
@@ -124,7 +124,20 @@ PyYAML, is in pyproject.toml).
   checkout would read. `cut` makes the store of the branch checked out, beginning at the
   newest commit of its line that a store here has (empty where none has); `--again` retires
   a store the branch has that can no longer be brought along, and makes it again. Whatever
-  changes the store takes its lock file, one process at a time. `sweep` retires the
+  changes the store takes its lock file, one process at a time. `bring` is the graph's step
+  of a merge, and of any commit ([[graph-store]], "Merging"): it brings the store of the
+  branch checked out to the head of its line, a commit at a time. Every merge commit still
+  to be applied is compared first; with a conflict — a fact of the LLM layer that the order
+  of the two sides' transaction files would decide — nothing is applied, each conflict is
+  printed with both values and the files that stated them, and it exits 1, until a
+  transaction file committed after the merge states the attribute. A store whose branch
+  main was merged into is rewound to where its line still begins, and the state it leaves
+  is kept as a retired branch for 90 days. A step a killed process left unfinished is done again from the store's last mark; a
+  store that stands nowhere yet is made from the history, whose merges are not compared.
+  While a conflict is unsettled `store` (status) says that nothing after the store's commit
+  is read. `conflicts REV` makes the same comparison before
+  git merges, between the branch checked out and `REV`, writing nothing (exit 1 if there
+  is a conflict). `sweep` retires the
   store of every git branch that is gone: kept under `retired/<date>/<name>`, not deleted.
   `collect` removes the retired branches kept for more than 90 days and the store's commits
   older than that, and prints what it removed. Where there is no store it says so and does

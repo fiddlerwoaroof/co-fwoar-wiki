@@ -200,7 +200,13 @@ new namespace or federated wiki is added there and nowhere else.**
   ([[graph-store]], "A store per branch"). What is not committed is laid over a reading
   (`wiki.graph.branches/reading`, `wiki.graph.overlay`), never transacted. **Nothing
   transacts into a store but inside `wiki.graph.branches/write!`** (the store's lock held,
-  its head read again), and whatever brings a store to a git commit marks it (`mark-on!`). A branch's store is retired, never deleted (`wiki store sweep`), and removed only by `wiki store collect` after 90 days. **An entity
+  its head read again), and whatever brings a store to a git commit marks it (`mark-on!`). A branch's store is retired, never deleted (`wiki store sweep`), and removed only by `wiki store collect` after 90 days.
+  **Stores are never merged, and main's is only ever added to**: after a merge the store
+  follows its line (`wiki store bring`), a branch main was merged into is rewound
+  (`wiki.graph.branches/rewind!`, the state it leaves retired), and **a conflict it reports
+  — a fact the order of two sides' transaction files would decide — is settled by a
+  transaction file committed after the merge, never by choosing a side in code**; what the
+  sources do not settle goes to the review queue ([[graph-store]], "Merging"). **An entity
   or transaction number is an id only with the store's id and its commit**; nothing of a
   store is committed to git.
 - **The past is read on the JVM only, from a store that keeps its history**

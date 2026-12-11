@@ -811,8 +811,8 @@ and `wiki store`: the commands and the server change over when a store is made b
   - *a branch with no store yet*: main's store at the commit the branch left, with the
     branch's own commits laid over;
   - *a branch main was merged into*, whose own store no longer begins the line (main's
-    files go before its own): main's store, with the branch's laid over. Bringing such a
-    store along by rewinding it is the merge's (`ticket:43e6cb2f`).
+    files go before its own): main's store, with the branch's laid over, until the
+    branch's store is rewound and brought along ("Merging", below).
 - **The working tree is laid over, not transacted** (`wiki.graph.overlay/over`). What the
   checkout has besides the store's commit — entries of the line not applied yet, transaction
   files written and not committed, pages edited and not committed — goes through the same
@@ -865,7 +865,7 @@ that made them by the retention time, 90 days (the author's instruction, the aut
   read stops `collect` with an error naming it, to be mended by hand.
 - **What goes with a collected commit**: a branch can no longer be cut there (its store is
   made by a replay), and a checkout of it is read from the head's history, with nothing laid
-  over. The state a rewind leaves behind is to be retired the same way (`ticket:43e6cb2f`).
+  over. The state a rewind leaves behind is retired the same way ("Merging", below).
 
 ### What a client holds, and how it knows it is still good
 
@@ -888,7 +888,10 @@ and asking whether it is current must be one small question.
   only what was transacted since; or *fetch again*, when the copy is of another store, of a
   history the branch no longer has, or of a commit no longer kept (older than 90 days).
   Whether a commit is in the history is found from the marks: from the first mark after the
-  copy's transaction, a few steps back. The route that answers, and the difference a copy
+  copy's transaction, a few steps back. A copy of a state that a rewind left behind
+  ("Merging", below) is answered *fetch again* with the reason `left behind` and the last
+  day that state is kept: it is never called current and never brought along, and it reads
+  as it did meanwhile. The route that answers, and the difference a copy
   that is behind is sent, are the server's to add when it reads the store.
 - **What two stores agree on is the fact by name**, not the number: `wiki.graph.layer/facts`
   gives a store's facts as identity, attribute and value, a reference by the identity of
@@ -924,6 +927,141 @@ reader that is asked often (the server) keeps the value it laid over until the w
 changes. A mark doubles the transactions of a commit that changes one thing; the replay may
 mark only the commits that changed the graph, since a commit is looked for along the line
 and the newest marked one before it serves.
+
+## Merging: main's order is the history
+
+A merge is one more commit of a line, and a store follows its line through it
+(`wiki.graph.merge`, `wiki store bring`, `ticket:43e6cb2f`, the author's instruction,
+the author's instruction, the author's instruction). Stores are not merged with each other: what the
+other side's store holds is only read, to find what the two sides say differently before
+anything is applied. Nothing runs the step unasked yet; it becomes part of a merge when
+the commands read the store (`ticket:eb90c844`).
+
+- **A merge into main is applied in main's order.** The merge commit brings the branch's
+  transaction files to main's first-parent line, the files of one commit by name, after
+  everything main had ("The ledger"). `wiki store bring` applies each commit of the line the
+  store has not yet: the ledger's entries, the difference of the pages as git merged them,
+  and the mark — the same step as any commit (`bring-on!`). The branch's own store is
+  neither read from for this nor changed.
+- **Main's store is only ever added to.** Its line only grows (`--no-ff`, no rebases:
+  `scripts/git-rules.sh`), so what it applied is always how the line begins. A main whose
+  store has applied something the line no longer has was rewritten; the step refuses, and
+  the store is left as it was. A store that is merely behind may be moved on to a state
+  another store of the clone already holds for a later commit of the same line — the
+  agent's store, say, after it applied main's commits itself — instead of deriving it again:
+  where it was is in the history of where it is put, so nothing is left behind.
+- **A conflict is a fact the order would decide.** The transaction files of two sides were
+  each written without the other's. A file is applied over what is there, so with a
+  single-valued attribute the later file wins; and an entity said over again brings back a
+  value the other side retracted, though the side that wrote it changed nothing by it. The
+  line's order would settle both without anyone having decided. So the two orders are
+  compared: the line as it is, and the same entries with the other side's line first. Each
+  is laid over a store's value without writing (as the working tree is) — the line over
+  this branch's store, the other order over the store as the other side had it: its own
+  store where it stands on its line, main's as the side left it otherwise. Where no store
+  here holds a state on the side's line — the side left main before any store was brought
+  to a commit, or that commit was collected — the side's whole line is laid over an empty
+  value instead: what transaction files state needs nothing but the files. The facts of
+  the LLM layer the two outcomes do not share, compared by name as the page-derived layer
+  is (identity, attribute, value), are the conflicts: *two values* for a single-valued attribute, or *a retraction against an
+  assertion*, where one outcome has what the other has not. Where one side has nothing the
+  other lacks before it, the orders are one and nothing is compared.
+- **Only the LLM layer can conflict in the graph.** The page-derived layer is a function
+  of the merged files, and two edits of one page that disagree are a conflict in git,
+  settled in the merge commit. What is derived from both layers follows. So only what a
+  transaction file asserted is compared: a fact the pipeline or the derivation asserted is
+  left out even where its attribute is the LLM layer's (a UI document's type comes from its
+  file), as is whatever is said of a transaction, whose number is its store's own. A known
+  limit follows: where the pipeline states such a value on one side and a transaction file
+  of the other side states another, no conflict is reported; the files' difference, applied
+  after the ledger at each commit, decides.
+- **Only merges brought into a standing store are compared.** The comparison guards a
+  store that already stands on the line before the merge. A store that stands nowhere yet
+  is being made from the history, and main's order is the history: the merges of the past
+  are applied as git has them and nothing is recorded as a conflict (the replay,
+  `ticket:66da959c`, does the same). A merge the branch's store has applied before is not
+  compared again when the store is rewound and brought along once more.
+- **A conflict stops the step, and nothing is applied.** Every merge commit the store has
+  yet to apply is compared before anything is written: with a conflict the store stays
+  where it was — not rewound either — `wiki store bring` prints each one (the entity, the
+  attribute, what either order leaves and the file that stated it) and exits 1. `wiki
+  store conflicts REV` asks the same before git merges, of the branch checked out and
+  another, and exits 1 if there is anything.
+- **A reading stops there too.** A checkout ahead of its store is read with the rest of the
+  line laid over ("Reading never writes"), which would show the line's order as if the
+  conflict had been decided. So `reading` makes the same comparison for the merge commits
+  between the store's commit and the checkout, and with an unsettled conflict lays nothing
+  over: the value is the store's as of its commit — where `bring` leaves it — and
+  `:stopped-at` names the merge and its conflicts. `wiki store` says so. Settled, the rest
+  is laid over again.
+- **It is settled by a transaction file, filed like any other.** A file that states the
+  attribute as it is to be — either side's value, or another — committed after the merge
+  (or on the branch, before it is merged into main), is last in both orders, so they agree
+  and the step goes on. Nothing is resolved by the tool: there is no rule by which one
+  side wins. An agent settles what the sources settle; what they do not is the operator's,
+  and goes to the review queue ([[review-queue]]) as a contradiction, the merge's graph
+  step waiting for the answer.
+- **The same comparison both ways.** Main merged into a branch is compared with the
+  branch's own order first, a branch merged into main with the branch's line first; the
+  two outcomes are the same pair. A conflict met when the agent's branch is brought up to
+  date is settled on that branch, and main then takes the branch without one. A branch
+  whose own files were committed out of the order of their names is caught the same way,
+  if that order matters: main applies one commit's files by name.
+- **A branch that main was merged into is rewound, not copied again** (`rewind!`). Main's
+  files go before the branch's own on its line, so its store, which applied its own first,
+  no longer begins the line. It is put back at the newest commit of the line that a store
+  here holds a fitting state for — its own, where it left main; main's, if that was brought
+  further — and the rest of the line is applied from there: main's commits it lacks, then
+  the merge, with the branch's own entries. The branch's own commits from before the merge
+  are not applied one by one: they have not what the store has by then, and what they
+  brought comes with the merge. Rewinding is making the store's branch again at a commit
+  (Datahike's `branch!`), which copies nothing and keeps the commit's id — so a client
+  that holds that commit is *behind*, not lost. `force-branch!`, as tried
+  (datahike-trial), writes a new commit for the same state, whose id no copy knows.
+- **The state a rewind leaves is kept**, as a deleted branch's store is
+  ("Nothing is deleted at once"): the branch `retired/<date>/<name>` of the same store,
+  until `wiki store collect` finds it older than 90 days (the author's instruction). Its commits
+  can be read by their ids meanwhile, so a client offline through the rewind still holds
+  something the store can answer for (the author's instruction); asked, it is told to fetch
+  again, with the day ("What a client holds").
+- **One writer, one lock.** The whole step — the comparison, the rewind, each commit —
+  holds the store's lock, and transacts inside `write!`.
+- **A step stopped halfway is done again, not taken for a rewritten line.** Applying a
+  commit is several transactions — the ledger's entries, the files' difference, the mark —
+  and Datahike commits each, so a process killed between them leaves the head past its last
+  mark. Such a head, whose ledger still begins the line, is *unfinished* (`unfinished`): the
+  store is neither rewound nor refused, on main or on a branch, whatever another store
+  holds; `bring` applies the commit after the mark again, which adds only what is lacking
+  (an entry of the ledger is applied once, the difference is of what is there), and marks
+  it. Main's ids are kept. Only a head whose ledger the line does not begin with is a
+  rewritten line.
+- **The checkout a commit is derived in** is a temporary git worktree, removed when the
+  step ends however it ends; one a killed process left registered is pruned at the next.
+- **What it does not do yet.** A commit is applied as `bring!` applies it (a checkout of
+  the commit and the whole pipeline); reading only the files that changed is the replay's
+  (`ticket:66da959c`), and its step takes the place of this one (`along!` is given the
+  step).
+
+### Measured
+
+On 2026-12-11, in a clone of this knowledge base: a store on disk with history, 124,889
+datoms, main's brought to a commit three back from its head and then along; a branch
+`agent` cut there, each side given a transaction file about the same page's summary.
+
+| | |
+|---|---|
+| a commit applied (`bring`, as before: a checkout, the pipeline, the difference, the mark) | 3.4–3.6 s |
+| what a merge would conflict on (`conflicts`: two git lines of 440 entries, two outcomes laid over, compared) | 0.7–1.0 s; 1.2–1.5 s the first time in a process |
+| the LLM layer's 4,870 facts of a value, by name | 7 ms |
+| `bring` on a merge with a conflict: found, reported, nothing applied | 1.2 s |
+| a store rewound (`rewind!`: where the line begins, the state left retired, the branch made again) | 330 ms (the try-out's `force-branch!` alone took 30 ms; here the line is first read from git and each store's ledger compared with it) |
+| the same with nothing to rewind | 270 ms |
+| the agent's branch brought up to date after main was merged into it: compared, rewound, two commits applied | 6.5 s |
+| whether a copy of the state left behind can go on (`copy-standing`: fetch again, kept until 2027-03-11) | 3 ms |
+| main taking the branch's merge: compared, one commit applied | 3.4 s |
+
+The comparison is cheap beside applying a commit, so it is made for every merge commit a
+store has yet to apply, and may be asked before each merge.
 
 ## Time travel: the graph as it was
 
