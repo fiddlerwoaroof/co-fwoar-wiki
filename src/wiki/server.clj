@@ -45,7 +45,9 @@
     GET  /api/ui/<name>?format=panes[&texts=1]: a UI's pane tree, for a port that draws
                                natively; with texts=1 also the pages' texts it read
                                (less those named in texts-held=REF:VERSION,…, held already)
-    POST /api/ui-panes         {name, state}: a UI's pane tree, as GET /api/ui/<name>?format=panes
+    POST /api/ui-panes         {name, state[, known]}: a UI's pane tree, as GET /api/ui/<name>?format=panes;
+                               with known ({uid token}: the panes a port holds, by the tokens a
+                               tree asked for with tokens=1 says) those panes are left out
                                draws it, for a state too long for an address
     POST /api/annotate         {page, text, note, occurrence, kind?}: wiki pages get
                                [[<ann:id]] markers around the selection; stand-off
@@ -990,7 +992,7 @@
                                                                     :semantic? (:may-embed? (read-authority request))
                                                                     :snapshot snapshot}))]
                     (cond
-                      panes?   (ui-store/panes snapshot name given grant)
+                      panes?   (ui-store/panes snapshot name given grant known)
                       records? (ui-store/page-records snapshot name given grant known)
                       :else    (ui-store/page snapshot name given grant)))]
        (let [t1   (System/nanoTime)
@@ -1124,7 +1126,9 @@
                       (cond (= "panes" (query-param request "format")) true
                             (= "1" (query-param request "records"))    :records
                             :else false)
-                      nil))))
+                      ;; tokens=1: from a port that keeps panes — each pane says its token
+                      (when (and (= "panes" (query-param request "format")) (= "1" (query-param request "tokens")))
+                        {})))))
     ;; MCP Streamable HTTP: no server->client stream is offered, so clients POST
     (= path "/mcp") {:status 405 :headers {"Allow" "POST"}}
 
@@ -1531,7 +1535,9 @@
         (= path "/api/ask") (ask-sse request req)
         ;; a UI's pane tree in a state too long for an address (an answer to draw)
         (= path "/api/ui-panes")
-        (ui-drawing request (str (get req "name" "")) (let [v (get req "state")] (if (map? v) v {})) true)
+        (ui-drawing request (str (get req "name" "")) (let [v (get req "state")] (if (map? v) v {})) true
+                    ;; the panes the port holds ({uid token}): left out of the answer
+                    (let [k (get req "known")] (when (map? k) k)))
         ;; incremental output-record redraw for unchanged subtrees matching client's known tokens
         (= path "/api/ui-records")
         (ui-drawing request (str (get req "name" ""))
