@@ -1355,7 +1355,9 @@
                (for [rel ["namespaces.json" "index.md" "search-index.json" "graph/db.json"]] (stat (nss/file rel)))
                (under "ui")
                (if-let [dir @viewer-dir]
-                 (for [rel (viewer-rels)] (stat (or (themed-file rel) (io/file dir rel))))
+                 (for [rel (viewer-rels)]
+                   (stat (or (themed-file rel)
+                             (io/file dir rel))))
                  (str (io/resource "viewer/index.html")))])
       StandardCharsets/UTF_8))))
 
