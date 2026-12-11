@@ -22,6 +22,15 @@
 
 (def ^:private link #"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
 (def ^:private code #"(?s)```.*?```|`[^`]*`")
+;; a fenced block, its fences each alone at the start of a line: taken out before the
+;; spans, or one stray backtick in the prose above pairs with a fence and what the
+;; block holds is read as prose (an EDN `[[:prop :object]]` as a link)
+(def ^:private fenced #"(?ms)^[ \t]*```.*?^[ \t]*```[ \t]*$")
+
+(defn- prose
+  "A page's text with its code taken out: the fenced blocks, then the spans."
+  [s]
+  (-> s (str/replace fenced "") (str/replace code "")))
 (def ^:private ann-start #"\[\[<ann:([^\]]+)\]\]")
 (def ^:private ann-end #"\[\[>ann:([^\]]+)\]\]")
 ;; A fact must be exactly one line, `<id> <iso timestamp>: prompt`: that shape is
@@ -223,8 +232,8 @@
                      (let [{:keys [body kind]} (ann/read-annotation (nss/file rel))]
                        (when-not (#{"annotation" "highlight"} kind)
                          (problem! "bad annotation kind in " rel ": " (py-repr kind)))
-                       (str/replace body code "")) ; lint the note, not anchor quotes
-                     (str/replace (text/read-text (nss/file rel)) code ""))]
+                       (prose body)) ; lint the note, not anchor quotes
+                     (prose (text/read-text (nss/file rel))))]
              (cond-> (update acc :linked scan-links rel s)
                (str/starts-with? rel "wiki/") (update :wiki-text conj [rel s]))))
          {:linked #{} :wiki-text []}
