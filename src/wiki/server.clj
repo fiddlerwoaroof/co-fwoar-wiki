@@ -587,8 +587,9 @@
 
 (def ^:private journals
   "The directories of what the command line writes while a server runs (`wiki ticket`,
-  `wiki review`: each a file moved into place, so the directory's own time says when)."
-  [tickets/dir review/dir])
+  `wiki review`, `wiki ingest-queue`: each a file moved into place, so the directory's
+  own time says when)."
+  [tickets/dir review/dir (str ingest/state-dir "/queue")])
 
 (defn- notice-journals!
   "Rebuild when a ticket or a review item was written after the graph was last built
@@ -1532,6 +1533,8 @@
         (let [out (ingest/file! {:batch (str (get req "batch" "")) :name (get req "name")
                                  :note (get req "note")})]
           (reindex!)
+          ;; the queue is read back at once (the page is drawn again): wait for the graph
+          (await-rebuild!)
           (respond-json 200 out))
         ;; a device pairs: the pairing token (allowed above) is spent, and the device's
         ;; own token, bound to its endpoint, goes into the registry — never to it

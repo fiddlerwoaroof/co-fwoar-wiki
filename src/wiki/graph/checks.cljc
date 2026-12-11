@@ -1,7 +1,9 @@
 (ns wiki.graph.checks
-  "Graph health checks over the datascript store — pure functions of the db, shared
-  by the viewer's /graph \"health\" panel, the CLI (`node scripts/graph.cjs check`,
-  which check_links.py also calls) and scripts/draft_graph_tx.py's target selection.
+  "Graph health checks over the store — pure functions of the db, shared by the
+  graph itself (wiki.graph.health asserts each check and what it finds as entities,
+  which the UI document `health` shows), the viewer's /graph \"health\" panel, the
+  CLI (`wiki graph-check`, `wiki check-links`, `node scripts/graph.cjs check`) and
+  `wiki draft-graph-tx`'s target selection.
 
   Each check -> {:id :level (\"error\"|\"warn\"|\"info\") :title :hint
                  :items [{:ref :detail}]}.
@@ -24,7 +26,7 @@
   {:id    "untyped"
    :level "error"
    :title "Wiki pages with no LLM-layer facts"
-   :hint  "every ingest writes one graph/llm/ transaction for its pages — draft one with scripts/draft_graph_tx.py --untyped"
+   :hint  "every ingest writes one graph/llm/ transaction for its pages — draft one with bin/wiki draft-graph-tx --untyped"
    :items (ref-items
            (d/q '[:find [?r ...]
                   :where
@@ -71,7 +73,7 @@
   {:id    "stale"
    :level "warn"
    :title "Stale LLM facts (page edited since its graph facts were written)"
-   :hint  "re-review: scripts/draft_graph_tx.py --stale (a transaction listing the page in :tx/basis marks it current, even with no changes)"
+   :hint  "re-review: bin/wiki draft-graph-tx --stale (a transaction listing the page in :tx/basis marks it current, even with no changes)"
    :items (->> (d/q '[:find ?r ?m (max ?c)
                       :where
                       [?p :node/ns "wiki"]
@@ -138,7 +140,9 @@
                       [?m :node/exists false ?tx]
                       [?tx :tx/source "llm"]
                       [?m :node/ref ?r]
-                      [?src _ ?m]]
+                      [?src _ ?m]
+                      ;; a finding about it (wiki.graph.health) is not a reference to it
+                      (not [?src :finding/of _])]
                     db)
                (sort-by (fn [[r n]] [(- n) r]))
                (mapv (fn [[r n]] {:ref r :detail (str n " reference(s)")})))})
@@ -147,7 +151,7 @@
   {:id    "uncited-facts"
    :level "warn"
    :title "Facts no wiki page cites"
-   :hint  "every fact recorded in facts.md should ground some page"
+   :hint  "every fact recorded in facts/ should ground some page"
    :items (ref-items
            (d/q '[:find [?r ...]
                   :where
@@ -314,7 +318,7 @@
     {:id    "untyped-notes"
      :level "info"
      :title "Operator notes not yet read into the graph"
-     :hint  "does the note critique, respond to, or connect pages? scripts/draft_graph_tx.py --notes"
+     :hint  "does the note critique, respond to, or connect pages? bin/wiki draft-graph-tx --notes"
      :items (->> (d/q '[:find ?r ?note
                         :where
                         [?n :ann/kind "annotation"]

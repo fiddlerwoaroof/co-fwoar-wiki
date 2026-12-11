@@ -160,6 +160,29 @@
          (sort-by (juxt #(get % "at" "") #(get % "id")))
          vec)))
 
+(def graph-attrs
+  "The attributes a request has in the graph, in order."
+  [":node/title" ":ingest/status" ":ingest/at" ":ingest/done" ":ingest/note" ":ingest/commit"
+   ":ingest/path"])
+
+(defn graph-items
+  "Every request as an entity map in the graph's vocabulary, oldest first: its ref
+  ingest:<id>, its title the name the upload was given, the raw files it was filed as
+  references. The pipeline loads them (its \"ingest queue\" transaction), so the queue
+  is a query and a request an object with views."
+  []
+  (vec (for [r (requests)
+             :let [paths (keep nss/ref-for-path (filter string? (get r "paths")))]]
+         (into (array-map ":node/ref" (str "ingest:" (get r "id")))
+               (remove (fn [[_ v]] (or (nil? v) (= "" v) (= [] v))))
+               [[":node/title"    (some-> (get r "name") str)]
+                [":ingest/status" (get r "status")]
+                [":ingest/at"     (get r "at")]
+                [":ingest/done"   (get r "done")]
+                [":ingest/note"   (get r "note")]
+                [":ingest/commit" (get r "commit")]
+                [":ingest/path"   (mapv (fn [ref] [":node/ref" ref]) paths)]]))))
+
 (defn pending [] (filterv #(= "pending" (get % "status")) (requests)))
 
 (defn open-requests

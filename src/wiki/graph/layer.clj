@@ -123,9 +123,10 @@
               (not (or (= :entity/isa a) (stamps tx)
                        (and (mine tx) (or (= a (first (named e))) (gone [(named e) a (if (ref? a) (named v) v)]))))))
             (d/datoms db :eavt e))
-      ;; (references only: a number may equal the entity's)
-      (some (fn [[x a]] (and (ref? a) (not (gone [(named x) a (named e)]))))
-            (d/q '[:find ?x ?a :in $ ?e :where [?x ?a ?e] [(not= ?a :entity/isa)]] db e))))
+      ;; (references only: a number may equal the entity's; and not what is derived
+      ;; about it — a health check's finding — which is derived again without it)
+      (some (fn [[x a tx]] (and (ref? a) (not (stamps tx)) (not (gone [(named x) a (named e)]))))
+            (d/q '[:find ?x ?a ?tx :in $ ?e :where [?x ?a ?e ?tx] [(not= ?a :entity/isa)]] db e))))
 
 (defn difference
   "What takes the store to what the files say: {:tx tx-data (one transaction, named by

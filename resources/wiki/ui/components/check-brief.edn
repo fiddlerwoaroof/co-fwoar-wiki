@@ -1,0 +1,19 @@
+;; A health check in brief: what it looks for, how much it matters, how many things it
+;; found and what to do about them. Useful on its own (a tab of the inspector) and as
+;; the head of check-card.
+{:doc      "a health check in brief: what it looks for, how much that matters, how many things it found, and what to do about them"
+ :presents :check
+ :title    "Check"
+ :order    20
+ :props    {:object {:type :object :required true :doc "the health check"}}
+ :example  {:object "check:untyped"}
+ :sources  {:looks {:query [:find ?t :in $ ?c :where [?c :node/title ?t]] :inputs [[:prop :object]]}
+            :level {:query [:find ?l . :in $ ?c :where [?c :check/level ?l]] :inputs [[:prop :object]]}
+            :found {:query [:find (count ?f) . :in $ ?c :where [?f :finding/of ?c]] :inputs [[:prop :object]]}
+            :hint  {:query [:find ?h :in $ ?c :where [?c :check/hint ?h]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row
+             [:stat {:source :level :label "level"}]
+             [:stat {:source :found :label "found"}]]
+            [:list {:source :looks :title "Looks for"}]
+            [:list {:source :hint :title "What to do"}]]}

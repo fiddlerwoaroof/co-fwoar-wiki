@@ -1,0 +1,23 @@
+;; An upload in brief: where its request to be ingested stands, when it was made, the
+;; operator's note, and the raw files it was filed as. Useful on its own (a tab of the
+;; inspector) and as the head of ingest-card.
+;;
+;; It has no :example: the queue is local state (.wiki-ingest/queue/, not committed),
+;; so no request can come with the program for a new knowledge base to show.
+{:doc      "an upload in brief: where its request to be ingested stands, when it was made, the operator's note, and the raw files it was filed as"
+ :presents :ingest
+ :title    "Upload"
+ :order    20
+ :props    {:object {:type :object :required true :doc "the request to ingest an upload"}}
+ :sources  {:status {:query [:find ?s . :in $ ?r :where [?r :ingest/status ?s]] :inputs [[:prop :object]]}
+            :at     {:query [:find ?t . :in $ ?r :where [?r :ingest/at ?t]] :inputs [[:prop :object]]}
+            :done   {:query [:find ?t . :in $ ?r :where [?r :ingest/done ?t]] :inputs [[:prop :object]]}
+            :note   {:query [:find ?n :in $ ?r :where [?r :ingest/note ?n]] :inputs [[:prop :object]]}
+            :files  {:query [:find ?f :in $ ?r :where [?r :ingest/path ?f]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row
+             [:stat {:source :status :label "status"}]
+             [:stat {:source :at :label "uploaded"}]
+             [:stat {:source :done :label "ingested"}]]
+            [:list {:source :note :title "The operator's note"}]
+            [:list {:source :files :title "Filed as"}]]}

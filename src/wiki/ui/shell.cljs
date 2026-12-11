@@ -336,7 +336,9 @@
                                    (set! (.-value ($ box ".ui-upload-note")) "")
                                    (say (str "filed " (str/join ", " (get out "paths")) " — queued for ingest"
                                              (when-let [why (get out "uncommitted")] (str " (not committed: " why ")"))))
-                                   false))
+                                   ;; the server answers once the graph has the request:
+                                   ;; the page is drawn again, the queue showing it
+                                   true))
                           (.catch (fn [e] (say (str "not filed: " (.-message e))) false)))))))
 
 ;; ------------------------------------------------------------ what an address shows

@@ -1,0 +1,32 @@
+;; The graph's health report (wiki.graph.checks) as objects: every check is an entity
+;; the snapshot derives, and what it finds are entities too (wiki.graph.health), so
+;; the report is queries and a check is read through the views of its type.
+{:ui/title "Health"
+ :ui/doc
+ "What the graph's health checks find: errors, warnings and notes, each with how many things it found. Click a check to read what it found and what to do about it."
+ :ui/exemplifies [:inspector :check-card :check-brief]
+ :ui/state {:check nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:check {:type :check}}
+ :ui/sources
+ {:errors
+  {:query [:find ?c (count ?f) :where [?c :check/level "error"] [?f :finding/of ?c]]}
+  :warnings
+  {:query [:find ?c (count ?f) :where [?c :check/level "warn"] [?f :finding/of ?c]]}
+  :notes
+  {:query [:find ?c (count ?f) :where [?c :check/level "info"] [?f :finding/of ?c]]}
+  :clear
+  {:query [:find ?c ?level :where [?c :check/level ?level] (not [_ :finding/of ?c])]}}
+ :ui/commands
+ {:show {:doc "Read what this check found", :args [[:check :entity]], :do [[:set :check :check]]}}
+ :ui/translators [{:from :check, :gesture :select, :command [:show :object]}]
+ :ui/layout
+ [:stack
+  [:row
+   {:ratio [2 3]}
+   [:stack
+    [:table {:source :errors, :title "Errors"}]
+    [:table {:source :warnings, :title "Warnings"}]
+    [:table {:source :notes, :title "Notes"}]
+    [:table {:source :clear, :title "Found nothing"}]]
+   [:inspector {:slot :check, :empty "Click a check to read what it found."}]]]}

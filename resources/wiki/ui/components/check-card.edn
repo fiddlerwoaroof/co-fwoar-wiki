@@ -1,0 +1,19 @@
+;; A health check in full: the brief (check-brief), then what it found — each thing
+;; with what the check says of it, and the findings that are about no one thing.
+{:doc      "a health check in full: what it looks for and what to do, then everything it found"
+ :presents :check
+ :title    "Check in full"
+ :order    1
+ :props    {:object {:type :object :required true :doc "the health check"}}
+ :example  {:object "check:untyped"}
+ :sources  {:about {:query [:find ?x ?detail :in $ ?c
+                            :where [?f :finding/of ?c] [?f :finding/about ?x]
+                            [(get-else $ ?f :finding/detail "") ?detail]]
+                    :inputs [[:prop :object]]}
+            :said  {:query [:find ?f :in $ ?c
+                            :where [?f :finding/of ?c] (not [?f :finding/about _])]
+                    :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:check-brief {:object [:prop :object]}]
+            [:table {:source :about :title "Found"}]
+            [:list {:source :said :title "Found, of no one thing"}]]}

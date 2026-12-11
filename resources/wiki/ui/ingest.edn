@@ -1,11 +1,30 @@
-;; The ingest page: a drop target. Files dropped here are uploaded under a name,
-;; filed in raw/ (never over anything there), committed, and queued for the LLM
-;; to ingest (wiki.ingest; `wiki ingest-queue`). Uploading needs a token with the
-;; `ingest` operation.
+;; The ingest page: a drop target, and the queue it fills. Files dropped here are
+;; uploaded under a name, filed in raw/ (never over anything there), committed, and
+;; queued for the LLM to ingest (wiki.ingest; `wiki ingest-queue`). Uploading needs a
+;; token with the `ingest` operation. A request of the queue is an object of the graph
+;; (type `ingest`): click one to see its files and what has been made of them.
 {:ui/title "Ingest"
- :ui/doc   "Drop source files here. They are filed in raw/ under the name you give, committed, and queued for the LLM to ingest."
- :ui/exemplifies [:upload]
+ :ui/doc   "Drop source files here. They are filed in raw/ under the name you give, committed, and queued for the LLM to ingest. Below, the queue: what waits, what has been ingested, and what was made of each upload's files."
+ :ui/exemplifies [:upload :ingest-card :ingest-brief]
+ :ui/state {:request nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:request {:type :ingest}}
+ :ui/sources
+ {:waiting
+  {:query [:find ?r ?status ?at
+           :where [?r :entity/isa "open-ingest"] [?r :ingest/status ?status] [?r :ingest/at ?at]]}
+  :ingested
+  {:query [:find ?r ?done :where [?r :ingest/status "done"] [?r :ingest/done ?done]]}}
+ :ui/commands
+ {:show {:doc "See this upload's files and what was made of them", :args [[:request :entity]], :do [[:set :request :request]]}}
+ :ui/translators [{:from :ingest, :gesture :select, :command [:show :object]}]
 
  :ui/layout
  [:stack
-  [:upload {}]]}
+  [:upload {}]
+  [:row
+   {:ratio [2 3]}
+   [:stack
+    [:table {:source :waiting, :title "Waiting to be ingested"}]
+    [:table {:source :ingested, :title "Ingested"}]]
+   [:inspector {:slot :request, :empty "Click an upload to see its files and what has been made of them."}]]]}

@@ -418,7 +418,14 @@
   its relations grouped by label, its counts, its history, its neighbourhood's
   query -> nil where the graph has no such node."
   [{:keys [db schema]} ref]
-  (let [{:keys [eid rels]} (g/relations db ref {:skip (map g/kw panel-skip)})]
+  (let [;; what the snapshot derives about a page (a health check's finding) is not one
+        ;; of its relations
+        derived (for [[a spec] schema
+                      :when (and (= "derived" (get spec ":graph/layer"))
+                                 (= ":db.type/ref" (get spec ":db/valueType")))]
+                  a)
+        panel-skip (into panel-skip (sort derived))
+        {:keys [eid rels]} (g/relations db ref {:skip (map g/kw panel-skip)})]
     (when eid
       (let [ctx    (context db schema)
             p      (d/pull db [:entity/type :entity/role :person/born :person/died :work/year :entity/aliases

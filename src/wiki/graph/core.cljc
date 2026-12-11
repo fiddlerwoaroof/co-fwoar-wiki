@@ -14,7 +14,8 @@
   attributes and had to). See the [[graph-store]] wiki page."
   (:require [clojure.string :as str]
             [co.fwoar.moldable.graph :as mg]
-            [co.fwoar.moldable.db :as d]))
+            [co.fwoar.moldable.db :as d]
+            [wiki.graph.health :as health]))
 
 ;; ------------------------------------------- the framework's half, by its names
 ;;
@@ -107,16 +108,27 @@
   [db vocab namespaces tx-json file committed]
   (mg/prepare-tx db vocab (store-opts namespaces) tx-json file committed))
 
+(declare derive!)
+
 (defn build-db
   "Apply the schema, the pipeline transactions, then the LLM files in order, and
-  last derive what follows from them (each node's types): the framework's store
-  (co.fwoar.moldable.graph/build-db) with the wiki's layers. All inputs are
+  last derive what follows from them (each node's types, and the health checks'
+  findings): the framework's store (the steps of co.fwoar.moldable.graph/build-db) with
+  the wiki's layers. All inputs are
   JSON-shaped data: `schema` is graph/schema.json, `namespaces` is
   namespaces.json, `pipeline` is graph/transactions.json, and `llm-files` is a seq
   of {:file \"graph/llm/NNNN-x.json\" :data tx-json :committed iso-string}.
   -> {:db, :warnings [strings], :llm-report [{:file :datoms :minted}]}."
   [{:keys [schema namespaces pipeline llm-files]}]
-  (mg/build-db {:schema schema :base pipeline :authored llm-files :opts (store-opts namespaces)}))
+  (let [vocab   (vocabulary schema)
+        opts    (store-opts namespaces)
+        conn    (d/create-conn (:ds vocab))
+        _       (mg/load-base! conn vocab {:schema schema :base pipeline})
+        applied (mapv #(mg/apply-tx! conn vocab opts %) llm-files)
+        derived (derive! conn vocab namespaces)]
+    {:db         @conn
+     :warnings   (into (vec (mapcat :warnings applied)) derived)
+     :llm-report (vec (keep :report applied))}))
 
 ;; The steps `build-db` is made of, for a store that lasts (wiki.graph.ledger).
 
@@ -128,9 +140,17 @@
   (mg/apply-tx! conn vocab (store-opts namespaces) entry))
 
 (defn derive!
-  "What follows from the two layers (co.fwoar.moldable.graph/derive!). -> [warnings]."
+  "What follows from the two layers: what the framework derives — the vocabulary's own
+  objects named, every object's types (co.fwoar.moldable.graph/derive!) — then the
+  health checks and what they find, read from the graph as it then stands
+  (wiki.graph.health), and the types again where that wrote anything, for the checks
+  and findings are objects too. -> [warnings]."
   [conn vocab namespaces]
-  (mg/derive! conn vocab (store-opts namespaces)))
+  (let [opts     (store-opts namespaces)
+        warnings (mg/derive! conn vocab opts)]
+    (when (health/derive! conn vocab)
+      (mg/derive! conn vocab opts))
+    warnings))
 
 (defn derived-types
   "For every node, :entity/isa (co.fwoar.moldable.graph/derived-types)."

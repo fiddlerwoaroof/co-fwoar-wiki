@@ -31,6 +31,7 @@
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson]
             [wiki.graph.records :as records]
+            [wiki.ingest :as ingest]
             [wiki.review :as review]
             [wiki.tickets :as tickets]
             [wiki.summaries :as summaries]
@@ -484,13 +485,16 @@
         ;; its namespace its type. What it refers to (the pages it is about, the
         ;; facts that answer it, the tickets it waits on) is a reference, kept only
         ;; where the thing is a node
-        [review-tx ticket-tx]
+        ;; and the ingest queue (wiki.ingest): the operator's uploads, local state
+        [review-tx ticket-tx ingest-tx]
         (let [reviews (review/items)
               tickets (tickets/tickets)
+              uploads (ingest/graph-items)
               known   (into (set (keys @nodes))
                             (concat (keep #(get % ":node/ref") records-tx)
                                     (map #(get % ":node/ref") reviews)
-                                    (map #(get % ":node/ref") tickets)))
+                                    (map #(get % ":node/ref") tickets)
+                                    (map #(get % ":node/ref") uploads)))
               ref?    (fn [v] (and (vector? v) (seq v)
                                    (or (= ":node/ref" (first v))
                                        (every? #(and (vector? %) (= ":node/ref" (first %))) v))))
@@ -511,7 +515,8 @@
                                     :when (> (count m) 1)]
                                 m))))]
           [(items reviews "review" review/graph-attrs)
-           (items tickets "ticket" tickets/graph-attrs)])
+           (items tickets "ticket" tickets/graph-attrs)
+           (items uploads "ingest" ingest/graph-attrs)])
 
         ;; ---- the type hierarchy: graph/types.json, one entity per type
         types-tx
@@ -557,6 +562,7 @@
                                                   []))]
                            ["review queue" review-tx]
                            ["tickets" ticket-tx]
+                           ["ingest queue" ingest-tx]
                            ["types" types-tx]]
                :when (seq tx)]
            (conj (vec tx) (tx-meta label))))))
