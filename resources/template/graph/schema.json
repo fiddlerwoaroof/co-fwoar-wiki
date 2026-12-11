@@ -348,6 +348,10 @@
     ":graph/layer": "meta",
     ":graph/doc": "Why an entry of the history of graph/llm/ was recorded and not applied."
   },
+  ":tx/schema": {
+    ":graph/layer": "meta",
+    ":graph/doc": "In a store that lasts, the hash of graph/schema.json that this migration brought the store to: the store holds what a store made under that schema would. An attribute renamed says its old names in :graph/was."
+  },
   ":tx/basis": {
     ":db/valueType": ":db.type/ref",
     ":db/cardinality": ":db.cardinality/many",

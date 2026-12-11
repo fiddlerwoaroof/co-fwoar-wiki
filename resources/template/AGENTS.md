@@ -619,6 +619,11 @@ Full reference: [[command-reference]].
   stores follow main's first-parent line, which may only grow ([[graph-store]]). Never
   fast-forward main to a branch. `scripts/git-rules.sh` sets a clone up for this: run it once
   in a new one, and never pass `--no-verify` to a rebase unless the operator says so.
+  **A merge into main rebuilds the compiled bundles in the merge commit itself**
+  ([[facts#14dd5cdf]]): never resolve one by taking a side, and never leave the merge holding
+  stale ones for a later commit. **Merge with `--no-autostash`**: in a shared checkout an
+  autostash moves other sessions' uncommitted work aside, and a conflict putting it back
+  leaves markers in their files; a merge that a dirty file blocks waits for that file's owner.
 - **Meta-docs**: the wiki documents its own tooling, so any change to the viewer, the
   scripts, or this schema updates the corresponding wiki page(s) in the same change — treat
   tooling work as an ingest of itself.

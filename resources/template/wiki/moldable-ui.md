@@ -105,7 +105,7 @@ components are registered through the same call, so a new one is a new namespace
 | `:measure` | container | its children no wider than `:width`, a length (`"56rem"`; units `rem em ch px %`, the prop type `:length`), and narrower where its box is; what is in it fills it. How wide a text runs is the document's to say and nothing else's — the frame and the components set no measure of their own (the author's instruction, the author's instruction, the author's instruction). The width is drawn as a class (`ui-measure-56rem`) whose rule is in a stylesheet made from the documents (`co.fwoar.moldable.ui/stylesheet`; served as `/measures.css`), never as a style on an element or by a script (the author's instruction); a native port caps the pane's width, a rem or an em being the body text's size |
 | `:section` | container | a titled group |
 | `:heading`, `:text`, `:label` | text | a heading; a paragraph per string; a short text set small beside what it names. Each takes its text written, or from a `:source` too: the first column's values follow what is written — an entity the query binds as its title, any other value (a ref asked for) as itself (the author's instruction, the author's instruction, the author's instruction) |
-| `:table`, `:graph`, `:timeline`, `:tree` | view | the four views of [[graph-views]] |
+| `:table`, `:graph`, `:timeline`, `:tree` | view | the four views of [[graph-views]]; a tree's nodes by a view of each (`:view`) |
 | `:list` | view | one item per row: the first column, the rest as a note; `:presents` types its plain values; `:view` shows each item by a view of its type |
 | `:stat` | view | one big value: the first column of the first row |
 | `:value` | control | what a slot holds, as a presentation, with a ✕ to clear it |
@@ -1736,8 +1736,8 @@ The client and the designer were first written as plain JavaScript and then port
     (`:languages`), and everything else — another language, a block the method declines,
     indented code — is a `<pre>`. A query block or a diagram is a method there, not a case in
     the drawing of code. The first use is the wiki's **query blocks**: a fence that is a graph
-    query (` ```datalog `, with a view or without; ` ```table `, ` ```graph `, ` ```tree `,
-    ` ```timeline ` when it holds a query) is drawn as its result. The dialect knows no graph:
+    query (a fence named `datalog`, with a view or without; one named `table`, `graph`, `tree`
+    or `timeline` when it holds a query) is drawn as its result. The dialect knows no graph:
     whoever draws passes `:query-block`, and the `:page` capability passes one that draws over
     the graph the UI is drawn over (`wiki.views/block`), so the result is drawn by the same
     code on the server and in the browser and is there before any script runs.
@@ -2439,6 +2439,24 @@ named uses the first view each object's type has. The props name views and never
 types. A list's further columns are still each item's note. In a pane an item carries
 the view's pane beside its presentation (`"view"`, `"pane"`), and the SwiftUI port
 draws it.
+
+**A tree's nodes by views of their type** (`ticket:1911d248`, the author's instruction).
+`:tree` takes `:view` as a list does: each node — a parent as much as a child — is
+shown by the first of the named views that is a view of it, nested under what it is
+part of; a node none of them presents, and one met again on its way down (a cycle),
+keeps its link. With no view named the tree is drawn as it always was. In a pane a
+node carries the view's pane (`"view"`, `"pane"`) and the SwiftUI port draws it in
+the node's place. So the parts of a ticket, each by its brief view:
+
+```edn
+:parts {:query [:find ?c ?p :in $ ?p :where [?c :ticket/part-of ?p]] :inputs [[:prop :object]]}
+
+[:tree {:source :parts :view "ticket-brief"}]
+```
+
+With this every component that shows several objects can show them by their views
+(`:list`, `:tiles`, `:table`, `:tree`); `:timeline` and `:graph` place marks on an
+axis or a canvas and still show an object by its title.
 
 **A table's columns by views of their type** (`ticket:578d5b82`, the author's instruction).
 `:table` takes `:views`, one entry per column as `:presents` is: `[nil
@@ -3223,8 +3241,10 @@ governs, in the flow); a UI document's commands may go in it, a view's own may n
   the palette leaves a view's command out by; `ui --check` already refuses `:toolbar`
   on a view's command). They are ordered by group — by name, the frame's own group
   (`"primary"`, the palette's) last — then by `:order` (50 where none is said), then by
-  label: so *commands* (`:order 90` in `"primary"`) is the last, the rightmost. The
-  title is what the command does (`:doc`) with its chord written both ways (`⌘E, or
+  label: so *commands* (`:order 90` in `"primary"`) is the last, the rightmost. (On a
+  page that makes the order edit, share, refine, commands, where the hand-written bar
+  had commands, refine, share, edit: the operator lets it shift, the author's instruction.)
+  The title is what the command does (`:doc`) with its chord written both ways (`⌘E, or
   Ctrl+E`: what the server draws does not know the reader's keyboard); `gated` says
   the command has `:ops` or a `:when`.
 - **One declaration, every port.** The browser's bar and a native toolbar read the same
@@ -3269,10 +3289,20 @@ governs, in the flow); a UI document's commands may go in it, a view's own may n
   document adds; with the editor open the page is no longer what is showing
   (`leaveDocument`), so the page's three are gone; a reader of a share, who holds none
   of `edit`, `share`, `ask`, has *❯ commands* alone.
-- **Where it is.** In the wiki's shell the `:toolbar` is the first thing in the main
-  column: a row across its top, its items at the right, **in the flow** — it sits in
-  the column's top padding, so the kicker and the article begin where they did, and it
-  lies over nothing (the stylesheet's `.doc-actions {position: absolute}` is gone, with
+- **Where it is.** In the wiki's shell the `:toolbar` is the first thing in the frame,
+  before the sidebar, **drawn as the designer's bar is** (the author's instruction,
+  the author's instruction: the first drawings — dark buttons in the code face set in the main
+  column's top padding, then a bar across the main column only — were wrong): one bar
+  across the top of the whole window, above the wordmark and the main column alike,
+  the card's paper behind it and a rule beneath, its items plain bordered buttons in
+  the text's face, at the right, *Commands* last. It stays at the top as the page
+  scrolls (`position: sticky`); the sidebar and the rail, which keep to the window,
+  begin under it (`--toolbar-height`), and a heading gone to stops under it
+  (`scroll-padding-top`). That look is the framework's (`.ui-toolbar`,
+  `.ui-toolbar-item` in its `ui.css`, the measures of `.ud-bar` and the designer's
+  buttons), so any frame's bar has it; the wiki's stylesheet only makes it a row of the
+  page's grid. It is **in the flow** and lies over nothing (the
+  stylesheet's `.doc-actions {position: absolute}` is gone, with
   the stopgap that hid it under the designer). The designer takes the window
   (`position: fixed`) and covers the frame's bar; its own bar still ends with
   *commands*. The framework's application has the bar at the end of its line of links
@@ -3282,8 +3312,9 @@ governs, in the flow); a UI document's commands may go in it, a view's own may n
 - **What a reader sees changed.** The order: *❯ commands* was first and is last, and the
   page's three are in their `:order` — *edit, share, refine*, where they were *refine,
   share, edit*. The words are the commands' `:short-label`s (*Edit*, *Share*, *Refine*,
-  *Commands*) set in small letters by the wiki's stylesheet, which also gives each
-  `:symbol` its sign (`✎ ⤴ ⟳ ❯`, `::before`): the wording is as it was. A tooltip is now
+  *Commands*) as they are written — no sign before them and no small letters, as the
+  designer's buttons have none (`data-symbol` is still on each item for a stylesheet
+  that wants an icon). A tooltip is now
   the command's `:doc` — *Edit this page (⌘E, or Ctrl+E)*, where edit had none; *Share
   this page* and *Refine this page*, where each had a sentence. The buttons' ids
   (`#edit-btn` …) are gone: an item is found by its command (`[data-key="edit-current"]`).

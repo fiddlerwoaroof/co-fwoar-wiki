@@ -56,7 +56,10 @@ Facts reach the store in two ways, split by whether working them out takes judgm
 Both layers share **`graph/schema.json`**. Every attribute there carries a `:graph/layer`
 (`pipeline` / `llm` / `meta`), a `:graph/doc`, and, for refs, a `:graph/label` and
 `:graph/inverse` that the viewer uses to name relations in both directions. A new
-relation is added to the schema and nowhere else.
+relation is added to the schema and nowhere else. An attribute renamed keeps its old names in
+`:graph/was` (a list): a file of the LLM layer written before the rename says the old name,
+which means the new one, and a store that lasts moves what it holds to it (see "Schema and
+types in a store that lasts").
 
 **Snapshot.** `bin/wiki build-graph` (in-process; `node scripts/graph.cjs snapshot` does the
 same) applies the schema, then the pipeline
@@ -112,7 +115,9 @@ kind of thing with one clause, no rule needed:
 third schema layer, `derived`, which the LLM layer may not assert (dropped with a warning,
 as pipeline attributes are). A computed type's query sees `:entity/type` and the
 relations, not other computed types; one that cannot be run has no members and a snapshot
-warning.
+warning. In a store that lasts, `:entity/isa` stays a derived attribute, written again as its
+difference whenever what it follows from changes (see "Schema and types in a store that
+lasts").
 
 In memory the lattice is a **Clojure hierarchy** (`make-hierarchy` / `derive`, built by
 `type-lattice`): `isa?`, `ancestors` and multimethod dispatch work on it, on the JVM and
@@ -635,6 +640,99 @@ Tried on this knowledge base on 2026-12-10: a store built as of 2026-11-20 and b
 present by one difference (58,320 facts asserted, 1,657 retracted, 9 entities removed; 2.5 s on
 datascript, 4.6 s on Datahike) has exactly the 112,112 facts of a store built from the present
 files, and a second difference is empty.
+
+## Schema and types in a store that lasts
+
+A store that lasts is not rebuilt when `graph/schema.json` or `graph/types.json` changes
+(`ticket:3eba59be`, the author's instruction, the author's instruction). A change to either is carried
+over the data the store holds, and the store is left as a store made from nothing under the
+new files would be. Tests on both engines compare the two fact by fact.
+
+**The schema: a migration** (`wiki.graph.migrate`). Before the ledger applies a file
+(`catch-up!`) and before the page-derived layer takes a step (`advance!`), the store is
+brought to the schema as read. The migration's transaction records a hash of the file
+(`:tx/schema`), so the store says which schema it is at, and asking again costs about 2 ms. A
+store made at once records no hash. The first time such a store is asked, the migration
+works the difference out (18 ms on datascript, 84 ms on Datahike, on this graph). When there
+is none, it writes only a transaction recording the hash. The same happens when only what the
+engine is not told changed and no entity holds, such as `:graph/label`. By the difference between the schema
+the store holds and the file:
+
+| The file says | What the store does |
+|---|---|
+| a new attribute | it is told of it; nothing else changes |
+| an attribute gone | what it holds of it is retracted |
+| an attribute renamed (`:graph/was`) | its values are moved to the new name, also where the new name was added a step earlier; refused where that brings an entity a second value of a one-valued attribute |
+| one value where there were many | refused while the store holds any of it, and the store is made again from the history. Which value was said last cannot be told from the store (a value said again keeps the transaction that first said it), and a list a file gave is, under one value, the list itself |
+| unique, or unique in another way | its values are written again (an engine indexes a unique attribute's values as they are written); two entities with one value are refused |
+| another type (a reference where there was a value, or the reverse) | refused while the store holds any of it, and the store is made again from the history |
+| different `:graph/values` | a value it holds that is no longer listed is reported as a warning, not changed: some file states it, and is corrected there. The attribute's entity follows the list (`:attr/values`, a fact for each value: an attribute entity's facts are compared as sets) |
+
+The files of the LLM layer are never rewritten, so a rename also holds for them:
+`wiki.graph.core/renamed` reads a file's old attribute names as the new ones, in a build as in
+a store. That is why a rename is declared in the schema and not just left as an attribute gone
+and another new. A migration is one transaction, under which the engine's schema becomes the
+new one (`co.fwoar.moldable.db.schema/transact!`). It retracts what the new schema cannot
+hold, writes what is moved and the attributes' own entities, and records the hash. It is
+written whole or not at all: on datascript a failed transaction puts back the database and
+its schema, and on Datahike it is one transaction. A migration that failed is simply asked
+for again; a test makes one fail and retries it. What is derived then follows, as after any
+change. Adding an attribute to this graph takes 261 ms on datascript and 407 ms on Datahike.
+
+**A known limit:** the migration is worked out from the store as it is, and then written.
+Another writer between the two could be overwritten, and on Datahike the connection takes
+the new schema only after the transaction. Nothing else writes to a store while one is
+migrated today. Once the server writes to a store (the change command), migrations and its
+writes must go through one writer.
+
+**The attributes as entities follow the file by the same difference.** These are the
+`:attr/*` entities, one per attribute. The migration compares what `load-base!` would assert
+for each attribute under the new file with what the store holds. It adds what is new,
+retracts what is no longer said, and removes the entity of an attribute that is gone.
+
+**The engines.** On datascript a schema change makes the indexes again under the new schema
+and keeps the numbering where it was. Datahike keeps the schema as entities and will not change
+an attribute's type, or make unique one that was not. The adapter therefore replaces such an
+attribute's entity in the migration's own transaction. A store migrated on either engine has
+the same facts under the same numbers. Opened again with its own schema
+(`co.fwoar.moldable.db.datahike/connect` with a schema of `nil`), a store on disk has the
+schema it was migrated to. Opened with another schema, it is still refused.
+
+**`graph/types.json` needs no migration.** The pipeline asserts the types as entities, so a
+type added, gone or given another supertype or query is part of the page-derived layer's
+difference. **`:entity/isa` stays a derived attribute** (`wiki.graph.types`). After each step,
+every object's types are worked out again and only the difference is written: types it has
+gained, and types it no longer has. Nothing is written when they agree. The ticket left open
+whether it should instead be a rule that every query is given. This was decided by measuring
+this knowledge base's graph (122,890 datoms) on 2026-12-11 with
+`clojure -M:test[:datahike] -m wiki.graph.store-bench [datahike]`:
+
+| | datascript | Datahike |
+|---|---|---|
+| work the whole graph's types out, compare, write nothing | 47 ms | 70 ms |
+| a page's type changed, then its types written again (twice) | 86 ms | 135 ms |
+| "the agents": by the attribute / by the rule | 0.4 / 84 ms | 1.5 / 143 ms |
+| works and their titles | 0.6 / 76 ms | 1.7 / 146 ms |
+| open tickets (a computed type) | 0.7 / 79 ms | 1.2 / 138 ms |
+| how many of each type | 11 / 106 ms | 22 / 237 ms |
+
+A rule makes every query that asks for a kind of thing 100 to 200 times slower, and every
+query has to be rewritten to use it. Working the types out again costs well under a tenth of a
+second per change. A rule also could not serve what reads `:entity/isa` as an attribute: an
+entity's types in the inspector, the views, and every side that loads a snapshot (the
+browser, the edge Worker, the phone). So the attribute stays, and it is still never asserted
+by hand. A computed type is a query that may ask anything of the graph, so no change is too
+small to move one. That is why the whole graph is worked out each time, and not only the
+objects a change touched. `with-types` puts a single change and the types it moves into one
+transaction. It is for a writer of one value, such as a ticket's status, which moves a ticket
+from `open-ticket` to `active-ticket`. Where a step is several transactions (the layer's
+difference, then the health checks, whose findings have types too), the types are written
+last: as of the commit the step brings the store to, they agree.
+
+Clients will keep a copy of the store and catch up from the commit they hold, often while
+the server is away (the author's instruction). These choices keep that copy usable. A schema change
+arrives as transactions like any other, and needs no fresh download. The types a client reads
+are plain facts it already holds, not a rule it has to evaluate.
 
 ## The moldable UI is in the graph
 

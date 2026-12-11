@@ -372,10 +372,11 @@ of a save that went through are said in a sheet over the page shown again
 
 ## Every command by name
 
-The main column's toolbar ends with **❯ commands** (`ticket:16b77f7a`, the author's instruction), on every
-page and UI. (The toolbar is a row across the top of the main column, in the flow of the
-page — it lies over nothing — and holds the commands in force that name a toolbar group:
-on a wiki page *✎ edit*, *⤴ share* and *⟳ refine* before it, on a UI document whatever
+The toolbar ends with **Commands** (`ticket:16b77f7a`, the author's instruction), on every
+page and UI. (The toolbar is one bar across the top of the whole window, above the wordmark,
+drawn as the designer's bar is and staying there as the page scrolls (the author's instruction) —
+in the flow of the page, it lies over nothing — and holds the commands in force that name a
+toolbar group: on a wiki page *Edit*, *Share* and *Refine* before it, on a UI document whatever
 that document's own commands add. Nothing in it is written in the shell: [[moldable-ui]],
 "The toolbar: the commands in force"; `ticket:35f4673b`, the author's instruction,
 the author's instruction.) It opens the framework's palette ([[moldable-ui]]) — a sheet listing the
