@@ -113,7 +113,8 @@
 (defn- along
   "The entries of the first-parent line of `revs`."
   [& revs]
-  (entries (concat ["--first-parent" "--reverse" "--diff-merges=first-parent"] revs ["--" dir])))
+  ;; (--topo-order: in the line's order, where a clock went backwards)
+  (entries (concat ["--first-parent" "--topo-order" "--reverse" "--diff-merges=first-parent"] revs ["--" dir])))
 
 (defn commits-on-line
   "The commits of the line up to `rev` (HEAD), newest first: the branch's own, and then

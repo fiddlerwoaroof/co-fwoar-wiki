@@ -32,6 +32,7 @@
             [wiki.lint :as lint]
             [wiki.markdown-check :as markdown-check]
             [wiki.graph.pipeline :as pipeline]
+            [wiki.graph.replay :as replay]
             [wiki.graph.store :as store]
             [wiki.index :as index]
             [wiki.ingest :as ingest]
@@ -126,7 +127,8 @@
                        :positionals []
                        :options []
                        :doc  "the knowledge base's plugins (plugins/*.clj) with the commands and model providers each adds"}
-   "build-graph"      (assoc pipeline/cli-spec :run pipeline/run)})
+   "build-graph"      (assoc pipeline/cli-spec :run pipeline/run)
+   "replay"           (assoc replay/cli-spec :run replay/run)})
 
 (doseq [[name spec] core-commands] (plugin/command! name spec))
 

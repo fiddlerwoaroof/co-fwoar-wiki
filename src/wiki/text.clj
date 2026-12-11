@@ -104,18 +104,50 @@
   ^String [^String s ^long n]
   (if (> (cp-count s) n) (str (cp-take s n) "…") s))
 
+(def ^:dynamic *kept*
+  "Where a history is replayed (wiki.graph.replay): an atom {path {what value}} of what
+  was learned of a file — its text, what is extracted from it — kept while the file does
+  not change, the replay forgetting a file's when a commit changes it. nil elsewhere:
+  nothing is kept."
+  nil)
+
+(defn kept
+  "What `compute` learns of the file `f` (`what` names it): kept, where a replay keeps
+  what it learns (`*kept*`), else computed."
+  [^java.io.File f what compute]
+  (if-let [a *kept*]
+    (let [k [(.getPath f) what]
+          v (get-in @a k ::none)]
+      (if (identical? v ::none)
+        (let [v (compute)] (swap! a assoc-in k v) v)
+        v))
+    (compute)))
+
+(defn kept-all
+  "As `kept`, for what is learned of several files together: kept while none of them
+  changes."
+  [files what compute]
+  (if-let [a *kept*]
+    (let [ks    (mapv (fn [^java.io.File f] [(.getPath f) what]) files)
+          held  (map #(get-in @a % ::none) ks)
+          token (first held)]
+      (if (and (seq ks) (not (identical? token ::none)) (every? #(identical? token %) held))
+        (second token)
+        (let [token [(Object.) (compute)]]
+          (swap! a (fn [m] (reduce #(assoc-in %1 %2 token) m ks)))
+          (second token))))
+    (compute)))
+
 (defn read-text
   "Path.read_text(encoding=\"utf-8\", errors=\"replace\"): decode UTF-8 and apply
   universal newlines (\\r\\n and \\r become \\n)."
   ^String [^java.io.File f]
-  (-> (String. (Files/readAllBytes (.toPath f)) StandardCharsets/UTF_8)
-      (str/replace "\r\n" "\n")
-      (str/replace "\r" "\n")))
+  (kept f :text
+        #(-> (String. (Files/readAllBytes (.toPath f)) StandardCharsets/UTF_8)
+             (str/replace "\r\n" "\n")
+             (str/replace "\r" "\n"))))
 
-(defn read-text-strict
-  "Path.read_text(encoding=\"utf-8\"): as read-text, but nil when the file is not
-  valid UTF-8 (where Python raises UnicodeDecodeError) or cannot be read."
-  [^java.io.File f]
+(defn- read-strict [^java.io.File f]
   (try
     (-> (.newDecoder StandardCharsets/UTF_8)
         (.onMalformedInput CodingErrorAction/REPORT)
@@ -126,6 +158,12 @@
         (str/replace "\r" "\n"))
     (catch CharacterCodingException _ nil)
     (catch java.io.IOException _ nil)))
+
+(defn read-text-strict
+  "Path.read_text(encoding=\"utf-8\"): as read-text, but nil when the file is not
+  valid UTF-8 (where Python raises UnicodeDecodeError) or cannot be read."
+  [^java.io.File f]
+  (kept f :strict #(read-strict f)))
 
 ;; Regex fragments. In a Python str pattern \w, \s and \d are Unicode-aware, `$`
 ;; and `.` treat only \n as a line break; Java's defaults differ on all counts.

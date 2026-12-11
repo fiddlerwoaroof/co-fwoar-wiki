@@ -126,11 +126,12 @@
   (let [f (nss/file rel)]
     (if-not (.isFile f)
       []
-      (->> (re-seq (if (= ".org" (suffix (.getName f))) org-id-raw org-id-md)
-                   (text/read-text f))
-           (map #(str/upper-case (second %)))
-           distinct
-           vec))))
+      (text/kept f :org-ids
+                 #(->> (re-seq (if (= ".org" (suffix (.getName f))) org-id-raw org-id-md)
+                               (text/read-text f))
+                       (map (fn [m] (str/upper-case (second m))))
+                       distinct
+                       vec)))))
 
 ;; ------------------------------------------------------------------------ git
 
@@ -166,47 +167,124 @@
              :when (> (count line) 3)]
          (text/strip-chars (last (str/split (subs line 3) #" -> ")) "\""))))
 
+(defn- older? [a b] (neg? (compare (utc a) (utc b))))
+
+(defn- read-log
+  "`raw` ({path [first-stamp last-stamp commits]}) with the commits `git log` printed in
+  `out` added."
+  [raw out]
+  (loop [lines (text/splitlines out), stamp nil, hist raw]
+    (if-let [line (first lines)]
+      (cond
+        (str/starts-with? line "\u0001")
+        (recur (rest lines) (text/strip (subs line 1)) hist)
+
+        (and (not= "" (text/strip line)) stamp)
+        (let [[a b n] (get hist (text/strip line) [stamp stamp 0])]
+          (recur (rest lines) stamp
+                 (assoc hist (text/strip line)
+                        [(if (older? stamp a) stamp a)
+                         (if (older? b stamp) stamp b)
+                         (inc n)])))
+
+        :else (recur (rest lines) stamp hist))
+      hist)))
+
+(def ^:private log-args
+  ;; (every commit that changed a file, merges' sides included: without --full-history,
+  ;; git leaves out the side of a merge whose result is the other's, and which side that is
+  ;; depends on where the log begins — so a history worked out a commit at a time would not
+  ;; be the one read at once)
+  ["log" "--full-history" "--format=%x01%aI" "--name-only" "--no-renames"])
+
+(defn- logged
+  "`raw` with the commits of one `git log` over `args` added."
+  [raw args]
+  (if-let [out (apply git (concat log-args args))]
+    (read-log raw out)
+    raw))
+
+(defn- dated
+  "{path [created modified commits modified-at]}, from `raw`."
+  [raw]
+  (into {}
+        (for [[p [a b n]] raw]
+          [p [(subs a 0 10) (subs b 0 10) n (utc-iso (utc b))]])))
+
 (defn git-history
   "{repo-relative path [created modified commits modified-at]} from one git log
   pass. Dates are YYYY-MM-DD in the commit's own offset; modified-at is the latest
   commit's timestamp in UTC — or, for a file with uncommitted changes, its mtime —
   so staleness checks can compare within a day."
   [dirs]
-  (if-let [out (apply git "log" "--format=%x01%aI" "--name-only" "--no-renames" "--" dirs)]
-    (let [older? (fn [a b] (neg? (compare (utc a) (utc b))))
-          hist (loop [lines (text/splitlines out), stamp nil, hist {}]
-                 (if-let [line (first lines)]
-                   (cond
-                     (str/starts-with? line "\u0001")
-                     (recur (rest lines) (text/strip (subs line 1)) hist)
-
-                     (and (not= "" (text/strip line)) stamp)
-                     (let [[a b n] (get hist (text/strip line) [stamp stamp 0])]
-                       (recur (rest lines) stamp
-                              (assoc hist (text/strip line)
-                                     [(if (older? stamp a) stamp a)
-                                      (if (older? b stamp) stamp b)
-                                      (inc n)])))
-
-                     :else (recur (rest lines) stamp hist))
-                   hist))
-          hist (reduce
-                (fn [hist path]
-                  (let [f (nss/file path)]
-                    (if (and (some #(str/starts-with? path (str (text/rstrip-chars % "/") "/")) dirs)
-                             (.isFile f))
-                      (let [m (mtime-local f)
-                            [a b n] (get hist path [m m 0])]
-                        (assoc hist path [a (if (older? b m) m b) n]))
-                      hist)))
-                hist
-                (dirty-paths))]
-      (into {}
-            (for [[p [a b n]] hist]
-              [p [(subs a 0 10) (subs b 0 10) n (utc-iso (utc b))]])))
+  (if-let [raw (when (git "rev-parse" "-q" "--verify" "HEAD") (logged {} (cons "--" dirs)))]
+    (dated
+     (reduce
+      (fn [hist path]
+        (let [f (nss/file path)]
+          (if (and (some #(str/starts-with? path (str (text/rstrip-chars % "/") "/")) dirs)
+                   (.isFile f))
+            (let [m (mtime-local f)
+                  [a b n] (get hist path [m m 0])]
+              (assoc hist path [a (if (older? b m) m b) n]))
+            hist)))
+      raw
+      (dirty-paths)))
     {}))
 
+(def ^:dynamic *git-history*
+  "Where a history is replayed (wiki.graph.replay): what stands for `git-history`, worked
+  out from the commit before (`history-since`). nil elsewhere."
+  nil)
+
+(defn history-since
+  "For a replay, whose files are a commit's with nothing uncommitted: `git-history` as of
+  `commit`, from `raw` — what `logged` had of the commits as far as `since` (nil: none) —
+  and the commits after it, read from the repository at `repo`. -> [history raw]. git
+  failing is an error (marked :wiki/environment: a failure of the machine, not of the
+  commit)."
+  [raw since commit dirs repo]
+  (let [{:keys [exit out err]} (apply sh/sh "git" (concat log-args (when since [(str "^" since)]) [commit "--"] dirs
+                                                          [:dir (str repo)]))]
+    (when-not (zero? exit)
+      (throw (ex-info (str "git log: " (str/trim err)) {:wiki/error true :wiki/environment true})))
+    (let [raw (read-log raw out)]
+      [(dated raw) raw])))
+
+(def ^:dynamic *strict*
+  "Where a history is replayed (wiki.graph.replay): a part of the graph that cannot be
+  derived fails the build, which the replay records against the commit, instead of being
+  passed over with a word on stderr as a build of the working tree does."
+  false)
+
 ;; ---------------------------------------------------------------------- build
+
+(defn- journal
+  "A journal's files, oldest first: a file a month, or the one file (facts.md, log.md) of
+  a knowledge base that has not had them split (`wiki split-journals`) — as every commit
+  of this one's history before 2026-12-09 is, which a replay derives (wiki.graph.replay)."
+  [j]
+  (or (seq (nss/journal-files j))
+      (let [one (str j ".md")] (when (.isFile (nss/file one)) [one]))))
+
+(defn- page-says
+  "What a wiki page says from its text alone — kept while the file is unchanged where a
+  history is replayed (wiki.text/*kept*): what is joined with other files is not here."
+  [^File f ref]
+  (text/kept f :page
+             #(let [s (text/read-text f)
+                    [body sources] (split-sources s)]
+                {:title      (text/title-of s ref)
+                 :words      (text/word-count s)
+                 :sections   (vec (for [[_ _ h] (re-seq heading s)
+                                        :when (not= "Sources" (text/strip h))]
+                                    h))
+                 :body-links (vec (sort (disj (set (links-in body)) ref)))
+                 :cited      (set (links-in sources))
+                 :plain-raw  (vec (for [[_ p] (re-seq plain-raw (str/replace sources code ""))]
+                                    (text/rstrip-chars p ".")))
+                 :spans      (vec (for [[_ id span] (re-seq ann-span s)]
+                                    [id (text/strip (text/squeeze (str/replace span ann-marker "")))]))})))
 
 (defn- truthy [x]
   (not (or (nil? x) (false? x) (= x "") (= x 0))))
@@ -230,34 +308,29 @@
                   (vswap! nodes update ref #(apply assoc % kvs))))
 
         ;; ---- wiki pages
-        wiki-texts (vec (for [name (children "wiki") :when (str/ends-with? name ".md")]
-                          [(stem name) (text/read-text (nss/file "wiki" name))]))
+        wiki-texts (vec (for [name (children "wiki") :when (str/ends-with? name ".md")
+                              :let [f (nss/file "wiki" name)]]
+                          [(stem name) (text/read-text f) f]))
         ann-spans  (volatile! {})
         links-tx
         (vec
          (keep
-          (fn [[ref s]]
-            (let [[body sources] (split-sources s)
-                  sections (vec (for [[_ _ h] (re-seq heading s)
-                                      :when (not= "Sources" (text/strip h))]
-                                  h))]
+          (fn [[ref _ f]]
+            (let [{:keys [title words sections body-links cited plain-raw spans]} (page-says f ref)]
               (apply node! ref
-                     ":node/title" (text/title-of s ref)
-                     ":node/words" (text/word-count s)
+                     ":node/title" title
+                     ":node/words" words
                      (when (seq sections) [":node/section" sections]))
-              (let [body-links (vec (sort (disj (set (links-in body)) ref)))
-                    cites (-> (set (links-in sources))
-                              (into (for [[_ p] (re-seq plain-raw (str/replace sources code ""))
-                                          :let [p (text/rstrip-chars p ".")]
+              (let [cites (-> cited
+                              (into (for [p plain-raw
                                           :when (.exists (nss/file "raw" p))]
                                       (str "raw:" p)))
                               (disj ref)
                               sort
                               vec)]
                 (run! node! (concat body-links cites))
-                (doseq [[_ id span] (re-seq ann-span s)]
-                  (vswap! ann-spans update id (fnil conj [])
-                          [ref (text/strip (text/squeeze (str/replace span ann-marker "")))]))
+                (doseq [[id span] spans]
+                  (vswap! ann-spans update id (fnil conj []) [ref span]))
                 (when (or (seq body-links) (seq cites))
                   (cond-> (array-map ":node/ref" ref)
                     (seq body-links) (assoc ":node/links-to" (mapv lookup body-links))
@@ -291,7 +364,8 @@
                                  (let [ref (str "source:" name)]
                                    (node! ref
                                           ":node/title" name
-                                          ":node/words" (text/word-count (text/read-text (nss/file "sources" name))))
+                                          ":node/words" (let [f (nss/file "sources" name)]
+                                                          (text/kept f :words #(text/word-count (text/read-text f)))))
                                    (when (= ".md" (suffix name))
                                      (when-let [ids (seq (org-ids (str "sources/" name)))]
                                        (array-map ":node/ref" ref ":node/org-id" (vec ids))))))
@@ -369,10 +443,13 @@
         ;; ---- the facts (a file a month under facts/, oldest first)
         facts-tx
         (vec
-         (for [rel  (nss/journal-files "facts")
-               line (text/splitlines (text/read-text (nss/file rel)))
-               :let [[_ id time fact] (re-find fact-line line)]
-               :when id
+         (for [rel  (journal "facts")
+               :let [f (nss/file rel)]
+               [id time fact] (text/kept f :facts
+                                         #(vec (for [line (text/splitlines (text/read-text f))
+                                                     :let [[_ id time fact] (re-find fact-line line)]
+                                                     :when id]
+                                                 [id time fact])))
                :let [ref (str "facts#" id)
                      _   (node! ref ":node/title" (text/truncate fact 80))]]
            (array-map ":node/ref" ref ":fact/time" time ":fact/text" fact)))
@@ -382,7 +459,7 @@
 
         ;; ---- the log (a file a month under log/, oldest first, read as one)
         entries
-        (loop [lines (mapcat #(text/splitlines (text/read-text (nss/file %))) (nss/journal-files "log")), out []]
+        (loop [lines (mapcat #(text/splitlines (text/read-text (nss/file %))) (journal "log")), out []]
           (if-let [line (first lines)]
             (if-let [[_ date op title] (re-find log-head line)]
               (recur (rest lines) (conj out [date op (text/strip title) []]))
@@ -419,8 +496,11 @@
           (if-not (.exists f)
             []
             (let [current (into {} (for [d (embeddings/gather)]
-                                     [(:path d) (embed/content-hash (:text d))]))]
-              (vec (for [d (get (json/read-str (slurp f)) "docs")
+                                     ;; (an annotation's text is drawn from the pages too)
+                                     [(:path d) (if (str/starts-with? (:path d) "annotations/")
+                                                  (embed/content-hash (:text d))
+                                                  (text/kept (nss/file (:path d)) :embed-hash #(embed/content-hash (:text d))))]))]
+              (vec (for [d (get (text/kept f :json #(json/read-str (slurp f))) "docs")
                          :let [path (get d "path")
                                cur  (current path)
                                ref  (when cur (nss/ref-for-path path))]
@@ -445,7 +525,7 @@
                          stale? (and (not (get e ":summary/edited"))
                                      page (.isFile ^File page)
                                      (not= (get e ":summary/hash")
-                                           (embed/content-hash (text/read-text page))))]]
+                                           (text/kept page :summary-hash #(embed/content-hash (text/read-text page)))))]]
                ;; built whole: assoc past 8 keys would turn it into an (unordered) hash-map
                (apply array-map ":node/ref" ref
                       (concat (mapcat (fn [a] (when (some? (get e a)) [a (get e a)]))
@@ -530,7 +610,7 @@
                    (string? (get d "when")) (assoc ":type/when" (get d "when"))))))
 
         ;; ---- git history (wiki/ sources/ annotations/)
-        hist   (git-history ["wiki" "sources" "annotations"])
+        hist   ((or *git-history* git-history) ["wiki" "sources" "annotations"])
         sorted-nodes (mapv @nodes (sort (keys @nodes)))
         git-tx (vec (for [n sorted-nodes
                           :let [[created modified commits modified-at]
@@ -557,6 +637,8 @@
                            ;; commands and capabilities (co.fwoar.moldable.meta)
                            ["moldable UIs" (try ((requiring-resolve 'wiki.ui-store/parts))
                                                 (catch Exception e
+                                                  (when *strict*
+                                                    (throw (ex-info (str "the UIs: " (or (ex-message e) (str e))) {} e)))
                                                   (binding [*out* *err*]
                                                     (println (str "graph: the UIs skipped — " (or (ex-message e) (str e)))))
                                                   []))]

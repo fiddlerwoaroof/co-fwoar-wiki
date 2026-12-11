@@ -2,7 +2,8 @@
   "Listing files in the knowledge base, in the orders pathlib gives (the ported
   commands' outputs depend on iteration order)."
   (:require [clojure.string :as str]
-            [wiki.namespaces :as nss])
+            [wiki.namespaces :as nss]
+            [wiki.text :as text])
   (:import (java.io File)
            (java.nio.file Files FileVisitOption)))
 
@@ -43,9 +44,22 @@
   "Names of the files directly in a directory under the root, sorted."
   [dir]
   (let [d (nss/file dir)]
-    (if (.isDirectory d)
-      (sort (for [^File f (.listFiles d) :when (.isFile f)] (.getName f)))
-      [])))
+    ;; (a listing is kept while nothing under the directory changes, where a history is
+    ;; replayed: wiki.text/*kept*)
+    (text/kept d :children
+               #(if (.isDirectory d)
+                  (sort (for [^File f (.listFiles d) :when (.isFile f)] (.getName f)))
+                  []))))
+
+(defn- walk-in [^File f ^java.nio.file.Path d]
+  (if (.isDirectory f)
+    (with-open [s (Files/walk d (make-array FileVisitOption 0))]
+      (->> (iterator-seq (.iterator s))
+           (remove #(= d %))
+           (mapv #(str/replace (str (.relativize d %)) File/separator "/"))
+           (sort compare-parts)
+           vec))
+    []))
 
 (defn walk
   "Every path under a directory (not following directory symlinks), relative to
@@ -53,16 +67,9 @@
   [dir]
   (let [f (nss/file dir)
         d (.toPath f)]
-    (if (.isDirectory f)
-      (with-open [s (Files/walk d (make-array FileVisitOption 0))]
-        (->> (iterator-seq (.iterator s))
-             (remove #(= d %))
-             (mapv #(str/replace (str (.relativize d %)) File/separator "/"))
-             (sort compare-parts)
-             vec))
-      [])))
+    (text/kept f :walk #(walk-in f d))))
 
 (defn walk-files
   "The regular files under a directory, relative to it, sorted."
   [dir]
-  (filterv #(.isFile (nss/file dir %)) (walk dir)))
+  (text/kept (nss/file dir) :walk-files #(filterv (fn [p] (.isFile (nss/file dir p))) (walk dir))))

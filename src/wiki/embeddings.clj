@@ -30,9 +30,10 @@
                         [(str "wiki/" name) (text/read-text (nss/file "wiki" name))]))]
     (vec
      (concat
-      (for [[rel raw] wiki-raw
-            :let [s (str/replace raw ann-marker "")]]
-        {:path rel :text s :title (text/title-of s (files/stem (files/base-name rel)))})
+      (for [[rel raw] wiki-raw]
+        (text/kept (nss/file rel) :embeddable
+                   #(let [s (str/replace raw ann-marker "")]
+                      {:path rel :text s :title (text/title-of s (files/stem (files/base-name rel)))})))
 
       (for [r (files/walk-files "sources")
             :when (or (str/ends-with? r ".txt") (str/ends-with? r ".md"))]
@@ -53,7 +54,7 @@
                                  (when (and t (not= t "")) t))
                                (catch Exception _ nil)))]]
         {:path  (str dir "/" r)
-         :text  (index/strip-wikitext (text/read-text (nss/file dir r)))
+         :text  (let [f (nss/file dir r)] (text/kept f :embeddable #(index/strip-wikitext (text/read-text f))))
          :title (or title (str/replace (files/stem (files/base-name r)) "_" " "))})
 
       (for [name (files/children "annotations")

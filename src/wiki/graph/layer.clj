@@ -52,30 +52,43 @@
 
 (defn wanted
   "The pipeline's transactions (JSON-shaped, as `pipeline/build` makes them) -> {:facts
-  #{fact} :entities #{identity}}: what the files say, by name. An entity given two
-  identities is named by the first of them, in the order `terms` has them."
+  #{fact} :entities #{identity} :unfit n}: what the files say, by name (:unfit counts a
+  reference that names nothing, left out). An entity given two
+  identities is named by the first of them, in the order `terms` has them. Where the files
+  give an attribute of one value two (a link's target minted as a missing page, then a
+  record of that name), the last is what they say, as when the transactions are applied in
+  order."
   [{:keys [vocab identities ref? many?]} txs]
   (let [id?   (set identities)
         maps  (for [tx txs, m (mg/tx->edn (:refs vocab) (vec (remove #(= "datomic.tx" (get % ":db/id")) tx)))] m)
         ids   (fn [m] (keep (fn [a] (when (contains? m a) [a (get m a)])) identities))
         alias (into {} (for [m maps, :let [[n & more] (ids m)], other more] [other n]))
         canon (fn [n] (get alias n n))
-        value (fn [a v] (if (ref? a) (canon v) v))]
-    (reduce
-     (fn [acc m]
-       (if-let [n (some-> (first (ids m)) canon)]
-         (reduce (fn [acc [a v]]
-                   (cond
-                     (or (nil? v) (= :db/id a) (= a (first n))) acc
-                     (id? a) (update acc :facts conj [n a v]) ; a second identity
-                     (and (many? a) (sequential? v) (not (and (ref? a) (keyword? (first v)))))
-                     (update acc :facts into (map (fn [x] [n a (value a x)])) v)
-                     :else (update acc :facts conj [n a (value a v)])))
-                 (update acc :entities conj n)
-                 m)
-         (fail "an entity of the pipeline with no identity: " (pr-str m))))
-     {:facts #{} :entities #{}}
-     maps)))
+        ;; a reference that names nothing (a file older than the schema, which made the
+        ;; attribute a reference since) is a fact the store cannot hold: counted, left out
+        put   (fn [acc n a v] (if (many? a) (update acc :facts conj [n a v]) (update acc :one assoc [n a] v)))
+        fact  (fn [acc n a v]
+                (cond (not (ref? a))   (put acc n a v)
+                      (vector? v)      (put acc n a (canon v))
+                      :else            (update acc :unfit (fnil inc 0))))
+        one   (fn [{:keys [one] :as acc}]
+                (-> acc (dissoc :one) (update :facts into (map (fn [[[n a] v]] [n a v])) one)))]
+    (one
+     (reduce
+      (fn [acc m]
+        (if-let [n (some-> (first (ids m)) canon)]
+          (reduce (fn [acc [a v]]
+                    (cond
+                      (or (nil? v) (= :db/id a) (= a (first n))) acc
+                      (id? a) (update acc :facts conj [n a v]) ; a second identity
+                      (and (many? a) (sequential? v) (not (and (ref? a) (keyword? (first v)))))
+                      (reduce (fn [acc x] (fact acc n a x)) acc v)
+                      :else (fact acc n a v)))
+                  (update acc :entities conj n)
+                  m)
+          (fail "an entity of the pipeline with no identity: " (pr-str m))))
+      {:facts #{} :one {} :entities #{} :unfit 0}
+      maps))))
 
 ;; ------------------------------------------------------------------------- the store's side
 
@@ -96,22 +109,25 @@
 (defn held
   "What the store holds of the pipeline's attributes, and of `also` (others the files speak
   of: the UIs give their parts an :entity/type), by name: {:facts #{fact} :owned #{fact the
-  pipeline asserted}}."
-  [db {:keys [identities pipeline? ref?]} also]
-  (let [pipeline? (into pipeline? also)
-        mine  (pipeline-txs db)
-        named (namer db identities)]
-    (reduce (fn [acc {:keys [e a v tx]}]
-              (if (pipeline? a)
-                (let [n (named e)
-                      f [n a (if (ref? a) (named v) v)]]
-                  (if (or (nil? n) (= a (first n)))
-                    acc
-                    (cond-> (update acc :facts conj f)
-                      (mine tx) (update :owned conj f))))
-                acc))
-            {:facts #{} :owned #{}}
-            (d/datoms db :eavt))))
+  pipeline asserted}}. With `only` (identities), of those entities alone."
+  ([db t also] (held db t also nil))
+  ([db {:keys [identities pipeline? ref?]} also only]
+   (let [pipeline? (into pipeline? also)
+         mine  (pipeline-txs db)
+         named (namer db identities)]
+     (reduce (fn [acc {:keys [e a v tx]}]
+               (if (pipeline? a)
+                 (let [n (named e)
+                       f [n a (if (ref? a) (named v) v)]]
+                   (if (or (nil? n) (= a (first n)))
+                     acc
+                     (cond-> (update acc :facts conj f)
+                       (mine tx) (update :owned conj f))))
+                 acc))
+             {:facts #{} :owned #{}}
+             (if only
+               (mapcat #(when-let [e (d/entid db (vec %))] (d/datoms db :eavt e)) only)
+               (d/datoms db :eavt))))))
 
 ;; ----------------------------------------------------------------------- the difference
 
@@ -130,14 +146,33 @@
       (some (fn [[x a tx]] (and (ref? a) (not (stamps tx)) (not (gone [(named x) a (named e)]))))
             (d/q '[:find ?x ?a ?tx :in $ ?e :where [?x ?a ?e ?tx] [(not= ?a :entity/isa)]] db e))))
 
+(defn- touched
+  "The entities whose facts differ between two of `wanted`'s results."
+  [before now]
+  (let [[bf nf be ne] [(:facts before) (:facts now) (:entities before) (:entities now)]]
+    (-> #{}
+        (into (comp (remove bf) (map first)) nf)
+        (into (comp (remove nf) (map first)) bf)
+        (into (remove be) ne)
+        (into (remove ne) be))))
+
 (defn difference
   "What takes the store to what the files say: {:tx tx-data (one transaction, named by
   its :tx/commit) :minted tx-data (what the LLM layer would mint for an entity left with
-  only its facts) :asserted n :retracted n :removed n}. :tx is nil when nothing differs."
-  [db schema namespaces txs commit]
+  only its facts) :asserted n :retracted n :removed n :unfit n :wanted (what the files
+  say, by name)}. :tx is nil when nothing differs.
+
+  `before` is the :wanted of the difference the store was last brought by (a replay
+  keeps it): what differs is then looked for only among the entities the files say
+  something else of. (An entity the files say the same of was brought to it then, and no
+  other layer may change what the pipeline says.)"
+  [db schema namespaces txs commit & [{:keys [before]}]]
   (let [{:keys [identities ref?] :as t} (terms schema)
-        {want :facts entities :entities} (wanted t txs)
-        {have :facts owned :owned} (held db t (set (map second want)))
+        now    (wanted t txs)
+        only   (when before (touched before now))
+        {entities :entities unfit :unfit} now
+        want   (if only (set (filter #(only (first %)) (:facts now))) (:facts now))
+        {have :facts owned :owned} (held db t (set (map second (:facts now))) only)
         mine   (pipeline-txs db)
         stamps (set (map first (d/q '[:find ?t :where [?t :tx/source "derived"]] db)))
         named  (namer db identities)
@@ -173,7 +208,9 @@
                   (conj minted {:db/id "datomic.tx" :tx/source "llm" :tx/label "minted refs" :tx/commit commit}))
      :asserted  (count adds)
      :retracted (count gone)
-     :removed   (count removed)}))
+     :removed   (count removed)
+     :unfit     unfit
+     :wanted    now}))
 
 (defn at
   "The commit the store's page-derived layer was last brought to, or nil."
@@ -181,8 +218,8 @@
   (some->> (d/q '[:find ?t ?c :where [?t :tx/source "pipeline"] [?t :tx/commit ?c]] db)
            (sort-by first) last second))
 
-(defn- retype!
-  "What is derived, again: each object's types, and none it no longer has (wiki.graph.types)."
+(defn retype!
+  "What is derived, again: each object's types, and none it no longer has (wiki.graph.types). -> warnings."
   [conn schema namespaces]
   (let [warnings (g/derive! conn (g/vocabulary schema) namespaces)]
     (types/retype! conn)
@@ -248,6 +285,8 @@
     (if (.exists (io/file dir ".git"))
       (binding [nss/*root* dir] (git "checkout" "-q" "--detach" commit))
       (git "worktree" "add" "-q" "--detach" (str dir) commit))
+    ;; (its namespaces.json is read again: it may be another commit's than when last read)
+    (nss/forget-registry! dir)
     (binding [nss/*root* dir]
       (pipeline/build))))
 

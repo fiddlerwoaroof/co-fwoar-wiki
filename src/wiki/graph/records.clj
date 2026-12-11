@@ -43,7 +43,8 @@
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
             [co.fwoar.moldable.import :as import]
-            [wiki.namespaces :as nss])
+            [wiki.namespaces :as nss]
+            [wiki.text :as text])
   (:import (java.io File)))
 
 (def dir "graph/records")
@@ -56,8 +57,10 @@
   [{:strs [file encoding blank replace]}]
   (let [f (nss/file file)]
     (when (.isFile ^File f)
-      (:rows (import/table (slurp f :encoding (or encoding "UTF-8")) (import/kind-of file)
-                           {:blank blank :replace replace})))))
+      ;; (kept while the table is unchanged, where a history is replayed)
+      (text/kept f [:rows encoding blank replace]
+                 #(:rows (import/table (slurp f :encoding (or encoding "UTF-8")) (import/kind-of file)
+                                       {:blank blank :replace replace}))))))
 
 (defn mappings
   "Every mapping file, by name -> {name mapping}; one that cannot be read is nil."
@@ -82,11 +85,18 @@
   graph/transactions.json (string keys, in a stable order; references as
   [\":node/ref\" ref]), one per ref, in the order first met."
   []
-  (import/entities
-   (for [[_ mapping] (mappings)
-         table (get mapping "tables")
-         :let [file (get table "file")]]
-     {:rows     (rows-of table)
-      :entities (get table "entities")
-      :from     (when (string? file) (str "raw:" (str/replace file #"^raw/" "")))})
-   shape))
+  (let [ms (mappings)]
+    ;; (kept while the mappings and their tables are unchanged, where a history is
+    ;; replayed: wiki.text/*kept*)
+    (text/kept-all (into [(nss/file dir)]
+                         (for [[_ mapping] ms, table (get mapping "tables") :when (string? (get table "file"))]
+                           (nss/file (get table "file"))))
+                   :records
+                   #(import/entities
+                     (for [[_ mapping] ms
+                           table (get mapping "tables")
+                           :let [file (get table "file")]]
+                       {:rows     (rows-of table)
+                        :entities (get table "entities")
+                        :from     (when (string? file) (str "raw:" (str/replace file #"^raw/" "")))})
+                     shape))))

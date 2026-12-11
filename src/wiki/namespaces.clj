@@ -27,10 +27,19 @@
   ^java.io.File [& parts]
   (apply io/file *root* parts))
 
-(def ^:private load-registry
-  (memoize
-   (fn [^java.io.File root]
-     (json/read-str (slurp (io/file root "namespaces.json")) :key-fn keyword))))
+(def ^:private registries (atom {}))
+
+(defn- load-registry [^java.io.File root]
+  (or (@registries root)
+      (let [r (json/read-str (slurp (io/file root "namespaces.json")) :key-fn keyword)]
+        (swap! registries assoc root r)
+        r)))
+
+(defn forget-registry!
+  "Read a root's namespaces.json again when next asked: it was read once (a replay of the
+  history changes it under the same root, wiki.graph.replay)."
+  [root]
+  (swap! registries dissoc (io/file root)))
 
 (defn all
   "Every namespace record, in namespaces.json order."
