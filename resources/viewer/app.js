@@ -5,8 +5,8 @@
    framework (ui/*.edn): drawn by the server into the shell this script runs in,
    adopted and given its behaviour by ui.js (src/wiki/ui/client.cljs, page.cljs).
    What remains is the shell's own: which address shows what, the search box and
-   its modes, the model picker, the edit and refine buttons and the editor, and
-   the federated wikis' wikitext, which is parsed in the browser (wtf_wikipedia).
+   its modes, the model picker, where the edit and refine buttons show, and the
+   import of the editor's module (the editor itself is wiki.ui.edit's, in ui.js).
 
    Namespaces are consistent across wikilinks and URLs:
      /                    index          [[index]]
@@ -23,7 +23,7 @@
 /* Shared page-global scope (classic scripts, no modules). Borrowed from
    siblings; lent to them. wtf comes from a vendored UMD script. */
 /* global NS, WIKI_BASE, wikiPath, showRefineSetupView, showAskView, syncShellModels, drawArticle, initShare, share, shareHome, updateShareButton, sessionMay, anchorQuote, countOccurrenceForSelection, stripFrontmatter, datalogBlockHtml, hydrateDatalogBlocks, takeSsrBlocks, renderGraphPanel, hidePreview, addTypeFacets */
-/* exported revalidatedLoad, annotationHref, scrollToFragment */
+/* exported revalidatedLoad, annotationHref, scrollToFragment, ensureEditor */
 
 const state = {
   idx: null, // catalog.json ({n_docs, docs}; a graph query): titles and structure. Search runs on the server.
@@ -145,7 +145,6 @@ async function boot() {
       .catch(() => ({})),
     NS.init(),
   ]);
-  fetchText("index.md").catch(() => null); // a link card reads a page's summary from it (preview.js)
   // Which address shows what is the router's (ui.js, co.fwoar.moldable.route: the table the
   // shell's :router component draws). Before another view shows, the shell tidies.
   window.addEventListener("wiki:navigate", () => {
@@ -232,7 +231,7 @@ function setCatalogOpen(open) {
 
 /* ---------------- routing & views ---------------- */
 
-/* ---------------- page editing (CodeMirror; see editor.js) ---------------- */
+/* ---------------- page editing (CodeMirror; see editor.js, wiki.ui.edit) ---------------- */
 
 /* The ref editable in the current view, or null. Wiki pages, source
    extractions, and text/markdown raw files are editable; wp:/ann:/specials,
@@ -317,7 +316,9 @@ const filePathForRef = (ref) => {
 
 /* CodeMirror is heavy (editor.js + ~19 /vendor/cm/* modules via the import map) and
    rarely used, so it is loaded on demand the first time a page is edited rather than on
-   every page view. editor.js installs window.WikiEditor as a side effect. */
+   every page view. editor.js installs window.WikiEditor as a side effect. Opening the
+   editor, saving and leaving it are wiki.ui.edit's (ui.js); this is the one thing of
+   it left here — a module is imported by a script that is one itself or by import(). */
 let _editorPromise = null;
 function ensureEditor() {
   if (!_editorPromise) {
@@ -327,113 +328,6 @@ function ensureEditor() {
     });
   }
   return _editorPromise;
-}
-
-async function enterEdit(ref) {
-  try {
-    await ensureEditor();
-  } catch {
-    alert("the editor failed to load");
-    return;
-  }
-  let data, res;
-  try {
-    res = await fetch(`/api/page-src?ref=${encodeURIComponent(ref)}`);
-    data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || `HTTP ${res.status}`);
-    }
-  } catch (e) {
-    alert("could not open the editor: " + e.message);
-    return;
-  }
-  drawArticle(
-    `<div class="editor-bar">
-       <span class="editor-where mono">editing ${escapeHtml(ref)}</span>
-       <span class="editor-msg" id="editor-msg"></span>
-       <span class="editor-actions">
-         <button id="editor-cancel">discard</button>
-         <button id="editor-save">save ⌘S</button>
-       </span>
-     </div>
-     <div id="editor-mount" class="editor-mount"></div>`,
-    false,
-  );
-  const ctrl = window.WikiEditor.open({
-    mount: $("#editor-mount"),
-    doc: data.text,
-    onSave: saveEdit,
-    onCancel: cancelEdit,
-  });
-  state.editing = {
-    ref,
-    mtime: data.mtime,
-    ctrl,
-    materialized: data.materialized || [],
-  };
-  $("#edit-btn").hidden = true;
-  $("#editor-save").addEventListener("click", saveEdit);
-  $("#editor-cancel").addEventListener("click", cancelEdit);
-}
-
-async function saveEdit() {
-  const ed = state.editing;
-  if (!ed) {
-    return;
-  }
-  const msg = $("#editor-msg");
-  msg.textContent = "saving…";
-  msg.className = "editor-msg";
-  const newText = ed.ctrl.getValue();
-  let out, res;
-  try {
-    res = await fetch("/api/save-page", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ref: ed.ref,
-        text: newText,
-        base_mtime: ed.mtime,
-        materialized: ed.materialized,
-      }),
-    });
-    out = await res.json();
-  } catch (e) {
-    msg.textContent = "save failed: " + e.message;
-    msg.className = "editor-msg err";
-    return;
-  }
-  if (!res.ok) {
-    msg.textContent = out.error || `save failed (${res.status})`;
-    msg.className = "editor-msg err";
-    return;
-  }
-  ed.ctrl.destroy();
-  state.editing = null;
-  state.texts.set(filePathForRef(ed.ref), newText); // re-render reads from cache
-  try {
-    // refresh boot companions so titles/backlinks reflect the edit (best-effort);
-    // search runs on the server, which rebuilds its index after the save.
-    [state.idx, state.backlinks] = await Promise.all([
-      fetch("/catalog.json").then((r) => r.json()),
-      fetch("/backlinks.json").then((r) => r.json()),
-    ]);
-  } catch {}
-  route();
-  if ((out.warnings || []).length) {
-    setTimeout(
-      () => alert("Saved — with warnings:\n\n• " + out.warnings.join("\n\n• ")),
-      30,
-    );
-  }
-}
-
-function cancelEdit() {
-  if (state.editing) {
-    state.editing.ctrl.destroy();
-    state.editing = null;
-  }
-  route(); // re-render the original (unchanged cache)
 }
 
 /* ---------------- annotations ---------------- */

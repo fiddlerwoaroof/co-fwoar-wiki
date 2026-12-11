@@ -282,7 +282,7 @@
                                     (.pushState js/history nil "" (str "/" (js/encodeURIComponent (unchecked-get out "ref"))))
                                     (js/route))))))
               (.catch (fn [e]
-                        (js/alert (str "Could not file the answer: " (.-message e)))
+                        (page/tell! "Save to the wiki" (str "Could not file the answer: " (.-message e)) btn)
                         (reset)))))))))
 
 (defn attach!

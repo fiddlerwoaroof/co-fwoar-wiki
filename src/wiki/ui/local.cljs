@@ -20,7 +20,8 @@
   what any reader may ask for, a share link's reader included — the addresses
   a share serves and its mirror keeps:
 
-    :text      a page's Markdown   GET /api/markdown
+    :text      a page's Markdown   GET /api/markdown; in a share the page's own
+                                   file (/wiki/<ref>.md), which is what a share serves
     :listing   a folder's entries  GET /api/source-ls, /api/raw-ls
     :search    a search's hits     GET /api/search, shaped by wiki.views/search-hits
                                    with the catalog (/catalog.json), the graph, and
@@ -64,13 +65,25 @@
 
 (defonce ^:private texts (atom {})) ; ref -> a page's Markdown text, or :none
 
+(defn- file-text
+  "A file of the knowledge base by its path -> a promise of its text, or nil."
+  [path]
+  (-> (js/fetch (str "/" (str/join "/" (map js/encodeURIComponent (str/split path #"/")))))
+      (.then (fn [^js r] (when (.-ok r) (.text r))))
+      (.catch (fn [_] nil))))
+
 (defn- fetch-text!
-  "A page's Markdown into `texts` -> a promise."
-  [ref]
-  (-> (js/fetch (str "/api/markdown?ref=" (js/encodeURIComponent ref)))
-      (.then (fn [^js r] (if (.-ok r) (.json r) nil)))
-      (.then (fn [^js out] (swap! texts assoc ref (if out (.-text out) :none))))
-      (.catch (fn [_] (swap! texts assoc ref :none)))))
+  "A page's Markdown into `texts` -> a promise. In a share it is the page's own
+  file that is read: a share serves the files of the pages it covers (its mirror
+  keeps them) and no /api/markdown."
+  [ref namespaces]
+  (if (share?)
+    (-> (file-text (str (get (binding [views/*namespaces* namespaces] (views/describe-ref ref)) "path")))
+        (.then (fn [text] (swap! texts assoc ref (if (string? text) text :none)))))
+    (-> (js/fetch (str "/api/markdown?ref=" (js/encodeURIComponent ref)))
+        (.then (fn [^js r] (if (.-ok r) (.json r) nil)))
+        (.then (fn [^js out] (swap! texts assoc ref (if out (.-text out) :none))))
+        (.catch (fn [_] (swap! texts assoc ref :none))))))
 
 (defonce ^:private listings (atom {})) ; folder ref -> its entries, or :none
 
@@ -105,13 +118,6 @@
                            (vec (for [m models :when (get m "available")]
                                   [(get m "id") (get m "label") (get m "role") (= default (get m "id"))]))))))
         (.catch (fn [_] (reset! models-cache []))))))
-
-(defn- file-text
-  "A file of the knowledge base by its path -> a promise of its text, or nil."
-  [path]
-  (-> (js/fetch (str "/" (str/join "/" (map js/encodeURIComponent (str/split path #"/")))))
-      (.then (fn [^js r] (when (.-ok r) (.text r))))
-      (.catch (fn [_] nil))))
 
 (defn- fetch-search!
   "A search's hits, shaped as the cards show them, into `searches` -> a promise.
@@ -186,7 +192,7 @@
                              extra)))]
        (if (or (and (empty? @missing) (empty? @unlisted) (empty? @unsearched) (not @unmodeled)) (>= round 4))
          out
-         (js-await [_ (js/Promise.all (clj->js (concat (map fetch-text! @missing) (map fetch-listing! @unlisted)
+         (js-await [_ (js/Promise.all (clj->js (concat (map #(fetch-text! % namespaces) @missing) (map fetch-listing! @unlisted)
                                                          (map #(fetch-search! % loaded) @unsearched)
                                                          (when @unmodeled [(fetch-models!)]))))]
            (drawn draw source state extra (inc round))))))))
@@ -279,17 +285,6 @@
     (clj->js out)))
 
 (set! (.-uiLocalPanes js/window) panes-js)
-
-;; A page's Markdown drawn for a link card (viewer/preview.js): the wiki's own
-;; engine, a wikilink as the viewer's namespace table (NS) says — its address, a
-;; page's title for its label, and whether the page exists.
-(set! (.-wikiExcerptHtml js/window)
-      (fn [text]
-        (markdown/html (markdown/parse text)
-                       {:wikilink (fn [ref label]
-                                    (str "<a class=\"wl" (when-not (.exists js/NS ref) " missing")
-                                         "\" href=\"" (.href js/NS ref) "\">"
-                                         (views/esc (if (seq label) label (.label js/NS ref))) "</a>"))})))
 
 ;; co.fwoar.markdown in the browser: the text of a document -> the HTML the server
 ;; draws from the same text (GET /api/markdown), for the browser test to compare

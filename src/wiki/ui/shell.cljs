@@ -12,6 +12,7 @@
             [co.fwoar.moldable.ui :as ui]
             [wiki.ui]
             [wiki.ui.ask :as ask]
+            [wiki.ui.edit :as edit]
             [co.fwoar.moldable.client :as client :refer [plain rt run-command! ui-path value-text]]
             [co.fwoar.moldable.dom :as dom :refer [$ esc enc]]
             [wiki.ui.local :as local]
@@ -187,6 +188,27 @@
 
 ;; ----------------------------------------------------------------- the effects
 
+;; A link's card (viewer/preview.js decides when one shows, and where): what the
+;; view ui/preview.edn draws of the page — the server's drawing, or in a share
+;; the browser's own from what the share serves (the host's :ui-page) — without
+;; the root a UI shown alone is wrapped in. Kept, until something is written.
+(defonce ^:private previews (atom {})) ; ref -> a promise of the card's HTML, or of nil
+
+(defn- link-preview
+  "The link card of the page `ref` -> a promise of its HTML, or of nil where
+  the view has no card to show (a page whose text is not at hand)."
+  [ref]
+  (or (get @previews ref)
+      (let [card (-> (dom/ui-page "preview" {"page" ref})
+                     (.then (fn [ui]
+                              (let [box (doto (.createElement js/document "div") (dom/html! (str (get ui "html"))))]
+                                (when ($ box ".lp-title")
+                                  (some-> (.-firstElementChild box) .-innerHTML))))))]
+        (swap! previews assoc ref card)
+        (.catch card (fn [_] (swap! previews dissoc ref) nil))
+        card)))
+(unchecked-set js/window "linkPreview" link-preview)
+
 ;; those that only move what is on the screen (wiki.ui.page)
 (client/effect! "focus-note"       (fn [[a] _] (page/focus-note! (plain a)) false))
 (client/effect! "show-mark"        (fn [[a] _] (page/show-mark! (plain a)) false))
@@ -195,6 +217,7 @@
 ;; a note or record written from a sheet: filed, companions refreshed, and
 ;; updated in place via dom/draw! without reloading the window
 (defn- refresh-companions! []
+  (reset! previews {})
   (when (exists? js/state)
     (some-> (unchecked-get js/state "texts") .clear)
     (-> (js/Promise.all #js [(-> (dom/fetch-json "/catalog.json")
@@ -205,38 +228,62 @@
                                  (.catch (fn [_] nil)))])
         (.catch (fn [_] nil)))))
 
-(defn- filed! [path body]
-  (-> (dom/post-json path body)
-      (.then (fn [_] (refresh-companions!)))
+(defn- show-again!
+  "After something was written from a command: what the viewer keeps of the
+  wiki is read again, and what is showing is drawn again — a UI by the command
+  loop (-> a promise of true), a page by its route (false)."
+  []
+  (-> (js/Promise.resolve (refresh-companions!))
       (.then (fn [_]
                (if (= "ui" (get (dom/current) "kind"))
                  true
-                 (do (route/dispatch!) false))))
-      (.catch (fn [e] (js/alert (.-message e)) false))))
+                 (do (route/dispatch!) false))))))
+
+(defn- filed!
+  "Write `body` to the server's route `path`, then show what there now is. A
+  refusal is said in a sheet headed `what`."
+  [what path body]
+  (-> (dom/post-json path body)
+      (.then (fn [_] (show-again!)))
+      (.catch (fn [e] (page/tell! what (.-message e)) false))))
 ;; a ticket filed from its sheet: the server records it, and the fact it cites
-(client/effect! "file-ticket"  (fn [[a b] _] (filed! "/api/ticket" {:title (value-text a) :detail (value-text b)})))
-(client/effect! "rewrite-note" (fn [[a b] _] (filed! "/api/edit-annotation" {:id (plain a) :note (value-text b)})))
-(client/effect! "annotate"     (fn [[a b c] _] (filed! "/api/annotate" {:page (plain a) :text (value-text b) :note (value-text c)
-                                                                         :occurrence 1 :kind "annotation"})))
+(client/effect! "file-ticket"  (fn [[a b] _] (filed! "File a ticket" "/api/ticket" {:title (value-text a) :detail (value-text b)})))
+;; a note rewritten, a passage marked: one effect each, whichever way the command
+;; was given its values — the card's own editor and the selection's panel, or a
+;; sheet. Where the note is on the page being read it is shown in place
+;; (wiki.ui.page); elsewhere what is showing is drawn again
+(client/effect! "rewrite-note"
+                (fn [[a b] _]
+                  (-> (page/rewrite-note! (str (plain a)) (value-text b))
+                      (.then (fn [elsewhere?] (if elsewhere? (show-again!) false))))))
+(client/effect! "annotate"
+                (fn [[a b c] _] (page/file-passage! (str (plain a)) (value-text b) (value-text c) "annotation" show-again!)))
+;; a page's source written: one effect, whether the editor or a sheet gave the text
 (client/effect! "save-page"
                 (fn [[a b c] _]
                   (let [base (try (js->clj (js/JSON.parse (value-text c))) (catch :default _ {}))]
-                    (filed! "/api/save-page" {:ref (plain a) :text (value-text b)
-                                              :base_mtime (get base "mtime") :materialized (get base "materialized")}))))
-;; a share link made: copied, and said
+                    (edit/save-page! (str (plain a)) (value-text b) (if (map? base) base {}) show-again!))))
+;; a share link made: copied, and said — with the link, to copy by hand where the
+;; clipboard is refused — in a sheet
 (client/effect! "share-page"
                 (fn [[a b c d] _]
                   (-> (dom/post-json "/api/share" {:ref (plain a) :depth (js/parseInt (value-text b) 10)
                                                    :expires (value-text c) :note (value-text d)})
                       (.then (fn [out]
                                (let [link (str (get out "base") (get out "path"))]
-                                 (-> (.writeText (.-clipboard js/navigator) link)
-                                     (.then (fn [_] (js/alert (str "Link copied (" (count (get out "pages")) " page(s))"))))
-                                     (.catch (fn [_] (js/prompt "The share link:" link))))
-                                 false)))
-                      (.catch (fn [e] (js/alert (str "not shared: " (.-message e))) false)))))
-(client/effect! "highlight"    (fn [[a b] _] (filed! "/api/annotate" {:page (plain a) :text (value-text b) :note ""
-                                                                      :occurrence 1 :kind "highlight"})))
+                                 (-> (js/Promise.resolve nil)
+                                     (.then (fn [_] (.writeText (.-clipboard js/navigator) link)))
+                                     (.then (fn [_] true) (fn [_] false))
+                                     (.then (fn [copied?]
+                                              (page/tell! "Share this page"
+                                                          [(if copied?
+                                                             (str "Link copied (" (count (get out "pages")) " page(s))")
+                                                             "The share link:")
+                                                           link])
+                                              false))))))
+                      (.catch (fn [e] (page/tell! "Share this page" (str "not shared: " (.-message e))) false)))))
+(client/effect! "highlight"
+                (fn [[a b] _] (page/file-passage! (str (plain a)) (value-text b) "" "highlight" show-again!)))
 (client/effect! "facet"            (fn [[a] at] (page/facet! at (str (plain a))) false))
 ;; of a streamed answer (wiki.ui.ask)
 (client/effect! "ask-refine"       (fn [_ _] (ask/refine!) false))
@@ -284,7 +331,7 @@
 (client/effect! "toggle-catalog"
                 (fn [_ _] (js/setCatalogOpen (not (some-> ($ ".stacks") .-classList (.contains "catalog-open")))) false))
 ;; the top bar's buttons: each acts on the page its button was shown for
-(client/effect! "edit-current"   (fn [_ _] (when-let [ref (some-> ($ "#edit-btn") (dom/data "ref"))] (js/enterEdit ref)) false))
+(client/effect! "edit-current"   (fn [_ _] (when-let [ref (some-> ($ "#edit-btn") (dom/data "ref"))] (edit/edit! ref)) false))
 (client/effect! "refine-current" (fn [_ _] (when-let [ref (some-> ($ "#refine-btn") (dom/data "ref"))] (show-refine-setup ref)) false))
 (client/effect! "share-current"  (fn [_ _] (when-let [ref (some-> ($ "#share-btn") (dom/data "ref"))] (js/openShare ref)) false))
 

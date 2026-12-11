@@ -1184,8 +1184,9 @@
 
 (def ^:private share-uis
   "The UI documents a share's browser draws itself, since no server is there to
-  draw them once the share is read from its mirror: its search results."
-  ["search"])
+  draw them once the share is read from its mirror: its search results, and the
+  card a link to a page shows."
+  ["search" "preview"])
 
 (defn- share-ui-json
   "GET /s/<name>/ui.json: those documents as written, and the composite

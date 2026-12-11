@@ -67,6 +67,23 @@
                    (.catch (fn [_] #js {}))
                    (.then (fn [out] [(.-ok res) (js->clj out)])))))))
 
+;; ------------------------------------------------------------------- telling
+
+(defn tell!
+  "Say something to the reader in a sheet over the page — a write the server
+  refused, what a save warned of — where the browser's own alert() once did:
+  `title`, and `text` (a string, or one for each paragraph). `at` is the element
+  it is about, if there is one. The sheet only shows: it is closed, not answered."
+  ([title text] (tell! title text nil))
+  ([title text at]
+   (-> (client/ask! {:title title
+                     :html (apply str (for [line (if (string? text) [text] text)]
+                                        (str "<p class=\"ui-notice\">" (esc line) "</p>")))
+                     :describing? true}
+                    at)
+       (.catch (fn [_] nil))) ; closed: nothing waits on it
+   nil))
+
 ;; ---------------------------------------------------------------------- notes
 
 (defn- mark-of [id] ($ (str "#article mark.ann[data-ann=\"" (js/CSS.escape id) "\"]")))
@@ -161,10 +178,35 @@
 (defn- element [tag class]
   (doto (.createElement js/document tag) (-> .-className (set! class))))
 
+(defonce ^:private editing (atom {})) ; note id -> (fn []) that closes the editor its card holds
+
+(defn rewrite-note!
+  "What the command note-rewrite does (its effect, rewrite-note): the note's new
+  text is sent, and where its card is on the page it is drawn there again — the
+  editor it was written in closed, the index made again — without the page being
+  loaded again. -> a promise of true where the note is not on the page (whoever
+  asked draws what it shows again), false otherwise; a refusal is said in a sheet."
+  [id text]
+  (-> (post! "/api/edit-annotation" {:id id :note text})
+      (.then (fn [[ok? out]]
+               (let [card (card-of id)]
+                 (cond
+                   (not ok?) (do (tell! "Rewrite this note" (or (get out "error") "edit failed") card) false)
+                   (nil? card) true
+                   :else (let [note ($ card ".ann-note")]
+                           (dom/data! card "source" text)
+                           (dom/html! note (note-html text))
+                           (math/typeset! note)
+                           (if-let [close (get @editing id)] (close) (place-notes!))
+                           (rebuild-index!)
+                           false)))))))
+
 (defn edit-note!
   "Open a note's card for editing where it is: its text as written in a box
   that grows with it (a hidden copy of the text gives the card its height; the
-  box lies over it), the drawn note kept under it for `discard`."
+  box lies over it), the drawn note kept under it for `discard`. `file it` runs
+  the command note-rewrite with what the box holds: the box is how the browser
+  asks for the text, so the command asks in no sheet."
   [id]
   (when-let [card (card-of id)]
     (when-not ($ card "textarea")
@@ -181,12 +223,14 @@
                       (set! (.-textContent sizer) (str (.-value area) "​\n"))
                       (place-notes!))
             restore (fn []
+                      (swap! editing dissoc id)
                       (dom/class! card "editing" false)
                       (.remove wrap)
                       (.remove actions)
                       (dom/class! note "ann-edit-hidden" false)
                       (dom/text! label before)
                       (place-notes!))]
+        (swap! editing assoc id restore)
         (dom/class! card "editing" true)
         (dom/text! label "editing annotation")
         (dom/class! note "ann-edit-hidden" true)
@@ -205,15 +249,7 @@
                    (.stopPropagation ev)
                    (let [edited (str/trim (.-value area))]
                      (when (seq edited)
-                       (-> (post! "/api/edit-annotation" {:id id :note edited})
-                           (.then (fn [[ok? out]]
-                                    (if ok?
-                                      (do (dom/data! card "source" edited)
-                                          (dom/html! note (note-html edited))
-                                          (math/typeset! note)
-                                          (restore)
-                                          (rebuild-index!))
-                                      (js/alert (or (get out "error") "edit failed"))))))))))))))
+                       (client/run-accepted! ["note-rewrite" id {"value" edited}] card)))))))))
 
 (defn trash-note!
   "Move a note to trash/ and load the page again. (The command that issues it
@@ -223,7 +259,7 @@
       (.then (fn [[ok? out]]
                (if ok?
                  (.reload js/location)
-                 (js/alert (or (get out "error") "trash failed")))))))
+                 (tell! "Move a note to the trash" (or (get out "error") "trash failed") (card-of id)))))))
 
 (defn- add-card!
   "The card of a note just filed, drawn by the component that draws the
@@ -287,43 +323,82 @@
       (.focus area))))
 
 (defn- file-note!
-  "File what the panel holds, and show it in place: the mark where the text
-  was selected, its card, its row."
+  "File what the panel holds: the command annotate, or highlight, is run with the
+  page, the passage selected and the note. The panel is how the browser asks for
+  them, so the command asks in no sheet; its effect (`file-passage!`) shows the
+  note in place."
   []
   (let [note (str/trim (.-value ($ "#ann-text")))
-        {:keys [text range kind]} @pending
+        {:keys [text kind]} @pending
         page (some-> (asked "annotate-selection") (dom/data "page"))]
     (when (and @pending page (or (seq note) (= "highlight" kind)))
-      (let [article    ($ "#article")
-            occurrence (js/countOccurrenceForSelection article text range)]
-        (-> (post! "/api/annotate" {:page page :text text :note note :occurrence occurrence :kind kind})
-            (.then
-             (fn [[ok? out]]
-               (if-not ok?
-                 (dom/text! ($ "#ann-quote") (str "⚠ " (or (get out "error") "annotation failed")))
-                 (let [id   (get out "id")
-                       kind (get out "kind")
-                       path (str "annotations/" id ".md")]
-                   (set! (.-hidden ($ "#ann-panel")) true)
-                   ;; what the viewer knows there is: the catalog and the texts at hand
-                   (unchecked-set (-> js/state (unchecked-get "idx") (unchecked-get "docs")) path
-                                  (clj->js {:title (subs (or (not-empty (first (str/split note #"\n"))) id) 0
-                                                         (min 60 (count (or (not-empty (first (str/split note #"\n"))) id))))
-                                            :pages [page] :kind kind
-                                            ;; a page annotated by quotation: its anchor
-                                            :anchors (if (some-> js/state (unchecked-get "current") (unchecked-get "ns")
-                                                                 (unchecked-get "standoff"))
-                                                       [{:page page :quote text :occurrence occurrence}]
-                                                       [])}))
-                   (.set (unchecked-get js/state "texts") path (if (seq note) note "\n"))
-                   (reset! pending nil)
-                   (if-not (js/anchorQuote article id text occurrence)
-                     (.reload js/location) ; the mark could not be placed here
-                     (do (add-card! id kind text note)
-                         (place-notes!)
-                         (rebuild-index!)
-                         (when (str/starts-with? (.-hash js/location) "#ann:")
-                           (focus-note! (js/decodeURIComponent (subs (.-hash js/location) 5)))))))))))))))
+      (swap! pending assoc :note note :page page)
+      (client/run-accepted! (if (= "highlight" kind)
+                              ["highlight" page {"value" text}]
+                              ["annotate" page {"value" text} {"value" note}])
+                            ($ "#ann-save")))))
+
+(defn file-passage!
+  "What the commands annotate and highlight do (their effects): a passage of a
+  page is marked, with a note or as a highlight (`kind`).
+
+  Where the passage is what was selected in the page being read, the selection
+  says what the command's arguments cannot — which occurrence of the words it is,
+  and the note a highlight was given (optional there; the command highlight has
+  no argument for one) — and what is filed is shown in place: the mark where the
+  text was selected, its card, its row. A refusal is said in the panel.
+
+  Otherwise (the command run from somewhere else: a passage typed in its sheet)
+  the server finds the first occurrence, and `elsewhere` — (fn []) -> whether the
+  state changed, or a promise of it — shows what there now is; a refusal is said
+  in a sheet. -> a promise of whether the state changed."
+  [page text note kind elsewhere]
+  (let [article ($ "#article")
+        sel     (let [p @pending]
+                  (when (and p (= text (:text p)) (= page (:page p)) (= kind (:kind p))
+                             (= page (some-> (asked "annotate-selection") (dom/data "page"))))
+                    p))
+        note    (if (and sel (= "highlight" kind)) (or (:note sel) "") (str note))
+        occurrence (if sel (js/countOccurrenceForSelection article text (:range sel)) 1)]
+    (-> (post! "/api/annotate" {:page page :text text :note note :occurrence occurrence :kind kind})
+        (.then
+         (fn [[ok? out]]
+           (cond
+             (and (not ok?) sel)
+             (do (dom/text! ($ "#ann-quote") (str "⚠ " (or (get out "error") "annotation failed"))) false)
+
+             (not ok?)
+             (do (tell! (if (= "highlight" kind) "Highlight a passage" "Annotate a passage")
+                        (or (get out "error") "annotation failed"))
+                 false)
+
+             (nil? sel) (elsewhere)
+
+             :else
+             (let [id   (get out "id")
+                   kind (get out "kind")
+                   path (str "annotations/" id ".md")]
+               (set! (.-hidden ($ "#ann-panel")) true)
+               ;; what the viewer knows there is: the catalog and the texts at hand
+               (unchecked-set (-> js/state (unchecked-get "idx") (unchecked-get "docs")) path
+                              (clj->js {:title (subs (or (not-empty (first (str/split note #"\n"))) id) 0
+                                                     (min 60 (count (or (not-empty (first (str/split note #"\n"))) id))))
+                                        :pages [page] :kind kind
+                                        ;; a page annotated by quotation: its anchor
+                                        :anchors (if (some-> js/state (unchecked-get "current") (unchecked-get "ns")
+                                                             (unchecked-get "standoff"))
+                                                   [{:page page :quote text :occurrence occurrence}]
+                                                   [])}))
+               (.set (unchecked-get js/state "texts") path (if (seq note) note "\n"))
+               (reset! pending nil)
+               (if-not (js/anchorQuote article id text occurrence)
+                 (.reload js/location) ; the mark could not be placed here
+                 (do (add-card! id kind text note)
+                     (place-notes!)
+                     (rebuild-index!)
+                     (when (str/starts-with? (.-hash js/location) "#ann:")
+                       (focus-note! (js/decodeURIComponent (subs (.-hash js/location) 5))))))
+               false)))))))
 
 ;; ------------------------------------------------------------- search results
 

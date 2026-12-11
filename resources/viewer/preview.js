@@ -1,6 +1,7 @@
 /* Link preview cards — hover a link to a wiki page (anywhere: article, margin
    notes, backlinks, graph panel, search results, the catalog) and a card with the
-   page's title, catalog summary and opening paragraphs pops up beside it. Only
+   page's title, catalog summary and opening paragraphs pops up beside it: the
+   view ui/preview.edn, drawn for the page (see showPreview). Only
    pages internal to the wiki (the default namespace) preview; wp:/source:/raw:,
    specials, and missing pages don't.
 
@@ -28,12 +29,11 @@
    note's text, cloned from the page's own footnotes section without its "↩"
    back-link. Nothing is fetched, so they show sooner than page previews. */
 
-/* global NS, wikiPath, state, fetchText, wikiExcerptHtml, escapeHtml, gcall */
+/* global NS, wikiPath, state, escapeHtml, linkPreview */
 /* exported hidePreview */
 
 const PREVIEW_SHOW_MS = 380; // hover intent before showing
 const PREVIEW_HIDE_MS = 220; // grace period to travel link -> card
-const PREVIEW_CHARS = 720; // excerpt budget (characters of markdown)
 const FOOTNOTE_SHOW_MS = 180; // footnotes are already in the page
 
 const preview = {
@@ -46,7 +46,6 @@ const preview = {
   pollTimer: 0, // watchdog interval while a card is visible
   x: -1, // last known mouse position (client coords)
   y: -1,
-  summaries: null, // ref -> {summary, category} parsed from index.md
 };
 
 /* The wiki ref a link points at, or null if it shouldn't preview. */
@@ -129,75 +128,6 @@ function ensureCard() {
   return preview.card;
 }
 
-function catalogEntry(ref) {
-  if (!preview.summaries) {
-    const src = state.texts.get("index.md");
-    if (!src) {
-      return null;
-    }
-    preview.summaries = new Map();
-    let category = null;
-    for (const line of src.split("\n")) {
-      const h = line.match(/^##\s+(.*)/);
-      if (h) {
-        category = h[1].trim();
-        continue;
-      }
-      const m = line.match(
-        /^-\s+\[\[([^\]|]+)(?:\|[^\]]*)?\]\]\s*[—–-]+\s*(.*?)\s*(?:\((\d{4}-\d{2}-\d{2})\))?\s*$/,
-      );
-      if (m) {
-        preview.summaries.set(m[1].trim(), {
-          summary: m[2],
-          category,
-          date: m[3],
-        });
-      }
-    }
-  }
-  return preview.summaries.get(ref) || null;
-}
-
-/* Opening blocks of a page: drop the H1, stop at ## Sources, skip headings,
-   annotation markers and footnote refs, stop once the budget is spent. */
-function excerptMarkdown(src) {
-  const body = src
-    .replace(/\[\[[<>]ann:[^\]]+\]\]/g, "")
-    .replace(/\[\^[^\]]+\]/g, "")
-    .split(/^##\s+Sources\b/m)[0];
-  const out = [];
-  let used = 0;
-  for (const block of body.split(/\n\s*\n/)) {
-    const b = block.trim();
-    if (!b || /^#/.test(b) || /^```/.test(b) || /^\[\^/.test(b)) {
-      continue;
-    }
-    out.push(b);
-    used += b.length;
-    if (used >= PREVIEW_CHARS) {
-      break;
-    }
-  }
-  return out.join("\n\n");
-}
-
-/* The page's entity type, asked of the server's graph only once this tab has
-   used the graph (a preview never starts that on its own). */
-async function graphType(ref) {
-  if (!state.graph) {
-    return null;
-  }
-  try {
-    return await gcall(
-      "q",
-      "[:find ?t . :in $ ?r :where [?e :node/ref ?r] [?e :entity/type ?t]]",
-      ref,
-    );
-  } catch (_e) {
-    return null;
-  }
-}
-
 function placeCard(card, a) {
   const r = a.getBoundingClientRect();
   const vw = document.documentElement.clientWidth;
@@ -215,35 +145,25 @@ function placeCard(card, a) {
   card.style.maxHeight = "360px";
 }
 
+/* A page's card is the view ui/preview.edn draws of it (the :link-preview
+   component: its kind, category and date, its title, its catalog summary, its
+   opening) — the one a native port shows — asked for through ui.js (linkPreview:
+   of the server, or in a share drawn in the browser from what the share serves).
+   This script only decides when a card shows and where. */
 async function showPreview(a, ref) {
   const gen = ++preview.gen;
-  let src;
+  let html;
   try {
-    src = await fetchText(`wiki/${ref}.md`);
+    html = await linkPreview(ref);
   } catch (_e) {
     return;
   }
-  // the pointer may have moved on, or the link been re-rendered away
-  if (gen !== preview.gen || !a.isConnected || !pointerOver(a)) {
+  // nothing to show; or the pointer has moved on, or the link been re-rendered away
+  if (!html || gen !== preview.gen || !a.isConnected || !pointerOver(a)) {
     return;
   }
-  const doc = state.idx.docs[`wiki/${ref}.md`] || {};
-  const cat = catalogEntry(ref);
-  const type = await graphType(ref);
-  if (gen !== preview.gen || !a.isConnected || !pointerOver(a)) {
-    return;
-  }
-  const meta = [type, cat && cat.category, cat && cat.date]
-    .filter(Boolean)
-    .map(escapeHtml)
-    .join(" · ");
   const card = ensureCard();
-  card.innerHTML = `
-    <div class="lp-meta mono">${meta}</div>
-    <a class="lp-title" href="${NS.href(ref)}">${escapeHtml(doc.title || ref)}</a>
-    ${cat && cat.summary ? `<p class="lp-summary">${escapeHtml(cat.summary)}</p>` : ""}
-    <div class="lp-body">${wikiExcerptHtml(excerptMarkdown(src))}</div>
-    <div class="lp-fade" aria-hidden="true"></div>`;
+  card.innerHTML = `${html}<div class="lp-fade" aria-hidden="true"></div>`;
   revealCard(card, a);
 }
 

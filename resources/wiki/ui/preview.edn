@@ -1,5 +1,6 @@
 ;; What a link to a page shows before it is followed: the viewer's link card, as a UI
-;; a native port draws (the browser's own is drawn by its script, preview.js).
+;; a native port draws — and the browser's card too (viewer/preview.js shows what this
+;; draws, asked for through wiki.ui.shell's linkPreview; in a share it is drawn there).
 {:ui/title "Link preview"
  :ui/doc   "What a link to a page shows before it is followed: its kind, category and date, its title, its summary in the catalog, and its opening paragraphs."
  :ui/internal true
