@@ -743,8 +743,8 @@ are plain facts it already holds, not a rule it has to evaluate.
 Which store a checkout reads is decided by its branch, and what is not committed is read
 without being written (`wiki.graph.branches`, `wiki.graph.overlay`, `ticket:2f328988`,
 the author's instruction, the author's instruction). Nothing reads the graph this way yet but the tests
-and `wiki store`: the commands and the server change over when a store is made by replay
-(`ticket:7d4565a9`) and the rebuild is retired (`ticket:eb90c844`), by calling
+and `wiki store`: the commands and the server change over now that a store is made by replay
+(`wiki store forward`, below) when the rebuild is retired (`ticket:eb90c844`), by calling
 `wiki.graph.branches/reading` where they load `graph/db.json` today.
 
 - **One store for a clone, a branch of it for each git branch.** The store is a directory
@@ -786,7 +786,9 @@ and `wiki store`: the commands and the server change over when a store is made b
   from the *next* mark: a few steps back along the commits' parents, one for each
   transaction of that git commit. This is the record the ledger was to keep of the Datahike
   commit of each git commit. Whatever applies a commit calls `mark!` when all of it is
-  applied (`bring!` is that step, for the replay and the fast-forward to repeat).
+  applied. The replay marks every commit it brings in, dated by the commit ("A store from
+  git", below); `bring!` (a checkout of the commit, marked by the clock) is the older step,
+  kept for the tests.
 - **A new branch's store is cut where the branch left.** `wiki store cut` (`cut!`) looks
   along the branch's line, newest commit first, for one that a store here has marked — its
   own, main's, then any other's — and makes the branch there with Datahike's `branch!`. It
@@ -800,7 +802,10 @@ and `wiki store`: the commands and the server change over when a store is made b
   cut — from another store than the one it replaces, and the old one retired only once it
   is known where the new one begins. Where no store reaches the line, the branch begins
   empty and is filled by a replay from the beginning (the author's instruction): a cut is a
-  branch of a store the clone already has, never a store copied from another checkout.
+  branch of a store the clone already has, never a store copied from another checkout. A
+  new branch's store so begins at the merge base, where the branch left main — what the
+  operator asked for (the author's instruction). Main's own store is never cut from another's: it
+  begins empty and replays its own commits (the author's instruction).
 - **Reading never writes** (`reading`). The value is the store's at the newest commit of
   the checkout's line that a store has marked, and the rest of the checkout is laid over it:
   - *at the head, clean*: the head itself;
@@ -837,8 +842,16 @@ and `wiki store`: the commands and the server change over when a store is made b
 
 ### Nothing is deleted at once
 
-Clients refer to what they hold by Datahike's ids, so a store's commits outlast the branch
+Clients refer to what they hold by the store's ids, so a store's commits outlast the branch
 that made them by the retention time, 90 days (the author's instruction, the author's instruction).
+
+- **The store is tidied after every write** (the author's instruction): when `wiki store
+  forward` or `wiki store bring` has written, it retires the stores of git branches that
+  are gone and, only when a retired branch is past its time, collects — under the lock the
+  write took, so no collection runs while another process writes. With nothing due it costs
+  nothing more than listing the branches. A failure of it is reported and never fails the
+  write before it (`tidy!`; `ticket:eb90c844` calls the same function from `build-index`).
+  `wiki store sweep` and `wiki store collect` stay, to be run by hand.
 
 - **A deleted branch's store is retired, not removed.** `wiki store sweep` finds the stores
   whose git branch is gone and keeps each as the branch `retired/<date>/<name>` of the same
@@ -846,26 +859,25 @@ that made them by the retention time, 90 days (the author's instruction, the aut
   kept nowhere else; it is kept through the ninetieth day after that date, so never less
   than 90 days whatever the hour it was retired. A merged branch is treated the same: its
   history is disposable, but only after the time.
-- **`wiki store collect`** runs Datahike's garbage collection with a cutoff 90 days back —
-  commits older than that go (the heads stay, and with them `as-of` and `history`), as does
-  what no branch reaches — and then removes the retired branches kept for more than 90
-  days, and what only they reached. The collection comes first: if it fails, nothing was
-  removed. It prints what it removed. Nothing runs it unasked; `wiki store` says what is due.
-- **The 90 days are counted from when a commit was made, not from when it stopped being
-  current.** That is Datahike's rule and is taken as it is: a head stays however old it is,
-  but once the branch moves on, a commit made more than 90 days before is collected at the
-  next collection, though a client may have been given it yesterday. A retired branch keeps
-  its head for its time, not the commits before it that are older than the cutoff. A copy
-  named by a collected commit is answered "fetch again". A cutoff may not go back either: a
-  collection with an earlier date than one before it fails in Datahike on the commits
-  already gone, so the days are not to be raised for a store that has been collected.
-  `collect` writes the date it collected up to beside the store (`<id>.collected`, written
-  beside and moved over, so it is whole or the old one) and refuses an earlier one, saying
-  so. With no such file the store is taken never to have been collected; one that cannot be
-  read stops `collect` with an error naming it, to be mended by hand.
-- **What goes with a collected commit**: a branch can no longer be cut there (its store is
-  made by a replay), and a checkout of it is read from the head's history, with nothing laid
-  over. The state a rewind leaves behind is retired the same way ("Merging", below).
+- **`wiki store collect`** removes the retired branches kept for more than 90 days, and
+  then what no branch reaches. It prints what it removed. A write runs it when something is
+  due (above); `wiki store` says what is due.
+- **The 90 days are counted from when a state was left, never from git's dates**
+  (the author's instruction): from the day a branch was retired or a rewind left a state behind,
+  which is in the retired branch's name. The commits of a replayed store carry git's dates
+  (a store made today of last year's history is dated last year), so a collection by
+  Datahike's cutoff of 90 days back would take most of a live branch's history the first
+  time it ran. So no cutoff is set by age: Datahike's collection runs with the cutoff
+  recorded beside the store (`<id>.collected`, written beside and moved over, so it is whole
+  or the old one), or the epoch where none is, and the history of a live branch is never
+  collected. A cutoff once recorded is never lowered — a collection with an earlier date
+  than one before it fails in Datahike on the commits already gone. With no such file the
+  store is taken never to have been collected; one that cannot be read stops `collect` with
+  an error naming it, to be mended by hand.
+- **What goes with a collected commit** (in a store collected by an older rule, or one whose
+  state is otherwise gone): a branch is not cut there — `wiki store forward` replays it from
+  the origin instead — and a checkout of it is read from the head's history, with nothing
+  laid over. The state a rewind leaves behind is retired the same way ("Merging", below).
 
 ### What a client holds, and how it knows it is still good
 
@@ -873,22 +885,41 @@ The native apps are to work from a local copy, with a server that is often away
 (the author's instruction). So what a copy is called must not need the server to stay meaningful,
 and asking whether it is current must be one small question.
 
-- **A copy is named by the store and the commit it is of** (`identity`): `store`, the
-  store's id — a uuid made with the store, which Datahike itself refuses to open under
-  another; `commit`, the store's commit, which names one state for good; `tx`, the last
-  transaction in it; and `git`, the git commit it was brought to. A reading with an overlay
-  is named by the commit under it: a copy is only ever of a commit.
-- **Entity and transaction numbers are ids only together with that name.** They are a
-  branch's own: two branches cut from one commit give the next number to different things,
-  and after a rewind a number is used again. A store made again (by replay, after it was
-  lost) has another id and other commit ids, though it says the same.
+- **A copy is named by the git commit and the transaction it is of, and their generation**
+  (`identity`: `git`, the commit the store was brought to; `tx`, the last transaction in it —
+  the mark's; the author's instruction, refining the author's instruction, which spoke of the ids built
+  into Datahike; and `generation`, the mark's, which refines the operator's (commit,
+  transaction) in turn, as the operator approved: the author's instruction). The generation is a
+  running hash over the marks (the author's instruction, the author's instruction): each mark's is the hash of the one before it, the git commit, what
+  the replay takes from the present rather than from the commit — the schema and
+  `namespaces.json`, which decides the namespace a minted ref is given — and the version of
+  the derivation (`wiki.graph.replay/derivation-version`, raised whenever the code would
+  derive a commit otherwise). Everything else a commit derives from (`graph/types.json`, the
+  record mappings, the pages) is read from the commit's own files, and so is named by the
+  commit. Nothing but a test holds the version to its rule: `wiki.graph.forward-test` pins
+  the fingerprint of a small history, over a schema and `namespaces.json` kept with the test,
+  and fails when what it derives to changes, until the version is raised and the pin written
+  again. Commit and transaction alone are
+  not enough: a store brought across a change of the schema, or derived by other code, may
+  give the same commit the same transaction and its pages other entity numbers. Two stores
+  agree on a mark's generation exactly when they derived the same history the same way. The store's id and Datahike's commit are given too, but name the copy in this
+  store only: a store made again by replay, after it was lost, has another id and other
+  commit ids, though it numbers every entity and transaction the same ("A store from git",
+  below). A reading with an overlay is named by the commit under it: a copy is only ever of
+  a commit.
+- **Entity and transaction numbers are ids along a line.** Two branches cut from one commit
+  give the next number to different things, and after a rewind a number is used again; but
+  a given git commit is marked by the same transaction in every store of a line.
 - **Offline, the copy is read as it is**: nothing in it needs the server.
 - **When the server is there, the client sends its name** and is told one of three things
-  (`copy-standing`): *same*; *behind*, when its commit is in the branch's history — it lacks
-  only what was transacted since; or *fetch again*, when the copy is of another store, of a
-  history the branch no longer has, or of a commit no longer kept (older than 90 days).
-  Whether a commit is in the history is found from the marks: from the first mark after the
-  copy's transaction, a few steps back. A copy of a state that a rewind left behind
+  (`copy-standing`): *same*; *behind*, when its git commit is marked in the branch's history
+  by its transaction and its generation — it lacks only what was transacted since; or *fetch
+  again*, with the reason `derived otherwise` where the commit and transaction are there under
+  another generation, or where the copy is of a history the branch does not have (another
+  branch's, one rewritten or rewound). A store brought across a change of the schema is not
+  made again for it: it stays good, only of another generation than one made at once.
+  A store made again answers the same for the same copy: tested across a store made at once,
+  one fast-forwarded and one remade after it was deleted. A copy of a state that a rewind left behind
   ("Merging", below) is answered *fetch again* with the reason `left behind` and the last
   day that state is kept: it is never called current and never brought along, and it reads
   as it did meanwhile. The route that answers, and the difference a copy
@@ -939,17 +970,20 @@ the commands read the store (`ticket:eb90c844`).
 
 - **A merge into main is applied in main's order.** The merge commit brings the branch's
   transaction files to main's first-parent line, the files of one commit by name, after
-  everything main had ("The ledger"). `wiki store bring` applies each commit of the line the
-  store has not yet: the ledger's entries, the difference of the pages as git merged them,
-  and the mark — the same step as any commit (`bring-on!`). The branch's own store is
+  everything main had ("The ledger"). `wiki store bring` compares the merges still to come
+  and then brings the store on by the replay (`wiki.graph.forward/forward!`), the one way a
+  store is brought on: the ledger's entries, the difference of the pages as git merged them,
+  and the mark, dated by the line and with its generation, for each commit. The branch's own store is
   neither read from for this nor changed.
 - **Main's store is only ever added to.** Its line only grows (`--no-ff`, no rebases:
   `scripts/git-rules.sh`), so what it applied is always how the line begins. A main whose
   store has applied something the line no longer has was rewritten; the step refuses, and
-  the store is left as it was. A store that is merely behind may be moved on to a state
-  another store of the clone already holds for a later commit of the same line — the
-  agent's store, say, after it applied main's commits itself — instead of deriving it again:
-  where it was is in the history of where it is put, so nothing is left behind.
+  the store is left as it was. A store that is merely behind is never moved on to a state
+  another store of the clone holds for a later commit of its line: it derives and replays
+  those commits itself (the author's instruction; `reach-line`). Nor is a branch's: nothing needs
+  it, and a store that replays its own line numbers it as every other store of that line
+  does. A branch is put back only to where another store reaches its line behind it — the
+  merge base, after main was merged into it.
 - **A conflict is a fact the order would decide.** The transaction files of two sides were
   each written without the other's. A file is applied over what is there, so with a
   single-valued attribute the later file wins; and an entity said over again brings back a
@@ -1025,7 +1059,11 @@ the commands read the store (`ticket:eb90c844`).
   something the store can answer for (the author's instruction); asked, it is told to fetch
   again, with the day ("What a client holds").
 - **One writer, one lock.** The whole step — the comparison, the rewind, each commit —
-  holds the store's lock, and transacts inside `write!`.
+  holds the store's lock, and transacts inside `write!`. The lock is held in the process too, for the whole
+  run: a reader in the same process that asks for the store's connection while a run brings
+  it on waits for the run to end. Whatever calls `forward!` inside the server (as
+  `build-index` is to, after a write) brings the store on for that long with its readers
+  waiting, and must allow for it.
 - **A step stopped halfway is done again, not taken for a rewritten line.** Applying a
   commit is several transactions — the ledger's entries, the files' difference, the mark —
   and Datahike commits each, so a process killed between them leaves the head past its last
@@ -1091,7 +1129,7 @@ and nothing pretends to answer from the present.
 - **Which store**: `WIKI_GRAPH_STORE` names a directory of Datahike's file backend, read with
   Datahike on the classpath (`clojure -M:datahike:run …`). It is a seam: the store per branch
   (`ticket:2f328988`) takes its place. It is only read: a name with no store behind it is
-  refused, never made, and making and catching up the store is `ticket:7d4565a9`'s. A
+  refused, never made; a checkout's store is made and caught up by `wiki store forward`. A
   connection is opened for each read and let go at once (about a millisecond), so what
   another process wrote since is seen. The commands are in [[command-reference]]
   (`graph-query --as-of`, `--since`, `--history`, `--said`).
@@ -1246,6 +1284,9 @@ health checks), derived once. `replay!` brings a store along a range of the line
   kept elsewhere on the operator's machine; followed, it would make the store depend on the
   machine. So a replayed store differs from the working tree's build in such files' facts
   (an org note's `:node/org-id`), and is the same everywhere.
+- **Along the ledger's line** (`line-of`): on a branch main was merged into, main's line and
+  then the branch's own commits ("A store from git", below); elsewhere the first-parent line.
+  Each commit's dates are those a replay of the whole line gives it, wherever a run begins.
 - **The same as a build of the commit.** A commit replayed is what a build of its checkout
   says, links and large files aside: the test (`a-commit-replayed-is-its-checkout-built`)
   compares every commit of a history with a table of records, a change to `namespaces.json`
@@ -1261,8 +1302,8 @@ health checks), derived once. `replay!` brings a store along a range of the line
 - **Not onto a later history.** A replay refuses a store that holds a transaction dated after
   the first commit it would bring in (of the transactions that say their `:tx/source`, as all of
   the wiki's do): its history would go backwards, `as-of` a date answering with what came
-  after it. A store brought on by the clock — the working tree laid over it, a branch's store
-  (`ticket:7d4565a9`) — is therefore not replayed onto; one made by a replay is brought on by
+  after it. A store brought on by the clock — the working tree laid over it, a store brought on
+  by `bring!` — is therefore not replayed onto; one made by a replay is brought on by
   the replay, from the commit after its last, and its dates go on from the date a replay of
   the whole line gives the commit before (which a clock that went backwards may have held
   later than the next commit's own): the store is dated as if replayed whole.
@@ -1284,6 +1325,86 @@ difference, the ledger's entries, and the derived layer's several), each written
 naive way — the whole graph built again at every commit and compared — was estimated at an
 hour; the first version of this replay, deriving every file at every commit from a checkout,
 took 590 s on datascript.
+
+## A store from git: made by replay, brought on by fast-forward
+
+A checkout's store is made and brought along by the replay (`wiki.graph.forward`,
+`wiki store forward`, `ticket:7d4565a9`, the author's instruction, the author's instruction). A clone
+with none — a fresh clone, the first worktree, the deployed container's volume when it is
+new — makes one where `place` says (`wiki-store/<id>/` in the repository's `.git`, or
+`WIKI_STORE`), with the branch's store `b/<branch>` replayed from the graph's origin. A
+store the clone has is brought on the same way from the commit after the one it was last
+brought to. No store is copied from another checkout or shipped with the container.
+
+- **Every commit is marked, in its own name and with its date.** The replay marks each
+  commit it brings in (`mark-on!`, through the replay's dated connection: `:tx/commit` the
+  commit, `:db/txInstant` its date), so `reading` finds the store at the checkout's commit.
+  The marks are part of the transaction sequence, the same in every path: a store made to
+  B at once, one made to A and fast-forwarded to B, and one made again after it was lost
+  give the same datoms under the same entity and transaction numbers with the same dates —
+  tested by `fingerprint` and by the ids a client holds (each page's entity, each mark's
+  transaction), on Datahike on disk. The alternative, marks kept outside the sequence (in a
+  file beside the store), was not taken: a mark names the store's own commit and must be
+  found in the store's history by any reader. What differs between two stores is only that
+  store commit, `:tx/store-commit`, which `fingerprint` leaves out; the store's id and its
+  commit ids are its own (the author's instruction). Nothing is dated by the clock, so a store so
+  made can always be brought on by the replay, which refuses one with a later date. Each
+  mark also holds its generation (`:tx/generation`, "What a client holds", above).
+- **A fast-forward is found from the marks** (`standing`): the commits the store marked must
+  be how the branch's line begins, and each mark must be the replay's — with a generation,
+  dated as the line dates its commit. A store brought on otherwise (by the clock, as the
+  first stores were) is retired and made again once. Then only the rest of the line is
+  replayed; a store at
+  the commit already is left as it is, as is one further on (an older commit checked out).
+- **Where it cannot go on** — the line was rewritten, the store is of another history (a
+  volume from another clone), or main was merged into the branch and main's commits now go
+  before the branch's own — a branch's store is put back where its line still begins
+  (`rewind!`: its own state there, or another store's at the merge base, the author's instruction),
+  the state it leaves retired. Where nothing reaches the line, main's store is first brought
+  on to the last of main's commits on the branch's line and the branch cut there; failing
+  that (or where a state to be cut from is no longer kept), the branch begins empty and is
+  replayed from the origin. Main's own store is never cut from another's: it begins empty
+  and replays its own commits (the author's instruction).
+- **One writer from beginning to end.** `forward!` holds the store's lock from where it
+  finds the store to the last mark (`locked`, the store read again from the disk as it
+  begins): two processes bringing one store on do it one after the other, the second finding
+  what the first did — never the same commit replayed twice.
+- **Whether a commit is derived** is decided the same however a run begins: the origin is
+  derived for itself, any other commit only when it changed something other than code. A run
+  that begins later begins with nothing kept, but passes over a commit of code only as a
+  whole run does.
+- **A step stopped before its mark** (a process killed inside a commit) is undone: the store
+  is put back at its last mark (`back-to-mark!`, the state left retired) and the commit
+  brought in again whole. Applying only what is lacking would give its transactions other
+  numbers than a replay of the whole line.
+- **The line is the ledger's** (`wiki.graph.replay/line-of`): main's first-parent line as far
+  as the branch has it, then the branch's own commits — less a commit of the branch's own from
+  before main was last merged into it, whose files lack what main's line has; what it brought
+  comes with the merge, and its transaction files are applied there. On main, and on a branch
+  main was never merged into, this is the first-parent line, as before. Each commit is told
+  from the one before it on the line, not from its first parent.
+- **The deployed container** works on the `agent` branch, into which `scripts/init.sh`
+  merges `origin/main` (the author's instruction). Its store is on the mounted volume
+  (`WIKI_STORE`), so it outlasts the container, and the replay from the beginning is paid
+  once. The order is the line's above, not the transactions' time stamps, as the operator
+  confirmed (the author's instruction): it is the same in
+  every clone, needs no clock, and makes the agent's store main's history up to the merged
+  commit — the same ids as main's store for everything main has — followed by the agent's
+  own. After each merge of main, `wiki store forward` puts the agent's store back where its
+  line still begins and replays main's new commits and the merge: the cost of what is new,
+  not of the history. Main's store (`b/main`) is live while `origin/main` is there, though the
+  container has no local main: a branch is live when `refs/heads/<name>` is, or when it is
+  main and origin has it (`branches/main-ref`), so a sweep never retires it. When the volume's store and the checkout disagree, the store is
+  retired and made again as above. `init.sh` does not run it yet: the image has no Datahike,
+  and nothing reads the store until the rebuild is retired (`ticket:eb90c844`).
+- **Measured** on 2026-12-11 on this knowledge base, a store on disk: `wiki store forward`
+  making main's store to the 16th commit of the line from the origin took 31 s (16 commits,
+  12 entries of `graph/llm/`), and bringing it on by 10 more 15 s (1.5 s a commit, marks
+  included; a commit of code only 2–116 ms), 81 MB; finding the whole line (743 commits) and
+  what each changed, 0.6 s. `wiki store` then read the checkout from that store.
+- **`wiki replay --store DIR` is not a checkout's store**: it makes a bare Datahike database,
+  with no branches and no marks, for measuring and comparing; `branches/open` does not find
+  it there.
 
 ## The moldable UI is in the graph
 

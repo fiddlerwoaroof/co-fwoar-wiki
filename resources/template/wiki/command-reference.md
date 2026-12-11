@@ -34,15 +34,30 @@ PyYAML, is in pyproject.toml).
   pipeline alone: writes `graph/transactions.json`, then snapshots schema + pipeline +
   `graph/llm/*.json` into `graph/db.json` in-process (prints LLM-tx warnings).
 - `bin/wiki replay [--from REV] [--to REV] [--store DIR] [--check] [--allow-failed] [--quiet]` — make a store
-  by replaying the graph's history along `--to`'s first-parent line (HEAD) from where the
+  by replaying the graph's history along `--to`'s line (HEAD; the first-parent line, or on a
+  branch main was merged into main's and then the branch's own) from where the
   graph began, a commit at a time (`wiki.graph.replay`, see [[graph-store]]): in memory,
   printing the store's datom count and fingerprint (two replays of one history print the
-  same), or with `--store` as a Datahike store with history in an empty `DIR` (run it with
-  the alias: `clojure -M:datahike:run replay --store DIR`). `--check` compares the store at
+  same), or with `--store` as a bare Datahike store with history in an empty `DIR` (run it
+  with the alias: `clojure -M:datahike:run replay --store DIR`) — for measuring and
+  comparing, not a checkout's store: it has no branches and no marks, and `wiki store` does
+  not find it (that is `wiki store forward`). `--check` compares the store at
   the end with what `--to`'s files say, derived again from nothing. It exits 1 where the check
   finds a difference or a commit could not be derived (recorded in the store; `--allow-failed`
   takes that for success), and stops with an error, recording nothing of the commit, where
   git or the disk fails. A line per commit unless `--quiet`.
+- `clojure -M:datahike:run store forward [--branch NAME] [--to REV] [--check] [--quiet]` —
+  make or bring on the checkout's store by the replay (`wiki.graph.forward`, see
+  [[graph-store]], "A store from git"): the clone's store is made where `wiki store` looks
+  (`.git/wiki-store/`, or `WIKI_STORE`) if there is none; the branch's store (the one checked
+  out, or `--branch`) is brought from the commit it was last brought to up to `--to` (its
+  head), each commit marked and dated by its commit; where it cannot go on (another history,
+  a rewritten line, main merged into the branch) it is retired and cut again from main's
+  store, brought on first (main's own store always replays its own commits), or replayed
+  from the origin. When it has written it tidies the store, as `wiki store bring` does: the
+  stores of git branches that are gone are retired, and what is past its 90 days collected
+  only when something is due (the author's instruction; a failure there is reported, not fatal).
+  Exits 1 where `--check` finds a difference.
 - `bin/wiki check-links [--graph-strict]` — lint: broken links, orphan pages, missing
   citations, malformed facts, annotation marker pairing and stand-off anchor validity,
   stale graph-store bundles (inputs stamp mismatch), plus the graph health report's errors
@@ -116,7 +131,7 @@ PyYAML, is in pyproject.toml).
 
 **The Datahike store**
 
-- `clojure -M:datahike:run store [status] | cut [--again] | bring | conflicts REV | sweep | collect` — the clone's Datahike
+- `clojure -M:datahike:run store [status] | cut [--again] | forward … | bring | conflicts REV | sweep | collect` — the clone's Datahike
   store and its branches ([[graph-store]], "A store per branch"). The program does not
   depend on Datahike yet, so the command runs only with the alias that names it; `bin/wiki
   store` says so. With no arguments: the store's id and where it is, each git branch's store
@@ -126,22 +141,28 @@ PyYAML, is in pyproject.toml).
   a store the branch has that can no longer be brought along, and makes it again. Whatever
   changes the store takes its lock file, one process at a time. `bring` is the graph's step
   of a merge, and of any commit ([[graph-store]], "Merging"): it brings the store of the
-  branch checked out to the head of its line, a commit at a time. Every merge commit still
+  branch checked out to the head of its line by the replay, as `forward` does (one way of
+  bringing a store on). Every merge commit still
   to be applied is compared first; with a conflict — a fact of the LLM layer that the order
   of the two sides' transaction files would decide — nothing is applied, each conflict is
   printed with both values and the files that stated them, and it exits 1, until a
   transaction file committed after the merge states the attribute. A store whose branch
   main was merged into is rewound to where its line still begins, and the state it leaves
-  is kept as a retired branch for 90 days. A step a killed process left unfinished is done again from the store's last mark; a
+  is kept as a retired branch for 90 days. A step a killed process left unfinished is done
+  again whole from the store's last mark (what it left retired); a
   store that stands nowhere yet is made from the history, whose merges are not compared.
   While a conflict is unsettled `store` (status) says that nothing after the store's commit
   is read. `conflicts REV` makes the same comparison before
   git merges, between the branch checked out and `REV`, writing nothing (exit 1 if there
   is a conflict). `sweep` retires the
   store of every git branch that is gone: kept under `retired/<date>/<name>`, not deleted.
-  `collect` removes the retired branches kept for more than 90 days and the store's commits
-  older than that, and prints what it removed. Where there is no store it says so and does
-  nothing: one is made by a replay (`ticket:7d4565a9`). `WIKI_STORE` names another directory
+  `collect` removes the retired branches kept for more than 90 days (counted from the day
+  each was retired, never by git's dates) and what no branch reaches — never a live
+  branch's history — and
+  prints what it removed; both also run by themselves after `bring` and
+  `forward` have written (the sweep always, the collection only when something is due:
+  the author's instruction). Where there is no store it says so and does nothing: one is made by
+  `store forward`. `WIKI_STORE` names another directory
   for the store than `wiki-store/` in the repository's `.git`.
 
 **Ingest queue**

@@ -341,6 +341,10 @@
     ":graph/layer": "meta",
     ":graph/doc": "In a store that lasts, on the transaction that marks a git commit (:tx/commit) as reached: the id of the store's own commit it was written over. A branch's store is cut from the state a mark left, and a client's copy is found in a history by it."
   },
+  ":tx/generation": {
+    ":graph/layer": "meta",
+    ":graph/doc": "In a store that lasts, on a mark (:tx/store-commit): the generation the commit was brought in at — a running hash of the mark before it, the commit, the schema in force and the version of the derivation (facts#2941f242, facts#2e47aa4b). Two stores agree on it exactly when they derived the same history the same way, so a client's copy is checked by it."
+  },
   ":tx/amends": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "meta",
