@@ -29,7 +29,9 @@
     (a warning), not changed: it is a fact some file states, to be corrected there.
 
   The attributes as entities (:attr/*, one per attribute) follow the file by the same
-  difference: what load-base! would assert for them, against what the store holds.
+  difference: what load-base! would assert for them, against what the store holds — each
+  attribute's facts as sets, since one may hold several values (:attr/values, so a change
+  of :graph/values is a change to the attribute's entity).
 
   One transaction, under which the engine's schema becomes the new one
   (co.fwoar.moldable.db.schema): what the new schema cannot hold retracted, what is moved
@@ -65,6 +67,13 @@
 
 (defn- attr-keys [ds] (set (for [a (keys ds) :when (= "attr" (namespace a))] a)))
 
+(defn- facts-of
+  "What an entity holds of the attributes `keep?` admits: {attr #{value ...}} — a set,
+  since one of them may hold several (:attr/values)."
+  [db e keep?]
+  (reduce (fn [m {:keys [a v]}] (if (keep? a) (update m a (fnil conj #{}) v) m))
+          {} (d/datoms db :eavt e)))
+
 (defn- wanted-attrs
   "What load-base! asserts of each attribute under `schema-json`: {ident {attr value}}."
   [schema-json vocab]
@@ -72,24 +81,25 @@
     (g/load-base! conn vocab {:schema schema-json :base []})
     (let [db @conn]
       (into {} (for [[e ident] (d/q '[:find ?e ?i :where [?e :attr/ident ?i]] db)]
-                 [ident (into {} (for [{:keys [a v]} (d/datoms db :eavt e)] [a v]))])))))
+                 [ident (facts-of db e (constantly true))])))))
 
 (defn- attrs-difference
   "tx-data taking the store's attributes' entities to `want`; the keys compared are the
   :attr/* ones and what load-base! gives each besides (its name, its type)."
   [db want ks]
   (let [held (into {} (for [[e ident] (d/q '[:find ?e ?i :where [?e :attr/ident ?i]] db)]
-                        [ident [e (into {} (for [{:keys [a v]} (d/datoms db :eavt e) :when (ks a)] [a v]))]]))]
+                        [ident [e (facts-of db e ks)]]))
+        by-str #(sort-by str %)]
     (vec (concat
           (for [[ident [e]] (sort-by (comp str key) held) :when (not (contains? want ident))]
             [:db.fn/retractEntity e])
           (for [[ident m] (sort-by (comp str key) want)
                 :let [[e have] (get held ident)]
-                [a v] (sort-by (comp str key) (merge (zipmap (keys have) (repeat ::none)) m))
-                :when (not= v (get have a ::none))]
-            (if (= ::none v)
-              [:db/retract e a (get have a)]
-              [:db/add (or e (str "attr " ident)) a v]))))))
+                a (by-str (into (set (keys have)) (keys m)))
+                :let [had (get have a #{}) now (get m a #{})]
+                op (concat (for [v (by-str (remove now had))] [:db/retract e a v])
+                           (for [v (by-str (remove had now))] [:db/add (or e (str "attr " ident)) a v]))]
+            op)))))
 
 ;; ------------------------------------------------------------------------- the plan
 
@@ -170,7 +180,7 @@
   "Bring the store behind `conn` to graph/schema.json as read (`schema`), recording it, at
   `commit` (the commit whose schema it is, or nil). Nothing is done where the store is at
   this schema already; where it holds what the schema would have (a store made at once from
-  the file, or a change only to what the engine is not told, such as :graph/values), only
+  the file, or a change only to what no entity holds, such as :graph/label), only
   the schema is recorded.
   -> {:migrated bool :renamed :added :removed :changed :retracted n :moved n :warnings [strings]}."
   [conn {:keys [schema namespaces commit]}]
