@@ -83,8 +83,10 @@
   "Open the editor on the page `ref`, in the article's place: its source as the
   server gives it to edit (GET /api/page-src: the text, when it was written, the
   notes materialized in it), under a bar that says what is edited and holds
-  `discard` and `save`. What stops it opening is said in a sheet."
-  [ref]
+  `discard` and `save`. What stops it opening is said in a sheet (`at`: the
+  element the command came from, if any)."
+  ([ref] (edit! ref nil))
+  ([ref at]
   (-> (js/ensureEditor)
       (.catch (fn [_] (throw (js/Error. "the editor failed to load"))))
       (.then (fn [_]
@@ -114,7 +116,6 @@
                                      :mtime (get data "mtime")
                                      :ctrl ctrl
                                      :materialized (clj->js (or (get data "materialized") []))})
-                 (some-> ($ "#edit-btn") (-> .-hidden (set! true)))
                  (dom/on! ($ "#editor-save") "click" (fn [_] (save!)))
                  (dom/on! ($ "#editor-cancel") "click" (fn [_] (discard!))))))
-      (.catch (fn [e] (page/tell! "Edit this page" (.-message e) ($ "#edit-btn"))))))
+      (.catch (fn [e] (page/tell! "Edit this page" (.-message e) at))))))

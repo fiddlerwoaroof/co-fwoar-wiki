@@ -29,7 +29,12 @@
  {:show            {:doc "Show this recipe" :key "r" :args [[:recipe :recipe]] :do [[:set :recipe :recipe]]}
   :show-course     {:doc "Show this course's recipes" :args [[:course :course]] :do [[:set :course :course]]}
   :show-ingredient {:doc "Show what uses this ingredient" :key "i" :args [[:ingredient :ingredient]]
-                    :do [[:set :ingredient :ingredient]]}}
+                    :do [[:set :ingredient :ingredient]]}
+  ;; a command of this document's that names a toolbar group: it is in the frame's
+  ;; bar (a native port's toolbar) while this document is shown, with no markup here
+  :start-over      {:doc "Start over: show no recipe, course or ingredient" :args []
+                    :do [[:clear :recipe] [:clear :course] [:clear :ingredient]]
+                    :toolbar "recipes" :label "Start Over" :symbol "arrow.counterclockwise"}}
 
  :ui/translators
  [{:from :recipe :gesture :select :command [:show :object]}

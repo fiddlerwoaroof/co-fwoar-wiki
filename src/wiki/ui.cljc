@@ -98,24 +98,30 @@
    ;; one chosen, before anything is asked (a port has no picker in a top bar)
    ;; (no :sheet: the search box supplies both — what was typed and the model its
    ;; picker shows — and asks at once; run with either lacking, it asks in the sheet)
+   ;; (its toolbar group is its own: the browser's frame has the search box for it and
+   ;; leaves the group out of its bar — shell.edn's :toolbar :without — a native
+   ;; port's toolbar has it)
    :ask             {:doc "Ask the wiki" :args [[:question :any] [:model :any "model"]]
                      :do [[:ask-with :question :model]] :ops ["ask"]
-                     :id "wiki.ask" :menu "Go" :toolbar "primary" :label "Ask" :symbol "questionmark.bubble" :keys "cmd+k"}
+                     :id "wiki.ask" :menu "Go" :toolbar "ask" :label "Ask" :symbol "questionmark.bubble" :keys "cmd+k"}
    :search-mode     {:unlisted true :doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
    :toggle-catalog  {:doc "Open or close the catalog" :args [] :do [[:toggle-catalog]]}
-   ;; what the top bar's buttons and the menu bar do with the page being shown
+   ;; what the toolbar's items and the menu bar do with the page being shown
    ;; (each applies to the page being shown, where there is one of the right kind,
-   ;; for a session that may do what it ends in)
+   ;; for a session that may do what it ends in). Nothing draws them: each names
+   ;; its toolbar group, and a bar holds what the table in force names (the frame's
+   ;; :toolbar; a native port's platform toolbar). :short-label is what a bar that
+   ;; is short of room says.
    :edit-current    {:doc "Edit this page" :args [] :sheet true :do [[:edit-current]]
                      :ops ["edit"] :when editable-page
-                     :menu "Page" :toolbar "page" :label "Edit Page" :symbol "square.and.pencil"
+                     :menu "Page" :toolbar "page" :label "Edit Page" :short-label "Edit" :symbol "square.and.pencil"
                      :keys "cmd+e" :order 10}
    :share-current   {:doc "Share this page" :args [] :sheet true :do [[:share-current]]
                      :ops ["share"] :when shareable-page
-                     :menu "Page" :toolbar "page" :label "Share Page" :symbol "square.and.arrow.up" :order 20}
+                     :menu "Page" :toolbar "page" :label "Share Page" :short-label "Share" :symbol "square.and.arrow.up" :order 20}
    :refine-current  {:doc "Refine this page" :args [] :sheet true :do [[:refine-current]]
                      :ops ["ask"] :when wiki-page
-                     :menu "Page" :toolbar "page" :label "Refine Page" :symbol "wand.and.stars" :order 30}
+                     :menu "Page" :toolbar "page" :label "Refine Page" :short-label "Refine" :symbol "wand.and.stars" :order 30}
    :reply           {:doc "Reply: what you say is recorded as a fact" :args [[:object :entity] [:text :any]]
                      :do [[:reply :object :text]] :ops ["annotate"]}
    ;; a ticket filed from a page (the tickets board's button): its title and what it
@@ -593,30 +599,6 @@
    :html (fn [_ _ _ _]
            (str "<button id=\"catalog-toggle\" class=\"catalog-toggle\" aria-expanded=\"false\" aria-controls=\"catalog\""
                 (command-attr ["toggle-catalog"]) ">▸ browse catalog</button>"))})
-
-(register! :doc-actions
-  {:kind :control
-   :doc "the top bar's buttons, as the viewer has them: the one that lists every command by name (the palette), always there, and those that act on the page being shown — refine, share, edit: each names a command and is there only where its command is enabled (data-when-command: the command says when — what is being shown, what this reader may do). Refine is drawn only where there is a model to hand the page to (:models)"
-   :props {:models {:type :source :doc "the models that can be asked (:model-registry's :models): with none, no refine button is drawn"}}
-   ;; a port drives page actions from the command table's :toolbar "page" entries
-   :prepare (fn [_ {:keys [models]} _]
-              {"refine" (or (nil? models) (boolean (seq (rows-of models))))})
-   :html (fn [{:strs [refine]} _ _ _]
-           (str "<div id=\"doc-actions\" class=\"doc-actions\">"
-                ;; every command by name (the framework's palette): the visible way to it,
-                ;; beside its chord — always there, as it acts on no one page
-                "<button id=\"palette-btn\" class=\"doc-btn\""
-                " title=\"Run a command by name (⌘⇧P, or Ctrl+Shift+P)\""
-                (command-attr ["command-palette"]) ">❯ commands</button>"
-                (when refine
-                  (str "<button id=\"refine-btn\" class=\"doc-btn\" hidden data-when-command=\"refine-current\""
-                       " title=\"Hand this page to a deeper model to ground &amp; improve against the wiki\""
-                       (command-attr ["refine-current"]) ">⟳ refine</button>"))
-                "<button id=\"share-btn\" class=\"doc-btn\" hidden data-when-command=\"share-current\""
-                " title=\"Make a link to this page, or to it and the pages it links to, that needs no sign-in\""
-                (command-attr ["share-current"]) ">⤴ share</button>"
-                "<button id=\"edit-btn\" class=\"doc-btn\" hidden data-when-command=\"edit-current\""
-                (command-attr ["edit-current"]) ">✎ edit</button></div>"))})
 
 (def ^:private chips-shown "How many of a relation's entities show before the rest fold away." 10)
 

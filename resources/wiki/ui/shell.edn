@@ -2,7 +2,7 @@
  :ui/doc
  "The viewer's frame: the sidebar, the main column and the places a page fills, the routes."
  :ui/internal true
- :ui/exemplifies [:sidebar :main :rail :place :router :links :search-box :catalog-drawers :doc-actions :model-registry :colophon]
+ :ui/exemplifies [:sidebar :main :rail :place :router :links :search-box :catalog-drawers :commands :toolbar :model-registry :colophon]
  :ui/sources
  {:catalogued {:query [:find ?category ?page :where [?page :node/category ?category]]}
   :indexed {:query [:find (count-distinct ?path) .
@@ -11,12 +11,14 @@
                            [?e :node/title _]]}
   :models {:from :models, :relation :models}
   :default-model {:from :models, :relation :default}
-  :current {:from :route, :relation :current}}
+  :current {:from :route, :relation :current}
+  :in-force {:from :commands, :relation :toolbar}}
  :ui/layout
  [:region
   {:name "shell"}
   [:grain]
   [:model-registry {:as :models}]
+  [:commands {:as :commands}]
   [:sidebar
    {:class "stacks"}
    [:wordmark]
@@ -39,8 +41,8 @@
    [:colophon {:source :indexed}]]
   [:main
    {:id "main"}
+   [:toolbar {:id "toolbar", :source :in-force, :without ["ask" "annotate"], :label "Page and commands"}]
    [:place {:name "kicker", :class "kicker mono"}]
-   [:doc-actions {:models :models}]
    [:place {:name "article", :role "article", :class "reveal"}]
    [:rail
     {:id "rail", :class "rail", :label "About this page"}

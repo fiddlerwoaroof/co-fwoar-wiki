@@ -345,7 +345,7 @@
 ;; the top bar's buttons: each acts on the page being shown — what the showing
 ;; view's `page` slot holds, which is what its command's :when was asked about
 (defn- page-shown [] (some-> (get-in @rt [:state "page"]) str not-empty))
-(client/effect! "edit-current"   (fn [_ _] (when-let [ref (page-shown)] (edit/edit! ref)) false))
+(client/effect! "edit-current"   (fn [_ at] (when-let [ref (page-shown)] (edit/edit! ref at)) false))
 (client/effect! "refine-current" (fn [_ _] (when-let [ref (page-shown)] (show-refine-setup ref)) false))
 (client/effect! "share-current"  (fn [_ _] (when-let [ref (page-shown)] (js/openShare ref)) false))
 
