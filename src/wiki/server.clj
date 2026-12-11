@@ -108,7 +108,9 @@
             [org.httpkit.server :as http]
             [nrepl.server :as nrepl]
             [wiki.ask :as ask]
+            [co.fwoar.moldable.change :as change]
             [wiki.cap :as cap]
+            [wiki.change :as wiki-change]
             [wiki.cli :as cli]
             [wiki.devices :as devices]
             [wiki.catalog :as catalog]
@@ -1497,6 +1499,9 @@
     "/api/ui-save" ["design" nil]
     ;; a device pairing over Iroh, with a token that is spent as it is used
     "/api/pair" ["pair" {:spend true}]
+    ;; a view's change to its object needs `change` — asked by the route itself, of
+    ;; the token narrowed to that object, and never of the token as it came
+    "/api/change" nil
     nil))
 
 (defn- handle-post [path request]
@@ -1605,6 +1610,28 @@
                                    (not-empty (str (get req "model" ""))))})
         (= path "/api/ui-save")
         (respond-json 200 (ui-store/save! (str (get req "name" "")) (str (get req "source" ""))))
+        ;; one attribute of the object a view presents, from the value the view saw to
+        ;; another (co.fwoar.moldable.change). The request's token is narrowed to the
+        ;; object its scope header names before it is asked anything, and a change
+        ;; with no scope is refused; the graph is waited for, since the view is
+        ;; drawn again at once.
+        (= path "/api/change")
+        (let [scope (change/scope request)
+              token (presented-token request)]
+          (when-not scope
+            (refuse 400 "a change names the object it is scoped to (the " change/scope-header " header)"))
+          (when (and (:enabled @auth)
+                     (not (if token
+                            (cap/scoped? token "change" scope {:ns (:name (first (nss/split-ref scope)))
+                                                               :endpoint (request-endpoint request)})
+                            (contains? (anonymous-ops request) "change"))))
+            (refuse 403 "this needs the 'change' capability on " scope))
+          (let [snap (web/load-snapshot)
+                out  (change/change! (:db snap) (:schema snap) :node/ref scope req
+                                     #(wiki-change/write! % "the operator"))]
+            (reindex!)
+            (await-rebuild!)
+            (respond-json 200 out)))
         (write-endpoints path) (respond-json 200 (write-endpoint path req))
         :else (respond-json 404 {"error" "unknown endpoint"})))
     (catch Exception exc ; a conflict (409) says so; everything else is a bad request

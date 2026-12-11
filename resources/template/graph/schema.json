@@ -701,6 +701,10 @@
     ":graph/layer": "meta",
     ":graph/doc": "true on an attribute the schema marks :graph/sensitive (money): general-purpose views leave it out unless asked."
   },
+  ":attr/writable": {
+    ":graph/layer": "meta",
+    ":graph/doc": "true on an attribute the schema marks :graph/writable: one a view may change, a value at a time, by the change command."
+  },
   ":place/in": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "pipeline",
@@ -718,7 +722,9 @@
   },
   ":ticket/status": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "Where a ticket stands: open, doing, done, or dropped."
+    ":graph/writable": true,
+    ":graph/values": ["open", "doing", "done", "dropped"],
+    ":graph/doc": "Where a ticket stands: open, doing, done, or dropped. A view may change it (the change command); the ticket's dates and assignee follow."
   },
   ":ticket/opened": {
     ":graph/layer": "pipeline",

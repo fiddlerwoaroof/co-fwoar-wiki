@@ -95,6 +95,29 @@ the native apps alike). Its effect posts to `POST /api/ticket` (the `annotate` o
 the server records the operator's words as a fact (`Ticket: <title> — <detail>`), files the
 ticket citing it, waits for the graph and the board is drawn again.
 
+**Moving a ticket from a view.** A ticket's status is an attribute a view may change
+(`":graph/writable": true` in the schema, its values `open`, `doing`, `done`, `dropped`), so a
+button in any view of a ticket can move it, with the framework's `change` command and no
+code written for tickets ([[moldable-ui]], "A view changes the object it presents";
+`ticket:01b79c6b`, the author's instruction):
+
+```edn
+[:row
+ [:button {:command [:change [:prop :object] ":ticket/status" "open" "doing"] :label "Start"}]
+ [:button {:command [:change [:prop :object] ":ticket/status" "doing" "done"] :label "Done"}]
+ [:button {:command [:change [:prop :object] ":ticket/status" "done" "open"] :label "Reopen"}]]
+```
+
+Each is a compare-and-set: "Start" on a ticket that is not open is refused, and the view
+says what the ticket's status is instead. The wiki's writer for tickets
+(`wiki.tickets/change!`) sets what follows from the move, as the command line does: to
+`doing`, the day and the assignee (`the operator`, for a change made from a page); to
+`done` or `dropped`, the day closed; to `open`, nothing of a start or a closing is left.
+It asks for no outcome and checks no assignee — the moves the command line guards
+(`start` refused on a ticket someone has, `done` saying what was done) are the agents'
+rules; this is the operator's hand. `POST /api/change` needs the `change` operation on that
+ticket. No view the program ships has such buttons yet.
+
 **A note** is the `:reply` gadget, as a review item's answer is: `POST /api/reply` with a
 ticket's ref appends `About ticket:<id> (<title>): <text>` to the facts and links the fact
 from the ticket.

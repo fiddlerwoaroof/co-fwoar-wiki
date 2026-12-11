@@ -398,7 +398,7 @@ PyYAML, is in pyproject.toml).
 - `bin/wiki cap mint|attenuate|inspect|revoke [TOKEN] [--allow OPS] [--ns NAMES] [--model
   IDS] [--ref REFS] [--expires WHEN] [--note TEXT]` — the macaroon tokens (caveats `allow`, `ns`,
   `model`, `ref`, `before`, `endpoint`, `once`; operations read, embed, fetch, ask, mcp, annotate,
-  edit, file, share, design, ingest, pair); the root secret is the gitignored, never-served `.wiki-secret` — never
+  edit, file, share, design, ingest, pair, change); the root secret is the gitignored, never-served `.wiki-secret` — never
   commit, print or log it or a token. Rewriting the secret signs every browser out (their
   cookies no longer verify). See [[clojure-backend]].
 - `bin/wiki serve --iroh` also serves the handler over Iroh ([[moldable-native]]): an endpoint

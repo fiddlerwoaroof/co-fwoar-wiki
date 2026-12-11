@@ -1668,6 +1668,85 @@ order:
     scheme; the web view's address is not carried back to the native view when it is
     closed; and it has been run on the Mac against a local server only — not yet on a
     device over Iroh.
+  - **The server asked what applies; a tree drawn again without the panes held; describe,
+    explore and the graph's edits; a stack that fills** (`ticket:dd0ea268`,
+    the author's instruction; `MoldableCore/Session+Drawing.swift`, `Session+Effects.swift`,
+    `Transport.swift`, `PaneTree.swift`, `MoldableSwiftUI/Fill.swift`, `Describe.swift`;
+    `co.fwoar.moldable.ui/panes`, `store/panes`). Four of the differences from the browser are closed:
+    - *Tested translators are answered by the server.* A translator with a `:when` or a
+      `:value` query asks the graph, and the browser posts the objects on the page to
+      `POST /api/ui-applicable`. The session asked only its core, over the offline copy
+      — so with no copy (`hasGraph` false) such translators silently never applied, and
+      with one they were answered over a graph that might be older than the server's. Now
+      a tree shown online is followed by that request (`Transport.applicable`,
+      `HTTPTransport`'s over HTTP, `LocalTransport`'s by its core), without anything
+      waiting on it (`Session.answering`); the same UI drawn again keeps the answers it
+      had until the new ones come. The core over the copy answers only where the server
+      cannot be asked: offline, a transport with no server, or a refusal (the wiki's
+      server refuses a token that may not read the whole graph).
+    - *A tree drawn again comes without the panes still held* — the pane tree's turn at
+      what `POST /api/ui-records` does for the browser's HTML (clim-output-records).
+      Asked for with `tokens=1` (`HTTPTransport.keepsPanes`, on by default) each pane the
+      server could keep says its `"uid"` and `"token"`, the token made of the node's cache
+      key: the same exactly while the server would reuse the pane. When the UI shown is
+      drawn again (a slot changed, the graph edited, or the server asked again after a
+      tree fetched ahead was shown), the session posts the tokens it holds
+      (`POST /api/ui-panes {name, state, known: {uid token}}`, `PaneTree.tokens`) and the
+      server answers with `{"uid" "token" "reuse": true}` in place of every pane named —
+      wherever it is in the tree: a child, a tile's view, an inspector's — which
+      `PaneTree.reusing` puts back from the tree held. Where one left out is not there to
+      put back, the whole tree is asked for. A tree asked for without `tokens=1` is what
+      it always was (a kept tree's cache is apart from a plain one's), so fixtures and the
+      conformance test are unchanged, and the core's own trees say no tokens: offline
+      there is no wire to save. Against the framework's own application, Browse with one
+      slot changed comes back with two of its nine kept panes left out, and with nothing
+      changed as one stub for the root. **What it does not yet save is a page's text**: a
+      pane that reads a text, a listing, a search or the model list has no cache key on
+      the servers (`cache-key`: they are told no version of those, `:cap-version`), so
+      neither it nor any pane above it says a token — on a wiki page, the Markdown and
+      the root are sent whole each time, and the panes kept are those beside them.
+    - *The framework's own effects are done.* `describe` draws the UI `describe` for the
+      object (the server's, else from the copy) and keeps it as `Session.described`; the
+      port shows it in a sheet over what is shown (`.inputContext` attaches it), and the
+      address stays. `moldable/explore` follows where the application explores an object
+      (`Session.exploreAddress`, by default `/graph?ent=<ref>` as the browser's host
+      says) through the route table. `schema-set`, `schema-remove`, `schema-declare`,
+      `fact-assert` and `fact-retract` post what the browser posts to `/api/schema` and
+      `/api/facts` and draw what is shown again; a refusal is said. The wiki registers
+      its own `describe` and `moldable/explore`, as before: an application's effect still
+      comes first.
+    - *`:fill` and `:grow`.* A `:stack` with `:fill` is as tall as its container (the
+      window's scroll; never less than 20 em, as on the web), its rows sharing the height
+      by their `:grow` and what is not a row keeping its own (`FillColumn`, a `Layout`);
+      each cell of a row scrolls in its own box. Where the box is too narrow for a row's
+      children side by side (a phone) nothing is filled and the page scrolls, as the
+      web's rows wrap. It differs from the web in one thing: it is the cell that scrolls,
+      its panel's heading with it, not the panel's body under a heading that stays.
+
+    Tested: the framework's `a-pane-tree-leaves-out-the-panes-its-caller-holds` and its
+    application's routes, the wiki server's
+    `a-pane-tree-drawn-again-leaves-out-the-panes-held`; in Swift, `OfflineTests` (the server's answer preferred to the copy's, the copy asked
+    when the server refuses; panes left out put back, and the whole tree asked for when
+    one cannot be), `EffectsTests` (each edit's request, describe, explore, the fill's
+    arithmetic and its drawing at two widths), and — where `MOLDABLE_SERVER` names a
+    server — `ServerTests.testAServerLeavesOutThePanesHeld`. Nothing of it has been
+    looked at on a device.
+
+    **Not done**, of what the ticket lists:
+    - *`sort`*: a table's sort is being moved into the document (a slot) by
+      `ticket:578d5b82`, after which a port has it by drawing again; the Mac's table
+      still sorts by itself, and the effect is still said and not done.
+    - *A generic `:live` relation.* What follows a live source still reads the session
+      for the two there are (`Session.reading` for a `:scroll-observer`'s, the address
+      for the `:router`'s `:current`), and `LinksPane` still matches the address by
+      rules of its own. The names a follower is given (`"follows"`) are not in the
+      publishers' panes (a behaviour's pane drops its `:as`), and what is current — a
+      page's ref, `route:<part>` — is published by the application in the browser
+      (`markActive`), so doing it rightly changes the frame's panes, their fixtures and
+      WikiKit's sidebar together.
+    - *`:grid` and `:import` as native panes, and molding a view in place*: both are
+      still HTML islands (`:kind :island`); the second waits on the browser's own
+      in-place molding (`ticket:6ecd8188`).
 
 ## Open questions
 

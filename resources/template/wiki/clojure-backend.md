@@ -91,6 +91,7 @@ An unknown caveat fails closed. The operations, and the routes that need them:
 | `design` | `/api/ui-save`: writing a [[moldable-ui]] document (`ui/<name>.edn`) |
 | `ingest` | `/api/ingest-file`, `/api/ingest`: uploading sources into `raw/` for the [[ingest-queue]] |
 | `pair` | `/api/pair`: a device pairing over Iroh, with a pairing token that is spent (`once`) |
+| `change` | `/api/change`: one attribute of the object a view presents, from one value to another. Always asked of the request's token **narrowed to that object** (its `Moldable-Scope` header; `wiki.cap/scoped?`), never of the token as it came; a change with no scope is refused ([[moldable-ui]], "A view changes the object it presents") |
 
 **No ambient reads.** Reaching `/mcp` or `/api/ask` gives the engines behind them no
 authority of their own: they read on the caller's behalf, so every read is checked against

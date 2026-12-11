@@ -417,6 +417,13 @@ sources and state as `render`; only the last step differs.
   printed by `bin/wiki ui NAME --panes`. The wiki's server adds, with `texts=1`, the pages'
   texts the drawing read (`"texts"`: {ref Markdown}, under the request's authority): what
   the wiki's apps keep to draw the same tree on the device ([[moldable-native]]).
+- **Drawn again without the panes a port holds** (`ticket:dd0ea268`, the author's instruction):
+  with `tokens=1` (to `panes`, `:known-tokens {}`) each pane that can be kept says its
+  `"uid"` and `"token"`, and `POST /api/ui-panes {name, state, known: {uid token}}` — on
+  both servers — answers with `{"uid" "token" "reuse": true}` in place of each pane the
+  port named, wherever in the tree it is; the port puts back the pane it has. The token is
+  made of the node's cache key, as an output record's is (clim-output-records). A tree
+  asked for without tokens says none, and its cache is kept apart from a kept tree's.
 
 The tests check the shape and paths of a pane tree, entity presentations in view rows, a
 source still waiting for its slot, that an island equals what `render` draws for it, that
@@ -744,7 +751,9 @@ edits a working copy of a document that is written nowhere until **Save**.
   hands the canvas to the ordinary interaction — translators, gadgets, state, redraws —
   running on the draft. The browser test clicks each component, where it would do
   something if live, with real hit-tested input, in a document that holds every
-  component.
+  component. **The canvas is drawn again by its difference from the last drawing**
+  (`dom/draw!`; `ticket:6ecd8188`, the author's instruction), like every other place: see
+  *The canvas, the example and molding in place* below.
 - **Panes.** *Outline* (the layout as a tree) and *Components* (the palette: a click
   places one in the selected container, or after the selected node) on the left. On the
   right: *Component* (the selected node's published props as fields — a menu of the
@@ -816,7 +825,8 @@ edits a working copy of a document that is written nowhere until **Save**.
   half-made UI is worth keeping. The server prints the document its own way, so
   comments in a hand-written file do not survive a save.
 
-Not there yet: the designer's own chrome is ordinary viewer code, not a UI document.
+Not there yet: the designer's own chrome is ordinary viewer code, not a UI document
+(what that needs is listed under *The canvas, the example and molding in place*).
 (Views that `:present` a type are made from the object in hand: see *Designing a view from
 the object in hand* below.)
 
@@ -888,9 +898,15 @@ A composite component is designed as what it most resembles, a document
 So the designer needs nothing new: the canvas draws the view live on its example, the
 palette, drag and drop, the source editor, prompts and "try it" all work, and **Save**
 writes the component back (`POST /api/ui-save` with the name `view:<tag>`; the `design`
-operation, as for a document). A new slot is a new prop; the object the designer was
-opened on (`?object=`) becomes the view's `:example`; a new view (`?presents=<type>`)
-starts as one table of everything said of that object. A view document may not have
+operation, as for a document). A new slot is a new prop; a new view (`?presents=<type>`)
+starts as one table of everything said of the object the designer was opened on
+(`?object=`), which is its `:example`. **An existing view opened on an object is drawn on
+that object and keeps the example it was saved with** (`ticket:6ecd8188`): the object in
+hand is the state the working copy is drawn in, not a change to the document, so opening
+a view from an inspector and saving a fix to its layout no longer writes whatever was
+being inspected over the invented example page the view ships with. The State pane says
+which object it is drawn on and has **keep it**, which makes that object the example (a
+`set-slot`, undone like any other). A view document may not have
 commands, translators or types of its own — what a click on a view's presentations does is
 for the documents that use it to say — and the check says so. A view that `:accepts` a
 command must therefore be designed as `view:<tag>`, never as a document (a document has no
@@ -1278,6 +1294,56 @@ The client and the designer were first written as plain JavaScript and then port
       `fact-assert`, `fact-retract`), their gadgets the form and command gadgets already there,
       and what there is to show comes through two capabilities (`:schema`, `:facts`) that the
       application answers — so another application can give the same components its own store.
+    - **A view changes the object it presents** (`ticket:01b79c6b`; the author's instruction,
+      the author's instruction, the author's instruction, the author's instruction). Asserting and retracting
+      above are an editor's tools: they name any object and any attribute. A view's own
+      write is narrower — **one attribute of the object it presents, from the value the
+      view saw to another** — and is the `change` command, in the table every UI has:
+      `[:change object attribute from to]` (`nil` for no value). A button gives all four,
+      and an argument written `[:state slot]` (in a view, `[:prop :object]`) is what the
+      slot holds when the button is drawn:
+
+      ```edn
+      [:button {:command [:change [:prop :object] ":ticket/status" "open" "doing"]
+                :label "Start"}]
+      ```
+
+      It is compare-and-set: the change is refused (409, and the view says so) when the
+      object no longer holds `from`, so two people moving the same thing cannot both
+      succeed and a button that does not apply fails instead of doing something else.
+      - **The request** is `POST <store>/change` with the header `Moldable-Scope: <the
+        object's id>` and the body `{"attr", "old", "new"}`. It names no entity and carries
+        no transaction: the entity is the scope's, and nothing a body says of another
+        object is read.
+      - **The token is narrowed to the object before it is asked anything**
+        (`co.fwoar.moldable.change/narrow`, `permitted?`): the server appends the caveats
+        `allow <operation>` and `ref <scope>` to the token the request carried and consults
+        only the result. Caveats only restrict, so the narrowed token allows nothing the
+        request's did not; a token limited to another object fails, and a change with no
+        scope is refused. The narrowing is done by the server because a session cookie
+        cannot be read by the page — and no token is ever written into a drawing, where a
+        share's mirror, a saved document or a cached pane tree would keep it. The scope is
+        the caller's to choose: this keeps a view from writing beyond its object, and is
+        not a defence against hostile code in the page.
+      - **What may change** (`co.fwoar.moldable.change/checked`): an attribute the schema
+        marks `":graph/writable": true` (the attribute's entity then has `:attr/writable`),
+        never an identity, a component or a derived one, and not yet a reference or a
+        many-valued one; plain values; one of the attribute's `:graph/values` where it
+        declares them. The change is then laid over the graph without being written, and
+        what it would alter is compared with what was asked — the object's one attribute
+        and nothing else — before the application's writer is called.
+      - **The application writes it.** The framework's own application writes one more
+        transaction file (`0009-change.json`), one change at a time; its operation is
+        `edit`, and its schema editor marks an attribute writable (`"writable": true`).
+        The wiki's writer is by kind of object (`wiki.change/writer!`): a ticket's status is
+        written to its file by `wiki.tickets/change!`, which compares once more under the
+        tickets' lock and sets what follows (the day started or closed, who has it); its
+        operation is `change`, its route `POST /api/change`, and the graph is waited for so
+        the view is drawn again with the new state ([[tickets]], [[clojure-backend]]).
+      - **Not yet**: a move declared in the schema (which values follow which, what a move
+        asks for), a gadget that offers the moves that apply, a command enabled only when
+        it applies (`ticket:30ff648a`), and the native ports, which do not carry the
+        `change` effect.
     - **On storage** (the same message asked whether the database is persisted or bridged to
       other stores): the files are the store, and the datascript database is rebuilt from them
       — in memory, a cache. datascript can also persist itself (its `datascript.storage`
@@ -2354,11 +2420,99 @@ Still open from the same ticket, each a ticket of its own: commands and translat
 scoped to a view (`ticket:cce80df5`), and editors found by the kind of value outside
 the designer and in the native ports (`ticket:ce39652f`).
 
+**A command no view accepts is asked for by its signature** (`ticket:30ff648a`,
+the author's instruction). A sheet used to be the view that `:accepts` the command or,
+failing one, a bare text box for each argument — an object typed as a ref from
+memory, unchecked. Now the framework makes the sheet from the command's arguments
+(`co.fwoar.moldable.ui/signature-view`; the port sends the signature with the
+request, `/api/ui-accept?…&specs=[["who","person"],…]&doc=…`, because a document's
+own commands are not the server's to know): for a value (type `any`, or a type under
+the value root) a plain `:field`; for an object a `:field` that **completes among the
+objects of that type** (`[?e :entity/isa "<type>"]`) **and accepts nothing else**.
+`:field` has the two props that make it — `:source` (what it completes to: value,
+then what it is called) and `:strict`. In the browser the completion is the
+browser's own (`<input list>` and a `<datalist>`), so it needs no script; on accept a
+strict field's text is settled by `co.fwoar.moldable.interact/resolve-option` — an
+option's value exactly, else what exactly one option is called — and a field that
+holds anything else is marked (`aria-invalid`), said in the pointer line, and the
+sheet stays. The SwiftUI port draws a strict field as a menu of its options. The
+core makes the same sheet offline (`acceptPanes` with the signature). A view that
+`:accepts` the command still comes first; with no signature sent the answer is 404
+and the port falls back to bare fields as before.
+
+**Keys are read one way by every port** (`interact/keyed-command`). A command is bound
+by `:key` (one character, no modifier, while nothing is being typed into) or `:keys` (a
+chord, `"cmd+shift+h"`; `cmd` is the platform's command modifier — ⌘, or Ctrl
+elsewhere). The browser used to honour only `:key` and the native menus only `:keys`;
+both now honour both: the browser runs a chord wherever the focus is (one that holds
+only Shift, not while typing), and a native menu item takes a bare `:key` as its
+shortcut. `normalize-keys` moved to `interact` so the check and the ports share it.
+
+Left from that ticket, each a ticket: an acceptor composite found by presentation
+type and a keyboard way to answer an argument that is pointed at (`ticket:0db4d0d2`);
+a command palette with defaults and a history of presentations (`ticket:16b77f7a`);
+commands that say when they are enabled, and typed sequence slots
+(`ticket:47c5e005`).
+
 The framework's document `layout` (`/ui/layout`) uses each of the new containers
 once, over whatever graph there is. Each has a native pane (`Layout.swift`:
 `LazyVGrid` tiles, a segmented picker for tabs whose choice runs the tab's command, a
 `DisclosureGroup`), and the conformance document holds the core's panes equal to the
 server's for all of them.
+
+### The canvas, the example and molding in place
+
+Three faults of the designer, and what is left of making it a UI of its own
+(`ticket:6ecd8188`, the author's instruction).
+
+**The canvas is drawn by its difference.** The designer put each new drawing of the
+working copy into `#ud-canvas` whole (`innerHTML`), and in *try it* started the UI again
+on it each time. So a choice made while trying lost the focus and where a box was
+scrolled to, and a graph's force simulation — stopped by the hook `dom/on-evict!`
+registers, which only `dom/draw!` runs — was left running on elements no longer on the
+page, one more for every redraw. Now the canvas is drawn with `dom/draw!`: designing,
+what an edit did not touch keeps its elements (what the designer adds to the picture —
+`draggable`, the mark of the selected node — is put right after each drawing, being in
+neither); trying, the draft is drawn again exactly as the client draws any UI again
+(`client/apply-ui!`: the same opaque parts, hydration of what is new), the UI started
+once. Between designing and trying the canvas is put in whole by `dom/put!`, which
+evicts what was there and takes the new drawing as the last one. The framework's own
+`set-content!` evicts too.
+
+**The object in hand is not the example.** See *Designing a view from the object in
+hand*: an existing view's `:example` is no longer overwritten by the object the designer
+was opened on.
+
+**Molding in place.** A view's **✎ design this view** in an inspector (and a document's
+own **✎ design**) used to replace the UI one was in with the designer, and closing it
+went to the view alone: the panes drilled into and the query that found them were gone.
+Now the designer reached *from a UI that is showing* opens **over** it
+(`client/set-aside!`): the UI's drawing stays on the page underneath and its runtime —
+state, command table, history of records — is kept. The address is still the designer's
+own (`/ui/view:<tag>?design=1&object=…`), so a reload gives the designer by itself as
+before. **close** is a link to the address of the UI set aside, and showing that address
+— by close or by the back button — brings the UI back instead of fetching and drawing
+it from nothing (`route/returning`, asked before anything is run for an address): the
+designer is taken away, the runtime restored, and the UI drawn again by what differs,
+which is the view just molded. Any other address drops what was set aside. A document
+designed over itself is shown from nothing when the designer closes, since its own
+commands may have changed. The browser test opens a view from `/ui/inspect?query=…&path=…`,
+changes and saves it, and checks that the same pane element is there afterwards with the
+query, the path and the changed view.
+
+**Leaving with unsaved changes is asked in a sheet** (`client/ask!`: the sheet every
+command's question is asked in, its buttons the gadgets `sheet-accept` and
+`sheet-cancel`), not by the browser's `confirm()`.
+
+*Not done: the designer and the list of UIs as UI documents.* The designer's chrome
+(`designer.cljs`) and `/ui`'s list (`client/show-list`) are still drawn by hand. Making
+them documents over the `:moldable/*` entities needs, in order: the working copy as a
+data source a document can read (its outline, sources, slots and problems are answers of
+`/api/ui-draft`, not graph facts); the designer's edit commands in the one command loop
+(they are a table of their own, `wiki.ui/edit-commands`, posted to the server); and
+components for the outline, the palette and the property editors that reproduce today's
+markup. The list of UIs needs what a document exemplifies in the graph (it is in no
+`:moldable/*` attribute) and a command that opens the designer.
 
 ### CLIM output recording and incremental redisplay
 

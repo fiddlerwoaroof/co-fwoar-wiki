@@ -1,0 +1,30 @@
+(ns wiki.change
+  "Who writes a view's change to an object (co.fwoar.moldable.change): by the kind of
+  object, which a ref's prefix says. The framework checks a change against the graph
+  and the schema; what the graph is built from is the wiki's, so the change is made
+  there — in a ticket's file — and the graph is built again from it.
+
+  A kind whose changes are written is added here, with `writer!`."
+  (:require [clojure.string :as str]
+            [wiki.tickets :as tickets]))
+
+(defonce ^{:private true :doc "kind (a ref's prefix) -> (fn [change who])"} writers (atom {}))
+
+(defn writer!
+  "Say what writes a change to objects of a kind (`ticket`, for ticket:<id>): `f`
+  is (fn [{:keys [ref attr old new]} who]) -> what is answered, and it compares
+  with what it writes to once more before writing."
+  [kind f]
+  (swap! writers assoc kind f)
+  nil)
+
+(defn write!
+  "Write a checked change, by `who` -> what its writer answers; refused (400) for a
+  kind of object nothing writes."
+  [{:keys [ref] :as change} who]
+  (let [kind (first (str/split (str ref) #":" 2))]
+    (if-let [f (and (str/includes? (str ref) ":") (get @writers kind))]
+      (f change who)
+      (throw (ex-info (str "nothing writes a change to " ref) {:status 400})))))
+
+(writer! "ticket" tickets/change!)

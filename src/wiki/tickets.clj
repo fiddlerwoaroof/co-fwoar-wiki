@@ -211,6 +211,29 @@
   [id-or-ref]
   (moved! id-or-ref {":ticket/status" "open" ":ticket/closed" nil ":ticket/started" nil ":ticket/assignee" nil}))
 
+(defn change!
+  "A view's change to a ticket (co.fwoar.moldable.change, which has checked it against
+  the graph): its status from `old` to `new`. What follows from where it now stands
+  follows — the day it was started or closed, who has it (`who`: whoever changed it
+  from the page), and nothing of a closing left on one opened again. Compared again
+  here, under the lock: the file is what another process may have changed since the
+  graph was built."
+  [{:keys [ref attr old new]} who]
+  (when-not (= attr ":ticket/status")
+    (throw (ex-info (str attr " of a ticket is not changed from a view") {:status 400})))
+  (let [today (str (LocalDate/now))
+        t (moved! ref
+                  (case new
+                    "open"  {":ticket/status" "open" ":ticket/closed" nil ":ticket/started" nil ":ticket/assignee" nil}
+                    "doing" {":ticket/status" "doing" ":ticket/started" today ":ticket/assignee" (one-line who)}
+                    ("done" "dropped") {":ticket/status" new ":ticket/closed" today})
+                  (fn [t]
+                    (let [current (get t ":ticket/status")]
+                      (when-not (= current old)
+                        (throw (ex-info (str (get t ":node/ref") " is " current ", not " old)
+                                        {:status 409 :current current}))))))]
+    {"ref" (get t ":node/ref") "attr" attr "new" (get t ":ticket/status")}))
+
 (defn note!
   "What the operator says of a ticket: a fact, linked from it -> the fact's id."
   [id-or-ref text]

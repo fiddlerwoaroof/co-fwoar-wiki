@@ -39,6 +39,8 @@
     edit      save pages (see the ns caveat)
     file      file a Query answer as a wiki page
     share     make share links from the viewer (wiki.share)
+    change    change one attribute of the object a view presents (always asked of
+              the token narrowed to that object: co.fwoar.moldable.change)
 
   The root secret is $WIKI_SECRET (hex), else the hidden file .wiki-secret in the
   knowledge base, created on first use; the server never serves hidden files. A
@@ -50,6 +52,7 @@
   made on purpose: a share link, whose name stands for a read-only, page-limited
   token (see wiki.share for how that exposure is bounded)."
   (:require [co.fwoar.moldable.cap :as cap]
+            [co.fwoar.moldable.change :as change]
             [wiki.cli :as cli]
             [wiki.env :as env]
             [wiki.namespaces :as nss]))
@@ -58,7 +61,7 @@
 ;; are the framework's (co.fwoar.moldable.cap). Here is what makes them the wiki's:
 ;; its operations, its prefix, and where its secret and revocations are kept.
 
-(def ops ["read" "embed" "fetch" "ask" "mcp" "annotate" "edit" "file" "share" "design" "ingest" "pair"])
+(def ops ["read" "embed" "fetch" "ask" "mcp" "annotate" "edit" "file" "share" "design" "ingest" "pair" "change"])
 (def ^:private prefix "wk1_")
 
 (defn secret
@@ -98,6 +101,12 @@
   (cap/attenuate (keeper) token caveats))
 
 (def ^{:doc "A ref as it is written in a `ref` caveat (co.fwoar.moldable.cap/ref-item)."} ref-item cap/ref-item)
+
+(defn scoped?
+  "Does `token`, narrowed to the operation `op` on the object `scope`, allow it
+  there? Only the narrowed token is asked (co.fwoar.moldable.change)."
+  [token op scope ctx]
+  (change/permitted? (keeper) token op scope ctx))
 
 (defn authentic?
   "Was this token minted with the root secret, with nothing altered or removed,

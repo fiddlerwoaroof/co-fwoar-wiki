@@ -225,7 +225,9 @@ new namespace or federated wiki is added there and nowhere else.**
   add "title" --cites facts#ID --about REF`, citing the fact that asked for it; take it
   when work begins — `bin/wiki ticket start ID --as NAME`, NAME saying who you are (the
   session's id) — and `done` it naming the commits (or `drop` it saying why). **A ticket is
-  a lock**: one that will not start has someone already; leave it and take other work, and
+  a lock**, and **it is taken in the main checkout, never only on a branch in a worktree**
+  (there no other session sees it; a session that cannot write to main gives the operator
+  the command before it begins): one that will not start has someone already; leave it and take other work, and
   never `stop --force` a ticket another agent holds unless the operator says so. Give back
   (`stop ID --as NAME`) what you will not finish. **At the start of a session run
   `bin/wiki ticket`** and pick up what is assigned to you. Tickets are never deleted.
@@ -292,6 +294,13 @@ a graph attribute they query.
 - **Interaction is data**: `:ui/state`, `:ui/commands`, `:ui/translators`. A document's
   translators outrank the global table's. When a UI shows a relation that crosses types,
   declare its click for `:entity`, not for one type.
+- **A view writes to the graph only by the `change` command**: one attribute of the object
+  it presents, from the value it saw to another (compare-and-set), never a transaction and
+  never another object's. An attribute a view may change is marked `":graph/writable": true`
+  in the schema; what writes a kind of object is registered (`wiki.change/writer!`) and
+  compares again before it writes. The server asks only the request's token **narrowed to
+  the object** (the `Moldable-Scope` header); **no token is ever written into a drawing**
+  ([[moldable-ui]]).
 - **Components are built on capabilities**: a render function gets no graph, document or
   state — only handles on the source and slot its props name, plus declared `:needs`
   (`:inspect`; `:page`, a ref's Markdown drawn — a component never reads a file itself). Never
