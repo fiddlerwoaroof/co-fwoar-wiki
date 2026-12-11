@@ -337,6 +337,10 @@
     ":graph/layer": "meta",
     ":graph/doc": "In a store that lasts, the commit of the branch's first-parent line that this transaction applied."
   },
+  ":tx/store-commit": {
+    ":graph/layer": "meta",
+    ":graph/doc": "In a store that lasts, on the transaction that marks a git commit (:tx/commit) as reached: the id of the store's own commit it was written over. A branch's store is cut from the state a mark left, and a client's copy is found in a history by it."
+  },
   ":tx/amends": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "meta",

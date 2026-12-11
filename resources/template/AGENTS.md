@@ -196,6 +196,13 @@ new namespace or federated wiki is added there and nowhere else.**
   ([[graph-store]]): another engine can stand behind it. A change to it, or to how the graph is
   built or queried, is also tested on Datahike (`clojure -M:test:datahike -m wiki.on-datahike
   test`; `UI_E2E_ENGINE=datahike test/ui/run.sh`).
+- **A Datahike store holds commits only, one branch of it for each git branch**
+  ([[graph-store]], "A store per branch"). What is not committed is laid over a reading
+  (`wiki.graph.branches/reading`, `wiki.graph.overlay`), never transacted. **Nothing
+  transacts into a store but inside `wiki.graph.branches/write!`** (the store's lock held,
+  its head read again), and whatever brings a store to a git commit marks it (`mark-on!`). A branch's store is retired, never deleted (`wiki store sweep`), and removed only by `wiki store collect` after 90 days. **An entity
+  or transaction number is an id only with the store's id and its commit**; nothing of a
+  store is committed to git.
 - **The past is read on the JVM only, from a store that keeps its history**
   (`wiki.graph.temporal`; [[graph-store]], "Time travel"): a cut is a commit, never the clock;
   an as-of read is cut down by the same token as a read of now; the portable sides hold the

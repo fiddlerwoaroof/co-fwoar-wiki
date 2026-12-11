@@ -104,6 +104,23 @@ PyYAML, is in pyproject.toml).
   `/ui/tickets` board files one through `POST /api/ticket`, and a note on one through
   `POST /api/reply`. With no arguments it lists what is open or being done.
 
+**The Datahike store**
+
+- `clojure -M:datahike:run store [status] | cut [--again] | sweep | collect` — the clone's Datahike
+  store and its branches ([[graph-store]], "A store per branch"). The program does not
+  depend on Datahike yet, so the command runs only with the alias that names it; `bin/wiki
+  store` says so. With no arguments: the store's id and where it is, each git branch's store
+  with the commit it has been brought to, what is retired and until when, and what this
+  checkout would read. `cut` makes the store of the branch checked out, beginning at the
+  newest commit of its line that a store here has (empty where none has); `--again` retires
+  a store the branch has that can no longer be brought along, and makes it again. Whatever
+  changes the store takes its lock file, one process at a time. `sweep` retires the
+  store of every git branch that is gone: kept under `retired/<date>/<name>`, not deleted.
+  `collect` removes the retired branches kept for more than 90 days and the store's commits
+  older than that, and prints what it removed. Where there is no store it says so and does
+  nothing: one is made by a replay (`ticket:7d4565a9`). `WIKI_STORE` names another directory
+  for the store than `wiki-store/` in the repository's `.git`.
+
 **Ingest queue**
 
 - `bin/wiki ingest-queue [list [--all]] | wait [--timeout SECONDS] | start ID | done ID` — the
