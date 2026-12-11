@@ -524,7 +524,8 @@ page is minted, what a node is called, and the wording of its warnings. See [[mo
 Every JVM namespace reaches the database through `co.fwoar.moldable.db` (`ticket:0c4aa9bf`,
 the author's instruction): `create-conn`, `transact!`, `q`, `pull`, `entity`, `entid`, `datoms`,
 `db-with`, and `serializable` / `from-serializable` for the snapshot, under datascript's own
-names. Datascript is what stands behind it. Another engine can: which one is chosen only where
+names — and, for an engine that keeps its history, `as-of`, `since` and `history` (`history?`
+says whether a value does; datascript's never does: see "Time travel" below). Datascript is what stands behind it. Another engine can: which one is chosen only where
 a database is made (`*connect*`) or loaded from a snapshot (`*open*`), and every other call
 follows the value it is handed. Only that namespace and the limits on a query
 (`co.fwoar.moldable.graph`) name datascript; a test holds to it. In ClojureScript the names are
@@ -733,6 +734,119 @@ Clients will keep a copy of the store and catch up from the commit they hold, of
 the server is away (the author's instruction). These choices keep that copy usable. A schema change
 arrives as transactions like any other, and needs no fresh download. The types a client reads
 are plain facts it already holds, not a rule it has to evaluate.
+
+## Time travel: the graph as it was
+
+A store that keeps its history can be read as it was (`wiki.graph.temporal`,
+`ticket:3b11bf05`): a query as of a commit or a date, or over what changed since one; an
+object's history; a UI drawn as of a moment; and a fact named for good. Only Datahike's store
+keeps a history (`:keep-history?`). **Datascript keeps none**: the graph built from the files
+holds only the present, and asked for the past it says so — `co.fwoar.moldable.db`'s `as-of`,
+`since` and `history` throw "this graph keeps no history" (`history?` says which a value is),
+and nothing pretends to answer from the present.
+
+- **A cut is a commit, not the clock.** Every transaction the [ledger](#the-ledger-a-transaction-file-is-applied-once)
+  and the page-derived layer write names the commit it applied (`:tx/commit`); what is
+  derived after it is that commit's too. As of a commit is after the last transaction of the
+  latest commit of the store that is in that commit's history (`git rev-list`), so a commit
+  that changed nothing of the graph reads as the last one before it that did, and the
+  command says which. A date is the last commit of the first-parent line made by then — a day
+  by its end, UTC. Transactions dated by commit time can share a second, and Datahike's own
+  clock (`:db/txInstant`) is when the store was written, not when the history happened (in
+  the try-out two changes fell in one millisecond — datahike-trial).
+- **Since** a moment is only what was asserted after it and still holds; with as of, a window.
+- **Which transactions are a commit's**: those that name it (`:tx/commit`), the refs a file
+  mints (a transaction of their own just before the file's, naming the file), and what is
+  derived after them. A commit whose transactions are not together — applied again under a
+  name it was given later — is as of its last. A commit is named by seven characters or
+  more.
+- **Which store**: `WIKI_GRAPH_STORE` names a directory of Datahike's file backend, read with
+  Datahike on the classpath (`clojure -M:datahike:run …`). It is a seam: the store per branch
+  (`ticket:2f328988`) takes its place. It is only read: a name with no store behind it is
+  refused, never made, and making and catching up the store is `ticket:7d4565a9`'s. A
+  connection is opened for each read and let go at once (about a millisecond), so what
+  another process wrote since is seen. The commands are in [[command-reference]]
+  (`graph-query --as-of`, `--since`, `--history`, `--said`).
+- **Only the server reads the past.** The browser, node, the edge Worker and the native core
+  hold a snapshot of the present (datascript's); they see the past by asking the server.
+
+Tried on 2026-12-11 on this knowledge base's own line: its 439 entries of `graph/llm/` applied
+by the ledger to a store on disk with history took 78 s and left 149 MB (the LLM layer only —
+the page-derived layer's history is the backfill's, `ticket:66da959c`). Typed pages as of
+2026-11-16, 2026-11-20 and 2026-12-01: 303, 344 and 467; at HEAD 615, as the snapshot has them.
+
+### An object's history, and a UI as of a moment
+
+- **The History view** (`entity-history`, presents `:entity`) shows what the graph has said
+  of an object: each value, the commit and transaction file that asserted it, the one that
+  retracted it, and the fact's reference. It is drawn by the framework's `:history-of`
+  component from the `:history` capability, which the server gives from the store under the
+  request's token ([[moldable-ui]]). It applies (`:when`) only where the graph records the
+  commits its transactions applied, so a graph built from the files today shows no such tab.
+- **A UI document drawn as of a moment** names the slot of its state that holds one
+  (`:ui/as-of :as-of`): while the slot holds a commit or a date, every source and view in it is
+  read over the graph as it was, and the address carries it — the inspector,
+  `/ui/inspect?as-of==2026-12-08`. Where the past cannot be read (no store with history, a
+  moment before the store) the document draws as that problem, never over the present. The
+  refusal is the portable renderer's, so the browser (a share) and the native core, which hold
+  only the present, draw the same problem; a graph of the past says which moment it is.
+- **Access is the same.** An as-of read is cut down by the same token as a read of now
+  (`wiki.share/readable-db` over the graph then); the history shows nothing of an object the
+  reader may not read, nor a value that is one, nor a sensitive attribute (`:graph/sensitive`,
+  `:attr/sensitive`: money stays off the shipped views). A reader of part of the graph is shown
+  each transaction by its commit alone — its present read keeps no transaction's file, label
+  or source — the commit being what names the fact and the moment, and saying nothing of what
+  else was written.
+
+### An immutable reference to a fact
+
+With the history kept, an assertion is a datom never removed, only retracted later, so what
+the graph said can be named for good (the author's instruction; `wiki.graph.said`). The name is what
+every store and every side agrees on — **the fact in its named form, the entity's `:node/ref`,
+the attribute and the value (a reference by the `:node/ref` of what it refers to), as the
+page-derived layer compares a store with the files — and the commit that asserted it**; never
+a store's entity or transaction number, which belong to one store, remade by replay.
+
+```
+said:<commit>/<attribute>/<ref>#<value>
+said:991d5313a9ebbf1821bb3e96ff244625fb3827cb/entity/type/datahike-trial#"topic"
+said:4b0d4a72…/rel/broader/example-concept#example-author
+```
+
+The attribute is written without its colon. In the ref each `%` and `#` is written `%25` and
+`%23` (a ref may hold a `#`: `facts#00a6a3f2`), so the value follows the first `#`: a
+reference's target by its ref (escaped the same way), any other value as EDN (a string
+quoted). A `/` or `:` in a ref is written as it is, the ref being all of the path after the
+attribute. Text that is not a reference — a value that cannot be read — is said to be none. The commit is written in full; a
+prefix of seven or more is read where it names one commit of the store.
+
+- **In a page** it is cited as text (in a code span) beside the address that shows it; **in an
+  address**, `/ui/said?ref=said:…` (the document `said`, the History view's component over one
+  fact): the value, what asserted it, and whether it holds still or what retracted it.
+- **Resolved** by any store with history (`graph-query --said`), and **without the server**
+  over what a client already holds: `wiki.graph.said/local` is portable, and the native core
+  offers it to its port (`said`). A snapshot of the present carries each transaction's
+  `:tx/commit`, so an assertion that still stands is found in the client's own copy; one
+  retracted since is not there, and only a store with history says what became of it. This
+  is what the offline-first apps hold (the author's instruction): ids that do not change while the
+  server is away.
+- **One commit, one value.** The value is part of the name, so a many-valued attribute's
+  assertions are named one by one. What is derived in a transaction after a commit's files is
+  named by that commit.
+- **What would break one**: purging history, a rewritten commit on main (the ledger learns a
+  commit's new name; a reference under the old one no longer resolves), and a replay that is
+  not repeatable (`ticket:66da959c`). An entity without a `:node/ref` (an anchor, a log
+  entry) cannot be named this way yet. A value retracted and asserted again in one transaction
+  would be two lives of it, and the adapter writes neither.
+- **Under a sync by content** (the author's instruction, `ticket:6a22da5d`): a summary of the graph
+  by named facts — a prolly tree over `[[:node/ref x] attr value]` — and a reference are made
+  of the same named fact; the reference adds the commit. So a reference, a sync summary and a
+  store agree on what a fact is, and a client can tell whether the fact a reference names is
+  in what it holds without asking anyone. Collapsing the graph's strongly connected components
+  to make a hashable DAG (the author's instruction) gives no locality here: the link graph of
+  `wiki/*.md` has 8 components, the largest 439 of 615 pages, and a change to one page reaches
+  a median 596 of them; so the summary is chunked by the key's hash (a Merkle Search Tree or a
+  prolly tree whose boundaries are decided by `hash(entity ref)`), as the ticket records.
 
 ## The moldable UI is in the graph
 

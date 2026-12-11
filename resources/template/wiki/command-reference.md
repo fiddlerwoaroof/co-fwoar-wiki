@@ -48,6 +48,17 @@ PyYAML, is in pyproject.toml).
   as a clause, `[(wiki/search ?q) [[?path ?score]]]` (or `(wiki/search ?q ?n)`), joinable on
   `:node/path` — hits the caller may not read are dropped. The viewer's /graph explorer
   (on the server, `GET /api/graph`) grants it too.
+  **The past** ([[graph-store]], "Time travel"; a store that keeps its history, named by
+  `WIKI_GRAPH_STORE` and read with Datahike on the classpath — `clojure -M:datahike:run
+  graph-query …`): `--as-of REV|DATE` runs the query (or `--facts`, `--neighbors`) over the
+  graph as it was at a commit, a day (its end, UTC) or a time, saying on stderr which commit
+  of the store's that came to; `--since REV|DATE` over only what was asserted after it and
+  still holds (both together: a window). `--history REF…` lists what the graph has said of
+  each ref — attribute, value, the commit and transaction file that asserted it, what
+  retracted it, and the fact's reference; `--said REFERENCE…` resolves references to facts
+  (`said:COMMIT/ATTR/REF#VALUE`) in the store, or over the snapshot where there is none (the
+  present only). Without such a store each says so and exits 1: the graph built from the
+  files (datascript) holds only the present.
   `node scripts/graph.cjs query|check|snapshot` is the same store compiled to node.
 - `bin/wiki graph-check [--json] [--only ID,…] [--refs] [--strict] [-n N]` — the graph health
   report (see [[graph-store]]).
@@ -546,6 +557,10 @@ PyYAML, is in pyproject.toml).
 - `scripts/git-rules.sh` — run once in each clone (`scripts/init.sh` runs it): a `pre-rebase`
   hook that refuses `git rebase`, and the settings by which a branch merged into main always
   makes a merge commit while `git pull` still fast-forwards. Why: [[graph-store]], "The ledger".
+  A merge into main rebuilds the compiled bundles in the merge commit itself, never taking a
+  side of one (the author's instruction), and is made with `--no-autostash`: in a checkout several
+  sessions share, an autostash moves their uncommitted work aside and can leave conflict
+  markers in it when it is put back.
 - `scripts/init.sh` — refresh the working copy: merge `origin/main` into the `agent` branch
   (the agent may only push to `agent`, so canonical updates arrive this way; the agent's own
   commits are preserved), hydrate all Git LFS objects (embedding vectors + raw/ sources), and

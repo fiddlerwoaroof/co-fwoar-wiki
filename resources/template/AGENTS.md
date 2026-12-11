@@ -196,6 +196,12 @@ new namespace or federated wiki is added there and nowhere else.**
   ([[graph-store]]): another engine can stand behind it. A change to it, or to how the graph is
   built or queried, is also tested on Datahike (`clojure -M:test:datahike -m wiki.on-datahike
   test`; `UI_E2E_ENGINE=datahike test/ui/run.sh`).
+- **The past is read on the JVM only, from a store that keeps its history**
+  (`wiki.graph.temporal`; [[graph-store]], "Time travel"): a cut is a commit, never the clock;
+  an as-of read is cut down by the same token as a read of now; the portable sides hold the
+  present and ask the server for the past. **A fact is named for good by what every store
+  agrees on** — `said:<commit>/<attribute>/<ref>#<value>` (`wiki.graph.said`) — never by a
+  store's entity or transaction number.
 - **Types are in the graph**: `graph/types.json` declares every type with its supertypes
   (`isa`) and, for a computed type, the query (`when`) that finds its members. A new type is
   added there and nowhere else. Ask for a kind with `[?e :entity/isa "agent"]`;

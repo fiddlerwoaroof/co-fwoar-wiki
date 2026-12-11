@@ -52,6 +52,13 @@ one of them is an edit to the same document.
   standalone destination: omitted from `Go To` in native apps while kept grouped under
   **Templates & views** in `/ui` so every UI remains browseable and designable
   (the author's instruction).
+- `:ui/as-of` — the slot of `:ui/state` that holds a moment (a commit or a date). While it
+  holds one, the document is drawn over the graph as it was then: the application gives
+  `:as-of` to the drawing ((fn [moment]) → the snapshot then, cut down to the reader as now,
+  which says its moment, `:as-of`; the wiki's server from a store with history —
+  [[graph-store]], "Time travel"). Where it gives none, or cannot go back that far, the
+  document draws as that problem, never over the present: the refusal is the renderer's
+  (`as-of-problems`), so every side — the browser, the native core — draws it alike. The address carries the slot as any other: `/ui/inspect?as-of==2026-12-08`.
 
 A document is **data only**. Nothing in it is evaluated: tagged literals other than EDN's
 own are refused, and its queries run under the same limits as any other query (the
@@ -2399,7 +2406,10 @@ routes) and `:links` (a navigation).
 
 **Objects**: `:value` (what a slot holds, as a presentation), `:object-view`,
 `:inspector` (an object through every view of its type, a tab each), `:columns` (a
-drill-down of inspectors), `:facts-of`.
+drill-down of inspectors), `:facts-of`, `:history-of` (what the graph has said of an object
+over time, or of one fact: each value, what asserted and what retracted it, and the name it is
+cited by for good — from the `:history` capability, which the application gives where it keeps
+a history; the wiki's `entity-history` view and its `said` document are made of it).
 
 **Controls** come in pairs, by where what they hold goes — into a slot (the UI is
 drawn again) or kept in the browser and read when a command is issued (an argument of
