@@ -88,20 +88,20 @@
    :refine             {:doc "refine the page with a model" :arity 3}
    :upload             {:doc "file what was dropped, to be ingested" :arity 0}}
   :commands
-  {:show-annotation {:doc "Show a note on its page" :args [[:id :any]] :do [[:show-annotation :id]]}
+  {:show-annotation {:unlisted true :doc "Show a note on its page" :args [[:id :any]] :do [[:show-annotation :id]]}
    ;; the sidebar's search: what is typed is looked for; Enter puts it to a model
-   :search          {:doc "Look for what is typed" :args [[:text :any]] :do [[:search :text]]}
-   :ask             {:doc "Ask the wiki" :args [[:question :any]] :do [[:ask-question :question]] :ops ["ask"]}
+   :search          {:unlisted true :doc "Look for what is typed" :args [[:text :any]] :do [[:search :text]]}
+   :ask             {:unlisted true :doc "Ask the wiki" :args [[:question :any]] :do [[:ask-question :question]] :ops ["ask"]}
    ;; a query explored (the graph panel's neighbourhood): its text and the input it
    ;; is run with, in the explorer
-   :explore-graph   {:doc "Explore in the graph" :args [[:query :any] [:input :any]]
+   :explore-graph   {:unlisted true :doc "Explore in the graph" :args [[:query :any] [:input :any]]
                      :do [[:wiki/explore-query :query :input]]}
    ;; a question and the model to put it to, both asked in a sheet: the models shown,
    ;; one chosen, before anything is asked (a port has no picker in a top bar)
    :ask-model       {:doc "Ask the wiki" :args [[:question :any] [:model :any]] :sheet true
                      :do [[:ask-with :question :model]] :ops ["ask"]
                      :id "wiki.ask" :menu "Go" :toolbar "primary" :label "Ask" :symbol "questionmark.bubble" :keys "cmd+k"}
-   :search-mode     {:doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
+   :search-mode     {:unlisted true :doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
    :toggle-catalog  {:doc "Open or close the catalog" :args [] :do [[:toggle-catalog]]}
    ;; what the top bar's buttons and the menu bar do with the page being shown
    ;; (each applies to the page being shown, where there is one of the right kind,
@@ -122,12 +122,12 @@
    ;; asks for, asked in a sheet; what is said is recorded as a fact the ticket cites
    :file-ticket     {:doc "File a ticket" :args [[:title :any] [:detail :any]] :sheet true
                      :do [[:file-ticket :title :detail]] :ops ["annotate"]}
-   :focus-note      {:doc "Bring a note to attention" :args [[:note :any]] :do [[:focus-note :note]]}
-   :note-mark       {:doc "Show the text a note marks" :args [[:note :any]] :do [[:show-mark :note]]}
-   :note-edit       {:doc "Edit a note where it is" :args [[:note :any]] :do [[:edit-in-place :note]] :ops ["annotate"]}
+   :focus-note      {:unlisted true :doc "Bring a note to attention" :args [[:note :any]] :do [[:focus-note :note]]}
+   :note-mark       {:unlisted true :doc "Show the text a note marks" :args [[:note :any]] :do [[:show-mark :note]]}
+   :note-edit       {:unlisted true :doc "Edit a note where it is" :args [[:note :any]] :do [[:edit-in-place :note]] :ops ["annotate"]}
    ;; where a note cannot be edited where it is (a native port): its text asked for in a
    ;; sheet, the note as written proposed
-   :note-rewrite    {:doc "Rewrite this note" :args [[:note :any] [:text :any]] :sheet true
+   :note-rewrite    {:unlisted true :doc "Rewrite this note" :args [[:note :any] [:text :any]] :sheet true
                      :do [[:rewrite-note :note :text]] :ops ["annotate"]}
    ;; a passage of a page marked, with a note or as a highlight (the browser's selection
    ;; toolbar files the same; a port proposes what is selected)
@@ -142,26 +142,26 @@
    ;; a page's source written in a sheet (where the browser's editor is not): `base` is
    ;; what the text was read with (its mtime and the notes materialized in it, as
    ;; /api/page-src gave them), so a save over a change made meanwhile is refused
-   :page-save       {:doc "Save this page" :args [[:page :entity] [:text :any] [:base :any]] :sheet true
+   :page-save       {:unlisted true :doc "Save this page" :args [[:page :entity] [:text :any] [:base :any]] :sheet true
                      :do [[:save-page :page :text :base]] :ops ["edit"]}
    ;; a share link made from a sheet: how far it reaches, until when, a note
    :share-page      {:doc "Share this page" :args [[:page :entity] [:depth :any] [:expires :any] [:note :any]] :sheet true
                      :do [[:share-page :page :depth :expires :note]] :ops ["share"]}
    ;; files a port holds (chosen there) uploaded for ingest, under a name and a note
-   :upload-files    {:doc "Upload for ingest" :args [[:files :any] [:name :any] [:note :any]] :sheet true
+   :upload-files    {:unlisted true :doc "Upload for ingest" :args [[:files :any] [:name :any] [:note :any]] :sheet true
                      :do [[:upload-files :files :name :note]] :ops ["ingest"]}
    ;; a command that destroys asks first: :confirm is put to the reader in a sheet
-   :note-trash      {:doc "Move a note to the trash" :args [[:note :any]] :confirm "Move this annotation to trash/?"
+   :note-trash      {:unlisted true :doc "Move a note to the trash" :args [[:note :any]] :confirm "Move this annotation to trash/?"
                      :do [[:trash-and-reload :note]] :ops ["annotate"]}
-   :facet           {:doc "Show only the results of one kind" :args [[:kind :any]] :do [[:facet :kind]]}
-   :ask-refine      {:doc "Refine the answer with another model" :args [] :do [[:ask-refine]] :ops ["ask"]}
+   :facet           {:unlisted true :doc "Show only the results of one kind" :args [[:kind :any]] :do [[:facet :kind]]}
+   :ask-refine      {:unlisted true :doc "Refine the answer with another model" :args [] :do [[:ask-refine]] :ops ["ask"]}
    ;; the name is a value: asked for in a sheet (a view :accepts it), a suggestion offered
    ;; always asked in a sheet: the name it arrives with is only proposed
-   :ask-file        {:doc "Save to the wiki" :args [[:page :any]] :sheet true :do [[:ask-file :page]] :ops ["file"]}
+   :ask-file        {:unlisted true :doc "Save to the wiki" :args [[:page :any]] :sheet true :do [[:ask-file :page]] :ops ["file"]}
    ;; its model and note are values: asked for in a sheet (a view :accepts it)
    :refine-page     {:doc "Refine the page" :args [[:page :entity] [:model :any] [:note :any]]
                      :do [[:refine :page :model :note]] :ops ["ask"]}
-   :upload          {:doc "Upload what was dropped, and ask for it to be ingested" :args [] :do [[:upload]] :ops ["ingest"]}}})
+   :upload          {:unlisted true :doc "Upload what was dropped, and ask for it to be ingested" :args [] :do [[:upload]] :ops ["ingest"]}}})
 
 ;; ------------------------------------------------------- a page, read and drawn
 
@@ -596,13 +596,18 @@
 
 (register! :doc-actions
   {:kind :control
-   :doc "the buttons that act on the page being shown — refine, share, edit — as the viewer's top bar has them: each names a command and is there only where its command is enabled (data-when-command: the command says when — what is being shown, what this reader may do). Refine is drawn only where there is a model to hand the page to (:models)"
+   :doc "the top bar's buttons, as the viewer has them: the one that lists every command by name (the palette), always there, and those that act on the page being shown — refine, share, edit: each names a command and is there only where its command is enabled (data-when-command: the command says when — what is being shown, what this reader may do). Refine is drawn only where there is a model to hand the page to (:models)"
    :props {:models {:type :source :doc "the models that can be asked (:model-registry's :models): with none, no refine button is drawn"}}
    ;; a port drives page actions from the command table's :toolbar "page" entries
    :prepare (fn [_ {:keys [models]} _]
               {"refine" (or (nil? models) (boolean (seq (rows-of models))))})
    :html (fn [{:strs [refine]} _ _ _]
            (str "<div id=\"doc-actions\" class=\"doc-actions\">"
+                ;; every command by name (the framework's palette): the visible way to it,
+                ;; beside its chord — always there, as it acts on no one page
+                "<button id=\"palette-btn\" class=\"doc-btn\""
+                " title=\"Run a command by name (⌘⇧P, or Ctrl+Shift+P)\""
+                (command-attr ["command-palette"]) ">❯ commands</button>"
                 (when refine
                   (str "<button id=\"refine-btn\" class=\"doc-btn\" hidden data-when-command=\"refine-current\""
                        " title=\"Hand this page to a deeper model to ground &amp; improve against the wiki\""
