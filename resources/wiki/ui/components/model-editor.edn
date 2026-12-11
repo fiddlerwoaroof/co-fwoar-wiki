@@ -1,0 +1,16 @@
+;; A model to put a question to, chosen among those that can be asked. It :edits the kind
+;; of value "model" — what a command's argument says it is (`[:model :any "model"]`) — so
+;; wherever a command asks for a model, in the sheet its signature makes, it is asked for
+;; here: the models as the registry lists them, the one chosen last to begin with (else the
+;; registry's default), shown before anything is asked.
+{:doc     "a model to ask, chosen among those the registry lists"
+ :edits   "model"
+ :title   "Model"
+ :props   {:value {:type :string :doc "the model as written: its id"}}
+ :value   :chosen
+ :sources {:models {:from :registry :relation :models}
+           :usual  {:from :registry :relation :default}
+           :chosen {:from :model :relation :value}}
+ :layout  [:stack
+           [:model-registry {:as :registry}]
+           [:menu {:as :model :source :models :label "model" :initial :usual :remember "ask-model"}]]}

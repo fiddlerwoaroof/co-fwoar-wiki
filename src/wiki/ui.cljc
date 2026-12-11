@@ -62,7 +62,6 @@
  {:effects
   {:show-annotation    {:doc "show a note on its page" :arity 1}
    :search             {:doc "look for what is typed" :arity 1}
-   :ask-question       {:doc "ask the wiki a question" :arity 1}
    :wiki/explore-query {:doc "open a Datalog query and its input in the graph explorer" :arity 2}
    :ask-with           {:doc "ask a question with a chosen model" :arity 2}
    :search-mode        {:doc "choose how to look" :arity 1}
@@ -90,15 +89,16 @@
   :commands
   {:show-annotation {:unlisted true :doc "Show a note on its page" :args [[:id :any]] :do [[:show-annotation :id]]}
    ;; the sidebar's search: what is typed is looked for; Enter puts it to a model
-   :search          {:unlisted true :doc "Look for what is typed" :args [[:text :any]] :do [[:search :text]]}
-   :ask             {:unlisted true :doc "Ask the wiki" :args [[:question :any]] :do [[:ask-question :question]] :ops ["ask"]}
+   :search          {:doc "Look for what is typed" :args [[:text :any]] :do [[:search :text]]}
    ;; a query explored (the graph panel's neighbourhood): its text and the input it
    ;; is run with, in the explorer
    :explore-graph   {:unlisted true :doc "Explore in the graph" :args [[:query :any] [:input :any]]
                      :do [[:wiki/explore-query :query :input]]}
    ;; a question and the model to put it to, both asked in a sheet: the models shown,
    ;; one chosen, before anything is asked (a port has no picker in a top bar)
-   :ask-model       {:doc "Ask the wiki" :args [[:question :any] [:model :any]] :sheet true
+   ;; (no :sheet: the search box supplies both — what was typed and the model its
+   ;; picker shows — and asks at once; run with either lacking, it asks in the sheet)
+   :ask             {:doc "Ask the wiki" :args [[:question :any] [:model :any "model"]]
                      :do [[:ask-with :question :model]] :ops ["ask"]
                      :id "wiki.ask" :menu "Go" :toolbar "primary" :label "Ask" :symbol "questionmark.bubble" :keys "cmd+k"}
    :search-mode     {:unlisted true :doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
@@ -570,7 +570,7 @@
              (str "<div class=\"searchbox\"><span class=\"search-glyph\" aria-hidden=\"true\">⌕</span>"
                   "<input id=\"search\" type=\"search\" placeholder=\"" (esc placeholder) "\" autocomplete=\"off\""
                   " spellcheck=\"false\" aria-label=\"Search the wiki\""
-                  " data-typing-command=\"" (attr-json ["search"]) "\" data-enter-command=\"" (attr-json ["ask"]) "\"></div>"
+                  " data-typing-command=\"" (attr-json ["search"]) "\" data-enter-command=\"" (attr-json ["ask"]) "\" data-enter-with=\"ask-model\"></div>"
                   "<div class=\"search-modes\" role=\"tablist\" aria-label=\"Search mode\">"
                   (mode "mode-hybrid" "hybrid" "hybrid" true)
                   (mode "mode-semantic" "semantic" "semantic" false)
@@ -578,7 +578,7 @@
                   "</div>"
                   "<div class=\"search-hint mono\">type to search<span class=\"ask-only\" hidden data-when-command=\"ask\"> · <kbd>↵</kbd> to ask</span></div>"
                   "<div class=\"ask-model-row ask-only mono\" hidden data-when-command=\"ask\"><label for=\"ask-model\">ask with</label>"
-                  "<select id=\"ask-model\" class=\"ask-model\" aria-label=\"Ask model\" data-remember=\"ask-model\">"
+                  "<select id=\"ask-model\" class=\"ask-model\" aria-label=\"Ask model\" data-field=\"ask-model\" data-remember=\"ask-model\">"
                   (apply str (for [{:strs [id label]} models]
                                (str "<option value=\"" (esc id) "\"" (when (= id default) " selected") ">"
                                     (esc label) "</option>")))
@@ -966,11 +966,12 @@
 
 (register! :ask-stream
   {:kind :behaviour
-   :doc "invisible: the question in its slot is put to the wiki and the answer streamed into the :ask frame of this UI (the viewer's script, with the model chosen in the viewer)"
-   :props {:query {:type :slot :required true :doc "the slot holding the question"}}
-   :render (fn [_ {:keys [query]} _]
-             (let [q (let [v (str (:value query))] (if (value? v) (subs v (count value-mark)) v))]
-               (behaviour-mark "ask" {:q q})))})
+   :doc "invisible: the question in its slot is put to the wiki and the answer streamed into the :ask frame of this UI (the viewer's script) — by the model in its other slot, and not before one is there"
+   :props {:query {:type :slot :required true :doc "the slot holding the question"}
+           :model {:type :slot :required true :doc "the slot holding the model to ask: nothing is asked while it is empty"}}
+   :render (fn [_ {:keys [query model]} _]
+             (let [plain (fn [slot] (let [v (str (:value slot))] (if (value? v) (subs v (count value-mark)) v)))]
+               (behaviour-mark "ask" {:q (plain query) :model (plain model)})))})
 
 (defn- model-options
   "The <option>s of a menu of models (rows: id, label, role), one preselected: a

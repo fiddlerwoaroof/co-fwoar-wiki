@@ -320,11 +320,14 @@
                   (let [q (str/trim (str (plain a)))]
                     (if (= q "") (route/dispatch!) (show-search q))
                     false)))
-(client/effect! "ask-question"
-                (fn [[a] _]
-                  (let [q (str/trim (str (plain a)))]
+;; A question is put to the model named, and to no other: with none named nothing
+;; is asked (the command that issues this asks for what it lacks first).
+(client/effect! "ask-with"
+                (fn [[a m] _]
+                  (let [q     (str/trim (str (plain a)))
+                        model (str/trim (str (plain m)))]
                     ;; (a session that may not ask has no such command: it is not enabled)
-                    (when (seq q) (js/askQuestion q))
+                    (when (and (seq q) (seq model)) (js/askQuestion q #js {:model model}))
                     false)))
 (client/effect! "search-mode"
                 (fn [[a] _]
@@ -626,9 +629,12 @@
   and the answer streamed into it (wiki.ui.ask). Its gadgets run on the command
   table every UI has."
   [q opts]
-  (swap! rt merge {:name "ask" :table (ui/table {}) :state {"q" q}
-                   :context "command" :accepting nil :tested {} :holds {} :draw nil :source nil})
-  (ask/ask! q (js->clj (or opts #js {}))))
+  (let [opts (js->clj (or opts #js {}))]
+    ;; (no model named: nothing is asked, and nothing that is showing is left)
+    (when (seq (str (get opts "model")))
+      (swap! rt merge {:name "ask" :table (ui/table {}) :state {"q" q "model" (str (get opts "model"))}
+                       :context "command" :accepting nil :tested {} :holds {} :draw nil :source nil})
+      (ask/ask! q opts))))
 (unchecked-set js/window "showAskView" show-ask)
 
 (defn show-refine-setup

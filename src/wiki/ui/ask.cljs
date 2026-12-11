@@ -215,10 +215,11 @@
 (defn ask!
   "The viewer's Ask view: the question shown in its frame, and the answer
   streamed into it. `opts` as `stream!`, and \"chain\": the models (or the page)
-  the draft has passed through."
+  the draft has passed through. The model is `opts`' \"model\" and no other: with
+  none named nothing is asked (whoever calls says which; no picker is looked for)."
   [q opts]
-  (let [model (or (not-empty (get opts "model")) (some-> ($ "#ask-model") .-value) "")
-        label (or (model-label model) (not-empty model) "default")
+  (when-let [model (not-empty (str (get opts "model")))]
+   (let [label (or (model-label model) model)
         chain (conj (vec (get opts "chain")) label)]
     (dom/current! {:kind "ask" :view "page"})
     (reset! asked {:question q :model model :label label :answer "" :chain chain
@@ -236,7 +237,7 @@
       (let [c ($ "#ask-chain")]
         (set! (.-hidden c) false)
         (dom/text! c (str "↪ " (str/join " → " chain)))))
-    (stream! q (assoc opts "model" model))))
+    (stream! q (assoc opts "model" model)))))
 
 (defn refine!
   "Hand the answer in hand to the model chosen beside the button, with the note
@@ -287,13 +288,14 @@
 
 (defn attach!
   "A UI shown alone that holds the :ask-stream behaviour: its question, once
-  there is one, is put to the wiki — once."
+  there is one and a model has been chosen in that UI, is put to that model —
+  once. (The mark carries both; no picker elsewhere on the page is read.)"
   [root]
   (when-let [mark ($ root "[data-behaviour=\"ask\"]")]
-    (let [q (dom/data mark "q")]
-      (when (and (seq q) (nil? (dom/data mark "asked")))
+    (let [q     (dom/data mark "q")
+          model (dom/data mark "model")]
+      (when (and (seq q) (seq model) (nil? (dom/data mark "asked")))
         (dom/data! mark "asked" "1")
-        (let [model (or (some-> ($ "#ask-model") .-value) "")]
-          (reset! asked {:question q :model model :label (or (model-label model) (not-empty model) "default")
-                         :answer "" :chain [] :draft-ref ""})
-          (stream! q {"model" model}))))))
+        (reset! asked {:question q :model model :label (or (model-label model) model)
+                       :answer "" :chain [] :draft-ref ""})
+        (stream! q {"model" model})))))

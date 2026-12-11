@@ -656,8 +656,13 @@ order:
     and runs `upload-files` with their names: a sheet asks a name and a note, then each
     file is sent as it is (`Transport.upload`, `/api/ingest-file`) and the batch filed
     (`/api/ingest`).
-  - **Ask** (step 5, `WikiKit/Ask.swift`). The toolbar's *Ask* (⌘K) runs `ask-model`, whose
-    sheet shows the question and the models (`ask-model-values.edn`): nothing is asked of a
+  - **Search by name** (the author's instruction). The command `search` (the palette lists it)
+    asks for its text in a sheet; its effect shows the UI `search` for that text, hybrid,
+    as any UI is shown (`WikiKit/Wiki.swift`), drawn by `SearchResultsPane`. With nothing
+    typed it says so and shows nothing.
+  - **Ask** (step 5, `WikiKit/Ask.swift`). The toolbar's *Ask* (⌘K) runs `ask`, whose
+    sheet — the one its signature makes, the model asked for by `model-editor.edn`, which
+    edits that kind of value (the author's instruction) — shows the question and the models: nothing is asked of a
     model before the person has seen them and one is chosen. The models are listed as the
     registry lists them, and the menu begins on the one asked last on this device, else
     the registry's default (the author's instruction): the menu's gadget says `"remember"`, the

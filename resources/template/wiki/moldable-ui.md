@@ -1964,15 +1964,20 @@ The client and the designer were first written as plain JavaScript and then port
     was seeded from, the model's thinking, each page read, a reviewer's notes, the answer, its
     cost, what can be done with it.
   - **`:ask-stream`** is invisible: it asks the script to put the question in its slot to the
-    wiki and stream the answer into the frame (`wiki.ui.ask`, ported from the viewer's
-    `askQuestion`). The answer's Markdown is drawn as it grows by the program's own engine.
+    model in its other slot (`:model`, required) and stream the answer into the frame
+    (`wiki.ui.ask`, ported from the viewer's `askQuestion`). Nothing is asked while either
+    slot is empty, and the script reads no picker elsewhere on the page
+    (the author's instruction): `wiki.ui.ask/ask!` likewise asks nothing when it is given no model. The answer's Markdown is drawn as it grows by the program's own engine.
   - **`:ask-actions`** draws what follows an answer: a menu of the models that can take it
     (one that did not write it offered first, a reviewer before others), a note of what the
     pass should attend to, and the two gadgets — `ask-refine` and `ask-file`.
   - Nothing here needs the server to draw, so in the viewer the frame and the toolbar are
     drawn in the browser by the components' own code (`wiki.ui/draw-component`) with no
     request before the question is asked; the commands run on the table every UI has.
-    Shown alone (`/ui/ask`) the document has its own box for the question.
+    Shown alone (`/ui/ask`) the document has its own box for the question, and beside it
+    its own menu of the models (`:model-registry`, a `:choose` into the slot `model`, which
+    begins on none): **a box for a question is never without a choice of model beside
+    it**.
   - The browser tests hold both views to a fixed stream: the same seeds, tools, answer,
     figures, toolbar, refine request and filing.
   - Refining a page asks which model, and what the pass should attend to, in a sheet (see
@@ -2076,9 +2081,20 @@ The client and the designer were first written as plain JavaScript and then port
     the command `page-save` (`ticket:3a65e466`, below), and its share dialog, which is not
     yet the command `share-page`; the effect for `share-page` posts, copies the link and
     says it in a sheet.
-  - **Asking, from a sheet** (the author's instruction): **`ask-model`** (a question, a model) through
-    `ask-model-values.edn` — the question in a text area and the models in a menu, shown
-    before anything is asked — for a port that has no top bar with a picker. Its answer is
+  - **Asking names its model** (the author's instruction, the author's instruction): there is one
+    command, **`ask`** (a question, a model), and one effect, `ask-with`, which asks
+    nothing when it is given no model — it never looks for a picker itself. The search
+    box supplies both on Enter: what was typed, and the value of the picker beside it
+    (`data-enter-with="ask-model"` on the field names the picker's `data-field`; the
+    framework's Enter gadget adds that field's value after its own), so a question
+    typed there is asked at once with the model shown. Run with either lacking — from
+    the palette, by ⌘K, in a port that has no top bar, or where no picker is drawn —
+    it asks as any command does (the author's instruction): the sheet its signature makes. The
+    model argument says its kind (`[:model :any "model"]`), and `model-editor.edn`, the
+    view that `:edits` a `"model"`, is what asks for it — the models as the registry
+    lists them in a menu, the one chosen last to begin with, shown before anything is
+    asked. No view `:accepts` the command; any other command that takes a model can say
+    the same kind. Its answer is
     drawn by `ui/answer.edn`, a `:markdown` whose `:text` is the slot `text`; a piece of
     Markdown text is drawn natively too, as a document (the capability `:markdown-doc`, the
     framework's in GitHub's dialect, the wiki's in its own, its wiki links the pages they
@@ -2721,9 +2737,14 @@ its signature makes, an object by pointing — or by name, or by the one offered
 - **A command says when it is not offered by name: `:unlisted true`** (a command's key
   like `:sheet`; checked). A gadget's own command — it acts on the element that names
   it (`show-tab`, `sort-view`, `sheet-accept`), or takes what only a gadget holds
-  (`set-slot`, the forms of `:schema` and `:facts`, `change`, the search box's
-  `search`, a note's card) — says so, and so does `ask`, which would put a question
-  to a model no picker had shown. `interact/listed?` is the test.
+  (`set-slot`, the forms of `:schema` and `:facts`, `change`, a note's card) — says
+  so. `interact/listed?` is the test. The wiki's `search` and `ask` are listed, by
+  the operator's decision (the author's instruction): chosen in the palette, `search` asks
+  for its text in a sheet and then does what typing in the search box does, and `ask`
+  asks for the question and the model in its own sheet. The wiki's native app handles
+  both (the author's instruction): `ask-with` as its *Ask* always has, and `search` by
+  showing the UI `search` for the text given (`WikiKit/Wiki.swift`), drawn by the
+  panes it already has for a search's results.
 - **A view's own command is not listed either.** In the table it now says whose it is
   (`"view" "person-known"`, beside its name `person-known.wave`), and the palette
   leaves it out: it is run only inside its view, from a presentation or a gadget
@@ -2917,7 +2938,7 @@ menus offered Edit to a device that may not edit.
   `.disabled` (`Gadget.commandName`, `PaneContext.enabled`), a menu bar's entry is
   (`MoldableCommands`), and an application's toolbar passes `Session.enabled(name)`
   to its items (the wiki's Annotate, Page and Ask items, and its selection actions).
-- **The wiki's commands say theirs** (`wiki.ui`): `ask`, `ask-model`,
+- **The wiki's commands say theirs** (`wiki.ui`): `ask`,
   `refine-current`, `refine-page`, `ask-refine` need `ask`; `edit-current`,
   `page-save` need `edit`; `share-current`, `share-page` need `share`; `annotate`,
   `highlight`, the notes' commands, `reply` and `file-ticket` need `annotate`;

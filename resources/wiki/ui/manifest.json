@@ -33,7 +33,6 @@
  ],
  "components": [
   "annotate-values",
-  "ask-model-values",
   "check-brief",
   "check-card",
   "concept-kin",
@@ -42,6 +41,7 @@
   "highlight-values",
   "ingest-brief",
   "ingest-card",
+  "model-editor",
   "note-rewrite-values",
   "page-links",
   "page-save-values",
