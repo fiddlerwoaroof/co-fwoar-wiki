@@ -211,6 +211,25 @@
     {:missing (vec (sort-by str (remove have want)))
      :extra   (vec (sort-by str (remove want owned)))}))
 
+(defn facts
+  "Every fact of the store by name, as the comparison above names them: #{[identity attribute
+  value]}, an entity by its identity [attribute value] and a reference by the identity of
+  what it refers to. Two stores that say the same have the same set, whatever their numbers;
+  so a summary of a store that another store can check is a summary of this. Left out: what
+  a transaction says of itself (its number is the store's own), and what refers to one."
+  [db schema]
+  (let [{:keys [identities ref?]} (terms schema)
+        named (namer db identities)
+        tx?   (fn [e] (>= e 0x20000000))]
+    (into #{}
+          (keep (fn [{:keys [e a v]}]
+                  (when-not (or (tx? e) (and (ref? a) (tx? v)))
+                    (when-let [n (named e)]
+                      (when-not (= a (first n))
+                        (let [v (if (ref? a) (named v) v)]
+                          (when (some? v) [n a v])))))))
+          (d/datoms db :eavt))))
+
 ;; ------------------------------------------------------------------------- at a commit
 
 (defn- git [& args]

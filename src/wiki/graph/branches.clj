@@ -1,0 +1,530 @@
+(ns wiki.graph.branches
+  "A store per branch: which Datahike store a checkout reads, how a branch's begins, what is
+  read when the checkout is not where its store is, and how long a store nobody reads is
+  kept (wiki page graph-store, \"A store per branch\").
+
+  **One store for a clone, a branch of it for each git branch.** The store is a directory
+  under the repository's own .git (the one all its worktrees share), named by its id; a git
+  branch `x` reads the store's branch `b/x`. Nothing of it is in git.
+
+  **A mark** ties a git commit to the store: when a store has been brought to a commit, one
+  transaction says so (:tx/commit) and names the store's commit it was written over
+  (:tx/store-commit). The state at a git commit is the state its mark left; the store's
+  commit of it is found from the next mark, a few steps back. A branch is cut there
+  (Datahike's branch!: nothing is copied), so it begins with the history up to where it left.
+
+  **Reading** never writes. The value is the store's at the newest commit of the checkout's
+  line that the store has marked — its head, or an older commit when the checkout is behind
+  its store — and the rest of the checkout is laid over it (wiki.graph.overlay).
+
+  **One writer at a time.** A connection keeps its branch's head in memory, so two processes
+  writing one branch would each drop what the other wrote. Whatever changes the store —
+  bringing a branch along, marking, cutting, retiring, collecting — takes the store's lock
+  file and reads the store again from the disk under it (`write!` for what applies commits).
+  A reading reads it again too. Nothing is to transact through `connection` outside `write!`.
+
+  **Nothing is deleted at once.** A branch whose git branch is gone is kept under
+  `retired/<date>/<name>`, and its commits with it; `collect!` removes what was retired more
+  than the retention time ago and the commits older than that.
+
+  **What a client holds** is named by the store's id and a commit of it (`identity`);
+  `copy-standing` says whether a copy so named can be brought along or must be fetched again.
+
+  Loaded only where Datahike is (the alias :datahike)."
+  (:refer-clojure :exclude [identity])
+  (:require [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.java.shell :as sh]
+            [clojure.string :as str]
+            [co.fwoar.moldable.db :as d]
+            [co.fwoar.moldable.db.datahike-versions :as dv]
+            [taoensso.timbre :as log]
+            [wiki.env :as env]
+            [wiki.graph.core :as g]
+            [wiki.graph.layer :as layer]
+            [wiki.graph.ledger :as ledger]
+            [wiki.graph.overlay :as overlay]
+            [wiki.graph.pipeline :as pipeline]
+            [wiki.namespaces :as nss])
+  (:import (java.io File RandomAccessFile)
+           (java.nio.file CopyOption Files StandardCopyOption)
+           (java.time Instant LocalDate ZoneOffset)
+           (java.util Date UUID)))
+
+(def retention-days
+  "How long a retired branch and old commits are kept: clients refer to them by id."
+  90)
+
+(defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
+
+(defn- git [& args]
+  (let [{:keys [exit out err]} (apply sh/sh "git" "-c" "core.quotepath=false" (concat args [:dir (str nss/*root*)]))]
+    (when-not (zero? exit) (fail "git " (first args) ": " (str/trim err)))
+    (str/trim out)))
+
+(defn- read-json [& path] (json/read-str (slurp (apply nss/file path))))
+
+;; ------------------------------------------------------------------------ where it is
+
+(defn place
+  "The directory the clone's stores are in: WIKI_STORE, or `wiki-store` in the repository's
+  own .git, which its worktrees share."
+  ^File []
+  (if-let [given (env/get "WIKI_STORE")]
+    (io/file given)
+    (let [common (io/file (git "rev-parse" "--git-common-dir"))]
+      (io/file (if (.isAbsolute common) common (io/file (str nss/*root*) (str common))) "wiki-store"))))
+
+(defn- ids
+  "The ids of the stores there."
+  []
+  (vec (for [^File f (sort (or (.listFiles (place)) []))
+             :let [id (try (UUID/fromString (.getName f)) (catch Exception _ nil))]
+             :when (and id (.isDirectory f))]
+         id)))
+
+(def ^:private writing "Held by the thread of this process that changes a store." (Object.))
+;; (Of a store, not of the one in hand: a process works on one clone's store, and a thread
+;; that holds one store's lock and asks for another's would be let through.)
+(def ^:private ^:dynamic *held* "Does this thread hold the store's lock?" false)
+
+(defn- with-lock*
+  "One writer of a store at a time, among the threads and processes of this machine: the
+  lock file in the stores' directory."
+  [^File place f]
+  (if *held*
+    (f)
+    (locking writing
+      (.mkdirs place)
+      (with-open [file (RandomAccessFile. (io/file place "lock") "rw")
+                  _    (.lock (.getChannel file))]
+        (binding [*held* true] (f))))))
+
+(defn- refresh!
+  "Read the store again from the disk (another process may have written), unless this
+  thread is writing it."
+  [store]
+  (when-not *held* (locking writing (dv/refresh! store)))
+  store)
+
+(defmacro ^:private with-lock
+  "With the store's lock held and the store read again."
+  [store & body]
+  `(let [store# ~store
+         outer# (not *held*)]
+     (with-lock* (:place store#) (fn [] (when outer# (dv/refresh! store#)) ~@body))))
+
+(defn open
+  "This clone's store: a handle, or nil where there is none. With `create?` one is made
+  under a new id (with the lock held: two processes do not make two). `schema` is
+  graph/schema.json as read (this checkout's, if not given). Close it (`close`)."
+  ([] (open {}))
+  ([{:keys [create? schema]}]
+   (let [place (place)
+         open* (fn []
+                 (let [found (ids)
+                       _     (when (next found)
+                               (fail "more than one store in " place " (" (str/join ", " found) "): remove all but one"))
+                       id    (or (first found) (when create? (UUID/randomUUID)))]
+                   (when id
+                     (some-> (dv/open {:path (io/file place (str id)) :id id :create? create?
+                                       :schema (:ds (g/vocabulary (or schema (read-json "graph" "schema.json"))))})
+                             (assoc :place place)))))]
+     (if create? (with-lock* place open*) (open*)))))
+
+(defn close [store] (dv/close store))
+
+;; ---------------------------------------------------------------------------- names
+
+(defn- live-key [name] (keyword (str "b/" name)))
+(defn- text [k] (subs (str k) 1))
+
+(defn live
+  "The git branches that have a store: their names."
+  [store]
+  (set (for [k (dv/branches store) :let [s (text k)] :when (str/starts-with? s "b/")] (subs s 2))))
+
+(defn retired
+  "The branches kept after their git branch went: [{:key :name :on LocalDate :until LocalDate}],
+  oldest first. :until is the last day it is kept: retired at any hour of :on, it has then
+  been kept the retention time at the least."
+  [store]
+  (->> (for [k (dv/branches store)
+             :let [[_ date name] (re-matches #"retired/(\d{4}-\d\d-\d\d)/(.+)" (text k))]
+             :when date
+             :let [on (LocalDate/parse date)]]
+         {:key k :name name :on on :until (.plusDays on retention-days)})
+       (sort-by (juxt :on :name))
+       vec))
+
+(defn connection
+  "The connection to the store of git branch `name`, or nil where it has none: to read from
+  (deref it for the value). Ask again after anything was written; write only in `write!`."
+  [store name]
+  (dv/connect store (live-key name)))
+
+(defn- main-name [] (or (env/get "WIKI_MAIN_BRANCH") "main"))
+
+(defn current-branch
+  "The git branch checked out, or nil (a commit is)."
+  []
+  (let [{:keys [exit out]} (sh/sh "git" "symbolic-ref" "-q" "--short" "HEAD" :dir (str nss/*root*))]
+    (when (zero? exit) (str/trim out))))
+
+;; ---------------------------------------------------------------------------- marks
+
+(defn mark-on!
+  "Say, through `conn`, that its store has been brought to git commit `commit`: one
+  transaction, which names the store's commit it is written over. To be called by whatever
+  applies a commit, when all of it is applied — inside `write!` only."
+  [conn commit]
+  (d/transact! conn [{:db/id "datomic.tx" :tx/source "store" :tx/label "at commit"
+                      :tx/commit commit :tx/store-commit (str (dv/commit-id conn))}])
+  commit)
+
+(defn marks
+  "The marks a value holds: [{:tx :commit :over}], oldest first."
+  [db]
+  (->> (d/q '[:find ?t ?c ?o :where [?t :tx/store-commit ?o] [?t :tx/commit ?c]] db)
+       (sort-by first)
+       (mapv (fn [[t c o]] {:tx t :commit c :over (UUID/fromString o)}))))
+
+(defn at
+  "Where a value is: the last git commit it was brought to (nil: none), and whether it is
+  exactly there (nothing was transacted since). {:commit :tx :exact?}"
+  [db]
+  (let [{:keys [tx commit]} (peek (marks db))]
+    {:commit commit :tx tx :exact? (= tx (:max-tx db))}))
+
+(defn- store-commit
+  "The store's commit that the mark `tx` of the connection's history left, or nil when it is
+  no longer kept."
+  [store conn tx]
+  (let [db @conn]
+    (if (= tx (:max-tx db))
+      (dv/commit-id conn)
+      ;; the nearest commit known after it: what the next mark was written over
+      (let [from (or (some (fn [m] (when (> (:tx m) tx) (:over m))) (marks db)) (dv/commit-id conn))]
+        (dv/commit-of-tx store from tx)))))
+
+(defn- state
+  "The value of the connection's history as the mark `tx` left it: {:db :how :head | :commit |
+  :as-of, :store-commit}. :as-of is read from the head's history, the commit being collected:
+  nothing can be laid over it."
+  [store conn tx]
+  (let [db @conn]
+    (if (= tx (:max-tx db))
+      {:db db :how :head :store-commit (dv/commit-id conn)}
+      (if-let [id (store-commit store conn tx)]
+        {:db (dv/at store id) :how :commit :store-commit id}
+        {:db (dv/as-of db tx) :how :as-of}))))
+
+;; ------------------------------------------------------------------------- a new branch
+
+(defn- sources
+  "The names of the stores to look in for a commit of `branch`'s line: its own, main's, the
+  others'."
+  [store branch]
+  (let [have (live store)]
+    (distinct (concat (filter have [branch (main-name)]) (sort have)))))
+
+(defn- reach
+  "The newest commit of `commits` (newest first) that a store of `names` has marked and
+  whose state there is how `line` begins: {:name :commit :tx}, or nil. A mark alone does not
+  serve: a branch's own store, after main was merged into the branch, has marked commits
+  that are on the line while what it applied is no longer the line's order."
+  [store names commits line]
+  (let [found   (vec (for [name names
+                           :let [db @(connection store name)]]
+                       [name (into {} (map (juxt :commit :tx)) (marks db)) (ledger/applied db)]))
+        begins? (fn [done tx]
+                  (contains? #{:current :behind}
+                             (:state (ledger/standing (filterv #(<= (:tx %) tx) done) line))))]
+    (some (fn [c] (some (fn [[name by done]]
+                          (when-let [tx (by c)] (when (begins? done tx) {:name name :commit c :tx tx})))
+                        found))
+          commits)))
+
+(declare retire*)
+(defn- today [] (LocalDate/now ZoneOffset/UTC))
+
+(defn cut!
+  "Make the store of git branch `name`, beginning at the newest commit of its line (`rev`:
+  the branch itself, if not given) that a store here has been brought to and whose state
+  there is how the line begins — with that store's history up to there. Where none reaches
+  the line it begins empty, to be filled by a replay from the beginning. A branch that has a
+  store already is an error, unless `again?`: its store is then retired (kept, as a deleted
+  branch's is) and made again — for one that can no longer be brought along.
+  -> {:name :from (the store it was cut from) :commit :store-commit :retired (the key the
+  old one is kept under)}"
+  ([store name] (cut! store name {}))
+  ([store name {:keys [rev again?]}]
+   (with-lock store
+     (let [has? (contains? (live store) name)
+           _    (when (and has? (not again?)) (fail "the branch " name " has a store already"))
+           rev  (or rev name)
+           ;; (made again, it is not cut from the store it replaces; and that one is retired
+           ;; only when it is known where the new one begins)
+           {:keys [commit tx] from :name} (reach store (remove #{name} (sources store name))
+                                                 (ledger/commits-on-line rev) (ledger/line rev))
+           id   (when from
+                  (or (store-commit store (connection store from) tx)
+                      (fail "the store's commit of " (subs commit 0 8) " is no longer kept (it is older than "
+                            retention-days " days): the store of " name " is to be made by a replay")))
+           old  (when has? (retire* store name (today)))]
+       (dv/branch! store id (live-key name))
+       (cond-> {:name name :from from :commit commit :store-commit id}
+         old (assoc :retired old))))))
+
+;; -------------------------------------------------------------------------- retention
+
+(defn- retire* [store name ^LocalDate on]
+  (when-not ((live store) name) (fail "the branch " name " has no store"))
+  (let [have (set (map text (dv/branches store)))
+        base (str "retired/" on "/" name)
+        kept (keyword (first (remove have (cons base (map #(str base "." %) (iterate inc 2))))))]
+    (dv/branch! store (live-key name) kept)
+    (dv/delete-branch! store (live-key name))
+    kept))
+
+(defn retire!
+  "Take the store of git branch `name` out of use and keep it: it is the branch
+  `retired/<today>/<name>` from now on, with its head, until `collect!` finds it older than
+  the retention time. A process that goes on to write it is refused: it has no store.
+  -> the key it is kept under."
+  ([store name] (retire! store name (today)))
+  ([store name ^LocalDate on] (with-lock store (retire* store name on))))
+
+(defn- git-branches []
+  (set (remove str/blank? (str/split-lines (git "for-each-ref" "--format=%(refname:short)" "refs/heads")))))
+
+(defn gone
+  "The stores whose git branch is no longer there: their names."
+  [store]
+  (vec (sort (remove (git-branches) (live store)))))
+
+(defn sweep!
+  "Retire the store of every git branch that is gone. -> [{:name :kept}]"
+  [store]
+  (with-lock store
+    (mapv (fn [name] {:name name :kept (retire* store name (today))}) (gone store))))
+
+(defn due
+  "The retired branches whose time is over on `day` (today): those kept through their last
+  day."
+  ([store] (due store (today)))
+  ([store ^LocalDate day] (filterv #(.isAfter day ^LocalDate (:until %)) (retired store))))
+
+(defn- cutoff-file ^File [store] (io/file (:place store) (str (:id store) ".collected")))
+
+(defn last-cutoff
+  "The date the store's garbage was last collected up to, or nil: it never was (there is no
+  record, and so no guard: the first collection is taken to be the first). A record that
+  cannot be read is an error naming it: what it said decides whether a collection is safe."
+  ^Date [store]
+  (let [f (cutoff-file store)]
+    (when (.exists f)
+      (try (Date/from (Instant/parse (str/trim (slurp f))))
+           (catch Exception _
+             (fail f " does not say up to when the store's garbage was collected (it is empty or damaged): "
+                   "write the date of the last collection into it (as 2026-09-12T00:00:00Z), or, if the store "
+                   "was never collected, remove it"))))))
+
+(defn- record-cutoff!
+  "Written whole or not at all: beside it, then moved over it."
+  [store ^Date before]
+  (let [f   (cutoff-file store)
+        tmp (io/file (.getParentFile f) (str (.getName f) ".new"))]
+    (spit tmp (str (.toInstant before) "\n"))
+    (Files/move (.toPath tmp) (.toPath f)
+                (into-array CopyOption [StandardCopyOption/ATOMIC_MOVE StandardCopyOption/REPLACE_EXISTING]))))
+
+(defn collect!
+  "Remove what the retention time no longer keeps: the store's garbage with a cutoff that
+  many days back (commits made before it, but for the branches' heads, and what no branch
+  reaches), then the retired branches that are due. `day` is today unless given. The garbage
+  is collected first: if that fails nothing has been removed. The cutoff is written beside
+  the store (`<id>.collected`) and may only go forward: an earlier one is refused.
+  -> {:removed [retired branches] :before Date :collected n}"
+  ([store] (collect! store (today)))
+  ([store ^LocalDate day]
+   (with-lock store
+     (let [out       (due store day)
+           before    (Date/from (.toInstant (.atStartOfDay (.minusDays day retention-days) ZoneOffset/UTC)))
+           ;; Datahike follows a commit newer than the cutoff to its parents and fails on
+           ;; one a collection up to a later date removed: the cutoff only goes forward
+           _         (when-let [was (last-cutoff store)]
+                       (when (.before before was)
+                         (fail "the store's garbage was collected up to " (.toInstant was) " already, and cannot be "
+                               "collected up to an earlier date (" (.toInstant before) ")")))
+           collected (dv/gc! store before)
+           _         (record-cutoff! store before)]
+       (doseq [{:keys [key]} out] (dv/delete-branch! store key))
+       {:removed out :before before
+        ;; (what the removed branches alone reached is garbage now. With the same cutoff:
+        ;; Datahike's collection follows a commit newer than the cutoff to its parents, and
+        ;; fails on one an earlier collection with a later cutoff removed)
+        :collected (cond-> collected (seq out) (+ (dv/gc! store before)))}))))
+
+;; ---------------------------------------------------------------------------- reading
+
+(defn identity
+  "What names a value read from the store, for a client that keeps a copy: the store's id,
+  the store's commit, the last transaction of it, and the git commit it was brought to (with
+  :exact? false when more was transacted since)."
+  [store db]
+  (let [{:keys [commit exact?]} (at db)]
+    {:store (str (:id store)) :commit (str (dv/commit-id db)) :tx (:max-tx db) :git commit :exact? exact?}))
+
+(defn reading
+  "The graph as this checkout has it, without writing: the store's value at the newest commit
+  of the checkout's line that a store has marked, with the rest of the checkout laid over it
+  where there is any (`overlay?` false: never; the pipeline's transactions of the working
+  tree are `txs`, derived here if not given).
+  -> {:db
+      :base    {:name (whose store) :git commit :how :head | :commit | :as-of}
+      :identity (of the base: `identity`)
+      :overlay nil, or what was laid over: {:entries :asserted :retracted :removed :warnings}}
+  nil where no store reaches the checkout (one is to be made by a replay)."
+  ([store] (reading store {}))
+  ([store {:keys [overlay? txs schema namespaces] :or {overlay? true}}]
+   (refresh! store)
+   (let [head    (git "rev-parse" "HEAD")
+         inputs  (delay {:schema     (or schema (read-json "graph" "schema.json"))
+                         :namespaces (or namespaces (read-json "namespaces.json"))
+                         :line       (ledger/line)
+                         :txs        (or txs (pipeline/build))})]
+     ;; (a branch whose own store no longer begins the line — main was merged into it, and
+     ;; its files go before the branch's — is read from another's: `reach`)
+     (when-let [{:keys [name commit tx]} (reach store (sources store (current-branch))
+                                                (ledger/commits-on-line "HEAD") (ledger/line))]
+       (let [{:keys [db how]} (state store (connection store name) tx)
+             base {:name name :git commit :how how}]
+         (cond
+           (not (and overlay? (or (not= commit head) (overlay/dirty?))))
+           {:db db :base base :identity (when (not= :as-of how) (identity store db)) :overlay nil}
+
+           (= :as-of how)
+           (fail "the store's commit of " (subs commit 0 8) " is no longer kept, and nothing can be laid "
+                 "over what is read from the history: commit or put away the changes, or make the store again")
+
+           :else
+           (let [laid (overlay/over db @inputs)]
+             {:db (:db laid) :base base :identity (identity store db)
+              :overlay (when-not (identical? db (:db laid)) (dissoc laid :db))})))))))
+
+;; ------------------------------------------------------------------------- for clients
+
+(defn copy-standing
+  "Whether a copy a client holds can go on. `held` is the `identity` it was given
+  ({:store :commit :tx}, strings as given); `conn` the connection it would be brought along.
+  -> {:state :same}                       the copy is the head
+     {:state :behind :from :to}           its commit is in this history: what was transacted
+                                          since is all it lacks
+     {:state :refetch :why ...}           it is of another store, of a history this branch
+                                          no longer has (it was rewound), or of a commit that
+                                          is no longer kept: its ids say nothing here
+  The copy itself stays good to read whatever the answer, and none is needed to read it."
+  [store conn held]
+  (let [head (str (dv/commit-id conn))
+        tx   (:tx held)]
+    (cond
+      (not= (str (:id store)) (str (:store held))) {:state :refetch :why "another store"}
+      (= head (str (:commit held)))                {:state :same}
+      (not (integer? tx))                          {:state :refetch :why "no transaction named"}
+      (> tx (:max-tx @conn))                       {:state :refetch :why "not in this history"}
+      :else
+      (let [found (store-commit store conn tx)]
+        (cond
+          (= (str found) (str (:commit held))) {:state :behind :from (str found) :to head}
+          found                                {:state :refetch :why "not in this history"}
+          :else                                {:state :refetch :why "no longer kept"})))))
+
+;; --------------------------------------------------------------------- bringing along
+
+(defn write!
+  "Call `f` with the connection to the store of git branch `name`, the store's lock held and
+  its head read again from the disk: the one way to transact into a store. What applies
+  commits (a replay, a fast-forward) does it in here, and marks each (`mark-on!`)."
+  [store name f]
+  (with-lock store
+    (f (or (connection store name) (fail "the branch " name " has no store")))))
+
+(defn mark!
+  "Say that the store of git branch `name` has been brought to git commit `commit` (`mark-on!`)."
+  [store name commit]
+  (write! store name #(mark-on! % commit)))
+
+(defn bring-on!
+  "Through `conn` (inside `write!`), bring its store to git commit `commit`, which is next
+  on its line: the entries of graph/llm up to it, the difference of its files (derived in a
+  checkout of it under `dir`), and the mark. -> {:applied :asserted :retracted :removed}"
+  [conn commit {:keys [schema namespaces dir]}]
+  (let [schema     (or schema (read-json "graph" "schema.json"))
+        namespaces (or namespaces (read-json "namespaces.json"))
+        vocab      (g/vocabulary schema)]
+    (when (empty? (d/datoms @conn :aevt :attr/ident))
+      (g/load-base! conn vocab {:schema schema :base []}))
+    (let [done (ledger/catch-up! conn {:schema schema :namespaces namespaces :line (ledger/line commit)})
+          diff (layer/advance! conn {:schema schema :namespaces namespaces :txs (layer/derive-at commit dir) :commit commit})]
+      (mark-on! conn commit)
+      (merge {:applied (:applied done)} (select-keys diff [:asserted :retracted :removed])))))
+
+(defn bring!
+  "Bring the store of git branch `name` to git commit `commit` (`bring-on!`), as one writer.
+  The step a replay or a fast-forward repeats (ticket:7d4565a9, ticket:66da959c); here so
+  that a store can be made and marked at all."
+  [store name commit opts]
+  (write! store name #(bring-on! % commit opts)))
+
+;; --------------------------------------------------------------------------- the command
+
+(defn- short-id [x] (subs (str x) 0 8))
+
+(defn- status [store]
+  (let [branch (current-branch)]
+    (refresh! store)
+    (println (str "store " (:id store) " in " (:place store)))
+    (doseq [name (sort (live store))
+            :let [conn (connection store name)
+                  {:keys [commit exact?]} (at @conn)]]
+      (println (str "  " (if (= name branch) "* " "  ") name ": at " (if commit (short-id commit) "no commit")
+                    (when-not exact? " and further") ", store commit " (short-id (dv/commit-id conn)))))
+    (doseq [{:keys [name on until]} (retired store)]
+      (println (str "    retired " on ": " name " (kept through " until ")")))
+    (when-let [names (seq (gone store))]
+      (println (str "  no git branch any more: " (str/join ", " names) " (wiki store sweep retires them)")))
+    (when-let [out (seq (due store))]
+      (println (str "  " (count out) " retired branch(es) past " retention-days " days (wiki store collect removes them)")))
+    (if-let [{:keys [base overlay]} (reading store {:overlay? false})]
+      (println (str "this checkout" (when branch (str " (" branch ")")) " reads the store of " (:name base) " at "
+                    (short-id (:git base)) " (" (name (:how base)) ")"
+                    (when (or (not= (:git base) (git "rev-parse" "HEAD")) (overlay/dirty?) overlay)
+                      ", with the rest of the checkout laid over it")))
+      (println "no store reaches this checkout: one is to be made by a replay"))))
+
+(defn command
+  "wiki store — see wiki.graph.store-command/cli-spec."
+  [{:keys [sub opts]}]
+  (let [store (log/with-min-level :warn (open))]
+    (if-not store
+      (do (println (str "no store in " (place))) 0)
+      (try
+        (log/with-min-level :warn
+          (case sub
+            "status"  (status store)
+            "cut"     (let [branch (or (current-branch) (fail "no branch is checked out"))
+                            {:keys [from commit retired]} (cut! store branch {:again? (boolean (get opts "--again"))})]
+                        (when retired (println (str "its store until now is kept as " (text retired))))
+                        (println (if from
+                                   (str "the store of " branch " begins at " (short-id commit) ", cut from " from "'s")
+                                   (str "the store of " branch " begins empty: no store reaches its line"))))
+            "sweep"   (let [out (sweep! store)]
+                        (doseq [{:keys [name kept]} out] (println (str "retired " name " as " (text kept))))
+                        (println (str (count out) " store(s) retired")))
+            "collect" (let [{:keys [removed before collected]} (collect! store)]
+                        (doseq [{:keys [name on]} removed] (println (str "removed " name ", retired " on)))
+                        (println (str (count removed) " retired branch(es) removed; " collected
+                                      " stored value(s) collected (commits before " (.toInstant ^Date before) ")")))))
+        0
+        (finally (log/with-min-level :warn (close store)))))))

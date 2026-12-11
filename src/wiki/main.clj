@@ -26,6 +26,7 @@
             [wiki.extract :as extract]
             [wiki.fetch :as fetch]
             [wiki.graph.commands :as graph]
+            [wiki.graph.store-command :as store-command]
             [wiki.graph.draft :as draft]
             [wiki.journal :as journal]
             [wiki.lint :as lint]
@@ -110,6 +111,7 @@
    "summaries"        (assoc summaries/cli-spec :run summaries/run)
    "review"           (assoc review/cli-spec :run review/command)
    "ticket"           (assoc tickets/cli-spec :run tickets/command)
+   "store"            (assoc store-command/cli-spec :run store-command/command)
    "ingest-queue"     (assoc ingest/cli-spec :run ingest/command)
    "markdown-check"   (assoc markdown-check/cli-spec :run markdown-check/run)
    "render-page"      (assoc render/cli-spec :run render/run)

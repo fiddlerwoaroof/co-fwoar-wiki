@@ -115,6 +115,15 @@
   [& revs]
   (entries (concat ["--first-parent" "--reverse" "--diff-merges=first-parent"] revs ["--" dir])))
 
+(defn commits-on-line
+  "The commits of the line up to `rev` (HEAD), newest first: the branch's own, and then
+  main's from where the branch left it. (Every commit, not only those that changed graph/llm.)"
+  ([] (commits-on-line "HEAD"))
+  ([rev]
+   (if-let [left (left-main rev)]
+     (concat (commits "--first-parent" rev (str "^" left)) (commits "--first-parent" left))
+     (commits "--first-parent" rev))))
+
 (defn- news
   "Of a branch's own entries, those that change what is there after `before`: a merge of main
   brings again what main's line has already."
@@ -284,8 +293,9 @@
   `namespaces` are graph/schema.json and namespaces.json as read, `line` the line to follow.
   -> {:state (as it was found) :applied n :warnings [strings]}. A store that has diverged is
   an error, and is left as it was. The store is first brought to `schema`, where it has
-  another (wiki.graph.migrate)."
-  [conn {:keys [schema namespaces line]}]
+  another (wiki.graph.migrate). `texts` ({hash text}) is what entries not in git say (the
+  working tree's: wiki.graph.overlay)."
+  [conn {:keys [schema namespaces line texts]}]
   (let [done (applied @conn)
         {:keys [state at pending renamed]} (standing done line)]
     (when (= :diverged state)
@@ -305,7 +315,8 @@
           have  (reduce (fn [m {:keys [file tx hash error]}]
                           (if (or error (not (files file))) m (update m file #(assoc (or % {:tx tx}) :hash hash))))
                         {} done)
-          texts (blobs (concat (map :hash pending) (map :hash (vals have))))
+          texts (merge (blobs (remove (set (keys texts)) (concat (map :hash pending) (map :hash (vals have)))))
+                       texts)
           held  (update-vals have (fn [{:keys [tx hash]}] {:tx tx :data (parsed (texts hash))}))]
       (loop [held held, todo pending, warnings []]
         (if-let [entry (first todo)]
