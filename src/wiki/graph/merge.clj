@@ -21,24 +21,23 @@
   before it is merged): with it last in both orders they agree, and the step goes on. What
   the sources do not settle is asked of the operator (the review queue).
 
-  **A branch that main was merged into is rewound** (wiki.graph.branches/rewind!): put where
+  **A store is brought on by the replay** (wiki.graph.forward), as any store is; a branch
+  that main was merged into is rewound (wiki.graph.branches/rewind!): put where
   its line still begins, the state it leaves kept, and brought along from there. Main's
   store is only ever added to.
 
   Loaded only where Datahike is (the alias :datahike)."
   (:require [clojure.data.json :as json]
-            [clojure.java.io :as io]
             [clojure.java.shell :as sh]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
             [wiki.graph.branches :as branches]
             [wiki.graph.core :as g]
-            [wiki.graph.layer :as layer]
+            [wiki.graph.forward :as forward]
             [wiki.graph.ledger :as ledger]
             [wiki.graph.overlay :as overlay]
-            [wiki.namespaces :as nss])
-  (:import (java.nio.file Files)
-           (java.nio.file.attribute FileAttribute)))
+            [wiki.graph.replay :as replay]
+            [wiki.namespaces :as nss]))
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
 
@@ -218,92 +217,67 @@
         (compare-sides store name db (ledger/line rev) sides inputs)
         []))))
 
-(defn- in-history? [a b] (zero? (:exit (sh/sh "git" "merge-base" "--is-ancestor" a b :dir (str nss/*root*)))))
-
-(defn- temp-dir [] (.toFile (Files/createTempDirectory "wiki-store-at" (make-array FileAttribute 0))))
-
-(defn- clean!
-  "Remove the checkout made under `made`, whatever fails on the way."
-  [made dir]
-  (try (when (.exists (io/file dir ".git")) (layer/forget-checkout dir))
-       (finally
-         (run! io/delete-file (reverse (file-seq made)))
-         (git "worktree" "prune"))))
-
 (defn along!
   "Bring the store of git branch `name` to the head of its line (`rev`: the branch itself,
   if not given), as one writer: the graph's step of a merge, and of any commit.
 
-  1. Where the store is on the line is found (wiki.graph.branches/reach); a branch with no
-     store is given one there (`cut!`). A store with a step unfinished
-     (wiki.graph.branches/unfinished: stopped between what a commit brought and its mark)
-     stays as it is, and the step is done again from its last mark.
-  2. Every merge commit still to be applied is compared first (`pending`), but for those
-     the branch's store has applied before. With a conflict nothing is done:
+  1. Where the store is on the line is found (wiki.graph.branches/reach-line), and every
+     merge commit still to be applied is compared first (`pending`), but for those the
+     branch's store has applied before. With a conflict nothing is done:
      -> {:conflicts [...] :at (where the store stays)}. A store that stands nowhere yet is
      being made from the history: its merges are taken as git has them.
-  3. A store that no longer begins the line — main was merged into the branch — is rewound
-     (`rewind!`: the state it leaves is kept for the retention time).
-  4. Each commit of the line after that is applied in order (`step`:
-     wiki.graph.branches/bring-on!, in a checkout of it under `dir`) and marked. A commit of
-     the branch's own from before main was last merged into it is not applied by itself: it
-     has not what the store has, and what it brought comes with the merge.
+  2. Main's store whose line was rewritten is refused: it is only ever added to.
+  3. The store is then brought on by the replay (wiki.graph.forward/forward!), the one way a
+     store is brought on: a branch main was merged into put back where its line still begins
+     (its state kept for the retention time), a step left unfinished done again whole, each
+     commit marked with its line's date and generation. A commit of the branch's own from
+     before main was last merged into it is not applied by itself: what it brought comes
+     with the merge.
 
-  -> {:name :at (the commit it was found at) :rewound (what `rewind!` said, where it moved
-      the store) :resumed? (a step was unfinished) :brought [commits] :passed n (not applied
-      by themselves) :conflicts []}"
+  -> {:name :at (the commit it stands at) :rewound (where the store was put back) :resumed?
+      (a step was unfinished) :brought [commits] :passed n (not applied by themselves)
+      :conflicts []}"
   ([store name] (along! store name {}))
-  ([store name {:keys [rev dir step check?] :or {check? true step branches/bring-on!} :as opts}]
+  ([store name {:keys [rev check?] :or {check? true} :as opts}]
    (branches/locked
     store
     (fn []
       (let [rev     (or rev name)
             inputs  (inputs-of opts)
-            _       (when-not (contains? (branches/live store) name) (branches/cut! store name {:rev rev}))
+            has?    (contains? (branches/live store) name)
             target  (ledger/line rev)
             commits (vec (reverse (ledger/commits-on-line rev)))
-            conn    (branches/connection store name)
-            undone  (branches/unfinished conn commits target)
-            found   (when-not undone (branches/reach store (branches/sources store name) (rseq commits) target))
-            fresh?  (and (nil? (:commit (branches/at @conn))) (empty? (ledger/applied @conn)))
-            _       (when-not (or undone found fresh?)
-                      (fail "no store here reaches the line of " name ": its store is to be made by a replay"))
+            conn    (when has? (branches/connection store name))
+            undone  (when has? (branches/unfinished conn commits target))
+            found   (when (and has? (not undone)) (branches/reach-line store name (rseq commits) target))
+            fresh?  (or (not has?) (and (nil? (:commit (branches/at @conn))) (empty? (ledger/applied @conn))))
             at      (:commit (or undone found))
-            base    (if found
+            base    (when found
                       (let [{:keys [db how]} (branches/state store (branches/connection store (:name found)) (:tx found))]
-                        (when (= :as-of how)
-                          (fail "the store's commit of " (short-id (:commit found)) " is no longer kept: the store of "
-                                name " is to be made by a replay"))
-                        db)
-                      @conn)
-            todo    (if at (vec (rest (drop-while #(not= % at) commits))) commits)
-            seen    (set (map :commit (branches/marks @conn)))
-            clash   (if check? (pending store name base at rev seen inputs) [])]
-        (if (seq clash)
+                        (when-not (= :as-of how) db)))
+            seen    (if has? (set (map :commit (branches/marks @conn))) #{})
+            clash   (if (and check? (not fresh?) at base) (pending store name base at rev seen inputs) [])]
+        (cond
+          (seq clash)
           {:name name :at at :conflicts clash :brought [] :passed 0}
-          (let [rewound (when found (branches/rewind! store name {:rev rev}))
-                made    (when-not dir (git "worktree" "prune") (temp-dir))
-                dir     (or dir (io/file made "checkout"))
-                done    (try
-                          {:ok (branches/write!
-                                store name
-                                (fn [conn]
-                                  (loop [todo todo, at at, brought [], passed 0]
-                                    (if-let [c (first todo)]
-                                      (if (or (nil? at) (in-history? at c))
-                                        (do (step conn c (assoc inputs :dir dir))
-                                            (recur (next todo) c (conj brought c) passed))
-                                        (recur (next todo) at brought (inc passed)))
-                                      (cond-> {:name name :at at :brought brought :passed passed :conflicts []}
-                                        undone            (assoc :resumed? true)
-                                        (:moved? rewound) (assoc :rewound rewound))))))}
-                          (catch Throwable t {:error t}))]
-            ;; (the checkout goes whatever happened, and what the step threw is what is thrown)
-            (when made
-              (try (clean! made dir)
-                   (catch Throwable c
-                     (if-let [^Throwable t (:error done)] (.addSuppressed t c) (throw c)))))
-            (if-let [t (:error done)] (throw t) (:ok done)))))))))
+
+          (and has? (= name (branches/main-name))
+               (= :rewritten (:kind (forward/standing @conn (replay/line-of rev)))))
+          (fail "the store of " name " has applied what its line does not begin with, and it is only ever "
+                "added to: the line was rewritten (scripts/git-rules.sh). Put the branch back, or make the "
+                "store again on purpose (wiki store forward, after wiki store cut --again)")
+
+          :else
+          (let [r       (forward/forward! store name {:rev rev :tidy? false})
+                line    (replay/line-of (:to r))
+                by      (into {} (map (juxt :commit :brings)) line)
+                last-at (:commit (branches/at @(branches/connection store name)))]
+            (cond-> {:name name :at last-at :brought (:brought r)
+                     :passed (reduce + (map #(count (by %)) (:brought r))) :conflicts []}
+              (:undone r)  (assoc :resumed? true)
+              (:rewound r) (assoc :rewound (:rewound r))
+              (and (:cut r) (= :off (:state r)))
+              (assoc :rewound {:from (:from (:cut r)) :commit (:commit (:cut r)) :moved? true :kept (:retired r)})))))))))
 
 ;; --------------------------------------------------------------------------- the command
 
@@ -364,4 +338,10 @@
               (println (str "the store of " name ": " (count brought) " commit(s) applied"
                             (when (pos? passed) (str ", " passed " of the branch's own from before the merge not by themselves"))
                             (when-let [c (peek brought)] (str "; now at " (short-id c)))))
+              ;; (the write done: what is gone retired, what is due collected, facts#9699d1e5)
+              (let [{:keys [swept collected error]} (branches/tidy! store)]
+                (doseq [{n :name kept :kept} swept]
+                  (println (str "the store of " n " (its git branch is gone) is retired as " (subs (str kept) 1))))
+                (when collected (println (str (count (:removed collected)) " retired branch(es) past their time removed")))
+                (when error (println (str "warning: the store was written, but tidying it failed: " error))))
               0))))))

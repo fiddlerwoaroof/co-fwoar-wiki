@@ -15,6 +15,12 @@
     ["cut"     {:doc "make the store of the branch checked out, beginning where its line leaves a store that is here"
                 :positionals []
                 :options [{:long "--again" :doc "the branch has a store that can no longer be brought along: retire it and make it again"}]}]
+    ["forward" {:doc "bring the store of the branch checked out to its head by replaying its line: from where it is (a fast-forward), or, where it cannot go on, from where another store reaches the line or from the beginning; the clone's store is made where there is none"
+                :positionals []
+                :options [{:long "--branch" :arg "NAME" :doc "the git branch whose store it is (default: the one checked out)"}
+                          {:long "--to" :arg "REV" :doc "the commit to bring it to (default: the branch's head)"}
+                          {:long "--check" :doc "compare the store at the end with what the commit's files say, derived again"}
+                          {:long "--quiet" :doc "no line for each commit"}]}]
     ["bring"   {:doc "bring the store of the branch checked out to the head of its line, a commit at a time: every merge is compared first (a conflict: nothing is applied, exit 1), and a store whose branch main was merged into is rewound, the state it leaves kept for 90 days"
                 :positionals [] :options []}]
     ["conflicts" {:doc "before a merge: what merging REV and the branch checked out would conflict on in the graph (exit 1 if anything); nothing is written"
@@ -33,4 +39,6 @@
    (fn [parsed]
      (when-not (io/resource "datahike/api.cljc")
        (cli/fail 1 "Datahike is not on the classpath: run this as `clojure -M:datahike:run store` in the knowledge base"))
-     ((requiring-resolve 'wiki.graph.branches/command) parsed))))
+     (if (= "forward" (:sub parsed))
+       ((requiring-resolve 'wiki.graph.forward/command) parsed)
+       ((requiring-resolve 'wiki.graph.branches/command) parsed)))))

@@ -1,6 +1,7 @@
 (ns wiki.graph.replay
-  "A store made from git: the graph's history replayed along the first-parent line, a commit
-  at a time, oldest first (wiki page graph-store; ticket:66da959c, facts#34ac88ed).
+  "A store made from git: the graph's history replayed along its line (the first-parent
+  line; on a branch main was merged into, main's and then the branch's own), a commit at a
+  time, oldest first (wiki page graph-store; ticket:66da959c, facts#34ac88ed).
 
   **Each commit** is brought in as what it changed: the page-derived layer's difference
   (wiki.graph.layer) from what the store holds to what the commit's files say, then the
@@ -69,44 +70,90 @@
 
 ;; ------------------------------------------------------------------------ the history
 
-(defn origin
-  "The commit the graph began with on `to`'s first-parent line: the first that brought a
-  file of graph/llm. nil where none did."
-  [to]
-  (first (str/split-lines (git "log" "--first-parent" "--diff-merges=first-parent" "--reverse" "--format=%H"
-                               to "--" "graph/llm"))))
-
 (defn- date [^String stamp] (Date/from (.toInstant (OffsetDateTime/parse stamp))))
 
+(defn- described-commits
+  "{commit {:parent (its first, or nil) :date}} of `commits`, read in one `git log`."
+  [commits]
+  (let [{:keys [exit out err]} (sh/sh "git" "log" "--no-walk=unsorted" "--stdin" "--format=%H %P%x09%cI"
+                                      :in (str (str/join "\n" commits) "\n") :dir (str nss/*root*))]
+    (when-not (zero? exit) (environment "git log: " (str/trim err)))
+    (into {} (for [l (str/split-lines out) :when (not (str/blank? l))
+                   :let [[ids stamp] (str/split l #"\t")
+                         [c p] (str/split ids #" ")]]
+               [c {:parent p :date (date stamp)}]))))
+
+(defn- ancestor? [a b] (zero? (:exit (sh/sh "git" "merge-base" "--is-ancestor" a b :dir (str nss/*root*)))))
+
+(defn- has-graph? [commit] (not (str/blank? (git "ls-tree" "-d" commit "graph/llm"))))
+
+(defn line-of
+  "The line a store of `to`'s branch passes through, oldest first, from the graph's origin:
+  [{:commit :parent :first :date :brings}]. It is the ledger's (wiki.graph.ledger/commits-on-line) —
+  main's first-parent line as far as `to` has it, then the branch's own commits — less a
+  commit of the branch's own from before main was last merged into it: its files have not
+  what main's line has, and what it brought comes with the merge (:brings, the commits passed
+  over that a commit brings). On main, and on a branch main was never merged into, it is the
+  first-parent line. :parent is the commit before it on the line (whose files it is told
+  from), :first its first parent; the origin is the first commit whose files have graph/llm; :date the commit's, held
+  back to the one before where a clock went backwards, so that dates never decrease."
+  [to]
+  (let [all   (vec (reverse (ledger/commits-on-line to)))
+        info  (described-commits all)
+        kept  (loop [todo all, prev nil, passed [], out []]
+                (if-let [c (first todo)]
+                  (if (or (nil? prev) (= prev (:parent (info c))) (ancestor? prev c))
+                    (recur (next todo) c [] (conj out {:commit c :parent prev :first (:parent (info c)) :brings passed}))
+                    (recur (next todo) prev (conj passed c) out))
+                  out))
+        ;; (graph/llm, once there, stays: the first that has it is found by halving)
+        start (loop [lo 0, hi (count kept)]
+                (if (< lo hi)
+                  (let [mid (quot (+ lo hi) 2)]
+                    (if (has-graph? (:commit (kept mid))) (recur lo mid) (recur (inc mid) hi)))
+                  lo))]
+    (second (reduce (fn [[at out] {:keys [commit] :as c}]
+                      (let [^Date d (:date (info commit))
+                            d (if (and at (.before d ^Date at)) at d)]
+                        [d (conj out (assoc c :date d))]))
+                    [nil []] (subvec kept start)))))
+
+(defn origin
+  "The commit the graph began with on `to`'s line: the first whose files have graph/llm.
+  nil where none has."
+  [to]
+  (:commit (first (line-of to))))
+
+(defn- changed
+  "{commit [paths it changed from the one before it on the line]} for the commits of `line`."
+  [line]
+  (let [{:keys [exit out err]} (sh/sh "git" "-c" "core.quotepath=false" "log" "--no-walk=unsorted" "--stdin" "--no-renames"
+                                      "--diff-merges=first-parent" "--name-only" "--format=%x01%H"
+                                      :in (str (str/join "\n" (map :commit line)) "\n") :dir (str nss/*root*))
+        _      (when-not (zero? exit) (environment "git log: " (str/trim err)))
+        by-git (reduce (fn [[c out] ^String l]
+                         (cond (str/starts-with? l "\u0001") [(subs l 1) (assoc out (subs l 1) [])]
+                               (str/blank? l) [c out]
+                               :else [c (update out c conj l)]))
+                       [nil {}] (str/split-lines out))]
+    (into {} (for [{:keys [commit parent first]} line]
+               [commit
+                (if (and parent (not= parent first))
+                  ;; (told from the commit before it on the line, not from its first parent)
+                  (vec (remove str/blank? (str/split (git "diff-tree" "-r" "-z" "--name-only" "--no-renames" parent commit) #"\u0000")))
+                  (get (second by-git) commit []))]))))
+
 (defn history
-  "The first-parent line of `to` from `from` (the origin), oldest first:
-  [{:commit :date :paths}]. :date is the commit's, as a java.util.Date: when it was
-  committed, held back to the one before where a clock went backwards, so that the dates
-  never decrease (and never before `floor`, where given); :paths what it changed from the
-  commit before it on the line (all of them for the first)."
-  ([from to] (history from to nil))
-  ([from to ^Date floor]
-   (let [from  (commit-of from)
-         range (if (str/blank? (:out (sh/sh "git" "rev-parse" "-q" "--verify" (str from "^") :dir (str nss/*root*))))
-                 [to]
-                 [(str "^" from "^") to])
-         ;; (in the line's order, whatever the dates say: --topo-order)
-         out   (apply git "log" "--first-parent" "--topo-order" "--diff-merges=first-parent" "--reverse" "--no-renames"
-                      "--name-only" "--format=%x01%H %cI" range)
-         line  (reduce (fn [out ^String l]
-                         (cond
-                           (str/starts-with? l "\u0001")
-                           (let [[commit stamp] (str/split (subs l 1) #" ")]
-                             (conj out {:commit commit :date (date stamp) :paths []}))
-                           (str/blank? l) out
-                           :else (update-in out [(dec (count out)) :paths] conj l)))
-                       [] (str/split-lines out))
-         line  (vec (drop-while #(not= from (:commit %)) line))]
-     (when (empty? line) (fail from " is not on the first-parent line of " to))
-     (second (reduce (fn [[at out] {:keys [^Date date] :as c}]
-                       (let [d (if (and at (.before date at)) at date)]
-                         [d (conj out (assoc c :date d))]))
-                     [floor []] line)))))
+  "The line of `to` (`line-of`, or `line` as it gave it) from `from` (the origin) on, oldest
+  first: [{:commit :date :paths :brings}]. :date is as a replay of the whole line gives it;
+  :paths what the commit changed from the one before it on the line."
+  ([from to] (history from to (line-of to)))
+  ([from to line]
+   (let [from (commit-of from)
+         part (vec (drop-while #(not= from (:commit %)) line))]
+    (when (empty? part) (fail from " is not on the line of " to))
+    (let [paths (changed part)]
+      (mapv #(assoc (select-keys % [:commit :date :brings]) :paths (paths (:commit %))) part)))))
 
 ;; What only code is: a commit that changes nothing else changes nothing derived, today's
 ;; code deriving every commit. (A path is data unless it is here.)
@@ -272,9 +319,12 @@
   "Bring in one commit: the page-derived layer's difference, then the LLM layer's entries
   of the commit, then what follows from both (once). -> {:commit :derived? :error
   :asserted :retracted :removed :applied :warnings :ms}."
-  [conn {:keys [schema namespaces line position checkout files-at kept logged before]} {:keys [commit paths first?]}]
+  [conn {:keys [schema namespaces line position checkout files-at kept logged before]} {:keys [commit paths first? origin?]}]
   (let [start   (System/nanoTime)
-        derive? (or first? (some (complement code?) paths))
+        ;; (as a whole run decides, wherever the run begins: only the origin is derived for
+        ;; itself; a run that begins later begins with nothing kept, and derives a commit only
+        ;; when it changed something not code)
+        derive? (or origin? (some (complement code?) paths))
         ;; what the deriving code kept of a file is forgotten when the file changed (all of
         ;; it where git had to quote a name, or where namespaces.json changed what a link is)
         _       (if (or first? (some #(or (str/starts-with? % "\"") (= "namespaces.json" %)) paths))
@@ -317,6 +367,47 @@
 
 ;; ------------------------------------------------------------------------ the replay
 
+(def derivation-version
+  "The version of what a commit derives to. Raised whenever the code would derive a commit
+  otherwise than before — another datom, another number — so that a store derived the old
+  way is told from one derived the new (`generation`). Nothing but a test holds this rule:
+  wiki.graph.forward-test pins the fingerprint of a small history, and fails when what it
+  derives to changes until this is raised and the pin is written again."
+  1)
+
+(defn- sha256 [^String s]
+  (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
+
+(defn- sorted-deep [x]
+  (cond (map? x) (into (sorted-map) (map (fn [[k v]] [(str k) (sorted-deep v)])) x)
+        (sequential? x) (mapv sorted-deep x)
+        :else x))
+
+(defn hash-of
+  "What a replay takes from the present rather than from each commit — the schema and
+  namespaces.json (graph/schema.json and namespaces.json as read; namespaces.json decides
+  what a link names, and so the :node/ns of what is minted) — as a hash, whatever the
+  order of the schema's keys. (What else a commit derives from — types.json, the record
+  mappings, the pages — is read from the commit's own files, and so is named by the commit;
+  plugins are code, like the program's: `derivation-version`.)"
+  ([schema] (hash-of schema nil))
+  ([schema namespaces]
+   (sha256 (str (pr-str (sorted-deep schema)) (when namespaces (str "\n" (pr-str (sorted-deep namespaces))))))))
+
+(defn generation
+  "The generation a commit is brought in at: a running hash (facts#2941f242, facts#2e47aa4b) of the one
+  before it (`prev`, nil for the first), the commit, what is taken from the present — the
+  schema and namespaces.json (`schema-hash`: `hash-of`) — and
+  `derivation-version`. Two stores have the same generation at a commit exactly when they
+  derived the same history the same way — and so numbered it the same."
+  [prev commit schema-hash]
+  (sha256 (str (or prev "") "\n" commit "\n" schema-hash "\n" derivation-version)))
+
+(defn last-generation
+  "The generation of the last commit a store was brought to: its newest mark's, or nil."
+  [db]
+  (some->> (d/q '[:find ?t ?g :where [?t :tx/generation ?g]] db) (sort-by first) last second))
+
 (defn- vocabulary!
   "An empty store's first transaction: the schema's own entities."
   [conn schema]
@@ -324,13 +415,15 @@
     (g/load-base! conn (g/vocabulary schema) {:schema schema :base []})))
 
 (defn replay!
-  "Bring the store of `conn` along `to`'s first-parent line (HEAD), a commit at a time,
+  "Bring the store of `conn` along `to`'s line (HEAD; `line-of`), a commit at a time,
   from `from` (the graph's origin) — the way every store is made (facts#34ac88ed), and
   the way one is brought on from where it is. The store's schema, and namespaces.json,
   are those of `present` (HEAD): the code that derives every commit is the present one,
   and its schema goes with it (a schema's own history is its migrations'). The files are
   written in a temporary directory, removed after. `progress` is called with each
-  commit's report. With `check?`, the store is compared at the end with what `to`'s files say,
+  commit's report. `after` is called with the connection, the commit and its generation
+  (`generation`) when each is brought in, to transact in its name and with its date (a mark:
+  wiki.graph.forward). With `check?`, the store is compared at the end with what `to`'s files say,
   derived again from nothing (wiki.graph.layer/drift).
 
   A store that holds a transaction dated after the first commit's date is refused: its
@@ -340,25 +433,26 @@
   backwards had it held forward. -> {:from :to :commits n :derived n
   :failed [report] :applied n :ms, :drift {:missing n :extra n} or {:error \"…\"} where
   checked}."
-  [conn {:keys [from to present progress check?] :or {to "HEAD" present "HEAD" progress (fn [_])}}]
+  [conn {:keys [from to present progress after check?] :or {to "HEAD" present "HEAD" progress (fn [_])}}]
   (let [to         (commit-of to)
-        from       (if from (commit-of from) (or (origin to) (fail "there is no graph on the first-parent line of " to)))
+        line       (line-of to)
+        from       (if from (commit-of from) (or (:commit (first line)) (fail "there is no graph on the line of " to)))
         schema     (read-json present "graph/schema.json")
         namespaces (read-json present "namespaces.json")
         last-date  (ffirst (d/q '[:find (max ?when) :where [?t :tx/source] [?t :db/txInstant ?when]] @conn))
-        ;; (a store a replay brought along the line before `from` goes on from the date a
-        ;; replay of the whole line gives the commit before it, which may be later than
-        ;; `from`'s own where a clock went backwards; such a store's last date is one of
-        ;; those the whole line's replay gives — a commit of code only writes nothing)
-        began      (origin to)
-        line-dates (when (and last-date began (not= from began)) (map :date (history began (str from "^"))))
-        floor      (when (some #{last-date} line-dates) (last line-dates))
-        commits    (history from to floor)
-        position   (into {} (map-indexed (fn [i c] [(:commit c) i])) commits)
+        ;; (dated as a replay of the whole line dates them: a store a replay brought along the
+        ;; line before `from` goes on from its own last date)
+        commits    (history from to line)
+        ;; (a commit passed over is brought by the next: its entries are applied there)
+        position   (into {} (mapcat (fn [[i {:keys [commit brings]}]] (cons [commit i] (map vector brings (repeat i)))))
+                         (map-indexed vector line))
         _          (when (and last-date (.before ^Date (:date (first commits)) ^Date last-date))
                      (fail "the store holds a transaction of " (.toInstant ^Date last-date) ", after "
                            (subs (:commit (first commits)) 0 8) " (" (.toInstant ^Date (:date (first commits)))
                            "): replayed onto it, its history would go backwards"))
+        origin     (:commit (first line))
+        schema-hash (hash-of schema namespaces)
+        made       (atom (last-generation @conn))
         tmp        (.toFile (java.nio.file.Files/createTempDirectory "wiki-replay" (make-array java.nio.file.attribute.FileAttribute 0)))
         checkout   (str tmp "/files")
         dated      (Dated. conn (atom (first commits)))
@@ -369,7 +463,10 @@
       (vocabulary! dated schema)
       (let [reports (reduce (fn [out [i c]]
                               (reset! (.-at dated) c)
-                              (let [r (step! dated env (assoc c :first? (zero? i)))]
+                              (let [r   (step! dated env (assoc c :first? (zero? i) :origin? (= origin (:commit c))))
+                                    gen (generation @made (:commit c) schema-hash)]
+                                (reset! made gen)
+                                (when after (after dated (:commit c) gen))
                                 (progress r)
                                 (conj out r)))
                             [] (map-indexed vector commits))]
@@ -394,7 +491,7 @@
         (delete-tree! tmp)))))
 
 (defn make!
-  "A new store, made by replaying `to`'s first-parent line from the beginning of the graph
+  "A new store, made by replaying `to`'s line from the beginning of the graph
   (facts#07747290): a connection to an empty one the engine makes for the schema at `to`.
   -> [conn report]."
   ([] (make! {}))
@@ -404,14 +501,20 @@
 
 ;; ------------------------------------------------------------------------- comparing
 
+(def ^:private own-store
+  "What a store says of itself alone: the store's commit a mark was written over
+  (wiki.graph.branches), a name no other store has for the same state."
+  #{:tx/store-commit})
+
 (defn fingerprint
   "A store as one hash: every datom (entity, attribute, value, transaction) in index
-  order, and every transaction's date where the engine keeps one. Two replays of the same
+  order, and every transaction's date where the engine keeps one — but for what names the
+  store's own commits (`own-store`), which differ in every store. Two replays of the same
   history are the same store when their fingerprints are equal."
   [db]
   (let [md (MessageDigest/getInstance "SHA-256")
         add (fn [x] (.update md (.getBytes (pr-str x) "UTF-8")))]
-    (doseq [{:keys [e a v tx]} (d/datoms db :eavt)] (add [e a v tx]))
+    (doseq [{:keys [e a v tx]} (d/datoms db :eavt) :when (not (own-store a))] (add [e a v tx]))
     (doseq [row (sort (d/q '[:find ?t ?when :where [?t :db/txInstant ?when]] db))] (add row))
     (format "%064x" (BigInteger. 1 (.digest md)))))
 
@@ -423,7 +526,7 @@
    :positionals []
    :options [{:long "--from" :arg "REV" :doc "the first commit (default: where the graph began)"}
              {:long "--to" :arg "REV" :doc "the last commit (default: HEAD)"}
-             {:long "--store" :arg "DIR" :doc "make a Datahike store with history in DIR, which must not hold one (run with the :datahike alias)"}
+             {:long "--store" :arg "DIR" :doc "make a bare Datahike store with history in DIR, which must not hold one, for measuring and comparing: not a checkout's store (no branches, no marks; that is `wiki store forward`). Run with the :datahike alias"}
              {:long "--check" :doc "compare the store at the end with what the last commit's files say, derived again"}
              {:long "--allow-failed" :doc "exit 0 even where a commit could not be derived (it is recorded in the store)"}
              {:long "--quiet" :doc "no line for each commit"}]})
@@ -445,7 +548,7 @@
            conn   (if dir
                     (let [config {:store {:backend :file :path (.getAbsolutePath (io/file dir)) :id (random-uuid)} :keep-history? true}]
                       (when (and (.exists (io/file dir)) (seq (.list (io/file dir))))
-                        (fail dir " is not empty: a store is made here from nothing (bringing one on is ticket:7d4565a9's)"))
+                        (fail dir " is not empty: a store is made here from nothing (a checkout's store is made and brought on by `wiki store forward`)"))
                       ;; (Datahike's own log says each write: not here)
                       (some-> (requiring-resolve 'taoensso.timbre/set-min-level!) (apply [:warn]))
                       ((datahike "connect") config schema))
