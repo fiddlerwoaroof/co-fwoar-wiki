@@ -91,6 +91,8 @@
                (-> (dom/fetch-json (str "/api/page-src?ref=" (enc ref)))
                    (.catch (fn [e] (throw (js/Error. (str "could not open the editor: " (.-message e)))))))))
       (.then (fn [data]
+               ;; the editor has the article: no page's command applies while it is open
+               (js/leaveDocument)
                (js/drawArticle
                 (str "<div class=\"editor-bar\">\n"
                      "       <span class=\"editor-where mono\">editing " (esc ref) "</span>\n"

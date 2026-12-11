@@ -22,7 +22,7 @@
 
 /* Shared page-global scope (classic scripts, no modules). Borrowed from
    siblings; lent to them. wtf comes from a vendored UMD script. */
-/* global NS, WIKI_BASE, wikiPath, showRefineSetupView, showAskView, syncShellModels, drawArticle, initShare, share, shareHome, updateShareButton, sessionMay, anchorQuote, countOccurrenceForSelection, stripFrontmatter, datalogBlockHtml, hydrateDatalogBlocks, takeSsrBlocks, renderGraphPanel, hidePreview, addTypeFacets */
+/* global NS, WIKI_BASE, wikiPath, showRefineSetupView, showAskView, syncShellModels, drawArticle, initShare, share, shareHome, sessionOperations, anchorQuote, countOccurrenceForSelection, stripFrontmatter, datalogBlockHtml, hydrateDatalogBlocks, takeSsrBlocks, renderGraphPanel, hidePreview, addTypeFacets */
 /* exported revalidatedLoad, annotationHref, scrollToFragment, ensureEditor */
 
 const state = {
@@ -133,7 +133,9 @@ async function boot() {
   await adoptCapability();
   // what this session may do decides whether pages offer sharing, and Ask
   share.ready = initShare();
-  share.ready.then(updateAskAccess);
+  // (the commands that need an operation this session lacks are not enabled:
+  // their gadgets — ask, refine, share, edit — are then not there)
+  share.ready.then(() => sessionOperations(share.ops));
   // Boot loads only the small companions — catalog.json (titles/structure),
   // backlinks.json (the "cited by" map), and namespaces.json (NS.registry;
   // shared with the server). Search and graph queries go to the server
@@ -233,82 +235,6 @@ function setCatalogOpen(open) {
 
 /* ---------------- page editing (CodeMirror; see editor.js, wiki.ui.edit) ---------------- */
 
-/* The ref editable in the current view, or null. Wiki pages, source
-   extractions, and text/markdown raw files are editable; wp:/ann:/specials,
-   directories, and binary/iframe raw (pdf/html/images) are not. */
-function editableRef() {
-  const c = state.current;
-  if (!c || state.editing) {
-    return null;
-  }
-  if (c.kind === "page") {
-    return c.ref;
-  } // wiki/<ref>.md
-  if (c.kind === "source") {
-    return `source:${c.rest}`;
-  } // .md and .txt both edit as text
-  if (c.kind === "raw") {
-    const last = (c.rest || "").split("/").pop() || "";
-    const ext = (last.match(/\.([A-Za-z0-9]+)$/)?.[1] || "").toLowerCase();
-    const binary = [
-      "pdf",
-      "html",
-      "htm",
-      "png",
-      "jpg",
-      "jpeg",
-      "gif",
-      "webp",
-      "svg",
-    ];
-    if (!ext || binary.includes(ext)) {
-      return null;
-    }
-    return `raw:${c.rest}`;
-  }
-  return null;
-}
-
-function updateEditButton() {
-  const btn = $("#edit-btn");
-  if (!btn) {
-    return;
-  }
-  const ref = editableRef();
-  if (ref) {
-    btn.dataset.ref = ref;
-    btn.hidden = false;
-  } else {
-    delete btn.dataset.ref;
-    btn.hidden = true;
-  }
-}
-
-/* Refine is offered only on a curated wiki page (review/handoff grounds & improves
-   a wiki draft — it makes no sense for raw sources, federated caches, or specials),
-   and only when a model is available to hand it to. */
-function updateRefineButton() {
-  const btn = $("#refine-btn");
-  if (!btn) {
-    return;
-  }
-  const c = state.current;
-  const ok =
-    c &&
-    !state.editing &&
-    c.kind === "page" &&
-    c.ref &&
-    sessionMay("ask") &&
-    refineTargets().length;
-  if (ok) {
-    btn.dataset.ref = c.ref;
-    btn.hidden = false;
-  } else {
-    delete btn.dataset.ref;
-    btn.hidden = true;
-  }
-}
-
 const filePathForRef = (ref) => {
   const { ns, rest } = NS.parse(ref);
   return ns.filePath(rest);
@@ -341,18 +267,6 @@ function flash(el) {
 /* ---------------- search (answered by the server) ---------------- */
 
 /* ---------------- ask (the read-only Query operation) ---------------- */
-
-/* Ask is offered only to a session allowed the `ask` operation: a shared view and
-   a read-only visitor get search alone — no model picker, no "↵ to ask" hint, no
-   refine button, and Enter does not start a Query. The server refuses them
-   anyway; this keeps the viewer from offering what would fail. */
-function updateAskAccess() {
-  const ok = sessionMay("ask");
-  document.querySelectorAll(".ask-only").forEach((el) => {
-    el.hidden = !ok;
-  });
-  updateRefineButton();
-}
 
 /* The review-tier models (deeper handoff targets), available ones first. */
 function refineTargets() {

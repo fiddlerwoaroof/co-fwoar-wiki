@@ -40,7 +40,7 @@
   [:main
    {:id "main"}
    [:place {:name "kicker", :class "kicker mono"}]
-   [:doc-actions]
+   [:doc-actions {:models :models}]
    [:place {:name "article", :role "article", :class "reveal"}]
    [:rail
     {:id "rail", :class "rail", :label "About this page"}

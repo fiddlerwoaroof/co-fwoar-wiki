@@ -14,12 +14,13 @@
    it drop out with it. POST /api/share then makes the link for exactly the pages
    still in.
 
-   The button is offered only to a session allowed the `share` operation
-   (GET /api/session), on views that have a page behind them. Uses state, $ and
+   The button is there only where its command, share-current, is enabled: for a
+   session allowed the `share` operation (GET /api/session, handed to the command
+   loop at boot), on a view that shows a page a link can be made for. Uses state, $ and
    escapeHtml from app.js. */
 
 /* global $, state, escapeHtml, NS, WIKI_BASE, route */
-/* exported initShare, updateShareButton, sessionMay, shareHome */
+/* exported initShare, shareHome */
 
 const share = {
   ops: [], // what this session may do
@@ -29,7 +30,6 @@ const share = {
   els: null, // ref -> {node, row} for restyling without a redraw
 };
 
-const SHARE_KINDS = new Set(["page", "source", "raw", "federated"]);
 const SHARE_DRAW_MAX = 250; // beyond this the graph is unreadable; the list remains
 
 /* Inside a share, "/" is the page that was shared, not the index (which is
@@ -47,11 +47,6 @@ function shareHome() {
   return true;
 }
 
-/* May this session perform `op`? (GET /api/session, read once at boot.) */
-function sessionMay(op) {
-  return share.ops.includes(op);
-}
-
 async function initShare() {
   try {
     const session = await (await fetch("/api/session")).json();
@@ -59,28 +54,6 @@ async function initShare() {
     share.home = session.share?.root || null; // inside a share: the page shared
   } catch {
     share.ops = [];
-  }
-  updateShareButton();
-}
-
-function updateShareButton() {
-  const btn = $("#share-btn");
-  if (!btn) {
-    return;
-  }
-  const c = state.current;
-  const ok =
-    share.ops.includes("share") &&
-    c &&
-    !state.editing &&
-    SHARE_KINDS.has(c.kind) &&
-    c.ref &&
-    (c.kind === "page" ||
-      c.kind === "federated" ||
-      /\.[A-Za-z0-9]+$/.test(c.ref)); // not a folder listing
-  btn.hidden = !ok;
-  if (ok) {
-    btn.dataset.ref = c.ref;
   }
 }
 

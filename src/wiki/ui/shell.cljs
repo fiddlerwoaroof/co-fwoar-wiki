@@ -44,7 +44,8 @@
 
 (defn- draw-places!
   "Reconcile what the shell's places show via `dom/draw!`, clearing any omitted
-  region cleanly and refreshing the top-bar action buttons and rail visibility."
+  region cleanly and refreshing the rail's visibility; the frame's gadgets are
+  drawn as their commands stand (co.fwoar.moldable.client/enablement!)."
   ([regions] (draw-places! regions {:reveal? false :scroll? true}))
   ([regions {:keys [reveal? scroll?] :or {reveal? false scroll? true}}]
    (js/hidePreview)
@@ -62,9 +63,8 @@
      (when-let [el ($ (str "#" id))]
        (set! (.-hidden el) (str/blank? (get regions id "")))))
    (when scroll? (.scrollTo js/window #js {:top 0}))
-   (js/updateEditButton)
-   (js/updateRefineButton)
-   (js/updateShareButton)))
+   ;; the frame's gadgets as their commands now stand (what is shown has changed)
+   (client/enablement!)))
 
 (defn sync-models!
   "Populate `state.models` from the shell's server-drawn `:model-registry` mark."
@@ -75,8 +75,7 @@
                                (dom/data "models")
                                not-empty
                                js/JSON.parse)
-                       #js {:default "" :models #js []}))
-    (js/updateRefineButton)))
+                       #js {:default "" :models #js []}))))
 
 ;; ------------------------------------------------------------------- the host
 ;;
@@ -127,6 +126,15 @@
                                 :scroll? true})))
 (unchecked-set js/window "showLost" (fn [what] (show-lost! what)))
 (unchecked-set js/window "syncShellModels" sync-models!)
+;; what this session may do (GET /api/session, read by share.js at boot): the
+;; commands that need an operation it lacks are not enabled, and their gadgets go
+;; (and a table made here — a view drawn in the browser — says them as the server's does)
+(unchecked-set js/window "sessionOperations"
+               (fn [ops]
+                 (set! ui/*operations* (js->clj ops))
+                 (client/operations! (js->clj ops))))
+;; the editor has the article: the page is not what is showing while it is open
+(unchecked-set js/window "leaveDocument" (fn [] (client/leave!) (client/enablement!)))
 (reset! page/node-click (fn [box eid ev] (client/node-click! box eid ev)))
 
 ;; ------------------------------------------------------- what is added to a drawing
@@ -297,7 +305,7 @@
 ;; what an address shows (the route table's commands)
 (client/effect! "show-home"       (fn [_ _] (when-not (js/shareHome) (show-page "index")) false))
 (client/effect! "show-page"       (fn [[a] _] (show-page (str (plain a))) false))
-(client/effect! "show-graph"      (fn [_ _] (js/showGraph) false))
+(client/effect! "show-graph"      (fn [_ _] (client/leave!) (js/showGraph) false))
 ;; a query explored: the explorer's address for it
 (client/effect! "wiki/explore-query"
                 (fn [[a b] _]
@@ -315,7 +323,8 @@
 (client/effect! "ask-question"
                 (fn [[a] _]
                   (let [q (str/trim (str (plain a)))]
-                    (when (and (seq q) (js/sessionMay "ask")) (js/askQuestion q))
+                    ;; (a session that may not ask has no such command: it is not enabled)
+                    (when (seq q) (js/askQuestion q))
                     false)))
 (client/effect! "search-mode"
                 (fn [[a] _]
@@ -330,10 +339,12 @@
                     false)))
 (client/effect! "toggle-catalog"
                 (fn [_ _] (js/setCatalogOpen (not (some-> ($ ".stacks") .-classList (.contains "catalog-open")))) false))
-;; the top bar's buttons: each acts on the page its button was shown for
-(client/effect! "edit-current"   (fn [_ _] (when-let [ref (some-> ($ "#edit-btn") (dom/data "ref"))] (edit/edit! ref)) false))
-(client/effect! "refine-current" (fn [_ _] (when-let [ref (some-> ($ "#refine-btn") (dom/data "ref"))] (show-refine-setup ref)) false))
-(client/effect! "share-current"  (fn [_ _] (when-let [ref (some-> ($ "#share-btn") (dom/data "ref"))] (js/openShare ref)) false))
+;; the top bar's buttons: each acts on the page being shown — what the showing
+;; view's `page` slot holds, which is what its command's :when was asked about
+(defn- page-shown [] (some-> (get-in @rt [:state "page"]) str not-empty))
+(client/effect! "edit-current"   (fn [_ _] (when-let [ref (page-shown)] (edit/edit! ref)) false))
+(client/effect! "refine-current" (fn [_ _] (when-let [ref (page-shown)] (show-refine-setup ref)) false))
+(client/effect! "share-current"  (fn [_ _] (when-let [ref (page-shown)] (js/openShare ref)) false))
 
 ;; what the reader typed in reply to an object, recorded as a fact by the
 ;; server (it answers once the graph has it, so the redraw shows it)
@@ -480,15 +491,15 @@
       (do (js/hidePreview)
           (remember-places!)
           (set! (.-scrollRestoration js/history) "manual")
-          (.scrollTo js/window #js {:top 0})
-          (js/updateEditButton)
-          (js/updateRefineButton)
-          (js/updateShareButton)))
+          (.scrollTo js/window #js {:top 0})))
     ;; a page whose title is its drawn heading (a federated page's)
     (when-not title
       (set! (.-title js/document) (str (some-> ($ art "h1") .-textContent) " — llm-wiki")))
+    ;; (its commands that say :when came answered with the drawing: what acts on
+    ;; the page shown — edit, share, refine — is enabled by them)
     (swap! rt merge {:name ui-name :table (get ui "table") :state (get ui "state" {"page" ref})
-                     :context "command" :accepting nil :tested {} :draw nil :source nil})
+                     :context "command" :accepting nil :tested {}
+                     :holds (get-in ui ["tested" "commands"] {}) :draw nil :source nil})
     ;; the server draws a formula as its TeX; it is typeset here (before the notes
     ;; are placed: it changes heights)
     (math/typeset! art)
@@ -529,6 +540,7 @@
   "Show the missing/unrenderable-file view via the `:lost` component and `draw-places!`."
   [what]
   (dom/current! {:kind "lost"})
+  (client/leave!) ; no page is showing: what acts on one does not apply
   (dom/text! ($ "#kicker") "not on the shelf")
   (js/markActive nil nil)
   (draw-places! {"article" (ui/draw-component :lost {:object (str what)} {})}
@@ -579,6 +591,7 @@
         mode   (let [m (unchecked-get js/state "searchMode")] (if (#{"hybrid" "semantic" "lexical"} m) m "hybrid"))
         stale? (fn [] (or (not= seq @search-seq) (not= "search" (get (dom/current) "kind"))))]
     (dom/current! {:kind "search" :view "page"})
+    (client/leave!) ; the page that was showing is not, from now
     (dom/text! ($ "#kicker") (get {"hybrid" "fused retrieval" "semantic" "semantic resonance" "lexical" "catalog lookup"} mode))
     (set! (.-title js/document) (str "“" q "” — llm-wiki"))
     (js/markActive nil nil)
@@ -595,7 +608,8 @@
                                   "page-behaviours" (get-in ui ["regions" "page-behaviours"] "")}
                                  {:reveal? true :scroll? true})
                    (swap! rt merge {:name "search" :table (get ui "table") :state (get ui "state" {})
-                                    :context "command" :accepting nil :tested {} :draw nil :source nil}))))
+                                    :context "command" :accepting nil :tested {}
+                                    :holds (get-in ui ["tested" "commands"] {}) :draw nil :source nil}))))
         (.catch (fn [e]
                   (when-not (stale?)
                     (draw-places! {"article" (str "<p class=\"no-results\">search unavailable: " (esc (.-message e)) "</p>")}
@@ -613,7 +627,7 @@
   table every UI has."
   [q opts]
   (swap! rt merge {:name "ask" :table (ui/table {}) :state {"q" q}
-                   :context "command" :accepting nil :tested {} :draw nil :source nil})
+                   :context "command" :accepting nil :tested {} :holds {} :draw nil :source nil})
   (ask/ask! q (js->clj (or opts #js {}))))
 (unchecked-set js/window "showAskView" show-ask)
 
@@ -627,7 +641,7 @@
   (run-command! ["refine-page" ref]))
 (unchecked-set js/window "showRefineSetupView" show-refine-setup)
 (unchecked-set js/window "uiTestState"
-               (fn [] (clj->js (assoc (select-keys @rt [:state :context :tested])
+               (fn [] (clj->js (assoc (select-keys @rt [:state :context :tested :holds])
                                       :upload (mapv #(.-name %) (:upload @rt))))))
 
 ;; one root command listener on the shell (after `on-attach!` hooks are registered)

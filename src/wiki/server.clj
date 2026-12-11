@@ -109,6 +109,7 @@
             [nrepl.server :as nrepl]
             [wiki.ask :as ask]
             [co.fwoar.moldable.change :as change]
+            [co.fwoar.moldable.ui :as mui]
             [wiki.cap :as cap]
             [wiki.change :as wiki-change]
             [wiki.cli :as cli]
@@ -434,20 +435,28 @@
   "The shell's own parts (the sidebar catalog, search model options, colophon) as
   drawn from a snapshot: the last one asked for is kept when snapshot and model
   registry match, since they depend on nothing else — and a share's sitemap
-  draws every page of the share over one snapshot."
+  draws every page of the share over one snapshot. The one thing of the frame
+  that is the session's own is what it may do (the command table's \"ops\":
+  co.fwoar.moldable.ui/*operations*, as the request bound it): the table is kept
+  without it, and written with it for each set of operations asked for."
   (let [kept (atom nil)]
     (fn [snapshot models]
-      (let [ms (when models (models))
-            [for-snapshot for-models parts] @kept]
-        (if (and (identical? for-snapshot snapshot) (= for-models ms))
-          parts
-          (let [ui    (binding [ui-store/*models* (when models (constantly ms))]
-                        (ui-store/page snapshot "shell" {} nil))
-                ;; with its regions, the command table every page has (the route table's commands)
-                parts (assoc (get ui "regions") "shell-ui"
-                             (str/replace (json/write-str (select-keys ui ["table"])) "</" "<\\/"))]
-            (reset! kept [snapshot ms parts])
-            parts))))))
+      (let [ms  (when models (models))
+            ops (some->> mui/*operations* (map str) sort vec)
+            [for-snapshot for-models parts table written] @kept
+            [parts table written]
+            (if (and (identical? for-snapshot snapshot) (= for-models ms))
+              [parts table written]
+              (let [ui (binding [ui-store/*models* (when models (constantly ms))
+                                 mui/*operations* nil]
+                         (ui-store/page snapshot "shell" {} nil))]
+                [(get ui "regions") (get ui "table") {}]))
+            ;; with its regions, the command table every page has (the route table's commands)
+            text (or (get written ops)
+                     (str/replace (json/write-str {"table" (cond-> table (and table ops) (assoc "ops" ops))})
+                                  "</" "<\\/"))]
+        (reset! kept [snapshot ms parts table (assoc written ops text)])
+        (assoc parts "shell-ui" text)))))
 
 (def ^:private no-graph
   "A snapshot of nothing: what the frame is drawn over before any graph is built."
@@ -475,7 +484,7 @@
                                   (let [doc (views/shown-by ref)] (when-not (= "page" doc) doc)))
                                 (as-> doc (ui-store/page snapshot doc {"page" ref} nil)))]
             (assoc (get ui "regions") "page-ui"
-                   (str/replace (json/write-str (select-keys ui ["table" "state"]))
+                   (str/replace (json/write-str (select-keys ui ["table" "state" "tested"]))
                                 "</" "<\\/")))
           (catch Exception _ nil)))))))
 
@@ -1225,8 +1234,9 @@
         ;; The page arrives drawn by its view, as everywhere (the mirror keeps it so)
         shell (fn [content?]
                 {:status 200 :headers {"Content-Type" "text/html; charset=utf-8"}
-                 :body (rebase (render-shell rel (get-in request [:headers "host"]) content? small false
-                                             (when small (page-view small text (page-listing may-read?))))
+                 :body (rebase (binding [mui/*operations* ["read"]] ; a share reads, and nothing else
+                                 (render-shell rel (get-in request [:headers "host"]) content? small false
+                                               (when small (page-view small text (page-listing may-read?)))))
                                base)})]
     (cond
       (= path "/api/session")
@@ -1573,7 +1583,8 @@
           (if-not may-graph?
             (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
             (if-let [out (ui-store/applicable (web/load-snapshot) (str (get req "name" "")) (str (get req "source" ""))
-                                              (filter string? (get req "objects")) (search/grant may-read?))]
+                                              (filter string? (get req "objects")) (search/grant may-read?)
+                                              (let [st (get req "state")] (when (map? st) st)))]
               (respond-json 200 out)
               (respond-json 404 {"error" "no such UI"}))))
         ;; what the graph says of one entity, for the designer's digging toward a
@@ -1656,7 +1667,11 @@
 (defn handler [request]
   (let [path  (decode (:uri request))
         rel   (-> path (str/replace #"^/+" "") (str/replace #"^s/[^/]+/" "")) ; a share's files cache as their own
-        resp  (cond
+        resp  (binding [;; what this session may do, for the command tables drawn for it: a
+                        ;; command that names operations is enabled only where they are
+                        ;; held (a share's reader is told its own, where it is served)
+                        mui/*operations* (get (session-info request) "ops")]
+               (cond
                 ;; over Iroh nothing is anonymous, and nothing is read but by a grant: a
                 ;; request whose token does not allow `read` (an endpoint not paired, a
                 ;; device not given it) is refused before anything is read or drawn —
@@ -1675,7 +1690,7 @@
                           (assoc-in (respond-json 200 {"signed_in" false})
                                     [:headers "Set-Cookie"] (session-cookie request "" 0))
                           :else {:status 405})
-                {:status 405}))
+                {:status 405})))
         resp  (if (and (map? resp) (:status resp) (not (:co.fwoar.moldable/stream resp)))
                 (-> resp
                     ;; no-transform: Cloudflare (the share tunnel) must deliver bytes

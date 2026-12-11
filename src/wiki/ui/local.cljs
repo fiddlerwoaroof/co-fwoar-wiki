@@ -233,7 +233,8 @@
          "html"    html
          "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
          "state"   (ui/plain (or state {}))
-         "table"   (ui/table (ui/parse source) (:db snapshot) library)}))))
+         "table"   (ui/table (ui/parse source) (:db snapshot) library)
+         "tested"  {"commands" (ui/enabled-commands snapshot (ui/parse source) state library)}}))))
 
 (defn page-records
   "Incremental record-tree counterpart of `page` -> {\"name\" \"records\"
@@ -249,7 +250,8 @@
          "records" records
          "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
          "state"   (ui/plain (or state {}))
-         "table"   (ui/table (ui/parse source) (:db snapshot) library)}))))
+         "table"   (ui/table (ui/parse source) (:db snapshot) library)
+         "tested"  {"commands" (ui/enabled-commands snapshot (ui/parse source) state library)}}))))
 
 (defn ^:export page-records-js
   "For JavaScript and tests: (name, state object, known tokens object) -> a
