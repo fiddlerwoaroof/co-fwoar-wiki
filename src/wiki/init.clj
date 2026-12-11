@@ -26,7 +26,11 @@
   a federated page becomes the plain reference.
 
   `init!` never writes over a file that is there: run in a knowledge base, it
-  adds only what is missing."
+  adds only what is missing. Run again, it knows the one fact: a knowledge base that
+  has it, or one of the same words, keeps its own, and the pages it is given cite that;
+  one that has neither records it now, as any fact is recorded. `--export` into a
+  template that has the fact keeps it too, so that exporting again changes only what
+  the pages say."
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -123,23 +127,52 @@
                     :else (or (not-empty (some-> label str/trim)) target))))]
     {:text (outside-code text #(str/replace % #"\[\[([^\]|]+)(?:\|([^\]]*))?\]\]" link))}))
 
+;; --------------------------------------------------------------- the one fact
+
+(defn- fact-line
+  "A line of the facts -> {:id :stamp :text :line}, or nil."
+  [^String line]
+  (let [sp (str/index-of line " ")
+        at (when sp (str/index-of line ": " sp))]
+    (when (and sp at)
+      {:id (subs line 0 sp) :stamp (subs line (inc sp) at) :text (subs line (+ at 2)) :line line})))
+
+(defn- facts-in
+  "The facts of the knowledge base (or template) at `root`, oldest file first."
+  [^File root]
+  (for [^File f (sort (or (seq (.listFiles (io/file root "facts"))) []))
+        :when (and (.isFile f) (re-matches #"\d{4}-\d{2}\.md" (.getName f)))
+        line (str/split-lines (slurp f :encoding "UTF-8"))
+        :let [fact (fact-line line)]
+        :when fact]
+    fact))
+
+(defn- shipped-fact
+  "The one fact a template gives, as a fact of its own: {:id :line :file}. That of
+  `prior` (a directory holding facts) where it has one in these words, else one made now."
+  [prior words]
+  (let [body (or (some (fn [{:keys [stamp text]}] (when (= text words) (str stamp ": " text)))
+                       (when prior (facts-in prior)))
+                 (str (.format (java.time.format.DateTimeFormatter/ofPattern "yyyy-MM-dd'T'HH:mm:ssxxx")
+                               (.truncatedTo (java.time.OffsetDateTime/now) java.time.temporal.ChronoUnit/SECONDS))
+                      ": " words))]
+    {:id (journal/fact-id body) :line (str (journal/fact-id body) " " body "\n")
+     :file (nss/journal-file "facts" (subs body 0 7)) :date (subs body 0 10)}))
+
 ;; --------------------------------------------------------------- the template
 
 (defn template-from
   "The template a knowledge base at `root` gives -> {relative-path text}, in a
-  sorted map."
-  [^File root]
+  sorted map. `prior`, a template there is already (a directory), gives the one fact
+  if it has it in the same words."
+  [^File root & [prior]]
   (let [cfg      @config
         text     (fn [rel] (let [f (io/file root rel)] (when (.isFile f) (slurp f :encoding "UTF-8"))))
         prefixes (for [ns (json/read-str (or (text "namespaces.json") "[]")) :let [p (get ns "prefix")] :when (seq p)] p)
         pages    (meta-pages root)
         kept     (set (map :ref pages))
         ;; the one fact a new knowledge base starts with: where its documentation came from
-        fact     (let [body (str (.format (java.time.format.DateTimeFormatter/ofPattern "yyyy-MM-dd'T'HH:mm:ssxxx")
-                                          (.truncatedTo (java.time.OffsetDateTime/now) java.time.temporal.ChronoUnit/SECONDS))
-                                 ": " (get cfg "shipped_fact"))]
-                   {:id (journal/fact-id body) :line (str (journal/fact-id body) " " body "\n")
-                    :file (nss/journal-file "facts" (subs body 0 7))})
+        fact     (shipped-fact prior (get cfg "shipped_fact"))
         made     (for [{:keys [ref]} pages :let [t (text (str "wiki/" ref ".md"))] :when t]
                    [ref (portable-page t kept prefixes (:id fact))])
         ;; what the graph's LLM layer says of each page — what kind of thing it is
@@ -221,7 +254,7 @@
                                                    :escape-unicode false :escape-slash false)
                                    ",\n")))
                   (json/write-str {":db/id" "datomic.tx" ":tx/label" "the tool's own documentation"
-                                   ":tx/date" (str (java.time.LocalDate/now)) ":tx/cites" [(:id fact)] ":tx/basis" []}
+                                   ":tx/date" (:date fact) ":tx/cites" [(:id fact)] ":tx/basis" []}
                                   :escape-slash false)
                   "\n]\n")]]))))
 
@@ -235,19 +268,20 @@
 
 (defn template
   "The template to make a knowledge base from: the knowledge base `from` names
-  (or $WIKI_TEMPLATE), else the one bundled with the program."
-  [from]
+  (or $WIKI_TEMPLATE), else the one bundled with the program. (`prior`: as
+  `template-from` has it.)"
+  [from & [prior]]
   (if-let [dir (or from (when-not (io/resource "template/manifest.json") (env/get "WIKI_TEMPLATE")))]
-    (template-from (.getCanonicalFile (io/file dir)))
+    (template-from (.getCanonicalFile (io/file dir)) prior)
     (or (bundled)
         (fail "no template to make a knowledge base from: this program has none bundled — name a knowledge base with --from DIR"))))
 
 (defn export!
   "Write a template into `dir`, with the manifest that lists it: what a build
   bundles. Any file listed in an earlier manifest there that is no longer in
-  the template is removed."
+  the template is removed. The one fact is kept where the template there has it."
   [from dir]
-  (let [files    (template from)
+  (let [files    (template from dir)
         manifest (io/file dir "manifest.json")
         old      (when (.isFile manifest)
                    (try (json/read-str (slurp manifest :encoding "UTF-8"))
@@ -317,14 +351,41 @@
   [^File root]
   (.isFile (io/file root "namespaces.json")))
 
+(defn- own-fact
+  "The template's files made to cite the knowledge base's own copy of the one fact, for
+  one that is a knowledge base already: its facts are its own, and not written over.
+  The template's fact where it is there; else one of the same words; else, if a file
+  to be written cites it, the fact recorded now. -> files."
+  [^File root files]
+  (let [[rel line] (first (filter #(re-matches #"facts/\d{4}-\d{2}\.md" (key %)) files))
+        {:keys [id text]} (some-> line str/split-lines first fact-line)
+        facts  (facts-in root)
+        new?   (fn [[rel _]] (not (.exists (io/file root rel))))
+        cites? (some (fn [[_ t :as f]] (and (new? f) (or (str/includes? t (str "facts#" id)) (str/includes? t (str "\"" id "\"")))))
+                     files)
+        mine   (cond
+                 (nil? id)                          id
+                 (some #(= id (:id %)) facts)       id
+                 (some #(= text (:text %)) facts)   (:id (first (filter #(= text (:text %)) facts)))
+                 cites?                             (binding [nss/*root* root] (journal/append-fact! text))
+                 :else                              id)
+        files  (if rel (dissoc files rel) files)]
+    (if (= id mine)
+      files
+      (into (sorted-map)
+            (for [[rel t] files]
+              [rel (-> t (str/replace (str "facts#" id) (str "facts#" mine)) (str/replace (str "\"" id "\"") (str "\"" mine "\"")))])))))
+
 (defn init!
   "Make `root` a knowledge base from a template: each file that is not there is
   written, the folders made, the first log entry appended. -> {:wrote [path ...]
-  :kept [path ...]} (nothing that was there is touched). The graph and the index
-  are built by the caller (`wiki build-index`), once the files are in place."
+  :kept [path ...]} (nothing that was there is touched). Run in a knowledge base, the
+  pages it is given cite its own copy of the one fact (`own-fact`). The graph and the
+  index are built by the caller (`wiki build-index`), once the files are in place."
   [^File root files]
   (let [cfg   @config
         fresh (not (initialized? root))
+        files (if fresh files (own-fact root files))
         extra (merge {".gitattributes" (get cfg "gitattributes")
                       ".gitignore"     (get cfg "gitignore")
                       "index.md"       ""}

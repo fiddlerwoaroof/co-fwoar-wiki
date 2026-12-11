@@ -146,6 +146,12 @@ PyYAML, is in pyproject.toml).
     Sources entry that cited only facts goes. (What a page quotes of an instruction is still
     in the page.)
   - `init --export DIR [--from DIR]` writes a template with its manifest.
+  - **Run again, it knows it is** (the author's instruction). `--export` into a template that has the one fact
+    in the same words keeps it (its time, its id, and so the date of the transaction that
+    places the pages), so exporting again changes only what the pages say; a new fact comes
+    only with new words in `init.json`. Run in a knowledge base, `init` writes no facts file:
+    the pages it adds cite the template's fact if the knowledge base has it, else one of the
+    same words it has, else the fact recorded now, as any fact is (`append-fact`).
   - **Any command run in an empty directory makes it a knowledge base first** (saying so on
     stderr), then runs — empty meaning nothing in it but dot-files. `WIKI_INIT=auto` does the
     same for any directory that has no `namespaces.json` (the container image sets it: its
