@@ -19,6 +19,7 @@
   [:grain]
   [:model-registry {:as :models}]
   [:commands {:as :commands}]
+  [:toolbar {:id "toolbar", :source :in-force, :without ["ask" "annotate"], :label "Page and commands"}]
   [:sidebar
    {:class "stacks"}
    [:wordmark]
@@ -41,7 +42,6 @@
    [:colophon {:source :indexed}]]
   [:main
    {:id "main"}
-   [:toolbar {:id "toolbar", :source :in-force, :without ["ask" "annotate"], :label "Page and commands"}]
    [:place {:name "kicker", :class "kicker mono"}]
    [:place {:name "article", :role "article", :class "reveal"}]
    [:rail

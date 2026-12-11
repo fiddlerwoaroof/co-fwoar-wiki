@@ -295,8 +295,7 @@ body {
 }
 #margin-notes {
   grid-column: 2;
-  /* beside the article: under the toolbar's row and the kicker's */
-  grid-row: 3;
+  grid-row: 2;
   position: relative;
 }
 
@@ -309,9 +308,9 @@ body {
    through the gap between them. */
 .rail {
   grid-column: 2;
-  grid-row: 3; /* the article's row: under the toolbar's and the kicker's */
+  grid-row: 2;
   position: sticky;
-  top: 3.4rem;
+  top: calc(3.4rem + var(--toolbar-height, 0rem));
   align-self: start;
   display: flex;
   flex-direction: column;
@@ -985,55 +984,29 @@ mark.ann.active {
   position: relative;
 }
 /* The toolbar (the frame's :toolbar): the commands in force that name a toolbar
-   group — the page's actions, a shown UI's own, the palette's last — as a bar
-   across the top of the main column, in the flow: it lies over nothing. It sits
-   in the column's top padding, so what is under it begins where it did. */
-#main > .ui-toolbar {
+   group — the page's actions, a shown UI's own, the palette's last — as the
+   designer's bar is: one bar across the top of the whole window, above the sidebar
+   and the main column alike, and staying there as the page scrolls. It is a row of
+   the page's grid (in the flow: it lies over nothing); its look is the framework's
+   (.ui-toolbar). The sidebar, which keeps to the window, begins under it. */
+:root {
+  --toolbar-height: 2.6rem;
+}
+#toolbar {
   grid-column: 1 / -1;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  min-height: 1.55rem;
-  margin: -2.4rem 0 0.85rem;
+  position: sticky;
+  top: 0;
+  z-index: 30; /* under the designer, which takes the window */
+  box-sizing: border-box;
+  min-height: var(--toolbar-height);
+  padding: 0.35rem 1.6rem;
 }
-/* a bar's item is drawn as the page's other buttons are */
-#main > .ui-toolbar .ui-toolbar-item {
-  font-family: var(--mono);
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: lowercase;
-  background: var(--ink);
-  color: var(--paper);
-  border: 0;
-  border-radius: 0;
-  padding: 0.35rem 0.7rem;
-  cursor: pointer;
-  box-shadow: 3px 3px 0 var(--rule);
+html {
+  scroll-padding-top: var(--toolbar-height); /* a heading gone to is not under the bar */
 }
-#main > .ui-toolbar .ui-toolbar-item:hover {
-  background: var(--oxblood);
-}
-/* a command's :symbol names an icon: this sheet's signs for the ones its bar holds */
-.ui-toolbar-item[data-symbol="command"]::before {
-  content: "❯ ";
-}
-.ui-toolbar-item[data-symbol="wand.and.stars"]::before {
-  content: "⟳ ";
-}
-.ui-toolbar-item[data-symbol="square.and.arrow.up"]::before {
-  content: "⤴ ";
-}
-.ui-toolbar-item[data-symbol="square.and.pencil"]::before {
-  content: "✎ ";
-}
-@media (pointer: coarse) {
-  /* a finger needs a larger target than a pointer does */
-  #main > .ui-toolbar .ui-toolbar-item {
-    min-height: 2.4rem;
-    padding: 0.5rem 0.9rem;
-  }
-  #main > .ui-toolbar {
-    margin-top: -2.9rem;
-  }
+.stacks {
+  top: var(--toolbar-height);
+  height: calc(100vh - var(--toolbar-height));
 }
 .doc-btn {
   font-family: var(--mono);
@@ -1508,9 +1481,8 @@ iframe.raw-frame {
     overflow-wrap: anywhere;
   }
 
-  /* the toolbar keeps to the column's (smaller) top padding */
-  #main > .ui-toolbar {
-    margin: -1rem 0 0.7rem;
+  #toolbar {
+    padding: 0.35rem 1.1rem;
   }
 
   /* the inner article/ToC grid is pointless on mobile (ToC hidden, notes go
