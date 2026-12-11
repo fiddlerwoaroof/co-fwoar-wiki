@@ -1063,7 +1063,11 @@
         (if-let [out (binding [ui-store/*text* (page-text may-read?)
                                ui-store/*models* available-models]
                        ((if (= "panes" (query-param request "format")) ui-store/accept-panes ui-store/accept)
-                        (web/load-snapshot) (query-param request "command") supplied))]
+                        (web/load-snapshot) (query-param request "command") supplied
+                        ;; the command's signature, where the port sends it: with it a
+                        ;; command no view accepts still has a sheet
+                        {:specs (ui-store/arg-specs (query-param request "specs"))
+                         :doc   (not-empty (query-param request "doc"))}))]
           (respond-json 200 out)
           (respond-json 404 {"error" "no view accepts that command"}))))
     ;; the view that edits a kind of value (wiki.ui: a composite that :edits it), drawn

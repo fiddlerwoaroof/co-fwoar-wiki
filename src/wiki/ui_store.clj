@@ -133,6 +133,7 @@
 (defn accept  "co.fwoar.moldable.store/accept, with what this request may read." [snapshot & args] (drawing snapshot (apply store/accept snapshot args)))
 (defn accept-panes "co.fwoar.moldable.store/accept-panes, with what this request may read." [snapshot & args] (drawing snapshot (apply store/accept-panes snapshot args)))
 (defn editor  "co.fwoar.moldable.store/editor, with what this request may read." [snapshot & args] (drawing snapshot (apply store/editor snapshot args)))
+(def arg-specs "co.fwoar.moldable.store/arg-specs: a command's signature as a port sends it." store/arg-specs)
 (defn draft   "co.fwoar.moldable.store/draft, with what this request may read."  [snapshot & args] (drawing snapshot (apply store/draft snapshot args)))
 
 (defn list-dir
