@@ -372,8 +372,13 @@ of a save that went through are said in a sheet over the page shown again
 
 ## Every command by name
 
-The top bar begins with **❯ commands** (`ticket:16b77f7a`, the author's instruction), on every
-page and UI: it opens the framework's palette ([[moldable-ui]]) — a sheet listing the
+The main column's toolbar ends with **❯ commands** (`ticket:16b77f7a`, the author's instruction), on every
+page and UI. (The toolbar is a row across the top of the main column, in the flow of the
+page — it lies over nothing — and holds the commands in force that name a toolbar group:
+on a wiki page *✎ edit*, *⤴ share* and *⟳ refine* before it, on a UI document whatever
+that document's own commands add. Nothing in it is written in the shell: [[moldable-ui]],
+"The toolbar: the commands in force"; `ticket:35f4673b`, the author's instruction,
+the author's instruction.) It opens the framework's palette ([[moldable-ui]]) — a sheet listing the
 commands there are by what they do, with their names and keys, narrowed as a name is
 typed — and the one chosen is run as its button or key would run it, what it lacks asked
 for. Its chord is ⌘⇧P (Ctrl+Shift+P elsewhere), heard on a page too. A command that
@@ -381,13 +386,14 @@ wants an object — *Inspect*, *Describe* — is offered the one last pointed at
 followed is the page pointed at) in the line that says what is wanted, which a page now
 shows as a UI does. The palette lists only what can be run where one is: a command
 that is not enabled (*Edit this page* on the index, or for a reader who may not edit)
-is left out, by the one predicate the top bar's buttons are shown by ([[moldable-ui]],
+is left out, by the one predicate the toolbar's items are shown by ([[moldable-ui]],
 "When a command is enabled").
 
 ## Refining a page
 
-Every wiki page carries a **⟳ refine** button (beside *edit*), shown only on curated `wiki/`
-pages and only when a model is available to hand off to. Clicking it first opens a **setup
+Every wiki page carries a **⟳ refine** button (in the toolbar, after *edit* and *share*), shown only on curated `wiki/`
+pages, to a session that may ask a model (the command `refine-current` says so; since
+`ticket:35f4673b` it is no longer left out where no model is registered — its panel then has none to offer). Clicking it first opens a **setup
 panel** — pick the handoff model (and an optional focus note) before anything runs; the choice is
 deliberate, not auto-picked — with a *cancel* that returns to the page. *refine →* then runs the
 wiki's [[semantic-embeddings|Query]] in **review/handoff mode** (`bin/wiki ask --draft <ref>`): the

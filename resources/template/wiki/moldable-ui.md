@@ -1385,7 +1385,9 @@ The client and the designer were first written as plain JavaScript and then port
     - *links between its screens*, in the frame it comes with: Home, UIs, Browse, Query,
       Facts, Schema, Import — a `:links` component that follows the router, so the screen
       being shown is marked (the router's live data gained a row keyed `ui:<name>` for the UI
-      being shown). The designer and every UI are under it;
+      being shown). The designer and every UI are under it; at the end of that line is
+      the toolbar (`:toolbar`: the commands in force that name a toolbar group, the
+      palette's last — `ticket:35f4673b`), in place of a *Commands…* button of its own;
     - **Browse** (`/ui/browse`): the types there are with how many of each, the objects of the
       type clicked, the attributes in use, and the objects with no type — a document of
       tables, a type's name presented as something to click;
@@ -1664,11 +1666,12 @@ The client and the designer were first written as plain JavaScript and then port
     following the router), the colophon (`:colophon` over the graph's `:indexed` count into `#stats`),
     the model registry (`:model-registry` feeding `:search-box`'s `#ask-model` `<select>` with
     `data-remember="ask-model"` and seeding `state.models` without `/api/models` DOM writes), `:lost`
-    for missing/binary addresses, and the top bar's buttons (`:doc-actions`: refine, share, edit, each
-    naming a command — `refine-current`, `share-current`, `edit-current` — issued through the
+    for missing/binary addresses, and the toolbar (`:toolbar`: edit, share, refine, each
+    a command — `edit-current`, `share-current`, `refine-current` — issued through the
     command loop; each is there where its command is enabled, which the command says:
-    "When a command is enabled", below — and before them *❯ commands*, always there, which
-    opens the palette: `command-palette`, `ticket:16b77f7a`). A live relation's follower may
+    "When a command is enabled", below — and after them *❯ commands*, always there, which
+    opens the palette: `command-palette`, `ticket:16b77f7a`. Nothing of it is written in
+    the shell: "The toolbar: the commands in force", below). A live relation's follower may
     be one row itself (`data-follows` and `data-key` on the same element). Also the wordmark
     (`:wordmark`), the catalog's toggle (`:catalog-toggle`, the command `toggle-catalog`) and
     the search (`:search-box`): its box names the command `search` for what is typed and `ask`
@@ -2339,7 +2342,7 @@ by them:
 | `:links` | a navigation between screens | `<nav>` holding its links | a row of links, or sidebar rows |
 
 The wiki's own chrome draws its own element: `:wordmark` its header, `:catalog-drawers`
-its catalog box, `:doc-actions` its bar; `:grain` (the paper's texture) and
+its catalog box; `:grain` (the paper's texture) and
 `:annotation-tools` (the selection toolbar and the note sheet that
 `:annotate-selection` raises) are behaviours — nothing a port other than the browser
 draws. So `shell.edn` reads as a sidebar of five things and a main column of places:
@@ -2352,7 +2355,8 @@ draws. So `shell.edn` reads as a sidebar of five things and a main column of pla
   [:wordmark] [:search-box {:as :search, :models :models, :initial :default-model}] [:links {…}] [:catalog-toggle]
   [:catalog-drawers {…}] [:colophon {:source :indexed}]]
  [:main {:id "main"}
-  [:place {:name "kicker" :class "kicker mono"}] [:doc-actions]
+  [:toolbar {:id "toolbar" :source :in-force :without ["ask" "annotate"]}]
+  [:place {:name "kicker" :class "kicker mono"}]
   [:place {:name "article" :role "article" :class "reveal"}]
   [:rail {:id "rail" :class "rail" :label "About this page"} [:place {:name "toc" …}] …]
   … [:router {…}] …]
@@ -2406,7 +2410,9 @@ a view that `:accepts` one):
 | text | `:input` | `:field` |
 | a choice | `:choose` | `:menu` |
 
-and `:button` (a command), `:query`, `:schema`, `:grid`, `:import`.
+and `:button` (a command), `:toolbar` (a bar of the commands in force that name a
+toolbar group, read from the invisible `:commands`: "The toolbar: the commands in
+force", below), `:query`, `:schema`, `:grid`, `:import`.
 
 **`:object-view`** (the author's instruction, the author's instruction; `ticket:b93611b3`) draws an
 object through one of the views that present its type: the one its `:view` names (a
@@ -3004,7 +3010,9 @@ menus offered Edit to a device that may not edit.
   document has: `edit-current` a wiki page, a source or a raw file that is text;
   `share-current` a wiki page or a document that is a file; `refine-current` a wiki
   page. Of the framework's own, `explain-view` needs `ask`.
-- **The imperative toggling is gone.** `:doc-actions` draws its three buttons
+- **The imperative toggling is gone.** (`:doc-actions` was the bar then; since
+  `ticket:35f4673b` it is the `:toolbar`, which draws the same marks from the command
+  table: "The toolbar: the commands in force", below.) `:doc-actions` draws its three buttons
   `hidden`, each with `data-when-command`, and `:search-box` its Ask hint and model
   row likewise (`data-when-command="ask"`): the markup the server sends is what it
   was, plus that attribute, and what shows them is the command loop. The four
@@ -3192,6 +3200,111 @@ We also evaluated wrapping layout-only chrome—`shell.edn`'s `:place` regions w
   for `:place` or manual-slot `:tabs` remains unnecessary while `#main:has(...)` CSS and
   delegated commands manage visibility cleanly, and can be adopted per-chrome widget later if
   needed without touching output-record caching.
+
+### The toolbar: the commands in force
+
+The page's actions were a component of the wiki's own, `:doc-actions`: four buttons
+written out by hand — *❯ commands*, *⟳ refine*, *⤴ share*, *✎ edit* — in a box the
+stylesheet placed absolutely over the top right of the main column. So it lay over
+whatever filled that column — a UI shown at `/ui/<name>`, the designer's own bar — and
+a UI document had no way to put a command of its own beside them. The operator asked
+for a persistent toolbar that changes with the mode and is filled from the commands
+(the author's instruction), and decided three things (the author's instruction): the page's actions
+sit in the bar; the bar goes where the designer's does (along the top edge of what it
+governs, in the flow); a UI document's commands may go in it, a view's own may not.
+`ticket:35f4673b`.
+
+- **What a bar holds is found in the command table, never written in a document.** A
+  command says it takes a place in a toolbar as it already did for a native port:
+  `:toolbar` (the group it is in), `:label`, `:short-label` (what a bar short of room
+  says), `:symbol` (an icon's name), `:order`. `co.fwoar.moldable.toolbar/rows` reads a
+  table and answers the rows — `[command group label title symbol gated]` — of every
+  command that names a group and is not a view's own (`interact/of-view?`, the test
+  the palette leaves a view's command out by; `ui --check` already refuses `:toolbar`
+  on a view's command). They are ordered by group — by name, the frame's own group
+  (`"primary"`, the palette's) last — then by `:order` (50 where none is said), then by
+  label: so *commands* (`:order 90` in `"primary"`) is the last, the rightmost. The
+  title is what the command does (`:doc`) with its chord written both ways (`⌘E, or
+  Ctrl+E`: what the server draws does not know the reader's keyboard); `gated` says
+  the command has `:ops` or a `:when`.
+- **One declaration, every port.** The browser's bar and a native toolbar read the same
+  keys. No second key says "in the browser's bar": where a frame has another control
+  for a group, *that frame's* bar leaves the group out (`:without`). The wiki's leaves
+  out `"ask"` (the search box asks) and `"annotate"` (the selection toolbar files a
+  note or a highlight); the native app, which has neither control, shows both. For that
+  `ask` moved from the group `"primary"` to one of its own, `"ask"`.
+- **Two components.** `[:commands {:as :commands}]` is invisible (a behaviour): it
+  provides the relation `:toolbar` — those rows — **live**. `[:toolbar {:source
+  :in-force}]`, given `{:from :commands :relation :toolbar}` as its source, draws them:
+  a `<div class="ui-toolbar" role="toolbar">` of buttons, each a gadget
+  (`data-command`) keyed by its command's name (`data-key`), saying its group and
+  symbol for a stylesheet (`data-group`, `data-symbol`). `:without` names groups left
+  out, `:label` what the bar is called for a reader who cannot see it. The component
+  reads the table through a capability, `:commands` — the commands of the table the
+  drawn document runs on — and gets nothing else.
+- **A control says when it applies, as every control does.** Each item carries
+  `data-when-command`: the command loop shows it only where its command is enabled
+  ("When a command is enabled", above). One whose command is gated comes `hidden` from
+  the server and is shown once the session's operations and the state's answers say it
+  applies; one with no condition (the palette's) comes shown. So the bar reads right
+  before any script runs: nothing in it that the reader may not use.
+- **It follows the table in force.** The frame is drawn once, by the server, from its
+  own table; which document is shown changes in the browser. The table in force is the
+  shown document's over the frame's (`client/table-in-force`), and when it changes — a
+  document shown, or left — `client/commands!` computes the rows again and publishes
+  them as the live source the `:commands` mark names; whatever follows it is drawn
+  again from them. That is the framework's live data with one addition: a follower
+  that says `data-rows="<kind>"` beside `data-follows` is *drawn* from the rows —
+  `co.fwoar.moldable.live/drawer!` registers how, here the function the server drew
+  the bar with (`toolbar/items-html`) — by its difference from the last drawing
+  (`dom/draw!`), where any other follower only has its rows marked `active`. No script
+  looks for the bar; nothing was added to `app.js`. This is the one live relation whose
+  rows are not empty where the UI is drawn: there they are the drawn document's own.
+- **A UI document's command in the bar, with no markup.** `ui/recipes.edn` (an example
+  document) has `:start-over` — `:toolbar "recipes"`, `:label "Start Over"` — which
+  empties its three slots. At `/ui/recipes` the bar reads *start over · ❯ commands*; on
+  any other document or page it is gone. **A mode is the table in force plus what
+  `:when` says**: on a wiki page the bar is *✎ edit · ⤴ share · ⟳ refine · ❯ commands*;
+  on the index, the graph explorer or a UI document, *❯ commands* and what that
+  document adds; with the editor open the page is no longer what is showing
+  (`leaveDocument`), so the page's three are gone; a reader of a share, who holds none
+  of `edit`, `share`, `ask`, has *❯ commands* alone.
+- **Where it is.** In the wiki's shell the `:toolbar` is the first thing in the main
+  column: a row across its top, its items at the right, **in the flow** — it sits in
+  the column's top padding, so the kicker and the article begin where they did, and it
+  lies over nothing (the stylesheet's `.doc-actions {position: absolute}` is gone, with
+  the stopgap that hid it under the designer). The designer takes the window
+  (`position: fixed`) and covers the frame's bar; its own bar still ends with
+  *commands*. The framework's application has the bar at the end of its line of links
+  (`#shell` is a grid of two columns), where its *Commands…* button was placed
+  absolutely. The bar wraps where its box is narrow (`flex-wrap`, no query), and its
+  items are finger-sized under `pointer: coarse`.
+- **What a reader sees changed.** The order: *❯ commands* was first and is last, and the
+  page's three are in their `:order` — *edit, share, refine*, where they were *refine,
+  share, edit*. The words are the commands' `:short-label`s (*Edit*, *Share*, *Refine*,
+  *Commands*) set in small letters by the wiki's stylesheet, which also gives each
+  `:symbol` its sign (`✎ ⤴ ⟳ ❯`, `::before`): the wording is as it was. A tooltip is now
+  the command's `:doc` — *Edit this page (⌘E, or Ctrl+E)*, where edit had none; *Share
+  this page* and *Refine this page*, where each had a sentence. The buttons' ids
+  (`#edit-btn` …) are gone: an item is found by its command (`[data-key="edit-current"]`).
+  And **refine is no longer left out where no model is registered** (the old component
+  was handed the model registry): the command applies to any wiki page for a session
+  that may `ask`, and its sheet then has no model to offer.
+- **Natively nothing is drawn for it.** A `:toolbar`'s pane is empty and the library
+  registers nothing to draw (`Frame.swift`); the platform's toolbar is made of the same
+  commands. `TableCommand.toolbarGroups(in:)` lists the groups the table in force names
+  (the frame's own last), and the wiki's app puts every group but `"page"` and
+  `"annotate"` (which are in its Annotate menu) in the top bar — so a document's command
+  that names a group is a toolbar item while that document is shown, the session's
+  table being the shown document's over the frame's (`loop/inherit`). The core answers
+  the same rows as the browser's bar (`co.fwoar.moldable-native.loop/toolbar`).
+- **Not built.** The designer's own bar (undo, redo, try it, save, close) is still
+  markup the designer writes, not commands of its table shown by this component: its
+  buttons act on the designer's working copy, which is not a table in force, and its
+  bar holds things that are no commands (the document's name, a prompt field, the fold
+  buttons). A bar's groups are not separated by a rule or a gap. An item is not drawn
+  with its key. The server still draws a gated item hidden rather than shown where it
+  already knows the session's operations (the frame is drawn once for everyone).
 
 ## Sources
 

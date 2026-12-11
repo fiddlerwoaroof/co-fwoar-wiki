@@ -531,8 +531,10 @@ order:
   - The frame's parts — `:sidebar`, `:main`, `:rail`, `:place` (which took the place of
     the plain element `:el`: the author's instruction) — and `:links` have panes (their props say everything), and so do the wiki's
     `:wordmark`, `:search-box` and `:catalog-drawers` (its drawers and their pages);
-    `:catalog-toggle` and `:doc-actions` have empty ones (the browser's narrow window,
-    the browser's script). So the shell's pane tree is native: before, each part was one
+    `:catalog-toggle` and `:toolbar` have empty ones (the browser's narrow window; the
+    browser's bar of the commands in force, which a port's platform toolbar takes the
+    place of — made of the same commands, `TableCommand.toolbarGroups`: `ticket:35f4673b`,
+    the author's instruction, the author's instruction, [[moldable-ui]]). So the shell's pane tree is native: before, each part was one
     HTML island, the catalog among them.
   - The layout components added with them (the author's instruction) have native panes too
     (`Layout.swift`): `:panel` (a section's), `:tiles` (a `LazyVGrid` of adaptive

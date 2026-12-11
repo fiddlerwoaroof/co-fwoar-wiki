@@ -298,6 +298,15 @@ a graph attribute they query.
   vanish says `data-when-command`; no script sets `hidden` or `disabled` by what the
   session may do or what is showing. What the session may do reaches a table only from
   the request's token (`co.fwoar.moldable.ui/*operations*`, bound by the application).
+- **A toolbar's items are found in the command table, never written in a document.** A
+  command says it takes a place in one — `:toolbar` (its group), `:label`, `:short-label`,
+  `:symbol`, `:order` — and every port reads that one declaration
+  (`co.fwoar.moldable.toolbar/rows`): the browser's `:toolbar` component, a native port's
+  platform toolbar. No frame draws a button for a command by hand, and no second key says
+  which port's bar: a frame that has another control for a group leaves the group out of
+  its bar (`:without`). The bar follows the table in force (a UI document's commands are in
+  it while the document is shown; a view's own never are) and is placed in the flow, never
+  over what it governs ([[moldable-ui]]).
 - **A slot that holds an object says its type** (`:ui/slots {slot {:type <presentation
   type>}}`): what the designer offers for the slot — the views that fit it — comes from
   that, never from a list kept by hand.
