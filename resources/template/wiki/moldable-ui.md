@@ -106,7 +106,7 @@ components are registered through the same call, so a new one is a new namespace
 | `:section` | container | a titled group |
 | `:heading`, `:text`, `:label` | text | a heading; a paragraph per string; a short text set small beside what it names. Each takes its text written, or from a `:source` too: the first column's values follow what is written — an entity the query binds as its title, any other value (a ref asked for) as itself (the author's instruction, the author's instruction, the author's instruction) |
 | `:table`, `:graph`, `:timeline`, `:tree` | view | the four views of [[graph-views]] |
-| `:list` | view | one item per row: the first column, the rest as a note; `:presents` types its plain values |
+| `:list` | view | one item per row: the first column, the rest as a note; `:presents` types its plain values; `:view` shows each item by a view of its type |
 | `:stat` | view | one big value: the first column of the first row |
 | `:value` | control | what a slot holds, as a presentation, with a ✕ to clear it |
 | `:input` | control | a text field: what is typed goes into a slot as a plain value (a word, or a whole query for a source whose `:query` is `[:state :slot]`; `:code true` marks code, queries, refs or Markdown source) |
@@ -114,7 +114,7 @@ components are registered through the same call, so a new one is a new namespace
 | `:reply` | control | a box to answer in: what is typed is recorded as a fact about an object (of a review item, its answer) when its button is pressed |
 | `:upload` | control | a drop target for source files: what is dropped is uploaded under a name, filed in `raw/` and queued for ingest when its button is pressed |
 | `:choose` | view | a menu of what is in a source's first column (entities, or plain values); choosing one sets a slot |
-| `:inspector` | control | the object a slot holds, through every view that presents its type: a tab each |
+| `:inspector` | control | the object a slot holds (or the plain value, by the slot's type), through every view that presents its type: a tab each; with a `:tab` slot only the view shown is worked out |
 | `:columns` | control | a drill-down: the path of objects a slot holds, an inspector pane each |
 
 **Components are built on capabilities** (the author's instruction). A component can use what
@@ -2259,7 +2259,7 @@ place of a list that grew a component at a time; the author's instruction).
 |---|---|
 | `:stack` | children one under another; `:fill` fits the window, its rows sharing the height |
 | `:row` | children side by side while they fit (`:ratio`, `:align`, `:grow`), wrapping and then stacking |
-| `:tiles` | children as tiles of one width, as many to a line as there is room for (`:size` small, medium, large) |
+| `:tiles` | children as tiles of one width, as many to a line as there is room for (`:size` small, medium, large); with a `:source`, a tile for each object of it, by a view of its type (`:view`) |
 | `:tabs` | children one at a time, a tab for each (`:titles`); which is shown is in a `:slot`, so it is in the address |
 | `:section` | a titled group, in the flow of the page |
 | `:panel` | a titled group framed as a view is — the same heading height, a body that scrolls — so it lines up with views beside it |
@@ -2302,6 +2302,57 @@ that the object does not have draws `:empty`, or nothing.
 
 A view is still a composite, and one view may still name another to compose with
 (`review-brief` in `review-card`): that is a choice of one particular view, by name.
+
+**Items by views of their type** (`ticket:82fc578a`, the author's instruction). A component
+that shows several objects no longer has only a link to show each by. `:list` takes
+`:view` and `:tiles` takes `:source` and `:view`: the name of a view
+(`"wine-brief-view"`), or several (`["wine-brief-view" "review-brief"]`) where the
+items are of more than one kind. Each item is shown by the first of them that is a
+view of it — found as the inspector finds views, by the item's type and the view's
+`:when` — so one list shows a wine by a wine's view and a review by a review's; an
+item none of them presents is its link, as before. `:tiles` with a source and no view
+named uses the first view each object's type has. The props name views and never
+types. A list's further columns are still each item's note. In a pane an item carries
+the view's pane beside its presentation (`"view"`, `"pane"`), and the SwiftUI port
+draws it. **Not done: a `:table`'s columns.** A table is sorted, and its further rows
+fetched, by the graph API (`render`), which has no component library to find a view
+in; a column of views needs that redrawing to go through the document
+(`ticket:578d5b82`).
+
+**Plain values are inspected too.** The `:inspect` capability takes a marked value
+(`"=egg"`) with a presentation type, and finds the views that present that type —
+the value root (`value`) where none is given — asking a view's `:when` of the value.
+An `:inspector` passes the type its slot declares (`:ui/slots {slot {:type
+:ingredient}}`); an `:object-view` takes `:value` (text, or `[:state slot]`) with
+`:presents`. A view of a value is an ordinary composite: its `:object` prop is the
+value, and a source that takes `[:prop :object]` as an input is given it.
+
+**What is wrong is data.** `:inspect` answers `:problem` where there is no such
+object, and the panes carry it: an inspector's `"inspecting"` and an `:object-view`
+have `"problem" {"kind" "missing" | "no-view", "ref", "view", "message"}`. The drawing
+is as it was (`nothing called x`; an `:object-view`'s `:empty`, or nothing); a port or
+a tool need not read the reason out of it.
+
+**An inspector's hidden views are worked out only when shown, where it is told a
+slot for the tab** (`:tab`). Then a tab is a command (`set-slot`, the view's name),
+which view is shown is in the address, and only that view's queries run and only it
+is drawn (a pane: `"shown"`, a gadget per tab in `"tabs"`, a `"pane"` on the one
+shown). Without `:tab` nothing changes: every view is drawn and the browser shows
+one, remembering the last per type. It is opt-in because it changes what the reader
+sees in the address and what is remembered; no shipped document was switched.
+`:columns` (the drill-down) still draws every view of every pane.
+
+**A query's inputs go with it to the explorer.** The `:query` component takes an
+`:inputs` slot — a vector as text, `[42 "egg"]`: an entity by its id, a value as
+itself — runs the query with them, and shows them in a chip whose ✕ clears them. The
+framework's own application now carries what a view's query was given in the
+address (`/ui/query?q=…&in=…`), where before "open in explorer" on a view of one
+object opened the query with nothing bound. (The wiki's explorer at `/graph` already
+carried them.)
+
+Still open from the same ticket, each a ticket of its own: commands and translators
+scoped to a view (`ticket:cce80df5`), and editors found by the kind of value outside
+the designer and in the native ports (`ticket:ce39652f`).
 
 The framework's document `layout` (`/ui/layout`) uses each of the new containers
 once, over whatever graph there is. Each has a native pane (`Layout.swift`:
