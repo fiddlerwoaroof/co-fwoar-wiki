@@ -2410,10 +2410,45 @@ item none of them presents is its link, as before. `:tiles` with a source and no
 named uses the first view each object's type has. The props name views and never
 types. A list's further columns are still each item's note. In a pane an item carries
 the view's pane beside its presentation (`"view"`, `"pane"`), and the SwiftUI port
-draws it. **Not done: a `:table`'s columns.** A table is sorted, and its further rows
-fetched, by the graph API (`render`), which has no component library to find a view
-in; a column of views needs that redrawing to go through the document
-(`ticket:578d5b82`).
+draws it.
+
+**A table's columns by views of their type** (`ticket:578d5b82`, the author's instruction).
+`:table` takes `:views`, one entry per column as `:presents` is: `[nil
+"wine-brief-view"]` — a view's name, or several where a column holds more than one
+kind, or nil to leave the column as it is. Each object in such a column is shown by
+the first of the views that is a view of it; one that none presents, and every plain
+value, is drawn as before. An ordinary table is sorted, and its further rows fetched,
+by the graph API (`render`), which has a snapshot and no component library, so it
+could not draw such a cell. A table with views therefore never asks it: **it is drawn
+only through the document**, and how it stands is the document's state. It takes
+`:sort`, a slot, which holds the column, the direction and how far the table is shown
+— `"1 desc"`, `"1 desc 200"`, a plain value (`=1 desc` in the address). A column's
+heading is a gadget whose command is `set-slot` with that column (the other way if it
+is sorted by it already), and the line under a long table has a **more** button,
+`set-slot` with a hundred rows more. Either is an ordinary change of state: the
+document is drawn again — by the server, by the browser's renderer in a share, by the
+core for a native port — by the same function that drew it first, so the three agree
+by construction, and what did not change keeps its elements (`dom/draw!`). The
+headings carry no `data-col` and the line no `data-total`, which is what the
+browser's own sort and its fetching of rows on scroll look for.
+
+- **It shows a hundred rows at a time**, not five hundred: a view is a drawing with
+  queries of its own. More are asked for with the button (which a finger can press),
+  not by scrolling: each press is a state and an entry in the history.
+- **Without a `:sort` slot** the table is drawn sorted as any table first is (by its
+  last column) and stays so: its headings are not commands and the line under it only
+  says how many rows there are. A table with no `:views` is exactly as it was.
+- **The drawing code is the one table's** (`co.fwoar.moldable.views`' `table`): the
+  component hands it how to draw an entity's cell (`:cell`), how many rows (`:limit`)
+  and what the headings and the line under it are (`:order`). The graph API passes
+  none of them.
+- **In a pane** every row is there, as before (a port sorts what it has: the Mac's
+  table by its own headings), and a cell shown by a view is still the object's
+  presentation — what is pointed at and sorted by — with `"view"` and the view's
+  `"pane"` beside it. The SwiftUI port's `Cell` draws the pane where there is one.
+- Not done: a view for a column's *plain values* (a view that presents a value type);
+  such a cell is drawn as `:presents` says. The pane does not carry the order the
+  slot holds: a port's table begins unsorted.
 
 **Plain values are inspected too.** The `:inspect` capability takes a marked value
 (`"=egg"`) with a presentation type, and finds the views that present that type —
