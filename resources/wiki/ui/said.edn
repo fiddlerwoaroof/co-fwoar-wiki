@@ -1,0 +1,13 @@
+;; A fact named for good: a reference (said:COMMIT/ATTR/REF#VALUE) and where the value
+;; came from — the commit and transaction file that asserted it, and whether it holds
+;; still or what retracted it. Its address carries the reference:
+;; /ui/said?ref=said:… (see graph-store, "An immutable reference to a fact").
+{:ui/title "Said"
+ :ui/doc   "A reference to a fact resolved: the value, what asserted it, and whether it holds still."
+ :ui/exemplifies [:history-of]
+ :ui/state {:ref nil}
+ :ui/layout
+ [:stack
+  [:input {:slot :ref :label "a reference to a fact" :code true
+           :placeholder "said:<commit>/<attribute>/<ref>#<value>"}]
+  [:history-of {:slot :ref}]]}

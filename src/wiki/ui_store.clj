@@ -107,6 +107,18 @@
   :models capability. The server binds it to its model registry."
   nil)
 
+(def ^:dynamic *history*
+  "What a drawing may read of the graph's past: (fn [ref-or-reference] ->
+  wiki.graph.temporal/history-view), for the framework's :history capability. The server
+  binds it to the reader's authority; unbound, no history is shown."
+  nil)
+
+(def ^:dynamic *as-of*
+  "The graph as it was, for a document drawn as of a moment (:ui/as-of): (fn [moment] ->
+  a snapshot), cut down to the reader. The server binds it; unbound, only the present is
+  held."
+  nil)
+
 (defn parts
   "The moldable UI itself as transaction data, for the graph's pipeline
   (co.fwoar.moldable.meta/transaction): this knowledge base's documents and
@@ -124,6 +136,7 @@
   [snapshot & body]
   `(let [snapshot# ~snapshot]
      (binding [store/*given* {:text *text* :listing *listing* :search *search* :models *models*
+                              :history *history* :as-of *as-of*
                               :schema (fn [] (views/schema-view snapshot#))}]
        ~@body)))
 

@@ -3,9 +3,10 @@
   commands, options and output as the node CLI (src/wiki/graph/cli.cljs,
   scripts/graph.cjs), run in-process over graph/db.json:
 
-    graph-query '<datalog>' [--in V]... [-n N] [--json]
+    graph-query '<datalog>' [--in V]... [-n N] [--json] [--as-of REV|DATE] [--since REV|DATE]
                 | --preset NAME | --presets | --test-presets
                 | --facts REF... | --neighbors SEED...
+                | --history REF | --said REFERENCE
     graph-check [--json] [--only ID,...] [--refs] [--strict] [-n N]
 
   One difference from the node CLI: table rows that tie are ordered by plain
@@ -16,7 +17,9 @@
             [wiki.graph.checks :as checks]
             [co.fwoar.moldable.graph :as mg]
             [wiki.graph.core :as g]
+            [wiki.graph.said :as said]
             [wiki.graph.store :as store]
+            [wiki.graph.temporal :as temporal]
             [wiki.namespaces :as nss]
             [wiki.search :as search]))
 
@@ -60,7 +63,11 @@
              {:long "--presets" :doc "list preset queries"}
              {:long "--test-presets" :doc "verify all preset queries succeed"}
              {:long "--facts" :doc "show LLM facts about one or more refs"}
-             {:long "--neighbors" :doc "show graph neighbours of seed refs"}]})
+             {:long "--neighbors" :doc "show graph neighbours of seed refs"}
+             {:long "--as-of" :arg "REV|DATE" :doc "the graph as it was at a commit or a date (a store with history: WIKI_GRAPH_STORE)"}
+             {:long "--since" :arg "REV|DATE" :doc "only what was asserted after a commit or a date and still holds (a store with history)"}
+             {:long "--history" :doc "what the graph has said of a ref over time, each with its reference (a store with history)"}
+             {:long "--said" :doc "resolve a reference to a fact (said:COMMIT/ATTR/REF#VALUE): the store's history, else the present snapshot"}]})
 
 (def check-spec
   "Structured CLI specification for `wiki graph-check`."
@@ -75,13 +82,17 @@
 (defn- parse-query-args [args]
   (let [{:keys [pos opts]} (cli/parse "graph-query" query-spec args)]
     {:inputs (vec (cond
-                    (or (opts "--facts") (opts "--neighbors")) pos
+                    (or (opts "--facts") (opts "--neighbors") (opts "--history") (opts "--said")) pos
                     :else (opts "--in")))
      :json   (boolean (opts "--json"))
      :limit  (or (opts "--limit") 200)
      :query  (first pos)
      :preset (opts "--preset")
+     :as-of  (opts "--as-of")
+     :since  (opts "--since")
      :mode   (cond
+               (opts "--history")      :history
+               (opts "--said")         :said
                (opts "--presets")      :list
                (opts "--test-presets") :test
                (opts "--facts")        :facts
@@ -125,13 +136,51 @@
     (binding [*out* *err*]
       (println (str (count rows) " row" (when (not= 1 (count rows)) "s"))))))
 
+(defn- in-time
+  "The database a query reads: the snapshot (the present), or the store with history as of
+  a moment, or since one. Says on stderr which commit a moment came to."
+  [{:keys [as-of since]}]
+  (if-not (or as-of since)
+    (snapshot)
+    (let [present (try (temporal/present) (catch clojure.lang.ExceptionInfo e (fail 1 (ex-message e))))
+          say     (fn [what {:keys [commit asked exact]}]
+                    (binding [*out* *err*]
+                      (println (str what " " (subs asked 0 8)
+                                    (cond (nil? commit) ": the store holds nothing before it"
+                                          exact ""
+                                          :else (str " (the store's last change in its history: " (subs commit 0 8) ")"))))))
+          {:keys [db as-of since]} (try (temporal/in-time present {:as-of as-of :since since})
+                                        (catch clojure.lang.ExceptionInfo e (fail 1 (ex-message e))))]
+      (some->> as-of (say "as of"))
+      (some->> since (say "since"))
+      db)))
+
+(defn- history-lines [rows]
+  (doseq [{:keys [attr value asserted retracted reference]} rows]
+    (println (str/join "\t" [(str attr) (said/shown value)
+                              (str (some-> (:commit asserted) (subs 0 8)) (when-let [f (:file asserted)] (str " " f)))
+                              (if retracted (str "until " (some-> (:commit retracted) (subs 0 8))) "holds")
+                              (str reference)]))))
+
 (defn- query* [args]
   (let [{:keys [inputs limit mode preset] :as o} (parse-query-args args)]
     (case mode
+      :history (let [db (try (temporal/present) (catch clojure.lang.ExceptionInfo e (fail 1 (ex-message e))))
+                     rows (mapcat #(temporal/history-of db %) inputs)]
+                 (if (:json o) (println (to-json rows)) (history-lines rows)))
+      :said (doseq [r inputs]
+              (let [held (try (if (temporal/kept?)
+                                (temporal/resolve-said (temporal/present) r)
+                                (said/local (snapshot) r))
+                              (catch Exception e (fail 1 (ex-message e))))]
+                (cond
+                  (nil? held) (fail 1 r ": not said here" (when-not (temporal/kept?) " (only the present is here, and a graph built from the files records no commits: a store with history resolves it — WIKI_GRAPH_STORE)"))
+                  (:json o) (println (to-json held))
+                  :else (println (str (:reference held) "\t" (if (false? (:held held)) (str "retracted by " (some-> held :retracted :commit (subs 0 8))) "holds"))))))
       :list (doseq [p g/presets]
               (println (str (:name p) "\n  " (str/replace (:q p) "\n" "\n  ") "\n")))
-      :neighbors (println (to-json (take limit (g/neighbors (snapshot) (vocab) inputs))))
-      :facts (println (to-json (g/llm-facts (snapshot) (vocab) inputs)))
+      :neighbors (println (to-json (take limit (g/neighbors (in-time o) (vocab) inputs))))
+      :facts (println (to-json (g/llm-facts (in-time o) (vocab) inputs)))
       :test (let [db (snapshot)
                   failed (reduce
                           (fn [failed p]
@@ -154,7 +203,7 @@
                    _   (when-not src
                          (fail 2 "usage: wiki graph-query [--in VALUE]... [--json] [-n N] "
                                "'<datalog>' | --preset NAME | --presets"))
-                   db  (snapshot)
+                   db  (in-time o)
                    ;; the operator's CLI: wiki/search over everything
                    result (try (binding [mg/*granted* (search/grant (constantly true))]
                                  (g/execute db src inputs))

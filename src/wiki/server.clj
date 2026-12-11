@@ -122,6 +122,7 @@
             [wiki.graph.commands :as graph]
             [wiki.graph.derived :as derived]
             [wiki.graph.pipeline :as pipeline]
+            [wiki.graph.temporal :as temporal]
             [wiki.index :as index]
             [wiki.ingest :as ingest]
             [wiki.models :as models]
@@ -255,6 +256,25 @@
       snapshot
       (share/readable-db (or (presented-token request) [:anonymous (sort (anonymous-ops request))])
                          may-read? snapshot))))
+
+(defn- reader-past
+  "The graph's past as a request may read it: {:history (fn [ref-or-reference]) :as-of
+  (fn [moment] -> snapshot)}, each cut down to what the request's token lets it read, as
+  its reads of the present are (wiki.graph.temporal)."
+  [request]
+  (let [{:keys [may-graph? may-read?]} (read-authority request)]
+    {:history (fn [x] (temporal/history-view x (if may-graph? (constantly true) may-read?) may-graph?))
+     :as-of   (fn [moment]
+                (let [present (temporal/present)
+                      {:keys [db commit tx]} (temporal/as-of present moment)
+                      ;; (named by what was read, its last transaction: a commit's span
+                      ;; grows while what is derived after it lands, and a cut made of it
+                      ;; before is kept by that name — wiki.share/readable-db)
+                      then (assoc (or (web/load-snapshot) {}) :db db :built (str "as of " commit " to " tx))]
+                  (if may-graph?
+                    then
+                    (share/readable-db (or (presented-token request) [:anonymous (sort (anonymous-ops request))])
+                                       may-read? then))))}))
 
 (defn- session-info [request]
   (let [t (some-> (presented-token request) cap/decode)
@@ -998,6 +1018,8 @@
                     (if read (fn [ref] (let [v (t ref)] (when v (swap! read assoc ref v)) v)) t))]
      (if-let [out (binding [ui-store/*text* text ui-store/*listing* (page-listing may-read?)
                             ui-store/*models* available-models
+                            ui-store/*history* (:history (reader-past request))
+                            ui-store/*as-of* (:as-of (reader-past request))
                             ;; the viewer's search, for the search view: what this reader may read
                             ui-store/*search* (fn [q mode]
                                                 (web/search-view q {:mode mode :may-read? may-read?

@@ -41,6 +41,12 @@
                                        reading order, as a JSON array; then what the
                                        graph loaded says is near. JSON [{ref, why} …]:
                                        what the port fetches ahead
+    said(reference)                    a reference to a fact (said:COMMIT/ATTR/REF#VALUE,
+                                       wiki.graph.said) resolved over the copy held, as
+                                       JSON {reference, ref, attr, value, commit, held},
+                                       while the assertion stands there; else null, and
+                                       only the server (a store with history) can say
+                                       what became of it
 
   The graph's attributes are read from the graph loaded (wiki.views/schema-view).
   What only the server has — a folder's listing, a search, the models — is not
@@ -52,6 +58,7 @@
             [datascript.core :as d]
             [wiki.ahead :as ahead]
             [wiki.graph.core]
+            [wiki.graph.said :as said]
             [wiki.math :as math]
             [wiki.ui]
             [wiki.views :as views]))
@@ -121,5 +128,15 @@
                     limit (let [n (js/parseInt limit 10)] (if (js/isNaN n) 24 n))]
                 (js/JSON.stringify
                  (clj->js (ahead/reaches (:db (api/snapshot)) ref (filterv string? shown) limit))))))
+
+(api/offer! "said"
+            (fn [reference]
+              (let [db (:db (api/snapshot))
+                    found (when db (try (said/local db reference) (catch :default _ nil)))]
+                (when found
+                  (js/JSON.stringify
+                   (clj->js (-> (select-keys found [:reference :ref :commit :held])
+                                (assoc :attr (subs (str (:attr found)) 1)
+                                       :value (said/shown (:value found))))))))))
 
 (api/install!)

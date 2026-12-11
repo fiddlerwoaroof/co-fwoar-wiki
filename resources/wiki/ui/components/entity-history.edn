@@ -1,0 +1,15 @@
+;; What the graph has said of an object over time: each value, the commit (and the
+;; transaction file) that asserted it, the one that retracted it, and the name the fact
+;; is cited by for good (a reference, said:COMMIT/ATTR/REF#VALUE — graph-store).
+;;
+;; The past is the server's to read, from a store that keeps its history; so the view
+;; applies only where the graph records the commits its transactions applied, and a
+;; graph built from the files today records none.
+{:doc      "an object's history: each value with what asserted it, what retracted it, and its reference"
+ :presents :entity
+ :when     [:find ?t . :in $ ?e :where [?e :node/ref _] [?t :tx/commit _]]
+ :title    "History"
+ :order    95
+ :props    {:object {:type :object :required true :doc "the object"}}
+ :example  {:object "example-concept"}
+ :layout   [:history-of {:object [:prop :object]}]}
