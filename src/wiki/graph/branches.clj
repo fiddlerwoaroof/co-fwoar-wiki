@@ -27,6 +27,12 @@
   `retired/<date>/<name>`, and its commits with it; `collect!` removes what was retired more
   than the retention time ago and the commits older than that.
 
+  **A store is rewound, never merged.** When a branch's line no longer begins with what its
+  store applied (main was merged into the branch: main's files go before its own), the store
+  is put back where the line still begins (`rewind!`) and brought along from there
+  (wiki.graph.merge). The state it leaves is kept as a retired branch is. Main's store is
+  only ever added to.
+
   **What a client holds** is named by the store's id and a commit of it (`identity`);
   `copy-standing` says whether a copy so named can be brought along or must be fetched again.
 
@@ -207,7 +213,7 @@
       (let [from (or (some (fn [m] (when (> (:tx m) tx) (:over m))) (marks db)) (dv/commit-id conn))]
         (dv/commit-of-tx store from tx)))))
 
-(defn- state
+(defn state
   "The value of the connection's history as the mark `tx` left it: {:db :how :head | :commit |
   :as-of, :store-commit}. :as-of is read from the head's history, the commit being collected:
   nothing can be laid over it."
@@ -221,14 +227,14 @@
 
 ;; ------------------------------------------------------------------------- a new branch
 
-(defn- sources
+(defn sources
   "The names of the stores to look in for a commit of `branch`'s line: its own, main's, the
   others'."
   [store branch]
   (let [have (live store)]
     (distinct (concat (filter have [branch (main-name)]) (sort have)))))
 
-(defn- reach
+(defn reach
   "The newest commit of `commits` (newest first) that a store of `names` has marked and
   whose state there is how `line` begins: {:name :commit :tx}, or nil. A mark alone does not
   serve: a branch's own store, after main was merged into the branch, has marked commits
@@ -366,6 +372,86 @@
         ;; fails on one an earlier collection with a later cutoff removed)
         :collected (cond-> collected (seq out) (+ (dv/gc! store before)))}))))
 
+;; ---------------------------------------------------------------------------- rewinding
+
+(defn- within?
+  "Is the head `db` a state in the history of the store's commit `id`?"
+  [store id db]
+  (= (dv/commit-id db) (dv/commit-of-tx store id (:max-tx db))))
+
+(defn unfinished
+  "Was a step begun on the connection's store and not ended — something transacted after its
+  last mark (a step transacts the ledger's entries, the files' difference, and only then the
+  mark: stopped between, the head is past the mark) — while what it applied is still how
+  `line` begins, and the mark is of one of `commits` (the line's)? Then the store is not to
+  be rewound, nor taken for one whose line was rewritten: the step is done again from the
+  mark, which applies only what is lacking. -> {:commit (of the last mark; nil: the first
+  step was the one)}, or nil."
+  [conn commits line]
+  (let [db   @conn
+        last (peek (marks db))
+        done (ledger/applied db)]
+    (when (and (not= (:tx last) (:max-tx db))
+               (if last (some #{(:commit last)} commits) (seq done))
+               (contains? #{:current :behind} (:state (ledger/standing done line))))
+      {:commit (:commit last)})))
+
+(defn rewind!
+  "Put the store of git branch `name` where its line (`rev`: the branch itself, if not
+  given) begins: at the newest commit of the line that a store here — its own first, then
+  main's, then the others' — has been brought to and whose state there is how the line
+  begins. Its own head, if that is the one: nothing is done. Otherwise the branch is made
+  again at that store's commit (Datahike's branch!: nothing is copied, and the commit keeps
+  its id), and the state it leaves is kept as `retired/<today>/<name>` for the retention
+  time — unless that state is in the history it is moved to (the store was only behind:
+  nothing is left). What the line has after that commit is then to be applied
+  (wiki.graph.merge/along!). Main's store is never rewound: its line only grows. A store
+  with a step unfinished (`unfinished`) is left as it is, whatever another store holds.
+  -> {:name :from :commit :store-commit :moved? :kept (the key the state left is kept under)
+      :unfinished? (a step is to be done again from :commit)}"
+  ([store name] (rewind! store name {}))
+  ([store name {:keys [rev]}]
+   (with-lock store
+     (let [rev  (or rev name)
+           conn (or (connection store name) (fail "the branch " name " has no store"))
+           head (dv/commit-id conn)
+           commits (ledger/commits-on-line rev)
+           line (ledger/line rev)
+           undone (unfinished conn commits line)
+           {:keys [commit tx] from :name} (when-not undone (reach store (sources store name) commits line))
+           id   (when from
+                  (or (store-commit store (connection store from) tx)
+                      (fail "the store's commit of " (subs commit 0 8) " is no longer kept (it is older than "
+                            retention-days " days): the store of " name " is to be made by a replay")))]
+       (cond
+         undone
+         {:name name :from name :commit (:commit undone) :store-commit head :moved? false :unfinished? true}
+
+         (nil? from)
+         (fail "no store here reaches the line of " name ": its store is to be made by a replay")
+
+         (= id head)
+         {:name name :from from :commit commit :store-commit id :moved? false}
+
+         :else
+         (let [forward? (within? store id @conn)]
+           (when (and (= name (main-name)) (not forward?))
+             (fail "the store of " name " has applied what its line does not begin with, and it is only ever "
+                   "added to: the line was rewritten (scripts/git-rules.sh). Put the branch back, or make the "
+                   "store again on purpose (wiki store cut --again)"))
+           (let [kept (when-not forward? (retire* store name (today)))]
+             (when forward? (dv/delete-branch! store (live-key name)))
+             (dv/branch! store id (live-key name))
+             (cond-> {:name name :from from :commit commit :store-commit id :moved? true}
+               kept (assoc :kept kept)))))))))
+
+(defn locked
+  "Call `f` with the store's lock held and the store read again from the disk: for what
+  changes a store in several steps (wiki.graph.merge/along!), each of which takes the lock
+  itself."
+  [store f]
+  (with-lock store (f)))
+
 ;; ---------------------------------------------------------------------------- reading
 
 (defn identity
@@ -376,6 +462,17 @@
   (let [{:keys [commit exact?]} (at db)]
     {:store (str (:id store)) :commit (str (dv/commit-id db)) :tx (:max-tx db) :git commit :exact? exact?}))
 
+(defn- stopped
+  "The first merge commit between `commit` (where the value `db` stands) and the checkout
+  whose sides conflict, unsettled: {:commit :conflicts}, or nil. The merges this branch's own
+  store has applied already are not compared again."
+  [store branch db commit basics]
+  (when-let [clash (first ((requiring-resolve 'wiki.graph.merge/pending)
+                           store branch db commit "HEAD"
+                           (set (some->> (when branch (connection store branch)) deref marks (map :commit)))
+                           basics))]
+    {:commit (:merge clash) :conflicts (:conflicts clash)}))
+
 (defn reading
   "The graph as this checkout has it, without writing: the store's value at the newest commit
   of the checkout's line that a store has marked, with the rest of the checkout laid over it
@@ -384,23 +481,34 @@
   -> {:db
       :base    {:name (whose store) :git commit :how :head | :commit | :as-of}
       :identity (of the base: `identity`)
-      :overlay nil, or what was laid over: {:entries :asserted :retracted :removed :warnings}}
+      :overlay nil, or what was laid over: {:entries :asserted :retracted :removed :warnings}
+      :stopped-at nil, or {:commit :conflicts}: a merge commit between the base and the
+               checkout whose two sides conflict (wiki.graph.merge) and that no later file
+               has settled. Nothing is then laid over: the line's order would show the
+               conflict as if it were decided. The value is the store's as of the base,
+               which is where `wiki store bring` leaves it too.}
   nil where no store reaches the checkout (one is to be made by a replay)."
   ([store] (reading store {}))
   ([store {:keys [overlay? txs schema namespaces] :or {overlay? true}}]
    (refresh! store)
    (let [head    (git "rev-parse" "HEAD")
-         inputs  (delay {:schema     (or schema (read-json "graph" "schema.json"))
-                         :namespaces (or namespaces (read-json "namespaces.json"))
-                         :line       (ledger/line)
-                         :txs        (or txs (pipeline/build))})]
+         basics  (delay {:schema     (or schema (read-json "graph" "schema.json"))
+                         :namespaces (or namespaces (read-json "namespaces.json"))})
+         inputs  (delay (assoc @basics :line (ledger/line) :txs (or txs (pipeline/build))))
+         branch  (current-branch)]
      ;; (a branch whose own store no longer begins the line — main was merged into it, and
      ;; its files go before the branch's — is read from another's: `reach`)
-     (when-let [{:keys [name commit tx]} (reach store (sources store (current-branch))
+     (when-let [{:keys [name commit tx]} (reach store (sources store branch)
                                                 (ledger/commits-on-line "HEAD") (ledger/line))]
        (let [{:keys [db how]} (state store (connection store name) tx)
-             base {:name name :git commit :how how}]
+             base {:name name :git commit :how how}
+             ;; (the merges this branch's own store has applied already are not compared again)
+             stop (when (and overlay? (not= commit head) (not= :as-of how))
+                    (stopped store branch db commit @basics))]
          (cond
+           stop
+           {:db db :base base :identity (identity store db) :overlay nil :stopped-at stop}
+
            (not (and overlay? (or (not= commit head) (overlay/dirty?))))
            {:db db :base base :identity (when (not= :as-of how) (identity store db)) :overlay nil}
 
@@ -422,23 +530,35 @@
      {:state :behind :from :to}           its commit is in this history: what was transacted
                                           since is all it lacks
      {:state :refetch :why ...}           it is of another store, of a history this branch
-                                          no longer has (it was rewound), or of a commit that
-                                          is no longer kept: its ids say nothing here
-  The copy itself stays good to read whatever the answer, and none is needed to read it."
+                                          no longer has, or of a commit that is no longer
+                                          kept: its ids say nothing here. Of a state a
+                                          rewind (or a deleted branch) left behind, :why is
+                                          \"left behind\" and :kept-until the last day the
+                                          state itself can still be read by its commit
+  The copy itself stays good to read whatever the answer, and none is needed to read it: a
+  rewound state is never called current, and never brought along."
   [store conn held]
-  (let [head (str (dv/commit-id conn))
-        tx   (:tx held)]
+  (let [head  (str (dv/commit-id conn))
+        tx    (:tx held)
+        ;; not in this history: is it what a rewind left behind?
+        other (fn [why]
+                (or (some (fn [{:keys [key until]}]
+                            (when (= (str (:commit held))
+                                     (str (dv/commit-of-tx store (dv/commit-id (dv/connect store key)) tx)))
+                              {:state :refetch :why "left behind" :kept-until until}))
+                          (rseq (retired store)))
+                    {:state :refetch :why why}))]
     (cond
       (not= (str (:id store)) (str (:store held))) {:state :refetch :why "another store"}
       (= head (str (:commit held)))                {:state :same}
       (not (integer? tx))                          {:state :refetch :why "no transaction named"}
-      (> tx (:max-tx @conn))                       {:state :refetch :why "not in this history"}
+      (> tx (:max-tx @conn))                       (other "not in this history")
       :else
       (let [found (store-commit store conn tx)]
         (cond
           (= (str found) (str (:commit held))) {:state :behind :from (str found) :to head}
-          found                                {:state :refetch :why "not in this history"}
-          :else                                {:state :refetch :why "no longer kept"})))))
+          found                                (other "not in this history")
+          :else                                (other "no longer kept"))))))
 
 ;; --------------------------------------------------------------------- bringing along
 
@@ -497,34 +617,46 @@
     (when-let [out (seq (due store))]
       (println (str "  " (count out) " retired branch(es) past " retention-days " days (wiki store collect removes them)")))
     (if-let [{:keys [base overlay]} (reading store {:overlay? false})]
-      (println (str "this checkout" (when branch (str " (" branch ")")) " reads the store of " (:name base) " at "
-                    (short-id (:git base)) " (" (name (:how base)) ")"
-                    (when (or (not= (:git base) (git "rev-parse" "HEAD")) (overlay/dirty?) overlay)
-                      ", with the rest of the checkout laid over it")))
+      (do (when-let [at (and (not= (:git base) (git "rev-parse" "HEAD")) (not= :as-of (:how base))
+                                 (:commit (stopped store branch (:db (reading store {:overlay? false})) (:git base)
+                                                   {:schema (read-json "graph" "schema.json")
+                                                    :namespaces (read-json "namespaces.json")})))]
+            (println (str "  the merge " (short-id at) " conflicts with what was there: nothing after the store's commit is "
+                          "read until a transaction file settles it (wiki store bring says what)")))
+          (println (str "this checkout" (when branch (str " (" branch ")")) " reads the store of " (:name base) " at "
+                        (short-id (:git base)) " (" (name (:how base)) ")"
+                        (when (or (not= (:git base) (git "rev-parse" "HEAD")) (overlay/dirty?) overlay)
+                          ", with the rest of the checkout laid over it")))
+          (when (and branch (contains? (live store) branch) (not= branch (:name base)))
+            (println (str "  the store of " branch " no longer begins its line (main was merged into the branch): "
+                          "wiki store bring rewinds it and brings it along"))))
       (println "no store reaches this checkout: one is to be made by a replay"))))
 
 (defn command
   "wiki store — see wiki.graph.store-command/cli-spec."
-  [{:keys [sub opts]}]
+  [{:keys [sub opts] :as parsed}]
   (let [store (log/with-min-level :warn (open))]
     (if-not store
       (do (println (str "no store in " (place))) 0)
       (try
         (log/with-min-level :warn
-          (case sub
-            "status"  (status store)
-            "cut"     (let [branch (or (current-branch) (fail "no branch is checked out"))
-                            {:keys [from commit retired]} (cut! store branch {:again? (boolean (get opts "--again"))})]
-                        (when retired (println (str "its store until now is kept as " (text retired))))
-                        (println (if from
-                                   (str "the store of " branch " begins at " (short-id commit) ", cut from " from "'s")
-                                   (str "the store of " branch " begins empty: no store reaches its line"))))
-            "sweep"   (let [out (sweep! store)]
-                        (doseq [{:keys [name kept]} out] (println (str "retired " name " as " (text kept))))
-                        (println (str (count out) " store(s) retired")))
-            "collect" (let [{:keys [removed before collected]} (collect! store)]
-                        (doseq [{:keys [name on]} removed] (println (str "removed " name ", retired " on)))
-                        (println (str (count removed) " retired branch(es) removed; " collected
-                                      " stored value(s) collected (commits before " (.toInstant ^Date before) ")")))))
-        0
+          (or
+           (case sub
+             ;; (the merge's step is its own namespace's, which is built on this one)
+             ("bring" "conflicts") ((requiring-resolve 'wiki.graph.merge/command) store parsed)
+             "status"  (status store)
+             "cut"     (let [branch (or (current-branch) (fail "no branch is checked out"))
+                             {:keys [from commit retired]} (cut! store branch {:again? (boolean (get opts "--again"))})]
+                         (when retired (println (str "its store until now is kept as " (text retired))))
+                         (println (if from
+                                    (str "the store of " branch " begins at " (short-id commit) ", cut from " from "'s")
+                                    (str "the store of " branch " begins empty: no store reaches its line"))))
+             "sweep"   (let [out (sweep! store)]
+                         (doseq [{:keys [name kept]} out] (println (str "retired " name " as " (text kept))))
+                         (println (str (count out) " store(s) retired")))
+             "collect" (let [{:keys [removed before collected]} (collect! store)]
+                         (doseq [{:keys [name on]} removed] (println (str "removed " name ", retired " on)))
+                         (println (str (count removed) " retired branch(es) removed; " collected
+                                       " stored value(s) collected (commits before " (.toInstant ^Date before) ")"))))
+           0))
         (finally (log/with-min-level :warn (close store)))))))

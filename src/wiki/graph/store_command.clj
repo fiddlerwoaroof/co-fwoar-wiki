@@ -15,6 +15,11 @@
     ["cut"     {:doc "make the store of the branch checked out, beginning where its line leaves a store that is here"
                 :positionals []
                 :options [{:long "--again" :doc "the branch has a store that can no longer be brought along: retire it and make it again"}]}]
+    ["bring"   {:doc "bring the store of the branch checked out to the head of its line, a commit at a time: every merge is compared first (a conflict: nothing is applied, exit 1), and a store whose branch main was merged into is rewound, the state it leaves kept for 90 days"
+                :positionals [] :options []}]
+    ["conflicts" {:doc "before a merge: what merging REV and the branch checked out would conflict on in the graph (exit 1 if anything); nothing is written"
+                  :positionals [{:name "REV" :required true :doc "the other branch, or a commit"}]
+                  :options []}]
     ["sweep"   {:doc "retire the store of every git branch that is gone: kept for 90 days, not deleted"
                 :positionals [] :options []}]
     ["collect" {:doc "remove the retired branches kept for more than 90 days, and the store's commits older than that"
