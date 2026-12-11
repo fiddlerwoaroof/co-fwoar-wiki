@@ -991,6 +991,12 @@ mark.ann.active {
   display: flex;
   gap: 0.5rem;
 }
+/* the designer takes the whole window and has the commands in its own bar: the
+   page's floating actions would lie over it */
+#main:has(.ud) .doc-actions,
+body:has(.ud) .doc-actions {
+  display: none;
+}
 .doc-btn {
   font-family: var(--mono);
   font-size: 0.7rem;
