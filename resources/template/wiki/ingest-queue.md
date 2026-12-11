@@ -9,14 +9,27 @@ files, give them a name, and a running agent session is woken to ingest them.
 
 ## The page
 
-`/ui/ingest` is a [[moldable-ui]] document, `ui/ingest.edn`, holding one component, the
-`:upload` gadget: a drop target (click it to choose files instead), a name, an optional
+`/ui/ingest` is a [[moldable-ui]] document, `ingest` (one the program comes with). At its
+head is the `:upload` gadget: a drop target (click it to choose files instead), a name, an optional
 note, and a button. Dropped files are only held and listed; nothing is sent until the
 button is pressed. The button names the global `upload` command, whose one effect,
 `[:upload]`, sends each file and then files the batch.
 
 Uploading needs a capability token with the **`ingest`** operation ([[clojure-backend]]);
 a browser that is not signed in with one is refused.
+
+Under the drop target is the queue (`ticket:b211a3e3`, the author's instruction): what waits to
+be ingested, what has been, and an inspector beside them. A click on an upload opens it
+there through two views of the type `ingest`:
+
+- `ingest-brief` — where the request stands, when it was made and ingested, the
+  operator's note, the raw files it was filed as. Useful by itself.
+- `ingest-card` — the brief view, then what has been made of the files: the extractions
+  under `sources/`, the wiki pages that cite a file or an extraction of one, and the files
+  the graph's health check (`uningested-raw`, [[graph-store]]) still finds no page reaching.
+
+When an upload is filed the server waits for the graph and the page is drawn again, so
+the new request is in the list at once.
 
 ## What the server does
 
@@ -49,6 +62,26 @@ commit, status}`, `status` being `pending`, `ingesting` (an agent has taken it) 
 gitignored: the durable record of an upload is its commit, and the graph's
 `uningested-raw` health check ([[graph-store]]) still names any raw file no page cites.
 
+**A request is a graph entity.** The pipeline loads the queue's files (its "ingest queue"
+transaction, built by the same code as the review queue's and the tickets'), so the queue
+is a query and a request an object:
+
+| Attribute | Holds |
+|---|---|
+| `:node/ref` | `ingest:<id>` — a request has no page; its namespace is its type, `ingest` (a `record`) |
+| `:node/title` | the name the upload was given |
+| `:ingest/status` | `pending` → `ingesting` → `done` |
+| `:ingest/at`, `:ingest/done` | when it was filed, and when it was marked ingested |
+| `:ingest/note` | the operator's note |
+| `:ingest/commit` | the commit that filed it in `raw/` |
+| `:ingest/path` | the raw files it was filed as (references, kept where the file is there) |
+
+`[?r :entity/isa "open-ingest"]` finds what is not yet ingested, a computed type declared
+in `graph/types.json`. The files are still local state: a request is in the graph of the
+checkout that has its file, and in no share. A running server notices `ingest-queue start`
+and `done` from the command line as it notices a ticket's ([[tickets]]): the queue's
+directory is one of those whose time it compares with the graph's.
+
 ```
 bin/wiki ingest-queue                  # what is pending or being ingested
 bin/wiki ingest-queue list --all       # every request
@@ -76,7 +109,9 @@ an instruction.**
 
 ## Where the code is
 
-- `wiki.ingest` (`libs/wiki/src/wiki/ingest.clj`): staging, filing, the queue, the command.
+- `wiki.ingest` (`libs/wiki/src/wiki/ingest.clj`): staging, filing, the queue, the command, and the
+  requests as the graph's entities (`graph-items`), which `wiki.graph.pipeline` loads.
+- The documents `ingest`, `ingest-brief` and `ingest-card` in `libs/wiki/resources/wiki/ui/`.
 - `wiki.server`: the two routes and their operation; `wiki.cap`: the `ingest` operation.
 - `wiki.ui` (the `:upload` component, the `upload` command and effect) and
   `wiki.ui.client` (the drop listeners and the effect).

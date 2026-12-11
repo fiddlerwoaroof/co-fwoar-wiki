@@ -106,6 +106,36 @@ How native controls become CLIM gadgets and how a platform's events reach the tr
     `menu` are asked in that context, so only what answers the argument is sensitive. A
     gesture answers with the translator's result and runs no command of its own. A banner
     says the core's `acceptPrompt`, with Cancel (Escape).
+    - **Or it is named** (`ticket:0db4d0d2`, the author's instruction). Pointing cannot reach an
+      object that is not on the screen. The core's `"wanting"` carries `"naming"`: what to
+      ask in a sheet of one field (an `"asking"` that names no command, so the sheet is
+      the argument's own — the view that accepts its type, else a field completing among
+      the type's objects, [[moldable-ui]]). The banner has **Name It…** (the key `/`)
+      beside Cancel: `Session.nameWanted()` shows that sheet as any other
+      (`Session.asking`, marked as naming), and accepted, the core's `named` turns what
+      its field holds into the object, which is given as one pointed at is
+      (`give`). Cancelled or left empty, the object is still wanted and pointed at.
+    - **Or the one offered is taken** (`ticket:16b77f7a`, the author's instruction). The loop
+      keeps a **history of presentations** — what was last pointed at, the newest first
+      ([[moldable-ui]]) — and `"wanting"` carries `"default"`: the last of them that can
+      be of the argument's type. The loop is a function, so the history is held where
+      it is called: the core keeps it (`co.fwoar.moldable-native.api`, for as long as it
+      runs, shared by every frame) and `run` both adds to it (`loop/pointed`: the
+      presentations the command was given — a translator's `"object"`, a drop's
+      `"target"`, what answered an argument) and reads it. **No port keeps a history or
+      decides what fits.** The banner shows **Use ‹its title›** (Return) when there is
+      one: `Session.takeOffered()` gives it as an object pointed at is. A sheet's field
+      for an object the command lacks is proposed the same (`"asking"`'s `"value"`).
+- **Every command by name: the palette** (`ticket:16b77f7a`). The command
+  `command-palette` is in every table, with a place in the menu bar (*Go ▸ Commands…*,
+  ⇧⌘P) and in a toolbar (`:toolbar "primary"`, the symbol `command`). Its effect,
+  `palette`, is the host's: the session opens the palette (`Session.paletteOpen`), a
+  sheet with a field and the list the core gives for what is typed (`Core.palette`,
+  the loop's `palette`: the same list, in the same order, as the browser's — given the session's `tested`
+  answers, so a command that is not enabled is not in it). A command
+  chosen (`Session.runFromPalette`), or Return for the first (`acceptPalette`), is run
+  by `Session.run` with nothing given, as its menu item runs it: what it lacks is
+  asked for as above. It does not open while an object is pointed at or a sheet asks.
   - **A value is asked for in a sheet of all the command's arguments**, as the browser asks
     (the author's instruction). The core's `run` answers `"asking"` when a value (type `any`) is lacking, or
     the command always asks (`:sheet`), and it has not been asked yet. The answer lists
@@ -114,6 +144,12 @@ How native controls become CLIM gadgets and how a platform's events reach the tr
       from the server (`/api/ui-accept?format=panes`), or is drawn by the core over the copy
       of the graph when the server cannot be reached (`acceptPanes`). Where no view
       accepts it, the sheet has a field for each argument.
+    - An argument that says its kind (`"is"` in what the core answers, from a spec
+      `[name :any "kind"]`) is asked for through the view that `:edits` that kind, where
+      that view is made of gadgets a port draws: it stands in the sheet in the field's
+      place and its gadget holds the value under the argument's own live name
+      (`ticket:ce39652f`, the author's instruction; [[moldable-ui]]). `Core.specs(of:)` sends
+      the kind with the signature; `Core.editPanes(kind:value:)` is such a view by itself.
     - The view's `:field` and `:menu` are gadgets that hold their own value: what is typed
       or chosen is kept in `Session.live` under the gadget's live name.
     - Accepted (Return, or the button with the command's own words), the core's
@@ -152,6 +188,14 @@ abstract pane where `render` emits markup.
 - A presentation in the pane tree carries what the HTML puts in `data-pt` / `data-pobj`: its
   type, its object, `value?`. Its output record holds everything the command loop needs on any
   port.
+  That includes where it is drawn: a presentation inside a view that has commands or
+  translators of its own says `"views"` (those views' names, innermost first), which in HTML
+  is read off the `data-scope` of the elements around it. A port hands the presentation to
+  the core as the pane gave it, and the loop resolves a gesture against those views'
+  translators over the document's, over the frame's ([[moldable-ui]], "A view's own commands
+  and translators"; `ticket:cce80df5`, the author's instruction). The views' commands are in the one
+  table (`"<view>.<name>"`), so a port's lookup in the inherited table finds them. Not carried:
+  a presentation inside an HTML island, which a port reads from the markup's own attributes.
 - The top level carries the frame: `"state"`, the command table (`co.fwoar.moldable.ui/table`,
   already JSON-shaped with string keys), `"regions"` and `"problems"`.
 - **Nothing in it may depend on a set's or a hash map's order.** The rule that keeps the
@@ -1684,6 +1728,21 @@ order:
       had until the new ones come. The core over the copy answers only where the server
       cannot be asked: offline, a transport with no server, or a refusal (the wiki's
       server refuses a token that may not read the whole graph).
+    - *A command that does not apply cannot be chosen* (`ticket:47c5e005`,
+      the author's instruction; [[moldable-ui]], "When a command is enabled"). A command
+      says the operations it needs (`:ops`) and a query over the state (`:when`); the
+      table a tree carries says what the session may do (`"ops"`, from the request's
+      token) and the tree comes with the `:when`s answered for its state (`"tested"
+      {"commands" …}`, `PaneTree.enabledCommands` — the core's own tree, offline,
+      likewise; `Session.applying` joins them to the translators' answers). `Session.disabledCommands` is the core's answer
+      (`moldableCore.disabled(table, tested)`, `loop/disabled`), asked again when the
+      inherited table or the answers change; `Session.enabled(name)` reads it. A
+      gadget whose command is disabled is `.disabled` (`GadgetView`, `DismissGadget`),
+      so is its entry in the menu bar (`MoldableCommands`), and the wiki's toolbar
+      passes it to its items and its selection actions. The core does not run one
+      (`run(…, tested)` answers `{"disabled" …}`, said as a notice), and its
+      translators do not apply, so the object menu leaves it out. Nothing of this is
+      decided in Swift.
     - *A tree drawn again comes without the panes still held* — the pane tree's turn at
       what `POST /api/ui-records` does for the browser's HTML (clim-output-records).
       Asked for with `tokens=1` (`HTTPTransport.keepsPanes`, on by default) each pane the

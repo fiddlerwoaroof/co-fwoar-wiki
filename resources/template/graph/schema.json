@@ -920,5 +920,59 @@
     ":db/cardinality": ":db.cardinality/many",
     ":graph/layer": "pipeline",
     ":graph/doc": "Of a UI document or command: a translator binding (from gesture -> command)."
+  },
+  ":check/level": {
+    ":graph/layer": "derived",
+    ":graph/doc": "How much a health check's findings matter: error, warn or info. A check is an entity the snapshot derives (wiki.graph.health, from wiki.graph.checks): its ref is check:<id>, its :node/ns its type, check, and its :node/title what it looks for."
+  },
+  ":check/hint": {
+    ":graph/layer": "derived",
+    ":graph/doc": "What to do about a health check's findings."
+  },
+  ":finding/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "derived",
+    ":graph/doc": "The health check that found this: a finding is one thing a check reports (ref finding:<check>:<what>, type finding), derived by the snapshot and gone when it no longer holds.",
+    ":graph/label": "found by",
+    ":graph/inverse": "found"
+  },
+  ":finding/about": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "derived",
+    ":graph/doc": "The page (or other thing) a health check's finding is about; a finding about no one thing has only its detail.",
+    ":graph/label": "about",
+    ":graph/inverse": "health findings"
+  },
+  ":finding/detail": {
+    ":graph/layer": "derived",
+    ":graph/doc": "What a health check says of the thing it found, or the whole finding where it is about no one thing."
+  },
+  ":ingest/status": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where a request to ingest what the operator uploaded stands: pending, ingesting (an agent has taken it) or done. A request is a file of the ingest queue (.wiki-ingest/queue/<id>.json, written by wiki.ingest — local state, not committed); it has no page, its ref is ingest:<id>, its :node/ns its type, ingest, and its :node/title the name the upload was given."
+  },
+  ":ingest/at": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When the operator's upload was filed in raw/ and queued."
+  },
+  ":ingest/done": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When a request to ingest was marked ingested."
+  },
+  ":ingest/note": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The operator's note on an upload: their words, which may say how to ingest it."
+  },
+  ":ingest/commit": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The commit an upload was filed in raw/ by."
+  },
+  ":ingest/path": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The raw files an upload was filed as.",
+    ":graph/label": "uploaded",
+    ":graph/inverse": "uploaded in"
   }
 }

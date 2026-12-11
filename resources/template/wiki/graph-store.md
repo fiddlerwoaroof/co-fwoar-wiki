@@ -299,6 +299,39 @@ errors and warnings in its own run and fails on errors only with `--graph-strict
   (`:summary/stale`; a human-edited summary is pinned and never stale), or blank.
 - **undeclared types** (warn) and **type cycles** (error): see *Types are in the graph* above.
 
+**The report is in the graph** (`ticket:b211a3e3`, the author's instruction). When the snapshot
+is built — after the pipeline's and the LLM's layers, and once every object has its
+types, so that the checks read the graph as a query will — it runs the checks and asserts
+what they say (`wiki.graph.health`), under a transaction of source `derived` labelled
+"health checks"; the types are then derived once more, for the checks and findings are
+objects too:
+
+| Entity | Ref | Attributes |
+|---|---|---|
+| a check, whatever it found | `check:<id>`, `:node/ns` and type `check` | `:node/title` (what it looks for), `:check/level` (`error`, `warn`, `info`), `:check/hint` (what to do) |
+| one thing a check found | `finding:<check>:<what>`, type `finding` | `:finding/of` (the check), `:finding/about` (the page or other thing, where it is about one), `:finding/detail` (what the check says of it) |
+
+The five attributes are of the layer `derived`, like `:entity/isa`: nothing else may
+assert them, and they are made again with every snapshot, so a finding that no longer
+holds is not there. `failing-check` is a computed type, a check with a finding. The
+report is therefore a query —
+
+```
+[:find ?c (count ?f) :where [?c :check/level "warn"] [?f :finding/of ?c]]
+[:find ?check :where [?p :node/ref "some-page"] [?f :finding/about ?p] [?f :finding/of ?check]]
+```
+
+— and the document `health` (`/ui/health`, [[moldable-ui]]) shows it, a check through the
+views `check-brief` and `check-card`. The checks stay pure functions of the db, so
+`graph-check` run over the graph and the graph's own findings say the same (a test holds
+them equal); `minted`, which counts what refers to a thing, does not count a finding about
+it. A page's panel in the viewer leaves out the references of the derived layer, so a
+finding about a page is not listed among its relations. A graph whose schema does not
+declare `:check/level` holds no checks. In a store that lasts, deriving again
+(`wiki.graph.core/derive!`) retracts the findings that are gone and writes nothing where
+the report has not changed; and a finding about a thing does not keep it there when the
+files no longer speak of it (`wiki.graph.layer`).
+
 ## The index is generated from the graph
 
 The operator asked whether index.md should be turned into facts, and agreed that a generated

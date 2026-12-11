@@ -97,8 +97,14 @@ the rest), drawn by the server:
   are shaped into cards by the code the server uses (`wiki.views/search-hits`) from the
   share's `catalog.json`, its `graph.json` and the text of each hit. The document to draw
   comes from one more sitemap entry, **`ui.json`**: the UI documents a share draws itself
-  (`search`, as written) and only the composite components they use — a share is told nothing
+  (`search` and `preview`, as written) and only the composite components they use — a share is told nothing
   of the other UIs here. No Worker change was needed for this either.
+  **A link's card** is drawn the same way (`ticket:3a65e466`, the author's instruction):
+  `ui/preview.edn` by `wiki.ui.local/page`, the page's entry from the share's `graph.json`
+  and its opening from the page's own file (`wiki/<ref>.md`), which the share serves and the
+  mirror keeps — a share answers no `/api/markdown`, so inside one the renderer reads a
+  page's text from its file. `test/edge/browser.mjs` draws one from the laptop and from
+  the mirror.
 - Whatever has no view still falls back on the hand-written script.
 - Cost: a sync draws every covered page once, about 30 ms each; the sidebar catalog is drawn
   once per snapshot, not per page. Measured on the largest share here (318 pages, 696

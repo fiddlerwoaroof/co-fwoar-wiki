@@ -466,8 +466,10 @@ together; `ui/authors.edn` uses all of it.
   `:toolbar` `:symbol`s, shortcut uniqueness and renamed effects like `:explore` → `:moldable/explore`
   by `bin/wiki ui --check`; `ticket:4567713c`, `ticket:01020e32`).
   Commands also carry optional chrome metadata (`:menu`, `:toolbar`, `:label`, `:symbol`,
-  `:keys`, `:sheet`, `:order`) so native ports render both menu bar and toolbar actions from
-  one table. After one that changes the state the
+  `:keys`, `:sheet`, `:order`, and `:unlisted` for one the palette is not to offer by
+  name) so native ports render both menu bar and toolbar actions from
+  one table, and may say when they apply (`:ops`, `:when`: "When a command is enabled",
+  below). After one that changes the state the
   viewer asks for the UI again in the new state (`GET /api/ui/<name>?state={…}`) and
   changes on the page **what differs between the last drawing and the new one**
   (`co.fwoar.moldable.dom/draw!`, `ticket:e2aa4fb1`, the author's instruction). The page is the
@@ -543,8 +545,10 @@ Further effects: `[:drill slot x]` (extend a path; see the inspector below) and
 `[:inspect x]` (open x in the inspector UI). A draggable graph takes its nodes' clicks
 itself, so the viewer hands a plain click on a node back as the select gesture.
 
-Not built: the command line (the fourth of CLIM's styles), drag gestures, actions, and
-command tables brought by composite components. The rest of this section is the design.
+Not built: actions. (The fourth of CLIM's styles, a command by its name, is the
+palette: "Every command by name", below — a sheet, not a line that parses.) (A drop is a
+gesture now, and a composite brings a table of its own: "A view's own commands and
+translators", below.) The rest of this section is the design.
 
 - **Presentations.** Everything a view draws that stands for something is a
   presentation: the element carries the object and its
@@ -668,8 +672,9 @@ DOM:
   always accepting a command, or an argument's type while a command is being filled in.
   It applies when the presentation's type is a subtype of `:from`, `:to` is a subtype of
   the context's type, the gesture matches (`:select`, `:describe`, `:menu`, or a drag),
-  and its tester passes; among those that apply, priority wins, then the document's
-  own over the global table's, then the more specific `:from`
+  and its tester passes; among those that apply, priority wins, then a view's own
+  inside that view (below, "A view's own commands and translators"), then the
+  document's own over the global table's, then the more specific `:from`
   (presentation-translators). The document comes before specificity because the
   global table has a rule for records (a click inspects one, having no page to open):
   a document that says what a click on an `:entity` does — the inspector's drills into
@@ -893,7 +898,7 @@ A composite component is designed as what it most resembles, a document
 | `[:prop :object]` in a source's inputs or a node's props | `[:state :object]` |
 | `:sources`, `:layout`, `:title`, `:doc` | `:ui/sources`, `:ui/layout`, `:ui/title`, `:ui/doc` |
 | `:presents`, `:when`, `:order`, the props' declarations | `:ui/view {:presents … :when … :order … :props …}` |
-| `:accepts`, `:args` (a view that gathers a command's arguments); `:edits`, `:value` (a view that edits a kind of value) | in `:ui/view` as they are: `:ui/view {:accepts :file-ticket :args {:title :title-text} …}` |
+| `:accepts`, `:args` (a view that gathers a command's arguments); `:accepts {:type …}`, `:value` (a view that accepts an argument of a type); `:edits`, `:value` (a view that edits a kind of value) | in `:ui/view` as they are: `:ui/view {:accepts :file-ticket :args {:title :title-text} …}` |
 
 So the designer needs nothing new: the canvas draws the view live on its example, the
 palette, drag and drop, the source editor, prompts and "try it" all work, and **Save**
@@ -993,7 +998,7 @@ The client and the designer were first written as plain JavaScript and then port
     effects do (`client/effect!` — notes, search, Ask, reply, upload, the routed `show-page`),
     what it adds to a drawing (`on-draw!`: typeset formulas; `on-attach!`: the upload gadget's
     drop target), and holds what an address shows of the wiki (a page by its views, a search,
-    a note). `wiki.ui.page`, `.ask`, `.math` and `.local` stay the wiki's. **Where this page
+    a note). `wiki.ui.page`, `.edit` (the page editor), `.ask`, `.math` and `.local` stay the wiki's. **Where this page
     says `wiki.ui.client`, `.designer`, `.route`, `.grid`, `.sheet` or `.dom`, the namespace is
     now `co.fwoar.moldable.<same>`; `show-page`, `show-search` and `show-annotation` are
     `wiki.ui.shell`'s.**
@@ -1584,6 +1589,8 @@ The client and the designer were first written as plain JavaScript and then port
   - `GET /api/ui-editor?kind=&value=` draws the view for a kind with a value
     (`wiki.ui/editing`, `edit-view`, `wiki.ui-store/editor`); the designer puts it in the
     property's place and, when it changes, issues `set-prop` with what it holds.
+  - A command's value may say its kind too, and is then asked for in its sheet through the
+    same view (`ticket:ce39652f`: "A value that says its kind…", below).
 - **The frame of the page, and routing as a component** (the author's instruction: "design it so
   routing can be an invisible component that emits data about the current page (i think the js
   clim for the wine cellar app had a design for this modeled loosely on my npm. library
@@ -1637,7 +1644,9 @@ The client and the designer were first written as plain JavaScript and then port
     `data-remember="ask-model"` and seeding `state.models` without `/api/models` DOM writes), `:lost`
     for missing/binary addresses, and the top bar's buttons (`:doc-actions`: refine, share, edit, each
     naming a command — `refine-current`, `share-current`, `edit-current` — issued through the
-    command loop; where each shows is still said by the script). A live relation's follower may
+    command loop; each is there where its command is enabled, which the command says:
+    "When a command is enabled", below — and before them *❯ commands*, always there, which
+    opens the palette: `command-palette`, `ticket:16b77f7a`). A live relation's follower may
     be one row itself (`data-follows` and `data-key` on the same element). Also the wordmark
     (`:wordmark`), the catalog's toggle (`:catalog-toggle`, the command `toggle-catalog`) and
     the search (`:search-box`): its box names the command `search` for what is typed and `ask`
@@ -1837,8 +1846,11 @@ The client and the designer were first written as plain JavaScript and then port
   (`wiki.ui/excerpt`: the blocks before its Sources, without headings, code, footnotes or
   marks, until 720 characters — preview.js's rule). `ui/preview.edn` draws it for the page
   in its slot from a source, the page's catalog entry (`get-else` for what a page may
-  lack); a port draws its pane, the opening as a document. The browser's cards are still
-  drawn by its script (the author's instruction).
+  lack); a port draws its pane, the opening as a document (the author's instruction). The
+  browser's cards are this view too (`ticket:3a65e466`, the author's instruction): the script
+  that shows a card (`preview.js`) only decides when and where, and asks `wiki.ui.shell`
+  (`window.linkPreview`) for the page's drawing — see *The browser writes by the commands
+  a port runs* below.
 - **A source, made of components** (the author's instruction). `ui/source.edn` is a source's page
   as the viewer shows it, and `?view=page` on a source's address previews it as it does a
   wiki page's:
@@ -2052,16 +2064,18 @@ The client and the designer were first written as plain JavaScript and then port
     above one is a text area (a gadget `text-area`), for a note; `:code true` on a
     `:field` or `:input` marks a query, ref, schema spec or Markdown source rather than
     prose so native ports turn off smart punctuation and autocorrection. In the browser the selection
-    toolbar and the card's ✎ are still how it is done; the commands' effects there file the
-    note and load the page again. A native port uses them ([[moldable-native]]).
+    toolbar and the card's ✎ are still how the values are asked for, and what they file is
+    these commands (`ticket:3a65e466`; *The browser writes by the commands a port runs*,
+    below). A native port asks in the sheets ([[moldable-native]]).
   - **A page's own writing from a sheet** (the author's instruction): **`page-save`** (a page, its
     source, and `base`, what it was read with) through `page-save-values.edn`, a text area
     of the source; **`share-page`** (a page, how many links away it reaches, until when, a
     note) through `share-page-values.edn`, whose menu's rows are a literal Datalog relation
     (`ground`, with an explicit `:in $`); **`upload-files`** (files a port holds, a name, a
-    note) through `upload-files-values.edn`. The browser keeps its editor and share dialog;
-    its effects for `save-page` and `share-page` post, then load the page again or copy the
-    link.
+    note) through `upload-files-values.edn`. The browser keeps its editor, whose *save* is
+    the command `page-save` (`ticket:3a65e466`, below), and its share dialog, which is not
+    yet the command `share-page`; the effect for `share-page` posts, copies the link and
+    says it in a sheet.
   - **Asking, from a sheet** (the author's instruction): **`ask-model`** (a question, a model) through
     `ask-model-values.edn` — the question in a text area and the models in a menu, shown
     before anything is asked — for a port that has no top bar with a picker. Its answer is
@@ -2416,9 +2430,108 @@ address (`/ui/query?q=…&in=…`), where before "open in explorer" on a view of
 object opened the query with nothing bound. (The wiki's explorer at `/graph` already
 carried them.)
 
-Still open from the same ticket, each a ticket of its own: commands and translators
-scoped to a view (`ticket:cce80df5`), and editors found by the kind of value outside
-the designer and in the native ports (`ticket:ce39652f`).
+Still open from the same ticket, a ticket of its own: editors found by the kind of
+value outside the designer and in the native ports (`ticket:ce39652f`). Commands and
+translators scoped to a view are built — the next section.
+
+### A view's own commands and translators
+
+A composite can say what can be done inside it (`ticket:cce80df5`,
+the author's instruction). Before, commands and translators were a document's
+(`:ui/commands`, `:ui/translators`) or the global table's, and a view the inspector
+found at run time brought none: whatever a click did inside a wine's card was for
+every document that might show the card to say.
+
+```clojure
+;; ui/components/person-known.edn
+{:presents    :person
+ :props       {:object {:type :object :required true}}
+ :sources     {:known {:query  [:find ?k :in $ ?p :where [?p :object/links ?k]]
+                       :inputs [ [:prop :object] ]}}
+ :commands    {:wave {:doc  "Wave at them"
+                      :args [ [:who :entity] ]
+                      :do   [ [:describe :who] ]}}
+ :translators [{:from :entity :gesture :select :command [:wave :object]}]
+ :layout      [:stack
+               [:list {:source :known}]
+               [:button {:command [:wave [:prop :object]] :label "Wave"}]]}
+```
+
+- **`:commands` and `:translators` on a composite** are written as a document's and
+  checked as a document's are (`check-composite`: a command's effects and their
+  arities, a translator's keys, gesture, queries). A translator of a view names one of
+  the view's own commands or one every UI has — never a document's, which the view
+  cannot know. A view's command takes no place in the frame: `:key`, `:keys`, `:menu`
+  and `:toolbar` are refused on it, because it is run only from inside the view (a
+  translator of the view's, or a gadget in its layout). A slot one of its effects
+  names (`[:set :slot x]`) is a slot of whichever document the view is drawn in, and
+  is not checked.
+- **In the table a UI runs on** (`co.fwoar.moldable.ui/table`, given the library) a
+  view's command is named for its view — `"person-known.wave"` — so it is nobody
+  else's command and a document's command of the same name is another one; and each of
+  its translators carries `"view" "person-known"`. A command the view's layout names
+  (a `:command` prop, as a `:button`'s) that is one of its own is written under that
+  name as the composite is expanded. Since the table is flat, running a command is
+  the same lookup as ever: nothing about running changed in the browser's client or
+  in a port. The table holds the tables of **every view of the library that has
+  one**, not only of those a document names: which views are drawn is settled as the
+  UI is drawn (an inspector finds them by the object's type). They come after the
+  document's and the global table's translators, so a translator's id — by which its
+  tested answers are asked (`/api/ui-applicable`, `ui/applicable`, now also given the
+  library) — is what it was.
+- **A view's translator applies only inside the view, and there outranks the
+  document's.** `interact/applicable` takes the views a presentation is drawn inside
+  (`:views`, innermost first): a translator that names a view applies only to a
+  presentation that names it too. The order is now: priority; then the innermost
+  view's, then the views around it; then the document's; then the global table's;
+  then the more specific `:from`. So a document that says what a click on a person
+  does is overruled inside a view that says what a click on a person does there, and
+  nowhere else; what the view does not say (alt-click, the rest of the menu) is as it
+  was. The menu and the pointer's line come from the same test, so they are the
+  view's inside it too.
+- **Where a presentation is drawn is said by the drawing.** In HTML the first element
+  of what a view with a table drew carries `data-scope="person-known"` (a view that
+  is all of another's drawing shares its element: `data-scope="inner outer"`), and the
+  browser reads a presentation's views off the elements around it
+  (`client/presentation-at`). A pane tree has no elements to read, so there each
+  presentation says it itself: `"views" ["person-known"]` on every cell, item and
+  value inside the view's pane. The native loop is given the presentation as the pane
+  holds it, and so resolves the gesture as the browser does with no code of the
+  port's. A view with no table of its own is drawn exactly as before — no attribute,
+  no key — so no shipped document's HTML or pane tree changed.
+- **Designed as a document** (`view:<tag>`), a view's table is the document's
+  `:ui/commands` and `:ui/translators` — on the canvas the view is the whole UI — and
+  saving writes them back as the composite's `:commands` and `:translators`
+  (`view->doc`, `doc->view`). A view's document used to be refused either key.
+- **In the graph**: a view's command is a `command` entity, `command:person-known.wave`
+  with its arguments, effects and the translators that name it, and the view's
+  translators are on the view (`:moldable/translator`).
+
+Tests: `co.fwoar.moldable-test/a-view-has-commands-and-translators-of-its-own` (the
+check, the table, the applicability test, the drawing, the panes, the designer's
+round trip); the framework's browser run (a view saved with a table, then a click
+inside it and outside it, its menu, its button); `loop-test` and the conformance test
+of `libs/moldable-native` (the core's pane tree for a document of scoped views equals
+the server's, the views' tested translators are answered alike, and a gesture on a
+pane's presentation runs the view's command).
+
+What it does not do:
+
+- **A presentation in an HTML island of a native port** (a component with no pane of
+  its own, drawn from its markup) does not say its views: the port reads the
+  presentation off the element's own attributes, not the `data-scope` around it. A
+  gesture there is resolved as outside the view.
+- **The scope is the first element of what the view's root draws.** A root component
+  that draws several elements side by side, or draws elsewhere (a `:region`, a
+  `:dialog`), leaves the rest outside. Every component here draws one element.
+- **A drop target** is offered by any `:drop` translator, a view's included, wherever
+  the target is; which translator runs is still decided by where what is dragged came
+  from.
+- **No key or menu-bar entry runs a view's command** (above): there is no "current
+  view" for a key to be in. Nor is the graph given an edge from a view to its
+  commands (the name says it); that wants a new attribute in the schema.
+- No view shipped with the program or this knowledge base has a table yet: nothing a
+  reader sees changed.
 
 **A command no view accepts is asked for by its signature** (`ticket:30ff648a`,
 the author's instruction). A sheet used to be the view that `:accepts` the command or,
@@ -2440,6 +2553,139 @@ core makes the same sheet offline (`acceptPanes` with the signature). A view tha
 `:accepts` the command still comes first; with no signature sent the answer is 404
 and the port falls back to bare fields as before.
 
+**An argument is asked for by the view that accepts its type** (`ticket:0db4d0d2`,
+the author's instruction). The sheet a signature makes gave every object argument the same
+field. A composite can now say it **accepts a presentation type** — `:accepts {:type
+<type>}`, beside `:accepts <command>` — and name, as `:value`, the source of its own
+that holds the object chosen (a component's data, as a view that `:edits` a kind of
+value names the edited one):
+
+```clojure
+;; ui/components/a-person.edn
+{:accepts {:type :person}
+ :props   {:label {:type :string} :value {:type :string} :type {:type :value}}
+ :sources {:people {:query [:find ?e :where [?e :entity/isa "person"]]}
+           :held   {:query [:find ?r :in $ ?r] :inputs [ [:prop :value] ]}
+           :picked {:from :chosen :relation :value}}
+ :value   :picked
+ :layout  [:menu {:as :chosen :source :people :label [:prop :label] :initial :held}]}
+```
+
+- **Found by type** (`co.fwoar.moldable.ui/accepting-type`): `signature-view` asks,
+  for each argument that is an object, for the view that accepts the argument's type,
+  else the nearest supertype's that has one (the chain `interact/chain-from` gives; of
+  two for one type, the first by tag). It takes the place of the default field; where
+  there is none the completing, strict field is as before. A new way to ask for a
+  kind of object is one file. A view that `:accepts` the *command* still comes before
+  any of this.
+- **What it is given**, where it has props of those names: `:label` (the argument's
+  name), `:value` (the ref the command already has for it) and `:type` (the argument's
+  own type, which may be a subtype of the one the view accepts). What it gives is the
+  object's ref, read from the element that carries its `:value` source when the sheet
+  is accepted, like any argument of a view that accepts a command.
+- **An instance of a composite can be named** (`:as`), and then the nodes it is made
+  of are named after it: `[:a-person {:as :arg-0}]` draws its `:chosen` as
+  `:arg-0.chosen`, and its sources' `:from` follow. So two arguments of one type are
+  two instances with two live sources (`arg-0.chosen/value`, `arg-1.chosen/value`),
+  where before two instances of one composite provided under one name. An instance
+  that is not named is expanded exactly as before.
+- **A `:menu` of objects gives refs.** A row whose first column is an entity is an
+  option whose value is its ref, called by its title where there is no second column
+  — as `:field`'s completions already were; it used to give the entity as printed.
+- **Checked** (`check-composite`, and `:ui/view` when the view is designed as a
+  document): `:accepts` is a command's name or `{:type <keyword>}`; a view that accepts
+  a type names its `:value` source and has no `:args`.
+
+No view shipped with the program or this knowledge base accepts a type yet: every
+object argument is asked for as it was.
+
+**An object that is pointed at can be named instead.** A command that lacks only
+objects asks for each by having the reader point at one — which cannot reach an
+object that is not on the screen, and on a touch screen offered no way to give the
+command up (Escape). While an object is wanted the browser now draws a line at the
+top of the UI (`.ui-accept-bar`; in the sheet a gesture is made in, while one is
+open): what is wanted, and two gadgets naming commands every UI has —
+**`accept-name`** ("name it…", also the key `/` while nothing is typed into) and
+**`accept-cancel`** ("cancel", as Escape).
+
+- `accept-name` asks for the argument in a sheet of one field: the server draws it
+  from the argument's signature alone (`/api/ui-accept?command=&specs=…`, the one pair of argument and type
+  — no command is named, so no view that accepts the command is taken), which is the
+  view that accepts its type, else the field that completes among the type's objects
+  and accepts nothing else. Accepted, what it holds answers the argument exactly as
+  an object pointed at does (`interact/named`, `bound-arg`), and the command goes on
+  to its next argument. Cancelled — Escape in the sheet closes only the sheet — or
+  left empty, the object is still to be pointed at.
+- What to ask is the interaction model's (`interact/naming`), so the native loop says
+  the same: `run`'s `"wanting"` carries `"naming"` (the one-field `"asking"`), and
+  `loop/named` turns what the sheet gave into the object to `give` ([[moldable-native]]).
+- While an object is wanted, gadgets are still switched off — except those of that
+  line and of the sheet it opens.
+
+Tests: `co.fwoar.moldable-test/an-argument-is-asked-for-by-the-view-that-accepts-its-type`;
+the framework's browser run (the line, `/`, the sheet cancelled and accepted, a strict
+field refusing what is not a choice, a view that accepts a type saved and then
+used); `test/ui/e2e.mjs` on `/ui/authors`; `loop-test` (the `"naming"` of a wanted
+object, `named`, the accepting view in the core's sheet) and the Swift port's
+`testAnObjectWantedIsNamedInASheet`.
+
+What it does not do:
+
+- **A strict field still completes only among what its datalist holds** — every
+  object of the type, sent with the sheet (thousands for the root type); it does not
+  search as it is typed. The SwiftUI port draws it as a menu, which is worse at that
+  size. Left as a ticket.
+- **A document's own types are not the server's to know** when it draws the sheet (it
+  is sent the signature, not the document): an argument whose type only the document
+  declares (`:ui/types`) finds an accepting view for that type by name (or one that
+  accepts every `entity`), not for the supertypes the document gives it.
+- **The line is the browser's and the SwiftUI port's**; the designer's canvas, where
+  commands are not run, shows none.
+
+**A value that says its kind is asked for through the view that edits that kind**
+(`ticket:ce39652f`, the author's instruction). A view that `:edits` a kind of value was
+found only by the designer, for a property that says its kind (`:is`). A command's
+argument may now say the same: `[name :any "kind"]` — a third element on a value's
+spec, a string as `:is` and `:edits` are, allowed only on a value (`:any`) and
+carried in the table every port reads and in the signature it sends
+(in `specs`, `["routes","any","routes"]`). In the sheet the signature makes
+(`signature-view`, given the library) that argument is not a `:field` but the view
+found for the kind (`co.fwoar.moldable.ui/editing`), under a label with the
+argument's name, given the value the command already has; the argument is read from
+the view's own live source when the sheet is accepted, exactly as a field is. So any
+document's command can have a value edited by the view registered for its kind — the
+route table as rows, not as EDN in a box — and a new way of asking for a kind of
+value is one file. A kind no view edits is a plain field as before. The argument is
+asked for under the rules every value is: when the command lacks it, or always asks
+(`:sheet true`).
+
+- **An instance of an editing view may be named** (`:as`, in `expand`): the node that
+  holds the edited value — the one the view's `:value` source reads `:from` — is
+  called that in the instance. Two of one view in a sheet then hold their values
+  under two names (`arg-0/value`, `arg-1/value`), and a document or an accepting
+  view that places an editor (`[:routes-editor {:as :mine :value "…"}]`) reads it as
+  it reads any component that provides data: a source `{:from :mine :relation
+  :value}`. `edit-view` takes the name and answers the live name under it.
+- **For a native port** the sheet is the same tree as panes (`accept-panes`), with
+  one difference: a view made of an HTML island (`:grid`, so `routes-editor`) has no
+  gadget a port could read the value from, so there the argument stays a plain field
+  (`drawn-natively?`). The loop's `"asking"` says each argument's kind (`"is"`), the
+  Swift core sends it in the signature (`Core.specs(of:)`), and nothing else in the
+  port changed: the view's gadgets hold their values in `Session.live` as any
+  sheet's do. `edit-panes` (the core's `editPanes`, `Core.editPanes(kind:value:)`,
+  `GET /api/ui-editor?format=panes`) is the editing view by itself as panes, with
+  the live name its value is read under — nil for a kind no view a port can draw
+  edits.
+- The designer is unchanged: it finds the same view by the same lookup
+  (`store/editor`).
+- Not done, each left for a ticket: a control that shows a slot's value through its
+  editor *in place* and issues a command when it changes (an instance can be placed
+  and read, but nothing yet issues a command from it outside a sheet, and no native
+  port watches a live value); the kind of the `change` command's new value, which
+  depends on the attribute named by another argument, so it is still asked for in a
+  plain field; a native drawing of `:grid`; and, from `ticket:82fc578a`, `:columns`
+  drawing every view of every pane.
+
 **Keys are read one way by every port** (`interact/keyed-command`). A command is bound
 by `:key` (one character, no modifier, while nothing is being typed into) or `:keys` (a
 chord, `"cmd+shift+h"`; `cmd` is the platform's command modifier — ⌘, or Ctrl
@@ -2449,16 +2695,266 @@ only Shift, not while typing), and a native menu item takes a bare `:key` as its
 shortcut. `normalize-keys` moved to `interact` so the check and the ports share it.
 
 Left from that ticket, each a ticket: an acceptor composite found by presentation
-type and a keyboard way to answer an argument that is pointed at (`ticket:0db4d0d2`);
-a command palette with defaults and a history of presentations (`ticket:16b77f7a`);
-commands that say when they are enabled, and typed sequence slots
-(`ticket:47c5e005`).
+type and a keyboard way to answer an argument that is pointed at (`ticket:0db4d0d2`,
+done: above); a command palette with defaults and a history of presentations
+(`ticket:16b77f7a`, done: below); commands that say when they are enabled, and typed
+sequence slots (`ticket:47c5e005`).
+
+**Every command by name: the palette** (`ticket:16b77f7a`, the author's instruction). The
+fourth of CLIM's ways to a command — its name, typed — after the pointer, the menu and
+the key. The command **`command-palette`** (every UI has it; its chord is
+`cmd+shift+p`, and a frame gives it a visible control: the framework's frame a button
+*Commands…* at the end of its line of links, the wiki's top bar *❯ commands*) opens a
+sheet that lists the commands of the table in force — the UI's that is showing over
+the frame's — each by what it does (`:doc`), with its name and its key. What is typed
+in its field narrows the list; a command chosen (its row, or Enter for the first)
+closes the sheet and is **run by the one command loop with nothing given, exactly as
+its key would run it** (`run-command!`): a value it lacks is asked for in the sheet
+its signature makes, an object by pointing — or by name, or by the one offered
+(below). The palette is not a second way of running anything.
+
+- **What it lists is the interaction model's** (`co.fwoar.moldable.interact/palette`,
+  given the table and the text; every port lists the same): every word typed must be
+  in the command's name, its `:doc` or its `:label` (case ignored); those that begin
+  with what was typed come first, then by what they do. `interact/key-label` reads a
+  binding in the platform's signs (`⇧⌘H`; `Ctrl+Shift+H` where `cmd` is Ctrl).
+- **A command says when it is not offered by name: `:unlisted true`** (a command's key
+  like `:sheet`; checked). A gadget's own command — it acts on the element that names
+  it (`show-tab`, `sort-view`, `sheet-accept`), or takes what only a gadget holds
+  (`set-slot`, the forms of `:schema` and `:facts`, `change`, the search box's
+  `search`, a note's card) — says so, and so does `ask`, which would put a question
+  to a model no picker had shown. `interact/listed?` is the test.
+- **A view's own command is not listed either.** In the table it now says whose it is
+  (`"view" "person-known"`, beside its name `person-known.wave`), and the palette
+  leaves it out: it is run only inside its view, from a presentation or a gadget
+  there, and a name is typed in no view. (A key cannot run one for the same reason.)
+- **The sheet is drawn by the client and is all gadgets**
+  (`co.fwoar.moldable.sheet/palette`): its field's typing issues `palette-filter`
+  (the list drawn again by its difference, `dom/draw!`), each row is a button naming
+  `palette-run` with the command's name, and its accepting button is the sheet's
+  own. The three effects are `palette`, `palette-filter` and `palette-run`; nothing
+  listens but the one listener. It does not open while an object is being pointed
+  at, nor over a sheet that is asking.
+- The framework's own frame (`#shell`) is now heard by the one listener
+  (`co.fwoar.moldable.boot`), so a gadget placed in a frame's document acts.
+
+**The history of presentations.** The loop keeps what was last pointed at, the newest
+first (`interact/remember`, at most `interact/history-limit`): a presentation a
+gesture ran a command on (a click, a menu entry, a drop), and one that answered an
+argument — pointed at, named in a sheet, or taken as offered. Hovering is not
+pointing. It is the loop's, not a UI's: in the browser it is kept from one UI or page
+to the next for as long as the page is open (a link followed is the page pointed
+at), and nowhere else.
+
+- **An object a command lacks is offered the last of them that fits its type**
+  (`interact/default-object`: the argument's type is the presentation's own, a
+  supertype of it, or one of its computed types; what the command's other arguments
+  already are is not offered again). In the line that says what is wanted
+  (`.ui-accept-bar`) it is a third gadget, **use ‹what it was called›**, naming the
+  command `accept-default`; Enter takes it too, while nothing is typed into. **It is
+  offered, never taken**: nothing is answered until the person says so, and pointing
+  at something else, naming one, or giving the command up are as before.
+- **In a sheet** (a command that also lacks a value has all its arguments asked for
+  in one) the field of an object the command lacks is proposed the same
+  (`interact/default-args`), where it is seen and can be changed or emptied.
+- So *Inspect* chosen from the palette after following a link offers the page just
+  arrived at.
+- **An object is wanted on a page as it is in a UI.** The palette makes every command
+  reachable from a page, where what is showing is no UI's root but the frame's
+  places: there the line is put in the place the page is drawn in (`dom/mount`), the
+  page's presentations that can answer are outlined (the styles of `.ui-accepting`
+  no longer ask for `.ui-root`), and Escape, `/` and Enter are heard while an object
+  is wanted wherever it is asked for. Before, a command that lacked an object there
+  waited with no line, no cancel and no Escape.
+
+**In a native port** both are the core's ([[moldable-native]]): the loop's `palette`
+is the same list, its `run` keeps the history (the core holds it) and says what to
+offer (`"wanting"`'s `"default"`; a sheet's field proposed), and the SwiftUI port
+shows a palette sheet (the menu bar's *Go ▸ Commands…*, a toolbar item) and a **Use
+‹title›** button in the line that says what is wanted.
+
+Tests: `co.fwoar.moldable-test/every-command-by-name` and
+`the-history-of-presentations`; the framework's browser run (the frame's control,
+the chord, the list narrowed, a command run from the field and from its row, its
+value asked for; the offer after a click, after an alt-click, from the palette, by
+its button and by Enter, and none before anything was pointed at); `test/ui/e2e.mjs`
+on a page (the top bar's button, the wiki's commands, *Show a page*, then *Inspect*
+offered the page a link led to); `loop-test`
+(`the-palette-and-the-history-of-presentations`) and the Swift port's
+`testThePaletteRunsACommandByNameAndOffersTheObjectLastPointedAt`.
+
+What it does not do:
+
+- **A command that cannot be run here is not listed** (it was, until `ticket:47c5e005`
+  gave commands a way to say when they are enabled): `interact/palette` given the
+  interaction's env leaves out what `interact/enabled?` refuses — an operation the
+  session lacks, a `:when` that does not hold — so *Edit this page* is not in the list
+  on the index. The native loop's `palette` takes the port's `tested` answers for the
+  same. It is left out rather than greyed: a name that would run nothing is not offered.
+- **The list is not walked with the arrow keys**: Enter runs the first, Tab reaches
+  the rest, a pointer or a finger any of them.
+- **The chord is the page's only where the browser lets a page have it** (Firefox
+  keeps Ctrl+Shift+P for itself): the visible control is the way there.
+- **A command's key runs it only while a UI document is showing** (`/ui/<name>`), as
+  before: on a wiki page no key of the table is heard. The palette's own chord is
+  the exception, heard wherever the frame is, so on a page the palette is the
+  keyboard's way to every command.
+- **The history is not kept across a reload**, is not shown as a list to pick from
+  (CLIM's `C-M-y`), and a value is never offered from it — a value is typed.
 
 The framework's document `layout` (`/ui/layout`) uses each of the new containers
 once, over whatever graph there is. Each has a native pane (`Layout.swift`:
 `LazyVGrid` tiles, a segmented picker for tabs whose choice runs the tab's command, a
 `DisclosureGroup`), and the conformance document holds the core's panes equal to the
 server's for all of them.
+
+**Two more subsystems are objects with views** (`ticket:b211a3e3`, the author's instruction).
+The health report and the ingest queue were each a list a program printed; each is now
+entities of a declared type, shown by views found by that type and a document of the
+program's.
+
+- **Health checks.** The snapshot derives every check as an entity (`check:<id>`, type
+  `check`; `failing-check` where it found something) and each thing a check finds as an
+  entity (`finding:<check>:<what>`, type `finding`) that names its check and what it is
+  about ([[graph-store]]). The document `health` (`/ui/health`) is four tables — errors,
+  warnings, notes, and the checks that found nothing — and an inspector; `check-brief`
+  (level, how many, what it looks for, what to do) heads `check-card` (everything found,
+  each a link to the page with what the check says of it). The views' example is
+  `check:untyped`, which every knowledge base has.
+- **The ingest queue.** The pipeline loads each request of `.wiki-ingest/queue/` as an
+  entity (`ingest:<id>`, type `ingest`; `open-ingest` until it is done) whose files are
+  references to the raw files ([[ingest-queue]]). The document `ingest` keeps its drop
+  target and shows the queue under it; `ingest-brief` (status, when, the operator's note,
+  the files) heads `ingest-card`, which adds what has been made of the files: their
+  extractions, the pages that cite them, and the files the health check still finds no
+  page reaching — a query across the two. These two views have no `:example`: the queue
+  is local state, so none can come with the program.
+
+Not done from that ticket, and why:
+
+- **Commands on a check** (draft a transaction for the stale pages, rebuild embeddings,
+  regenerate a summary): each needs a route of the server with its operation, and the
+  first asks a model, so it must show the picker. The report is read-only.
+- **The facts and the log** are in the graph already (`fact`, `log`) but have no view of
+  their type, and `/facts` and `/log` are still drawn from the month's file. A view needs
+  an invented example fact and log entry that `wiki init` ships, as it ships the example
+  ticket; and drawing the pages from the graph instead, or giving `/ui/facts` back to the
+  framework's document of that name, changes what the reader sees and is the operator's
+  to say.
+- **Ask runs and tool traces** are kept nowhere: an answer is streamed to the page and
+  is gone with it. Making them objects needs a decision first — whether a run is
+  recorded at all, where (the graph's files, or local state as the ingest queue is), and
+  who may read one.
+- **Nearest neighbours as a capability and an inspector tab**, **`/graph`'s script
+  retired** for `/ui/query`, `/ui/schema` and `/ui/health`, and **start, done, drop and
+  resolve as commands** of the tickets' and the review queue's documents: not begun.
+
+### When a command is enabled
+
+A command says when it applies (`ticket:47c5e005`, the author's instruction). Before, it
+could not: a command was there for everyone, in every state, and the wiki's shell
+showed and hid its own controls by hand — `updateEditButton`, `updateRefineButton`,
+`updateShareButton` and `updateAskAccess` in `app.js` and `share.js` set `hidden` on
+the top bar's buttons and the Ask row from the kind of page showing and from what
+`GET /api/session` said the session may do. A native port had no such script, so its
+menus offered Edit to a device that may not edit.
+
+```clojure
+:edit-current {:doc "Edit this page" :args [] :do [ [:edit-current] ]
+               ;; the session's capability must allow every one of these
+               :ops  ["edit"]
+               ;; and this must find something, in the state the UI is in
+               :when {:query  [:find ?p . :in $ ?p :where [?p :node/ns "wiki"]]
+                      :inputs [ [:state :page] ]}}
+```
+
+- **`:ops`** names operations of the session's capability: the command is enabled
+  only for a session that holds them all. They are the keeper's names (`wiki.cap/ops`
+  for the wiki, `read ask edit design` for the framework's own application) — what
+  the route the command ends in asks of the token anyway. The session's operations
+  are **given to the table by the application**: it binds
+  `co.fwoar.moldable.ui/*operations*` around what it draws for a request, from that
+  request's token and nothing else, and `ui/table` writes them as the table's
+  `"ops"`. A browser's host may say them later (`client/operations!`: the wiki's
+  viewer hands over what `GET /api/session` answered, once it has signed in), and
+  that outranks the table's. Where nobody says what the session may do — a document
+  drawn at the command line, the core offline — nothing is held back on that account;
+  the server still refuses what the token does not allow.
+- **`:when`** is a query over the state, as a translator's and a view's `:when` are
+  queries over an object: a Datalog query, or `{:query q :inputs [[:state slot] …]}`
+  as a source is written. The command applies where it finds anything. An input
+  whose slot is empty, or is no slot of the document showing, means it does not
+  apply — so a command "about the page shown" is enabled exactly in the documents
+  that show a page, with no list of them anywhere. The query stays on the server:
+  in the table the command says only `"tested" true`.
+- **It is answered where tested translators are.** `co.fwoar.moldable.ui/enabled-commands`
+  runs the `:when`s for a state -> `{name true}`; `ui/applicable`, given the state,
+  puts that under `"commands"` beside the translators' answers (`POST
+  /api/ui-applicable` takes `state`; the native core's `applicable(source, objects,
+  state)`). Because it depends on the state alone and not on what is drawn, **every
+  drawing also comes with it** — `"tested" {"commands" {…}}` in what `GET
+  /api/ui/<name>`, `POST /api/ui-records`, `POST /api/ui-draft` and a pane tree
+  answer, and in the `page-ui` a page arrives with — so a port knows what can be
+  done before it has asked anything, and a redraw in a new state brings the new
+  answer.
+- **One predicate, for every port**: `co.fwoar.moldable.interact/enabled?` (`env`'s
+  table, answers and `:ops`; `interact/disabled` lists the commands that fail it).
+  A translator to a command that is not enabled does not apply
+  (`interact/applicable`), so nothing lights up for it and it is in no menu; such a
+  command has no key (`keyed-command`); and it is not run, whatever named it — the
+  browser's `run-command!` says "not available here", the native loop's `run`
+  answers `{"disabled" {"command" "doc"}}`.
+- **A gadget naming a disabled command is drawn disabled, or not at all.** In the
+  browser `co.fwoar.moldable.client/enablement!` marks the page after each drawing
+  and whenever the table, the answers or the session's operations change: an element
+  naming a command (`data-command`, `data-value-command`, `data-form-command`,
+  `data-submit-command`) is disabled — a control by the browser, anything else by
+  `aria-disabled` and `.ui-disabled` — and an element drawn only for a command's sake
+  says `data-when-command="<name>"` and is `hidden` unless that command is enabled. It
+  undoes only what it did (`data-command-disabled`), so a control a component drew
+  disabled stays so. Natively `Session.disabledCommands` is the core's answer
+  (`loop/disabled`), asked again when the table or the answers change: a gadget is
+  `.disabled` (`Gadget.commandName`, `PaneContext.enabled`), a menu bar's entry is
+  (`MoldableCommands`), and an application's toolbar passes `Session.enabled(name)`
+  to its items (the wiki's Annotate, Page and Ask items, and its selection actions).
+- **The wiki's commands say theirs** (`wiki.ui`): `ask`, `ask-model`,
+  `refine-current`, `refine-page`, `ask-refine` need `ask`; `edit-current`,
+  `page-save` need `edit`; `share-current`, `share-page` need `share`; `annotate`,
+  `highlight`, the notes' commands, `reply` and `file-ticket` need `annotate`;
+  `ask-file` needs `file`; `upload`, `upload-files` need `ingest`. The three that
+  act on the page shown also ask about it, over the `page` slot every page's
+  document has: `edit-current` a wiki page, a source or a raw file that is text;
+  `share-current` a wiki page or a document that is a file; `refine-current` a wiki
+  page. Of the framework's own, `explain-view` needs `ask`.
+- **The imperative toggling is gone.** `:doc-actions` draws its three buttons
+  `hidden`, each with `data-when-command`, and `:search-box` its Ask hint and model
+  row likewise (`data-when-command="ask"`): the markup the server sends is what it
+  was, plus that attribute, and what shows them is the command loop. The four
+  `update…` functions, `sessionMay` and `editableRef` are deleted; `app.js` hands
+  the session's operations over once (`sessionOperations`) and, opening the editor,
+  says the page is no longer what is showing (`leaveDocument`). A button no longer
+  carries the page it acts on (`data-ref`): the effect reads the `page` slot its
+  `:when` was asked about. Refine is drawn only where the model registry lists a
+  model (`[:doc-actions {:models :models}]`), which a query over the graph cannot
+  know.
+- **What changed for a reader**, each a place where the hand-written test and the
+  command disagreed and the command is right: the **edit** button was shown to any
+  session (the server then refused the save) and is now shown only to one that may
+  `edit`; it was shown on a source *folder's* listing, which has no source to edit,
+  and is not now. A UI document shown at `/ui/<name>` that has a `page` slot holding
+  a page (`/ui/page?page=…`) offers them, since a page is what it shows.
+- **Not built.** The server draws every gadget as if enabled, and the script marks
+  it once it runs: a gadget that only *disables* (no `data-when-command`) is usable
+  for a moment in the first paint of a session that may not use it, and with no
+  script at all it stays so (running it is refused). Drawing it disabled on the
+  server means a node's cache key must hold its commands' enablement
+  (`co.fwoar.moldable.ui`'s output records), which was left. A condition on what is
+  *live* in the browser (the section being read, an editor open) cannot be a
+  `:when`: the editor says it by leaving the document. And part 2 of the ticket —
+  a slot that declares it holds a sequence of a type, in place of the `|`-joined
+  path of `:columns`, the `:drill` effect and `ui/path-refs` — is not begun: it
+  changes what an inspector's address looks like, and old addresses must still be
+  read.
 
 ### The canvas, the example and molding in place
 
@@ -2513,6 +3009,70 @@ data source a document can read (its outline, sources, slots and problems are an
 components for the outline, the palette and the property editors that reproduce today's
 markup. The list of UIs needs what a document exemplifies in the graph (it is in no
 `:moldable/*` attribute) and a command that opens the designer.
+
+### The browser writes by the commands a port runs
+
+The browser had its own writing of four things a native port does through commands
+([[moldable-native]]): a note rewritten, a passage annotated or highlighted, a page
+saved, a link's card. Each is now one implementation (`ticket:3a65e466`,
+the author's instruction); what the reader sees and does is as it was.
+
+- **The browser's own way of asking stays; what it runs is the command.** A note's card
+  opened for editing where it is, the panel under a selection and the page editor are how
+  the browser asks for a command's values. Their *file it* / *save* run the command with
+  those values — `note-rewrite`, `annotate`, `highlight`, `page-save` — through
+  `co.fwoar.moldable.client/run-accepted!`, which runs a command whose values were already
+  asked for, so it opens no sheet. The same command run without them (a gadget, a port's
+  menu) asks in its sheet as before.
+- **One effect each, in `wiki.ui.shell`**, whichever way the values came:
+  `rewrite-note` → `wiki.ui.page/rewrite-note!` (the card drawn again in place where the
+  note is on the page, its editor closed, the index made again; elsewhere what is showing
+  is drawn again); `annotate` and `highlight` → `wiki.ui.page/file-passage!` (where the
+  passage is what was selected, the selection says which occurrence it is and, for a
+  highlight, the optional note its panel was given — the command `highlight` has no
+  argument for one — and the mark, the card and the row appear in place; a passage typed
+  in a sheet is the first occurrence, and the page is shown again); `save-page` →
+  `wiki.ui.edit/save-page!` (the editor closed and the page shown again; `base`, what the
+  source was read with, makes the server refuse a save over a change made meanwhile).
+- **An application's effect is given every argument its command binds**
+  (`client/effect!`'s function was handed three at most, so `share-page`'s note was never
+  sent).
+- **The page editor is ClojureScript** (`wiki.ui.edit`: `edit!`, `save!`, `discard!`), out
+  of `app.js`, which keeps only the import of the CodeMirror module (`ensureEditor`: a
+  module is imported by a module or by `import()`). The bar and the mount it draws are the
+  markup `app.js` drew.
+- **Nothing is said with `alert()`, `prompt()` or `confirm()`.** A refusal is said where
+  the writing was done — the editor's own line, the selection's panel — and otherwise in a
+  sheet that only shows and is closed (`wiki.ui.page/tell!`, on `client/ask!`): a note the
+  server would not rewrite or trash, a save refused with no editor open, what a save
+  warned of, an answer that could not be filed, a ticket that could not be filed, the
+  share link made by `share-page` (with the link, to copy by hand where the clipboard is
+  refused).
+- **A link's card is the view `ui/preview.edn`.** `preview.js` no longer reads `index.md`
+  with a regular expression, fetches the page's file, or makes the excerpt: it asks
+  `window.linkPreview(ref)` (`wiki.ui.shell`), which gives what the view draws for the
+  page — from the server (`GET /api/ui/preview`), or in a share from the browser's own
+  renderer (`wiki.ui.local/page`; `preview` is one of the documents a share's `ui.json`
+  carries, and inside a share a page's text is read from the page's own file, which a
+  share serves and its mirror keeps, since it serves no `/api/markdown`). The card's kind
+  is therefore always in its first line (the script showed it only once the tab had used
+  the graph), and the links in its opening are presentations as on a page. When a card
+  shows, where, and how it is dismissed are still the script's.
+- The browser tests (`test/ui/e2e.mjs`, *one writing, by the commands*) hold each: the
+  request sent from the browser's own way of asking and from the command's sheet, what is
+  drawn in place, where a refusal is said, and that none of the three dialogs is called;
+  `test/edge/browser.mjs` draws a card inside a share, from the laptop and from the mirror.
+
+*Not done.* **Share creation** is still `share.js`'s dialog posting `/api/share` itself:
+the dialog chooses between a page alone as a document and the viewer limited to pages
+around it, and leaves pages out by hand, none of which the command `share-page` (a page,
+a depth, an expiry, a note) can say — unifying them means giving the command those
+arguments and a view that `:edits` the set of pages, in the browser and in the native
+app. **The in-place editors' own buttons** (a card's *discard* / *file it*, the page
+editor's bar, the selection toolbar and panel) are still wired by `wiki.ui.page` and
+`wiki.ui.edit`, not gadgets: the framework has no way yet for a view drawn in place,
+rather than in a sheet, to be what accepts a command. **The card's timing and placement**
+(`preview.js`) and the editor itself (`editor.js`, a module) remain hand-written scripts.
 
 ### CLIM output recording and incremental redisplay
 

@@ -281,19 +281,31 @@ a graph attribute they query.
   says its kind (`:is "routes"`); a composite that `:edits` that kind — given the value as
   `:value`, naming as `:value` the source that holds the edited one — is what the designer
   shows for it. A new way of editing a kind of value is one such file, never code in the
-  designer.
+  designer. **A command's value says its kind the same way** (`:args [[name :any "routes"]]`)
+  and is asked for, in the sheet its signature makes, through that view — a native port
+  included, where the view is made of gadgets it draws; an instance placed in a document
+  is named with `:as` and read as any component's data is.
 - **A command asks for what it lacks; nothing asks on its behalf.** An object is pointed at; a
   value (an argument of type `:any`) is asked for in a sheet — never by `prompt()`, `confirm()`
   or a form wired by hand. To ask in a particular way, make a view that `:accepts` the
   command and names, in `:args`, the source of the view that holds each argument (a
   component's data: a `:field`'s text, a `:menu`'s choice). A surface over the UI is a
   `:dialog`.
+- **A command says when it applies; nothing shows or hides a control on its behalf.**
+  `:ops` names the operations of the session's capability it needs (the keeper's names),
+  `:when` is a query over the state; every port asks `co.fwoar.moldable.interact/enabled?`
+  and draws what names a disabled command disabled or not at all. A control that should
+  vanish says `data-when-command`; no script sets `hidden` or `disabled` by what the
+  session may do or what is showing. What the session may do reaches a table only from
+  the request's token (`co.fwoar.moldable.ui/*operations*`, bound by the application).
 - **A slot that holds an object says its type** (`:ui/slots {slot {:type <presentation
   type>}}`): what the designer offers for the slot — the views that fit it — comes from
   that, never from a list kept by hand.
 - **Interaction is data**: `:ui/state`, `:ui/commands`, `:ui/translators`. A document's
   translators outrank the global table's. When a UI shows a relation that crosses types,
-  declare its click for `:entity`, not for one type.
+  declare its click for `:entity`, not for one type. **What can be done only inside a view
+  is the view's** (`:commands`, `:translators` on the composite: they apply inside it and
+  outrank the document's there), not a document's said again in each document that shows it.
 - **A view writes to the graph only by the `change` command**: one attribute of the object
   it presents, from the value it saw to another (compare-and-set), never a transaction and
   never another object's. An attribute a view may change is marked `":graph/writable": true`

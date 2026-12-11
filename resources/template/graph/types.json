@@ -444,6 +444,38 @@
         "moldable"
       ],
       "doc": "A component capability entity (capability:<name>)."
+    },
+    "ingest": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A request to ingest what the operator uploaded: an item of the ingest queue."
+    },
+    "open-ingest": {
+      "isa": [
+        "ingest"
+      ],
+      "doc": "An upload not yet ingested: pending, or being ingested.",
+      "when": "[:find ?r :where [?r :ingest/status ?s] [(contains? #{\"pending\" \"ingesting\"} ?s)]]"
+    },
+    "check": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "A health check of the graph: something the snapshot looks for in itself (wiki.graph.checks), with what it found."
+    },
+    "failing-check": {
+      "isa": [
+        "check"
+      ],
+      "doc": "A health check that found something.",
+      "when": "[:find ?c :where [?f :finding/of ?c]]"
+    },
+    "finding": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "One thing a health check found: a page it is about, or a statement."
     }
   }
 }

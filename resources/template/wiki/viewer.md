@@ -134,11 +134,11 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
     toolbar's wiring, the backlinks, the catalog built from the index's text, and the
     `marked` set-up with its wikilink extension. `?view=classic` no longer means anything.
     `libs/wiki/resources/viewer/app.js` went from 2,611 lines to under 900 and **draws nothing**: it routes an
-    address to `showPage` and runs the search box, the model picker and the editor (federated
+    address to `showPage` and runs the search box and the model picker (the page editor is
+    `wiki.ui.edit`'s since `ticket:3a65e466`; `app.js` only imports its module) (federated
     wikitext is parsed on the server by `wiki.wikitext`, not hydrated by `app.js`). `marked` is no longer loaded by the
     viewer or vendored (it stays a dev dependency, the reference `markdown-check` compares
-    the engine with); a link card's excerpt is drawn by the wiki's own engine
-    (`window.wikiExcerptHtml`).
+    the engine with); a link card is the view `ui/preview.edn` (see *Link previews*).
     What this page describes below of the notes, the rail and the selection toolbar is their
     behaviour, which the components and `wiki.ui.page` reproduce; where it names a function
     of `app.js`, that function is gone.
@@ -309,6 +309,13 @@ a mark the same way a stand-off anchor is placed at render time (word-sequence m
 the live DOM, so it's correct whichever anchoring scheme the server chose) and rebuilds the
 margin cards — falling back to a reload only if that local placement fails.
 
+What the panel files is the command `annotate` (or `highlight`), and what a card's *file
+it* sends is the command `note-rewrite` — the commands a native port runs from its sheets
+— each with one effect, so the browser has no writing of a note of its own
+(`ticket:3a65e466`, the author's instruction; [[moldable-ui]], *The browser writes by the
+commands a port runs*). A refusal is said in the panel, or in a sheet over the page;
+never with `alert()`.
+
 Notes float in the right margin, approximately aligned with their annotated
 text (collapsing into the flow on narrow screens). Annotated spans carry no inline highlight:
 clicking a margin note highlights and scrolls to its span (the highlight persists until
@@ -355,6 +362,28 @@ and stand-off cases surface as a warnings list. So that stand-off annotations st
 editable in source, the editor **materializes** them as inline markers while editing and
 **projects them back** to frontmatter anchors on save, leaving the underlying file unmutated.
 
+The editor is opened, saved and left by `wiki.ui.edit` (ClojureScript; it was `app.js`'s
+`enterEdit`, `saveEdit` and `cancelEdit`). *save* (the button, ⌘S) runs the command
+`page-save` — the one a native port's sheet runs — with the page, what the editor holds
+and what the source was read with; its one effect writes it. A refusal (the 409, markers
+out of balance) is said in the editor's own line and the editor stays open; the warnings
+of a save that went through are said in a sheet over the page shown again
+(`ticket:3a65e466`, the author's instruction).
+
+## Every command by name
+
+The top bar begins with **❯ commands** (`ticket:16b77f7a`, the author's instruction), on every
+page and UI: it opens the framework's palette ([[moldable-ui]]) — a sheet listing the
+commands there are by what they do, with their names and keys, narrowed as a name is
+typed — and the one chosen is run as its button or key would run it, what it lacks asked
+for. Its chord is ⌘⇧P (Ctrl+Shift+P elsewhere), heard on a page too. A command that
+wants an object — *Inspect*, *Describe* — is offered the one last pointed at (a link
+followed is the page pointed at) in the line that says what is wanted, which a page now
+shows as a UI does. The palette lists only what can be run where one is: a command
+that is not enabled (*Edit this page* on the index, or for a reader who may not edit)
+is left out, by the one predicate the top bar's buttons are shown by ([[moldable-ui]],
+"When a command is enabled").
+
 ## Refining a page
 
 Every wiki page carries a **⟳ refine** button (beside *edit*), shown only on curated `wiki/`
@@ -392,9 +421,19 @@ article, margin notes, *cited by*, the per-page graph panel, search results, or 
 don't preview, and neither does a link to the page you're on. The card shows catalog metadata (the
 [[graph-store]] entity type when the graph is already loaded, the index category, and the touched
 date), the title, the [[index]] one-line summary, and the page's opening paragraphs. The excerpt
-stops at `## Sources` and skips headings, annotation markers, and footnote refs. Page text goes
-through the same `fetchText` cache as navigation, so a previewed page opens instantly.
+stops at `## Sources` and skips headings, annotation markers, and footnote refs.
 `libs/wiki/resources/viewer/preview.js` + `preview.css`.
+
+**The card's content is the view `ui/preview.edn`** (the `:link-preview` component,
+[[moldable-ui]]) — the one a native port shows — since `ticket:3a65e466`
+(the author's instruction). `preview.js` decides when a card shows, where, and when it goes;
+for what is in it, it asks `window.linkPreview(ref)` (`wiki.ui.shell`), which gives the
+view's drawing of the page: the server's (`GET /api/ui/preview`), or inside a share the
+browser's own from what the share serves ([[share-edge-mirror]]). It used to build the
+card itself: the summary and category by a regular expression over `index.md`, the
+excerpt from the page's file, the type only once the tab had used the graph. So the
+type is now always shown, a card costs one request, kept until something is written, and
+the links in the opening are drawn as on a page.
 
 **Footnote cards** work the same way for footnotes in any rendered markdown (extracted `.md`
 sources such as the chapters of De Anima, raw markdown, wiki pages).
@@ -440,9 +479,13 @@ never sent to a server, so the token does not reach a log (the author's instruct
 
 ## Sharing
 
-**Sharing from a page** (`libs/wiki/resources/viewer/share.js`). A session allowed the `share` operation (the
+**Sharing from a page** (`libs/wiki/resources/viewer/share.js` — still a dialog of its
+own, not yet the command `share-page` a native port runs: [[moldable-ui]], *The browser
+writes by the commands a port runs*). A session allowed the `share` operation (the
 viewer asks `GET /api/session` at boot) sees a **⤴ share** button on wiki, source, raw and
-federated pages (the author's instruction). The dialog offers:
+federated pages (the author's instruction): the command `share-current` says so itself — the operation it
+needs and, as a query, the pages it applies to — and its button is there where it is enabled
+([[moldable-ui]], "When a command is enabled"). The dialog offers:
 
 - **this page only** — a link to the page as a plain document, with links to other pages
   turned into text (markdown and plain-text pages);
@@ -473,7 +516,7 @@ its pages, an empty model list, and refuses the rest, so the home page, search (
 only — the embeddings are withheld), backlinks and graph panels simply show less, and
 editing, annotating, Ask and the share button are absent or refused.
 
-**Ask is offered only to a session that may ask** (the author's instruction). The model picker, the "↵ to ask" hint and the **⟳ refine** button carry no meaning for a visitor whose session lacks the `ask` operation (`GET /api/session`), so the viewer hides them and Enter in the search box does nothing more than search (`updateAskAccess`, `sessionMay` in `libs/wiki/resources/viewer/share.js`). A share's session is `read` alone, so a shared view has no Ask at all; the same holds for a read-only visitor to the main listener. Nor does a shared view start a model in the background: a shared page is served with its summary if one exists, and never generates one (see *Link previews* below). Share links can also be mirrored to a Cloudflare Worker, which pulls each share through its `/s/<name>/api/sitemap` and keeps serving it while the laptop sleeps: see [[share-edge-mirror]].
+**Ask is offered only to a session that may ask** (the author's instruction). The model picker, the "↵ to ask" hint and the **⟳ refine** button carry no meaning for a visitor whose session lacks the `ask` operation (`GET /api/session`), so they are not there and Enter in the search box does nothing more than search: the commands `ask` and `refine-current` say they need `ask`, and the command loop shows what is drawn for a command only where it is enabled (`data-when-command`; [[moldable-ui]], "When a command is enabled", `ticket:47c5e005`, the author's instruction — before, `updateAskAccess` and `sessionMay` in `share.js` hid them by hand). A share's session is `read` alone, so a shared view has no Ask at all; the same holds for a read-only visitor to the main listener. Nor does a shared view start a model in the background: a shared page is served with its summary if one exists, and never generates one (see *Link previews* below). Share links can also be mirrored to a Cloudflare Worker, which pulls each share through its `/s/<name>/api/sitemap` and keeps serving it while the laptop sleeps: see [[share-edge-mirror]].
 
 ## Graph store
 
@@ -498,7 +541,7 @@ the current page. A fence may also be named by its view alone — `table`, `grap
 `timeline` — when it holds a query, i.e. its text starts `[:find` (the author's instruction); a block
 with one of those names that is not a query stays an ordinary code block. Views: table, force graph, **timeline** (years as lanes), and **tree**
 (child/parent outline); `/graph` also has a **health** panel (`?health=1`) running the
-graph checks, and search results get **entity-type facet chips**. [[graph-views]] is a page
+graph checks (the same report is at `/ui/health` as objects of the graph, each check read through the views of its type — [[graph-store]], `ticket:b211a3e3`, the author's instruction), and search results get **entity-type facet chips**. [[graph-views]] is a page
 of live blocks. Explorer queries may call `wiki/search` (BM25 over what the session may
 read). Calls need read over every namespace; inside a share they run over the snapshot cut
 down to the shared pages. See [[graph-store]] for the data model and query notes.
