@@ -108,6 +108,16 @@ code written for tickets ([[moldable-ui]], "A view changes the object it present
  [:button {:command [:change [:prop :object] ":ticket/status" "done" "open"] :label "Reopen"}]]
 ```
 
+Or one menu of the statuses, beginning on the ticket's own (the author's instruction):
+
+```edn
+:statuses {:query [:find ?v :where [?a :attr/ident :ticket/status] [?a :attr/values ?v]]}
+:status   {:query [:find ?v :in $ ?x :where [?x :ticket/status ?v]] :inputs [[:prop :object]]}
+
+[:menu {:source :statuses :current :status
+        :command [:change [:prop :object] ":ticket/status"] :label "Status"}]
+```
+
 Each is a compare-and-set: "Start" on a ticket that is not open is refused, and the view
 says what the ticket's status is instead. The wiki's writer for tickets
 (`wiki.tickets/change!`) sets what follows from the move, as the command line does: to

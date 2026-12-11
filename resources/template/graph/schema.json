@@ -705,6 +705,11 @@
     ":graph/layer": "meta",
     ":graph/doc": "true on an attribute the schema marks :graph/writable: one a view may change, a value at a time, by the change command."
   },
+  ":attr/values": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "meta",
+    ":graph/doc": "each value an attribute may hold, where the schema lists them (:graph/values): what a menu that changes the attribute offers."
+  },
   ":place/in": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "pipeline",

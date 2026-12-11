@@ -1345,6 +1345,28 @@ The client and the designer were first written as plain JavaScript and then port
         tickets' lock and sets what follows (the day started or closed, who has it); its
         operation is `change`, its route `POST /api/change`, and the graph is waited for so
         the view is drawn again with the new state ([[tickets]], [[clojure-backend]]).
+      - **A menu that changes it** (the author's instruction). A `:menu` given a `:command` acts instead of
+        holding its choice: it begins on the value its `:current` source holds, and choosing
+        another runs the command with that value and then the choice —
+        `[:change object attribute]` becomes `[:change object attribute current chosen]`.
+        What it offers is a source like any menu's; the values an attribute may hold are
+        in the graph for it (`:attr/values` on the attribute's entity, from the schema's
+        `:graph/values`):
+
+        ```edn
+        :statuses {:query [:find ?v :where [?a :attr/ident :ticket/status] [?a :attr/values ?v]]}
+        :status   {:query [:find ?v :in $ ?x :where [?x :ticket/status ?v]] :inputs :prop :object}
+
+        [:menu {:source :statuses :current :status
+                :command [:change [:prop :object] ":ticket/status"] :label "Status"}]
+        ```
+
+        The value held now is the one shown, so it cannot be chosen again; holding none,
+        the menu begins on "—". The designer's model is told of all this: its prompt has a
+        section on changing the object a view shows, and the schema it is given marks each
+        writable attribute and lists its values (`co.fwoar.moldable.prompt/schema-text`) —
+        asked for a status menu before that, it invented a `:ui/types` entry, which a view
+        cannot have.
       - **Not yet**: a move declared in the schema (which values follow which, what a move
         asks for), a gadget that offers the moves that apply, a command enabled only when
         it applies (`ticket:30ff648a`), and the native ports, which do not carry the
