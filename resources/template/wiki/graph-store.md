@@ -510,6 +510,9 @@ that to hold:
   in a value someone is reading can miss facts it has. Only the in-place editing is at fault,
   so the adapter turns it off and refuses to load if that did not take. Datascript's own build
   of the set does not have the fault.
+- **False is a value.** The adapter works a transaction out before writing it. It once tested
+  a value by a set of that value, and a set of `false` finds nothing, so a retraction of a
+  `false` value (`:node/exists false`) was lost.
 - **One sorted set.** Each engine depends on its own build of `persistent-sorted-set`, with the
   same class names. With both on the classpath its order decides which is loaded, and Datahike
   fails on datascript's. The `:datahike` aliases leave datascript's out.
@@ -563,6 +566,42 @@ This knowledge base's own history is a test of it. On 2026-12-09 it had 411 entr
 amendments of citations or a date, and 15 files that arrived out of the order of their
 numbers. Applied along the line they give the same facts as building from the files by name;
 only the time two files were written differs, which were written in merge commits.
+
+## The page-derived layer: a difference per commit
+
+In a store that lasts, what the pipeline extracts from files is not loaded again: it is
+transacted as its difference from what the store holds, in one transaction that names the
+commit it was derived at (`wiki.graph.layer`, `ticket:7d8dca8d`, the author's instruction,
+the author's instruction). Nothing uses it yet but its tests; `build-index` changes over with the
+ledger (`ticket:eb90c844`).
+
+- **Facts by name.** Every entity the pipeline speaks of has an identity attribute
+  (`:node/ref`, `:anchor/id`, `:log/key`, `:type/name`, `:moldable/ident`), so a fact is
+  compared as identity, attribute and value, and a reference by what it refers to. An entity
+  given two identities is named by the first, in that order. A store, or a store and the
+  files, can be compared without their numbers.
+- **What the pipeline owns** is what a pipeline transaction asserted. The difference adds what
+  the files say and the store lacks, and retracts what the pipeline asserted and the files no
+  longer say. Nothing another layer asserted is retracted.
+- **An entity nothing speaks of is removed.** One that the LLM layer still speaks of or refers
+  to is left as that layer mints a node with no page (`:node/exists false`), as a build from
+  the files would have it. Types are derived again after the difference, and a type an object
+  no longer has is retracted.
+- **At a commit.** The files are a detached checkout of the commit, never the working tree,
+  whose uncommitted changes are not the history's. The checkout is moved from one commit to the
+  next, so only what changed is written, but the pipeline still reads every file: about 2.2 s a
+  commit. Reading only the files a commit changed is part of the replay (`ticket:66da959c`),
+  where that cost is paid 600 times.
+- **The check** (`drift`) is the same comparison without transacting: what the store lacks of
+  what the files say, and what of the pipeline's it holds that they do not say. It needs no old
+  file.
+- **A change to the deriving code** is migrated the same way: derive at the store's commit and
+  transact the difference.
+
+Tried on this knowledge base on 2026-12-10: a store built as of 2026-11-20 and brought to the
+present by one difference (58,320 facts asserted, 1,657 retracted, 9 entities removed; 2.5 s on
+datascript, 4.6 s on Datahike) has exactly the 112,112 facts of a store built from the present
+files, and a second difference is empty.
 
 ## The moldable UI is in the graph
 
