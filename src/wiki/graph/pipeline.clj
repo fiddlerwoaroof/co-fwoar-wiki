@@ -689,8 +689,8 @@
   [txs]
   (.mkdirs (nss/file "graph"))
   (let [times (llm-times)]
-    (spit (nss/file "graph" "transactions.json") (transactions-json txs))
-    (spit (nss/file "graph" "meta.json") (meta-json times))
+    (text/spit-whole! (nss/file "graph" "transactions.json") (transactions-json txs))
+    (text/spit-whole! (nss/file "graph" "meta.json") (meta-json times))
     times))
 
 (defn snapshot!
@@ -718,7 +718,7 @@
                    "pipeline_txs" (count txs)
                    "llm_txs"      (count llm-report)
                    "warnings"     (count warnings)}]
-    (spit (nss/file "graph" "db.json")
+    (text/spit-whole! (nss/file "graph" "db.json")
           (json/write-str {"built"  (str (.truncatedTo (Instant/now) ChronoUnit/MILLIS))
                            "schema" schema
                            "stats"  stats

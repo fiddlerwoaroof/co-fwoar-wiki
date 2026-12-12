@@ -194,3 +194,20 @@
                 (cp-take (strip line) 60)))
             (splitlines text))
       fallback))
+
+(defn spit-whole!
+  "Write `content` to file `f` so that a reader never finds it half-written: to a file
+  beside it, then moved into its place. For what is written while requests are being
+  answered (a rebuild's files: nothing waits for a rebuild)."
+  [^java.io.File f content]
+  (let [tmp (java.io.File. (.getParentFile (.getAbsoluteFile f)) (str "." (.getName f) ".writing"))]
+    (spit tmp content :encoding "UTF-8")
+    (try (java.nio.file.Files/move (.toPath tmp) (.toPath f)
+                                   (into-array java.nio.file.CopyOption
+                                               [java.nio.file.StandardCopyOption/ATOMIC_MOVE
+                                                java.nio.file.StandardCopyOption/REPLACE_EXISTING]))
+         (catch java.nio.file.AtomicMoveNotSupportedException _
+           (java.nio.file.Files/move (.toPath tmp) (.toPath f)
+                                     (into-array java.nio.file.CopyOption
+                                                 [java.nio.file.StandardCopyOption/REPLACE_EXISTING]))))
+    nil))

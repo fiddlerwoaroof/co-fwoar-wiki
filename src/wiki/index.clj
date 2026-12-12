@@ -117,7 +117,7 @@
                           entries))
         n        (count docs)
         avgdl    (if (pos? n) (/ (double (reduce + (map #(get % "len") (vals docs)))) n) 0.0)]
-    (spit (nss/file "search-index.json")
+    (text/spit-whole! (nss/file "search-index.json")
           (str (pyjson/sorted {"version" 3 "k1" 1.5 "b" 0.75 "n_docs" n "avgdl" avgdl
                                "docs" docs "postings" postings})
                "\n"))

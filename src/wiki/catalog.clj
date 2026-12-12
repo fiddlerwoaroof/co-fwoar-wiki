@@ -10,7 +10,8 @@
   first, as ever, by a person or a model, and nobody keeps it by hand."
   (:require [clojure.data.json :as json]
             [co.fwoar.moldable.db :as d]
-            [wiki.namespaces :as nss]))
+            [wiki.namespaces :as nss]
+            [wiki.text :as text]))
 
 (def ^:private preamble
   (str "# Index\n\n"
@@ -51,4 +52,4 @@
         want (text db)]
     (if (and (.isFile f) (= want (slurp f :encoding "UTF-8")))
       false
-      (do (spit f want :encoding "UTF-8") true))))
+      (do (text/spit-whole! f want) true))))
