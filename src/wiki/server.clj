@@ -49,6 +49,8 @@
     GET  /api/ui/<name>?format=panes[&texts=1]: a UI's pane tree, for a port that draws
                                natively; with texts=1 also the pages' texts it read
                                (less those named in texts-held=REF:VERSION,…, held already)
+                               and what it was told is like what (\"like\": {neighbours
+                               {ref [...]}, uncovered [...]}, where its panes show any)
     POST /api/ui-panes         {name, state[, known]}: a UI's pane tree, as GET /api/ui/<name>?format=panes;
                                with known ({uid token}: the panes a port holds, by the tokens a
                                tree asked for with tokens=1 says) those panes are left out
@@ -119,6 +121,7 @@
             [nrepl.server :as nrepl]
             [wiki.ask :as ask]
             [co.fwoar.moldable.change :as change]
+            [co.fwoar.moldable.store :as mstore]
             [co.fwoar.moldable.ui :as mui]
             [wiki.cap :as cap]
             [wiki.change :as wiki-change]
@@ -148,6 +151,7 @@
             [wiki.plugin :as plugin]
             [wiki.summaries :as summaries]
             [wiki.text :as text]
+            [wiki.ui :as wiki-ui]
             [wiki.ui-store :as ui-store]
             [wiki.views :as views]
             [wiki.web :as web])
@@ -520,8 +524,7 @@
                 [(get ui "regions") (get ui "table") {}]))
             ;; with its regions, the command table every page has (the route table's commands)
             text (or (get written ops)
-                     (str/replace (json/write-str {"table" (cond-> table (and table ops) (assoc "ops" ops))})
-                                  "</" "<\\/"))]
+                     (mstore/script-data {"table" (cond-> table (and table ops) (assoc "ops" ops))}))]
         (reset! kept [snapshot ms parts table (assoc written ops text)])
         (assoc parts "shell-ui" text)))))
 
@@ -551,8 +554,7 @@
                                   (let [doc (views/shown-by ref)] (when-not (= "page" doc) doc)))
                                 (as-> doc (ui-store/page snapshot doc {"page" ref} nil)))]
             (assoc (get ui "regions") "page-ui"
-                   (str/replace (json/write-str (select-keys ui ["table" "state" "tested"]))
-                                "</" "<\\/")))
+                   (mstore/script-data (select-keys ui ["table" "state" "tested"]))))
           (catch Exception _ nil)))))))
 
 (defn render-shell
@@ -1078,8 +1080,9 @@
   "A UI drawn for this request, over the graph it may see, in a state: its HTML, or its
   pane tree for a port that draws natively (`panes?`) -> the response. A pane tree
   asked for with texts=1 also carries the pages' texts the drawing read, under this
-  request's authority (\"texts\": {ref Markdown}): what a port keeps to draw the same
-  tree itself when the server is out of reach (wiki.native)."
+  request's authority (\"texts\": {ref Markdown}), and what its panes say is like what
+  (\"like\": wiki.ui/like-said — the vectors are the server's): what a port keeps to
+  draw the same tree itself when the server is out of reach (wiki.native)."
   ([request name given panes?] (ui-drawing request name given panes? nil))
   ([request name given mode known]
    (let [pending  (rebuilding?)
@@ -1111,8 +1114,11 @@
                       records? (ui-store/page-records snapshot name given grant known)
                       :else    (ui-store/page snapshot name given grant)))]
        (let [t1   (System/nanoTime)
+             ;; what the tree's panes say is like what, as the drawing was given it
+             like (when read (wiki-ui/like-said out))
              resp (respond-json 200 (cond-> out
                                       read    (assoc "texts" (texts-not-held request @read))
+                                      (seq like) (assoc "like" like)
                                       ;; drawn over the graph as it was: there is more to come
                                       pending (assoc "rebuilding" true)))
              ms   (fn [a b] (String/format java.util.Locale/ROOT "%.1f" (object-array [(/ (- b a) 1e6)])))]

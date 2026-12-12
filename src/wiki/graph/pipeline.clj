@@ -20,6 +20,7 @@
   (:require [clojure.data.json :as json]
             [clojure.java.shell :as sh]
             [clojure.string :as str]
+            [co.fwoar.markdown :as md]
             [co.fwoar.moldable.db :as d]
             [wiki.annotations :as ann]
             [wiki.cli :as cli]
@@ -45,15 +46,12 @@
 ;; ------------------------------------------------------------------- patterns
 ;; Flags: d = only \n is a line break (Python's rule), U = Unicode \s \d \b.
 
-(def ^:private link #"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
-(def ^:private code #"(?s)```.*?```|`[^`]*`")
 (def ^:private ann-marker #"\[\[[<>]ann:[^\]]+\]\]")
 (def ^:private ann-span #"(?s)\[\[<ann:([^\]]+)\]\](.*?)\[\[>ann:\1\]\]")
 (def ^:private plain-raw
   (re-pattern (str "(?U)(?<![\\p{L}\\p{N}_:/\\[])raw/([^\\s)\\]`,;|]+)")))
 (def ^:private heading #"(?mdU)^(#{2,3})\s+(.+?)\s*$")
-(def ^:private sources-heading #"(?mdU)^##\s+Sources\b.*$")
-(def ^:private next-h2 #"(?md)^## ")
+(def ^:private sources-title #"(?U)^Sources\b")
 (def ^:private log-head
   (re-pattern (str "(?U)^## \\[(\\d{4}-\\d{2}-\\d{2})\\] (" text/word-class "+) \\| (.*)$")))
 (def ^:private fact-line #"(?U)^([0-9a-f]{6,}) (\S+): (.*)$")
@@ -136,24 +134,71 @@
     (contains? nss/specials ref)   "special"
     :else                          (:name (first (nss/split-ref ref)))))
 
-(defn links-in
-  "Canonical refs of the [[links]] in a text, outside code and annotation markers."
+(defn- tree-of
+  "A text's tree, as the Markdown engine reads it in the wiki's dialect."
   [s]
-  (->> (re-seq link (-> s (str/replace code "") (str/replace ann-marker "")))
-       (keep #(canon (second %)))
+  (md/parse (str s) markdown/dialect))
+
+(defn- kids
+  "A node's children; a document's footnotes are among them (the engine keeps the notes'
+  blocks in the document's attributes)."
+  [node]
+  (when (vector? node)
+    (concat (when (= :doc (first node)) (mapcat val (sort-by key (:footnotes (second node)))))
+            (drop 2 node))))
+
+(defn- refs-under
+  "Canonical refs of the wiki links under these nodes of a tree, in the order they are read."
+  [nodes]
+  (->> (mapcat #(tree-seq vector? kids %) nodes)
+       (keep #(when (and (vector? %) (= :wikilink (first %))) (canon (:ref (second %)))))
        vec))
 
+(defn links-in
+  "Canonical refs of the [[links]] in a text, as the Markdown engine reads it
+  (co.fwoar.markdown, in the wiki's dialect): what a reader is drawn as a link, and so
+  nothing of a code span, a fenced or an indented block, mathematics or raw HTML, no
+  annotation marker, and no `[[ref|label]]` that a table's cell cuts in two. The pipeline
+  pairs no backticks of its own (ticket:f79999f5: a code span holding a literal fence gave
+  the graph links out of code and lost real ones after it)."
+  [s]
+  (refs-under [(tree-of s)]))
+
+(defn- text-under
+  "What these nodes say as plain text, where a path may be written: the text, a link's
+  label (its ref where it has none), a line break for a break and between blocks; nothing
+  of code, mathematics, raw HTML or a footnote's mark."
+  [nodes]
+  (let [sb (StringBuilder.)]
+    ((fn walk [n]
+       (cond
+         (string? n) (.append sb ^String n)
+         (vector? n) (case (first n)
+                       (:code :pre :raw :html :math :math-block :fnref :ann-open :ann-close) nil
+                       (:softbreak :br) (.append sb "\n")
+                       :wikilink (let [{:keys [ref label]} (second n)]
+                                   (.append sb ^String (if (seq label) label ref)))
+                       (do (run! walk (drop 2 n))
+                           ;; (what stands in a line of text ends no line)
+                           (when-not (#{:a :em :strong :del :img} (first n)) (.append sb "\n"))))))
+     (into [:body {}] nodes))
+    (str sb)))
+
 (defn split-sources
-  "-> [body sources-section]. The ## Sources section runs to the next ## heading
-  or EOF."
-  [^String s]
-  (let [m (re-matcher sources-heading s)]
-    (if-not (.find m)
-      [s ""]
-      (let [rest (subs s (.end m))
-            n    (re-matcher next-h2 rest)
-            end  (+ (.end m) (if (.find n) (.start n) (count rest)))]
-        [(str (subs s 0 (.start m)) (subs s end)) (subs s (.start m) end)]))))
+  "A text's blocks, as the engine reads them -> [body sources-section]: the ## Sources section is the first second
+  level heading that says Sources, with the blocks down to the next second level heading
+  or the end; the body is the rest, footnotes included. A heading is the engine's to
+  find: a line of a fenced block is none."
+  [s]
+  (let [blocks (vec (kids (tree-of s)))
+        h2?    (fn [b] (and (vector? b) (= :h (first b)) (= 2 (:level (second b)))))
+        start  (first (keep-indexed (fn [i b] (when (and (h2? b) (re-find sources-title (md/trim (md/text-of b)))) i))
+                                    blocks))]
+    (if-not start
+      [blocks []]
+      (let [end (or (first (keep-indexed (fn [i b] (when (and (> i start) (h2? b)) i)) blocks))
+                    (count blocks))]
+        [(into (subvec blocks 0 start) (subvec blocks end)) (subvec blocks start end)]))))
 
 (defn org-ids
   "org-roam IDs in a raw .org note (:ID: properties) or its sources/ .md export
@@ -315,12 +360,25 @@
                  :sections   (vec (for [[_ _ h] (re-seq heading s)
                                         :when (not= "Sources" (text/strip h))]
                                     h))
-                 :body-links (vec (sort (disj (set (links-in body)) ref)))
-                 :cited      (set (links-in sources))
-                 :plain-raw  (vec (for [[_ p] (re-seq plain-raw (str/replace sources code ""))]
+                 :body-links (vec (sort (disj (set (refs-under body)) ref)))
+                 :cited      (set (refs-under sources))
+                 :plain-raw  (vec (for [[_ p] (re-seq plain-raw (text-under sources))]
                                     (text/rstrip-chars p ".")))
                  :spans      (vec (for [[_ id span] (re-seq ann-span s)]
                                     [id (text/strip (text/squeeze (str/replace span ann-marker "")))]))})))
+
+(defn- entry-links
+  "`links-in` of a log entry's text — kept, where a history is replayed (wiki.text/*kept*),
+  by the text itself: the log is appended to at nearly every commit, and an entry once
+  written does not change, so only the new entries are read again."
+  [s]
+  (if-let [a text/*kept*]
+    (let [k [::log-links s]
+          v (get-in @a k ::none)]
+      (if (= v ::none)
+        (let [v (links-in s)] (swap! a assoc-in k v) v)
+        v))
+    (links-in s)))
 
 (defn- truthy [x]
   (not (or (nil? x) (false? x) (= x "") (= x 0))))
@@ -504,7 +562,7 @@
          (map-indexed
           (fn [i [[date op title body] ref]]
             (let [said     (text/strip (str/join "\n" body))
-                  mentions (->> (links-in (str title "\n" (str/join "\n" body)))
+                  mentions (->> (entry-links (str title "\n" (str/join "\n" body)))
                                 (filter #(truthy (get-in @nodes [% ":node/exists"])))
                                 set sort vec)]
               (node! ref ":node/title" (str date " " title))

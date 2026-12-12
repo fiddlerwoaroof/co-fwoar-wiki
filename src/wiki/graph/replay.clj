@@ -390,8 +390,21 @@
   text in :log/text) and no longer an entity named by :log/key; the views of a fact and of
   a log entry are parts of the UI — ticket cf14e603.
   8: the UI in the graph has two more capabilities, two more components, a view and a
-  document (what is like what: :neighbours, :uncovered — ticket e48e9848)."
-  8)
+  document (what is like what: :neighbours, :uncovered — ticket e48e9848).
+  9: a page's links, its citations and the paths its Sources name are read from the
+  Markdown engine's tree, not by patterns over its text (a link inside a code span or a
+  cut table cell is none; one after a code span holding a literal fence is one again —
+  ticket f79999f5); and a month's page of the log, linked, is `special`, no entry
+  (ticket 15d549be).
+  10: the components :tiles and :tree have another prop (:presents, the type of their plain
+  values — ticket c52e20c1), so the UI as the graph has it holds two entities more.
+  11: the UI in the graph has two more views (text-editor, object-chooser: how a kind of
+  value is edited — ticket 5e8ef273), a command in every table (sheet-follow — ticket
+  9f5e3fee), and props more (:edit's :current, :field's :decides — tickets dce27dd6,
+  9f5e3fee).
+  12: the `:toolbar` component has two more props, `:only` and `:idle` (a bar in parts, whose
+  items keep their places: the designer's) — ticket d58a77ee."
+  12)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

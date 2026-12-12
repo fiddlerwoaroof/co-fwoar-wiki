@@ -29,12 +29,13 @@
   markers, in order, one to a line, each written as a page writes it. What is code
   — a span, a fenced or an indented block — is the engine's to say, and so is
   what is no link for another reason (mathematics, raw HTML): the lint reports
-  the links a reader is drawn, and pairs no backticks of its own (ticket:c9deb5c5:
+  the links a reader is drawn, and pairs no backticks of its own (`s` may be the tree,
+  parsed already; ticket:c9deb5c5:
   a code span holding a literal fence left every backtick after it paired with
   the wrong one, and a fenced block's `[[:prop :object]]` was reported as a
   broken link)."
   [s]
-  (->> (tree-seq coll? seq (md/parse (str s) wmd/dialect))
+  (->> (tree-seq coll? seq (if (string? s) (md/parse s wmd/dialect) s))
        (keep (fn [node]
                (when (vector? node)
                  (let [[tag attrs] node]
@@ -44,6 +45,21 @@
                      :ann-close (str "[[>ann:" (:id attrs) "]]")
                      nil)))))
        (str/join "\n")))
+(defn- cut-links
+  "The text of a tree's table cells that holds a `[[`: a `[[ref|label]]` written in a
+  table, whose bar ends the cell, so the link is drawn as two cells of broken text and
+  the row has a cell too many (ticket:f79999f5). What is code or mathematics in a cell
+  is not text."
+  [tree]
+  (let [found (volatile! [])]
+    ((fn walk [n cell?]
+       (cond
+         (string? n) (when (and cell? (str/includes? n "[[")) (vswap! found conj n))
+         (vector? n) (when-not (#{:code :pre :math :math-block :raw :html} (first n))
+                       (let [cell? (or cell? (contains? #{:td :th} (first n)))]
+                         (doseq [c (drop 2 n)] (walk c cell?))))))
+     tree false)
+    @found))
 (def ^:private ann-start #"\[\[<ann:([^\]]+)\]\]")
 (def ^:private ann-end #"\[\[>ann:([^\]]+)\]\]")
 ;; A fact must be exactly one line, `<id> <iso timestamp>: prompt`: that shape is
@@ -246,7 +262,13 @@
                        (when-not (#{"annotation" "highlight"} kind)
                          (problem! "bad annotation kind in " rel ": " (py-repr kind)))
                        (prose body)) ; lint the note, not anchor quotes
-                     (prose (text/read-text (nss/file rel))))]
+                     (let [tree (md/parse (text/read-text (nss/file rel)) wmd/dialect)]
+                       ;; (a page's only: a line of the log, once written, cannot be mended)
+                       (when (str/starts-with? rel "wiki/")
+                         (doseq [cell (cut-links tree)]
+                           (problem! "link cut in two by a table cell in " rel ": " (text/strip cell)
+                                     " (in a table the bar of [[ref|label]] is escaped: [[ref\\|label]])")))
+                       (prose tree)))]
              (cond-> (update acc :linked scan-links rel s)
                (str/starts-with? rel "wiki/") (update :wiki-text conj [rel s]))))
          {:linked #{} :wiki-text []}

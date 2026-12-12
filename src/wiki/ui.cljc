@@ -565,7 +565,8 @@
                 (cond-> (cond
                           (not (seq held)) {}
                           (nil? found)     {"of" held "empty" "nothing is known to be like it here: it has no embedding, or none is at hand"}
-                          (empty? found)   {"of" held "empty" "nothing is like enough"}
+                          ;; (known, and none: it says so with no items, where one not known has no "items")
+                          (empty? found)   {"of" held "empty" "nothing is like enough" "items" []}
                           :else {"of" held
                                  "items" (vec (for [{:strs [ref similarity linked] t "title"} found]
                                                 (assoc (like-link present ref t)
@@ -600,7 +601,7 @@
                     found   (uncovered)]
                 (cond-> (cond
                           (nil? found)   {"empty" "not shown here: there are no embeddings at hand"}
-                          (empty? found) {"empty" "no sources"}
+                          (empty? found) {"empty" "no sources" "items" []}
                           :else {"items" (vec (for [{:strs [ref similarity closest] t "title"} found]
                                                 (assoc (like-link present ref t)
                                                        "similarity" (str similarity)
@@ -621,6 +622,29 @@
                (str "<section class=\"ui-panel\"><header class=\"ui-view-head\"><h3 class=\"ui-title\">" (esc title) "</h3></header>"
                     "<div class=\"ui-panel-body\">" body "</div></section>")
                body)))})
+
+(defn like-said
+  "What a pane tree's panes say is like what, as the drawing was given it: the
+  answers of the :neighbours and :uncovered capabilities read back out of every
+  :neighbours-of and :uncovered-sources pane in `tree` -> {\"neighbours\" {ref
+  [{\"ref\" \"title\" \"similarity\" \"linked\"} ...]} \"uncovered\" [{\"ref\"
+  \"title\" \"similarity\" \"closest\" {\"ref\" \"title\"}} ...]}, each key only
+  where a pane says it (one that was given nothing says nothing); nil where none
+  does. Given back as those capabilities' answers, the same panes are drawn: it
+  is what a port keeps to draw them where the vectors are not (wiki.native)."
+  [tree]
+  (let [named (fn [item] (select-keys item ["ref" "title"]))
+        panes (filter #(and (map? %) (#{"neighbours-of" "uncovered-sources"} (get % "tag")) (vector? (get % "items")))
+                      (tree-seq coll? #(if (map? %) (vals %) %) (get tree "root")))]
+    (not-empty
+     (reduce (fn [said {:strs [tag of items]}]
+               (if (= tag "neighbours-of")
+                 (cond-> said
+                   (seq of) (assoc-in ["neighbours" of]
+                                      (mapv #(assoc (named %) "similarity" (get % "similarity") "linked" (boolean (get % "linked"))) items)))
+                 (assoc said "uncovered"
+                        (mapv #(assoc (named %) "similarity" (get % "similarity") "closest" (named (get % "closest"))) items))))
+             {} panes))))
 
 (register! :link-cards
   {:kind :behaviour

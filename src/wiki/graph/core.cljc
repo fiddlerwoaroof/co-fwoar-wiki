@@ -118,11 +118,15 @@
 (defn primary-type
   "The one type a node is given: its :entity/type where the LLM layer gives one,
   else `page` for an untyped wiki page, else its namespace (source, raw, wp,
-  fact, ann, …), else `entity`."
+  fact, ann, …), else `entity`. A month's page of the log (`log:2026-12`, a node once
+  something links to it) has the log's namespace, as an entry has
+  (`log:2026-12#<its heading's id>`), and is no entry: it is one of the wiki's own
+  pages, `special`, as `log` is (ticket:15d549be)."
   [db eid]
   (let [e (d/entity db eid)]
     (or (:entity/type e)
         (when (= "wiki" (:node/ns e)) "page")
+        (when (and (= "log" (:node/ns e)) (not (str/includes? (str (:node/ref e)) "#"))) "special")
         (:node/ns e)
         "entity")))
 

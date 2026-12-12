@@ -13,6 +13,12 @@
                     then drawn as it is wherever its text is not at hand)
     namespaces()    the knowledge base's namespaces.json, as its text (bound as
                     wiki.views/*namespaces*, as the browser binds it)
+    neighbours(ref) what the server last said is like a document (wiki.neighbours/of's
+                    answer, as JSON text), or null where the copy holds none: the
+                    :neighbours capability — the vectors are the server's, so offline
+                    a document's neighbours are those it was last drawn with
+    uncovered()     the sources no page covers, as the server last said them (JSON
+                    text), or null: the :uncovered capability, kept the same way
 
   It offers its port (`moldableCore.offered`):
 
@@ -50,7 +56,8 @@
 
   The graph's attributes are read from the graph loaded (wiki.views/schema-view).
   What only the server has — a folder's listing, a search, the models — is not
-  given, and what needs it draws its absence.
+  given, and what needs it draws its absence; so does what is like what, where the
+  host kept no answer of the server's.
 
   scripts/build-native.sh compiles it into WikiKit's resources (wiki-core.js)."
   (:require [co.fwoar.moldable.ui :as ui]
@@ -80,9 +87,21 @@
   (or (namespaces-now)
       (throw (ex-info "namespaces.json has not been provided to wiki-core" {}))))
 
+(defn- kept
+  "What the host kept of the server's answers under `name` (JSON text, asked with
+  `args`) -> the answer as data, or nil where it kept none or it does not read."
+  [name & args]
+  (let [text (apply api/host name args)]
+    (when (string? text)
+      (try (js->clj (js/JSON.parse text)) (catch :default _ nil)))))
+
 (api/configure!
  {:given  (fn [snapshot]
             {:text   (fn [ref] (let [t (api/host "text" ref)] (when (string? t) t)))
+             ;; what is like what is worked out of the server's vectors: here it is
+             ;; what the server last said, where the port kept it
+             :neighbours (fn [ref] (let [found (kept "neighbours" ref)] (when (vector? found) found)))
+             :uncovered  (fn [] (let [found (kept "uncovered")] (when (vector? found) found)))
              :schema (fn [] (views/schema-view snapshot))})
   :around (fn [draw]
             (binding [views/*namespaces* (active-namespaces)] (draw)))})

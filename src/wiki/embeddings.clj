@@ -66,18 +66,26 @@
         {:path (str "annotations/" name) :text s :title id})))))
 
 (defn- load-cache
-  "path -> {:hash :doc-vec :chunk-vecs :chunk-meta} from a prior build."
+  "path -> {:hash :doc-vec :chunk-vecs :chunk-meta} from a prior build. An index
+  whose matrices do not have the rows its manifest counts (a run killed between
+  its files) is not trusted: nothing is reused from it."
   []
   (if-let [{:keys [manifest docs chunks]} (e/load-index)]
-    (into {}
-          (map-indexed
-           (fn [i d]
-             (let [s (get d "chunk_start") n (get d "n_chunks")]
-               [(get d "path") {:hash       (get d "hash")
-                                :doc-vec    (npy/row docs i)
-                                :chunk-vecs (npy/rows-slice chunks s n)
-                                :chunk-meta (subvec (get manifest "chunks") s (+ s n))}]))
-           (get manifest "docs")))
+    (if (or (not= (:rows docs) (count (get manifest "docs")))
+            (not= (:rows chunks) (count (get manifest "chunks"))))
+      (do (binding [*out* *err*]
+            (println "embeddings/: the manifest and its matrices disagree; nothing is reused from them"))
+          {})
+      (into {}
+            (map-indexed
+             (fn [i d]
+               (let [s (get d "chunk_start") n (get d "n_chunks")]
+                 [(get d "path") {:hash       (get d "hash")
+                                  :title      (get d "title")
+                                  :doc-vec    (npy/row docs i)
+                                  :chunk-vecs (npy/rows-slice chunks s n)
+                                  :chunk-meta (subvec (get manifest "chunks") s (+ s n))}]))
+             (get manifest "docs"))))
     {}))
 
 (defn- embed-document
@@ -128,52 +136,111 @@
              {:long "--w-semantic" :arg "W" :type :double :default 1.0 :doc "semantic cosine weight"}
              {:long "--candidates" :arg "C" :type :long :default 100 :doc "candidates drawn from each ranker"}]})
 
+(def ^:private nothing-built {:docs [] :chunks [] :doc-rows [] :chunk-rows [] :reused 0 :embedded 0})
+
+(defn- with-document
+  "`acc` with one more document: its path, title and hash, and what was embedded
+  for it (`result`: {:doc-vec :chunk-vecs :chunk-meta})."
+  [acc {:keys [path title]} h result]
+  (let [ref   (e/ref-of path)
+        di    (count (:docs acc))
+        start (count (:chunks acc))
+        meta  (:chunk-meta result)]
+    (-> acc
+        (update :chunks into (map #(assoc % "doc" di "ref" ref "title" title) meta))
+        (update :chunk-rows conj (:chunk-vecs result))
+        (update :doc-rows conj (:doc-vec result))
+        (update :docs conj
+                (array-map "path" path "ref" ref "title" title "hash" h
+                           "chunk_start" start "n_chunks" (count meta)
+                           "n_tokens" (reduce + (map #(get % "n_tokens") meta)))))))
+
+(defn- save!
+  "Write what `acc` holds as the index."
+  [acc budget]
+  (e/save-index!
+   (array-map "model" (e/model) "dim" e/dim "max_ctx" e/max-ctx "chunk_token_budget" budget
+              "doc_prefix" e/doc-prefix "query_prefix" e/query-prefix
+              "n_docs" (count (:docs acc)) "n_chunks" (count (:chunks acc))
+              "docs" (:docs acc) "chunks" (:chunks acc))
+   (npy/vstack e/dim (:doc-rows acc))
+   (npy/vstack e/dim (:chunk-rows acc))))
+
+(defn- so-far
+  "What a run that has not ended has to keep: the documents it has been through
+  (`acc`), and after them what the index it began with holds of every document it
+  has not reached (`cache`, less the paths in `seen`) — under the hash it had, so
+  the next run reuses or embeds each as it would have. Saved, it is an index a
+  search can use, and the next run embeds only what this one did not get to."
+  [acc cache seen]
+  (reduce (fn [acc [path {:keys [hash title] :as cached}]]
+            (with-document acc {:path path :title (or title (get (first (:chunk-meta cached)) "title"))} hash cached))
+          acc
+          (sort-by key (remove (fn [[path c]] (or (seen path) (zero? (:rows (:chunk-vecs c))))) cache))))
+
+(def ^:dynamic *keep-every*
+  "A build writes what it has so far after this many documents newly embedded, or
+  this many milliseconds since it last wrote, whichever is first."
+  {:documents 50 :ms 60000})
+
 (defn build!
-  "The build-embeddings command: [--rebuild]. -> exit code."
+  "The build-embeddings command: [--rebuild]. -> exit code.
+
+  A run that does not end keeps what it embedded (ticket:4a52e2a0): the index is
+  written as the run goes (`*keep-every*`), when a request fails for good, and
+  when the process is told to stop (an interrupt from the keyboard, a TERM) — each
+  time whole (`so-far`), so the next run embeds only what is still missing."
   [args]
   (cli/handle!
    "build-embeddings" build-spec args
    (fn [{:keys [opts]}]
      (let [cache  (if (opts "--rebuild") {} (load-cache))
-        budget (e/chunk-token-budget)
-        docs   (gather)
-        total  (count docs)
-        built
-        (reduce
-         (fn [acc [n d]]
+           budget (e/chunk-token-budget)
+           docs   (gather)
+           total  (count docs)
+           ;; what has been built, the paths gone through, and how much of it is unwritten
+           state  (atom {:acc nothing-built :seen #{} :unkept 0 :kept-at (System/currentTimeMillis) :done false})
+           lock   (Object.)
+           keep!  (fn [why]
+                    (locking lock
+                      (let [{:keys [acc seen unkept done]} @state]
+                        (when (and (not done) (pos? unkept))
+                          (save! (so-far acc cache seen) budget)
+                          (swap! state assoc :unkept 0 :kept-at (System/currentTimeMillis))
+                          (binding [*out* *err*]
+                            (println (str why ": kept " (:embedded acc) " newly embedded document(s) in embeddings/")))))))
+           hook   (Thread. ^Runnable (fn [] (try (keep! "stopped") (catch Throwable _ nil))))]
+       (.addShutdownHook (Runtime/getRuntime) hook)
+       (try
+         (doseq [[n d] (map-indexed (fn [i d] [(inc i) d]) docs)]
            (let [h      (e/content-hash (:text d))
                  cached (get cache (:path d))
                  reuse? (and cached (= h (:hash cached)) (pos? (:rows (:chunk-vecs cached))))
                  result (if reuse? cached (embed-document d budget))]
-             (if-not result
-               acc
-               (let [ref   (e/ref-of (:path d))
-                     di    (count (:docs acc))
-                     start (count (:chunks acc))
-                     meta  (:chunk-meta result)]
-                 (when-not reuse?
-                   (println (str "[" n "/" total "] embed " (:path d) " (" (count meta) " chunks)")))
-                 (-> acc
-                     (update (if reuse? :reused :embedded) inc)
-                     (update :chunks into (map #(assoc % "doc" di "ref" ref "title" (:title d)) meta))
-                     (update :chunk-rows conj (:chunk-vecs result))
-                     (update :doc-rows conj (:doc-vec result))
-                     (update :docs conj
-                             (array-map "path" (:path d) "ref" ref "title" (:title d) "hash" h
-                                        "chunk_start" start "n_chunks" (count meta)
-                                        "n_tokens" (reduce + (map #(get % "n_tokens") meta)))))))))
-         {:docs [] :chunks [] :doc-rows [] :chunk-rows [] :reused 0 :embedded 0}
-         (map-indexed (fn [i d] [(inc i) d]) docs))]
-     (e/save-index!
-      (array-map "model" (e/model) "dim" e/dim "max_ctx" e/max-ctx "chunk_token_budget" budget
-                 "doc_prefix" e/doc-prefix "query_prefix" e/query-prefix
-                 "n_docs" (count (:docs built)) "n_chunks" (count (:chunks built))
-                 "docs" (:docs built) "chunks" (:chunks built))
-      (npy/vstack e/dim (:doc-rows built))
-      (npy/vstack e/dim (:chunk-rows built)))
-     (println (str "\n" (count (:docs built)) " docs · " (count (:chunks built)) " chunks ("
-                   (:embedded built) " embedded, " (:reused built) " reused) -> embeddings/"))
-     0))))
+             (when (and result (not reuse?))
+               (println (str "[" n "/" total "] embed " (:path d) " (" (count (:chunk-meta result)) " chunks)")))
+             (swap! state (fn [s]
+                            (cond-> (update s :seen conj (:path d))
+                              result (update :acc #(-> (with-document % d h result)
+                                                       (update (if reuse? :reused :embedded) inc)))
+                              (and result (not reuse?)) (update :unkept inc))))
+             (let [{:keys [unkept kept-at]} @state]
+               (when (or (>= unkept (:documents *keep-every*))
+                         (and (pos? unkept) (>= (- (System/currentTimeMillis) kept-at) (:ms *keep-every*))))
+                 (keep! "so far")))))
+         (catch Throwable t
+           (try (keep! "failed") (catch Throwable _ nil))
+           (throw t))
+         (finally
+           (try (.removeShutdownHook (Runtime/getRuntime) hook) (catch IllegalStateException _ nil))))
+       (let [built (locking lock
+                     (let [built (:acc @state)]
+                       (save! built budget)
+                       (swap! state assoc :done true)
+                       built))]
+         (println (str "\n" (count (:docs built)) " docs · " (count (:chunks built)) " chunks ("
+                       (:embedded built) " embedded, " (:reused built) " reused) -> embeddings/"))
+         0)))))
 
 ;; --------------------------------------------------------------------- search
 

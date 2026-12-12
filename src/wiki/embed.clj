@@ -65,7 +65,21 @@
 
 ;; ----------------------------------------------------------------------- HTTP
 
-(def ^:private client (delay (HttpClient/newHttpClient)))
+(def ^:private client
+  (delay (-> (HttpClient/newBuilder) (.connectTimeout (Duration/ofSeconds 30)) .build)))
+
+(def ^:dynamic *retry-delays*
+  "How long (ms) to wait before asking the embedding server again, once for each
+  further try, when a request is dropped, times out, or the server says it is not
+  ready (502, 503, 504): a long build is not lost to one dropped connection
+  (ticket:4a52e2a0)."
+  [1000 5000 20000])
+
+(defn- send-once
+  "One request -> its response, or a throwable saying why there is none."
+  [^HttpRequest req]
+  (try (.send ^HttpClient @client req (HttpResponse$BodyHandlers/ofString StandardCharsets/UTF_8))
+       (catch java.io.IOException e e)))
 
 (defn- post
   "POST JSON; -> the parsed response. Throws ex-info with :status on an HTTP error."
@@ -75,13 +89,25 @@
                  (.header "Content-Type" "application/json")
                  (.POST (HttpRequest$BodyPublishers/ofString (json/write-str payload) StandardCharsets/UTF_8))
                  .build)
-        resp (try
-               (.send ^HttpClient @client req (HttpResponse$BodyHandlers/ofString StandardCharsets/UTF_8))
-               (catch java.io.IOException e
-                 (throw (ex-info (str "cannot reach the embedding server at " (api-base) " ("
-                                      (or (ex-message e) (.getSimpleName (class e)))
-                                      "); set EMBED_API_BASE")
-                                 {:wiki/error true} e))))]
+        why  (fn [r] (if (instance? Throwable r)
+                       (or (ex-message r) (.getSimpleName (class r)))
+                       (str "HTTP " (.statusCode ^java.net.http.HttpResponse r))))
+        again? (fn [r] (or (instance? Throwable r)
+                           (#{502 503 504} (.statusCode ^java.net.http.HttpResponse r))))
+        resp (loop [r (send-once req) waits (seq *retry-delays*)]
+               (if (and (again? r) waits)
+                 (do (binding [*out* *err*]
+                       (println (str "embedding server: " (why r) "; asking again in "
+                                     (quot (long (first waits)) 1000) "s")))
+                     (Thread/sleep (long (first waits)))
+                     (recur (send-once req) (next waits)))
+                 r))
+        ^java.net.http.HttpResponse resp
+        (if (instance? Throwable resp)
+          (throw (ex-info (str "cannot reach the embedding server at " (api-base) " ("
+                               (why resp) "); set EMBED_API_BASE")
+                          {:wiki/error true} resp))
+          resp)]
     (when (>= (.statusCode resp) 400)
       (throw (ex-info (str "embedding server: HTTP " (.statusCode resp) " for " path)
                       {:status (.statusCode resp)})))
@@ -270,8 +296,22 @@
          :chunks   (mat "chunks.npy")}))))
 
 (defn save-index!
+  "Write the index: the manifest and its two matrices. Each is written whole beside
+  its place and the three are then moved in together, so a run stopped while it
+  writes leaves the index it found (a build writes it more than once:
+  ticket:4a52e2a0)."
   [manifest docs chunks]
   (.mkdirs (nss/file "embeddings"))
-  (npy/save-matrix (nss/file "embeddings" "doc.npy") docs)
-  (npy/save-matrix (nss/file "embeddings" "chunks.npy") chunks)
-  (spit (nss/file "embeddings" "manifest.json") (str (pyjson/indented manifest) "\n")))
+  (let [place   (fn [name] (nss/file "embeddings" name))
+        beside  (fn [name] (nss/file "embeddings" (str "." name ".writing")))
+        move!   (fn [name]
+                  (let [from (.toPath ^java.io.File (beside name)) to (.toPath ^java.io.File (place name))
+                        opts (fn [& o] (into-array java.nio.file.CopyOption o))]
+                    (try (java.nio.file.Files/move from to (opts java.nio.file.StandardCopyOption/ATOMIC_MOVE
+                                                                 java.nio.file.StandardCopyOption/REPLACE_EXISTING))
+                         (catch java.nio.file.AtomicMoveNotSupportedException _
+                           (java.nio.file.Files/move from to (opts java.nio.file.StandardCopyOption/REPLACE_EXISTING))))))]
+    (npy/save-matrix (beside "doc.npy") docs)
+    (npy/save-matrix (beside "chunks.npy") chunks)
+    (spit (beside "manifest.json") (str (pyjson/indented manifest) "\n"))
+    (run! move! ["doc.npy" "chunks.npy" "manifest.json"])))
