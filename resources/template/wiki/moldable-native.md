@@ -255,8 +255,14 @@ abstract pane where `render` emits markup.
   the core as the pane gave it, and the loop resolves a gesture against those views'
   translators over the document's, over the frame's ([[moldable-ui]], "A view's own commands
   and translators"; `ticket:cce80df5`, the author's instruction). The views' commands are in the one
-  table (`"<view>.<name>"`), so a port's lookup in the inherited table finds them. Not carried:
-  a presentation inside an HTML island, which a port reads from the markup's own attributes.
+  table (`"<view>.<name>"`), so a port's lookup in the inherited table finds them. A
+  presentation inside an HTML island is in markup, where no key can be put on it: the
+  island's pane says the views for all of them (`"views"` on the pane), and the port reads
+  the markup as the browser does — `Island.presentingLinks(html, views:)` gives each link
+  that presents an object the `data-scope` of the elements around it, innermost first, then
+  the pane's (`ticket:5b66bfa3`, the author's instruction). A place something may be dropped is
+  asked of the core with the presentation's views too (`dropTarget`): a view's `:drop`
+  translator offers a drop only inside the view.
 - The top level carries the frame: `"state"`, the command table (`co.fwoar.moldable.ui/table`,
   already JSON-shaped with string keys), `"regions"` and `"problems"`.
 - **Nothing in it may depend on a set's or a hash map's order.** The rule that keeps the
@@ -419,7 +425,7 @@ What the SwiftUI frame manager resolves each abstract pane to:
 
 | Abstract pane | Concrete pane |
 |---|---|
-| `:stack` `:row` `:section` | `VStack`; `RatioRow`, side by side by `:ratio` (and `:align`) where the width given leaves each child 220 pt, else one under another — decided by the width given, never by what the children would like (the author's instruction); `GroupBox` |
+| `:stack` `:row` `:section` | `VStack`; `RatioRow`, as the core's `row-layout` says ([[moldable-ui]], the author's instruction): children at the widths they would like (narrowed in proportion where together too wide), or sharing the width by `ratio`; `distribute`, `align` and `gap` as given; wrapping onto further lines, child by child, only where the row names a least width (`min`) its box cannot give each — decided by the width given, not by what the children would like (the author's instruction); `GroupBox` |
 | `:heading` `:text` `:label` `:stat` `:value` | `Text` with dynamic type (a paragraph per string for `:text`; small and secondary for `:label`); a ✕ button for `:value` |
 | `:table` | SwiftUI `Table` (sortable) on macOS and wide iPad, a list of rows on a phone; long results paged with the `offset` that `render` already takes (as built: AppKit's table on the Mac, a grid or cards elsewhere; sorted by the document where it holds the order — "What is built", `ticket:2240f78f`) |
 | `:list` `:choose` | `List`, `Picker` / `Menu` |
@@ -731,9 +737,20 @@ order:
     the mode's menu says *in the viewer* (it reads that menu's live value from the
     session), holds the pages left out under its live name, and, when another depth is
     chosen than the one the sheet was drawn with, asks the server what the link would
-    then cover (`POST /api/share-preview`, through `Transport.write`). It does not work
-    out which pages a page left out takes with it — the server does when the link is
-    made — so it says only how many are left out.
+    then cover (`POST /api/share-preview`, through `Transport.write`). **Which pages a
+    page left out takes with it is said by the wiki's core** (`ticket:2fb8e3b6`,
+    the author's instruction): the core offers `share-coverage(preview, without)` — the
+    portable `wiki.coverage/states` and `line`, the browser's own reckoning, nothing of
+    it written again in Swift — and the sheet marks a page every way to which ran
+    through one left out as *no longer reachable* (its toggle off), and says the core's
+    line (*3 pages shared · 1 left out · 1 no longer reachable*) where it said only how
+    many were left out. Where the core has no reckoning to give, the sheet says what it
+    said before. The server still works the pages out again when the link is made.
+    `WritingTests` asks the core, through a session, about a small preview: a page
+    reachable only through the one left out is dropped, one another page still reaches
+    stays. Not done: the browser's graph of the coverage is not drawn natively, and the
+    pane's drawing itself (SwiftUI) has no test — there is no pane-tree fixture of an
+    accept sheet.
     *Upload for Ingest* chooses files (`fileImporter`), reads them at once and holds them,
     and runs `upload-files` with their names: a sheet asks a name and a note, then each
     file is sent as it is (`Transport.upload`, `/api/ingest-file`) and the batch filed
@@ -828,6 +845,11 @@ order:
     global: `load(snapshot)`, `setLibrary(sources)`, `panes(source, state)`,
     `panesJSON(source, state)`. What an object is, is the framework application's
     (`co.fwoar.moldable.objects`, now portable so that the server and the core share it).
+    (Since `ticket:c9519085`, the author's instruction, also `viewPane(data, state, ref, view,
+    type)`: one view of an object apart from its UI, made from the view's data — what the
+    server answers `POST /api/ui-view` with, [[moldable-ui]] — and equal to the server's
+    pane of it, which the conformance test checks over an empty graph. No port calls it
+    yet: a pane tree still carries every view's pane.)
   - **the conformance test**: for the framework's 8 documents and a document using every
     native pane in 3 states, the pane tree the core makes, evaluated by node as one plain
     script (as JavaScriptCore evaluates it), must equal the server's. On its first run it
@@ -1880,6 +1902,16 @@ order:
       (`run(…, tested)` answers `{"disabled" …}`, said as a notice), and its
       translators do not apply, so the object menu leaves it out. Nothing of this is
       decided in Swift.
+      Since `ticket:91b3073d` the session **asks with the state it shows**
+      (`Transport.applicable(name:objects:state:)`: `state` in `POST
+      /api/ui-applicable`; offline, the core's `applicable(source, objects, state)`),
+      so the `:when`s are answered again over the graph as it is now, beside the
+      tested translators'. What the server said is kept for that state only
+      (`Displayed.Document.holds`); until it has said anything, and in another state,
+      the tree's own answer stands. A transport that does not take the state answers
+      as before. An HTML island's gadgets come marked disabled by the server
+      ([[moldable-ui]], "When a command is enabled"), and
+      `libs/moldable-native/README.md` now describes enablement.
     - *A tree drawn again comes without the panes still held* — the pane tree's turn at
       what `POST /api/ui-records` does for the browser's HTML (clim-output-records).
       Asked for with `tokens=1` (`HTTPTransport.keepsPanes`, on by default) each pane the

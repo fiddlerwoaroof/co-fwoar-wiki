@@ -476,6 +476,24 @@
         "entity"
       ],
       "doc": "One thing a health check found: a page it is about, or a statement."
+    },
+    "issue": {
+      "isa": [
+        "record"
+      ],
+      "doc": "An issue of a project's tracker: a bug, a task, a feature, an epic, a decision."
+    },
+    "issue-label": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A label issues carry."
+    },
+    "memory": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A lesson or a ruling an agent saved in a project's tracker."
     }
   }
 }

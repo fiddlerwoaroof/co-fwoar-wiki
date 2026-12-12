@@ -137,7 +137,7 @@ change of one attribute cannot: who takes the ticket, what was done, why not
 
 ```edn
 :start {:doc "Start this ticket: take it, saying who you are"
-        :args [[:ticket :ticket] [:who :any]]
+        :args [[:ticket :ticket {:slot :ticket}] [:who :any]]
         :do [[:start-ticket :ticket :who]]
         :ops ["change"]
         :when {:query [:find ?t . :in $ ?t :where [?t :ticket/status "open"]]
@@ -152,9 +152,12 @@ change of one attribute cannot: who takes the ticket, what was done, why not
   ticket being read the three are drawn disabled; on a ticket someone has, *Start…* is;
   on a closed one, all three. Nothing shows or hides them by hand.
 - **Each asks for what it lacks in a sheet.** The button gives the command the ticket
-  being read; the value it was not given — who, what was done, why — is asked for in
-  the sheet the command's signature makes (the ticket is shown there too), in the
-  browser and in the native apps alike.
+  being read (run with nothing given — the palette — it takes the ticket from the
+  board's slot: `{:slot :ticket}`, `ticket:44fe1cd9`); the value it was not given —
+  who, what was done, why — is asked for in a sheet that is a view of its own
+  (`ticket-start-values`, `ticket-done-values`, `ticket-drop-values`: the ticket's
+  title over one labelled field; each `:accepts {:command … :ui :tickets}`,
+  `ticket:6c3b73bb`; [[moldable-ui]], "A view accepts a document's own command").
 - **Each ends in a route of the server's**, which does what the command line does and
   refuses as it does: `POST /api/ticket-start`, `/api/ticket-done`, `/api/ticket-drop`,
   each `{object, text}` — the ticket's ref and what was said. `start` is
@@ -175,18 +178,27 @@ change of one attribute cannot: who takes the ticket, what was done, why not
   someone named, or closing it with what was done, writes two things that belong
   together (the status and the assignee; the status and the outcome), and the first
   must be refused by who has the ticket, not by what its status was. So they are
-  commands of the document with routes of their own, as filing a ticket is. Giving one
-  back and opening a closed one again say nothing more than the new status, and stay
-  with `change` (the menu above) and the command line (`stop`, `reopen`).
+  commands of the document with routes of their own, as filing a ticket is.
+- **Give back and Reopen are buttons of the program's board** (`ticket:6c3b73bb`).
+  Giving a ticket back and opening a closed one again say nothing more than the new
+  status, so each is one `change` of it, from where the ticket must stand to `open`:
+  the commands `give-back` (from `doing`), `reopen` (from `done`) and `reopen-dropped`
+  (from `dropped` — two commands, since the value a `change` moves from is written in
+  the command). Each needs `change` and is enabled only for a ticket that stands so
+  (a `:when` about the ticket it is given). `wiki.tickets/change!` writes what follows
+  from the status, as for the status menu: opened again, a ticket has no assignee and
+  no day it was started or closed. From the page, giving back does not ask who has the
+  ticket; `bin/wiki ticket stop` does.
 - This knowledge base's own board (`ui/tickets.edn`, which takes the program's place
-  here) has the same three commands and buttons, over its `subticket-view`.
+  here) has the first three commands and buttons, over its `subticket-view`; it was
+  left as it is, so *Give back* and *Reopen* show where the program's board is not
+  overlaid. The three sheets are the views above here too.
 
-*Not done.* The three take no place in the toolbar: a toolbar's item runs its command
-with nothing given, and a command cannot yet say that an argument it lacks is the one a
-slot holds — it would ask for the ticket by name. The buttons are in the two board
-documents, not in `ticket-card`: a view's own command cannot ask about the object the
-view presents (`:when` is a query over the state), so in an inspector elsewhere a ticket
-is still moved by `change` or the command line.
+*Not done.* None takes a place in the toolbar. The buttons are in the board
+documents, not in `ticket-card` (on the board they would be there twice), so in an
+inspector elsewhere a ticket is still moved by `change` or the command line. Which
+operation the moves need, and whether `done` and `drop` are refused by who has the
+ticket, are as they were.
 
 **A note** is the `:reply` gadget, as a review item's answer is: `POST /api/reply` with a
 ticket's ref appends `About ticket:<id> (<title>): <text>` to the facts and links the fact

@@ -650,6 +650,14 @@ PyYAML, is in pyproject.toml).
   argument, the inspector, and the designer from a new document to a saved file. Host-only
   (Chrome, `$CHROME` to say where; node 22+). Run it after changing `libs/wiki/src/wiki/ui/`,
   `libs/wiki/src/wiki/ui.cljc` or the example documents it walks (catalog, authors, inspect).
+  `UI_E2E_ONLY="inspector,the designer"` runs only the parts whose titles contain one of
+  those names; `UI_E2E_REPEAT=20` runs them that many times on one server and counts what
+  failed in how many runs; `E2E_SLOW="cpu=4,latency=400"` makes the page slow and the
+  server's answers late on purpose; `E2E_UNTIL` and `E2E_BOUND` (seconds) are the bounds of
+  a wait on a condition and of one command to the browser. A run in which the browser gave
+  no answer ends with status 3 and names the server's log it kept, the server's threads in
+  it ([[moldable-ui]], "The browser tests wait on conditions"; `ticket:4013b1a2`,
+  `ticket:6de1a48d`, the author's instruction).
 - `nix develop -c clj-kondo --lint src test build.clj` — lint the Clojure/ClojureScript
   (config in `.clj-kondo/config.edn`; library configs in `.clj-kondo/imports/`). Keep it at
   zero errors and warnings; run it before committing changes under `src/`.

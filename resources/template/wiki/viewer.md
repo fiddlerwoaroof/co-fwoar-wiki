@@ -548,8 +548,9 @@ buttons, and a page that cannot be a plain document is not offered *this page on
 button of its own, and a click on the backdrop does not close a sheet); once the link is
 made the sheet goes and the link is said in a second one, copied already (the dialog
 stayed open, showed the link under its controls with a *copy* button, and could make
-another); and there is a note to give. `share.js` keeps only what is asked at boot — what
-this session may do, and inside a share the page that was shared.
+another); and there is a note to give. What is asked at boot — what this session may
+do, and inside a share the page that was shared (`GET /api/session`) — is asked by
+`wiki.ui.shell` (`read-session!`; `ticket:56b20370`, the author's instruction): `share.js` is gone.
 
 **Shared views** (`libs/wiki/resources/viewer/share-boot.js`). A sub-wiki link opens this same viewer under
 the share's own path, `/s/<name>/<page>` (the author's instruction). The viewer is written against

@@ -292,6 +292,13 @@ a graph attribute they query.
 - **Views are found by type.** A composite that `:presents` a type is a view of that kind of
   object (add `:when`, a query on the object, where type is not what decides); the inspector
   finds it, so a new view is one new file. Give it an `:example {:object "<ref>"}`.
+- **An inspector works out only the view it shows; another is drawn where it is shown, from
+  its data** (`co.fwoar.moldable.cut`, `POST /api/ui-view`, `ui/view-drawing`;
+  [[moldable-ui]], [[facts#825e9dfa]]): choosing a tab is never a new address, a history
+  entry or a drawing of the whole UI, and neither side is made to draw. **What a drawing
+  reads of the graph it asks of `co.fwoar.moldable.db`** (a query, an entity, an index),
+  and anything else of a capability whoever draws has given: a read that goes around
+  them is not in a view's data, and the view could not be drawn anywhere else.
 - **Presentation types are the graph's types** (`graph/types.json`); a plain value shown as
   a presentation is under the `value` root and written `=value` in a slot or address.
 - **A view is designed as a document** named `view:<tag>`; saving writes
@@ -398,6 +405,12 @@ a graph attribute they query.
   it with `draw!`.
 - **Components adapt to their box, not the window**: CSS container queries (`@container`,
   `cqi`), never `@media`.
+- **A row keeps no room for its children**: each is as wide as what it holds, and what a
+  row does otherwise — shares (`:ratio`), where children stand (`:distribute`, `:align`),
+  the room between (`:gap`), how narrow one may be before the row wraps (`:min`) — is a property set
+  on it, read by every port through `co.fwoar.moldable.ui/row-layout`. No stylesheet rule
+  sizes a cell by what it holds, and a layout property is named for what a stack of views
+  does in any toolkit, never for a CSS declaration ([[moldable-ui]], [[facts#8a717e50]]).
 - **Alignment is the components', not the document's.** Every view is a panel of one anatomy
   (`view-figure`: a heading of fixed height, a body that scrolls, the query line), so views
   side by side begin and end together. What a view is *of* is said in its heading, from the

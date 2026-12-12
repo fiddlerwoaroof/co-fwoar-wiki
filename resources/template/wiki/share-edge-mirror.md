@@ -99,7 +99,7 @@ the rest), drawn by the server:
   are shaped into cards by the code the server uses (`wiki.views/search-hits`) from the
   share's `catalog.json`, its `graph.json` and the text of each hit. The document to draw
   comes from one more sitemap entry, **`ui.json`**: the UI documents a share draws itself
-  (`search` and `preview`, as written) and only the composite components they use — a share is told nothing
+  (`search`, `preview` and `similar`, as written) and only the composite components they use — a share is told nothing
   of the other UIs here. No Worker change was needed for this either.
   **A link's card** is drawn the same way (`ticket:3a65e466`, the author's instruction):
   `ui/preview.edn` by `wiki.ui.local/page`, the page's entry from the share's `graph.json`
@@ -107,6 +107,15 @@ the rest), drawn by the server:
   mirror keeps — a share answers no `/api/markdown`, so inside one the renderer reads a
   page's text from its file. `test/edge/browser.mjs` draws one from the laptop and from
   the mirror.
+  **The pages most like one** are drawn the same way (`ticket:111f6829`,
+  the author's instruction): the command *Similar pages* goes to `/s/<name>/similar/<ref>`,
+  where `ui/similar.edn` is drawn by `wiki.ui.local/page` from the share's
+  `neighbours.json` — what is like the page **among the pages the share covers**, and
+  no others (the author's instruction: "as long as the list is scoped by the capability").
+  The address is not a sitemap entry: it is answered with the index shell, like any
+  viewer route that is not a covered page, and the script draws the view. (A similarity
+  is still anchored on the whole knowledge base's vectors; only what is named is cut
+  down — [[moldable-ui]].)
 - Whatever has no view still falls back on the hand-written script.
 - Cost: a sync draws every covered page once, about 30 ms each; the sidebar catalog is drawn
   once per snapshot, not per page. Measured on the largest share here (318 pages, 696
@@ -229,7 +238,7 @@ Otherwise:
 
 - `/s/<name>/`: the page (page mode), or a redirect to the root page (viewer mode);
   the share's own index is always at `/s/<name>/index`, and inside the viewer "/" (the wordmark)
-  goes to the page shared as the server's redirect does (`shareHome`, `libs/wiki/resources/viewer/share.js` — all that file still holds, with the session's operations read at boot);
+  goes to the page shared as the server's redirect does (`wiki.ui.shell`'s `share-home!`, from what `GET /api/session` said at boot — ClojureScript since `ticket:56b20370`; `share.js` is gone);
 - a path in the manifest: its blob, with an `ETag` of its hash (`If-None-Match` answers 304);
 - `api/session`, `api/models`: fixed answers;
 - `api/graph`: answered from the share's `graph.json` by the server's own code
@@ -264,7 +273,7 @@ and calls into the compiled code; `edge/wrangler.toml` binds R2 (`BUCKET`), the 
 **Test:** `test/edge/run.sh` (58 checks, and `test/edge/browser.mjs`: the share read in
 headless Chrome from the laptop and, with the laptop stopped, from the mirror — a page shown
 by its view as it arrived, a link followed asking only for the next page's address, back, the
-index; skipped where there is no Chrome) runs a throwaway knowledge base and the real server with a share
+index, the share's home, and *Similar pages* drawn from `neighbours.json` naming only what the share covers; skipped where there is no Chrome) runs a throwaway knowledge base (its vectors written by hand, `test/edge/embeddings.mjs`: nothing is embedded) and the real server with a share
 listener, and the compiled Worker in node (`test/edge/worker-host.mjs`, with in-memory R2,
 Durable Object storage and alarms). It covers token refusal, viewer and page shares matching
 the laptop byte for byte, 304s, no-op resyncs, an edited page re-pulled and its old blob dropped,

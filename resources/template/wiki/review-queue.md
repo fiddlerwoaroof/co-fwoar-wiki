@@ -79,8 +79,10 @@ document's command `resolve` (`ticket:70d62a9f`, the author's instruction), as t
 board has its three ([[tickets]], "Starting, closing and dropping from the board"). It
 needs the `change` operation and applies while the question in the slot is not
 resolved (`:when`), so with none being read, or on a resolved one, it is drawn
-disabled. The button gives it the question; what was done about it is asked for in a
-sheet. Its effect, `resolve-review`, posts `{object, text}` to `POST
+disabled. The button gives it the question (run with nothing given, it takes the one in
+the slot); what was done about it is asked for in a sheet, which is the view
+`review-resolve-values` — the question over one labelled field (`ticket:6c3b73bb`;
+[[moldable-ui]], "A view accepts a document's own command"). Its effect, `resolve-review`, posts `{object, text}` to `POST
 /api/review-resolve`, which asks `change` of the request's token narrowed to that item
 and does what `bin/wiki review resolve` does — refusing an empty resolution and, asked
 from a page, an item resolved already (409). The status is not an attribute a view may

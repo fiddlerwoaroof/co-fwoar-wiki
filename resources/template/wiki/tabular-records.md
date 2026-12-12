@@ -29,7 +29,9 @@ to `graph/schema.json` and its types to `graph/types.json` — no code.
 
 - **`file`**, **`encoding`** — a CSV under raw/ (read, never written: raw/ is the
   operator's), in the encoding the exporter wrote. The parser is RFC 4180: quoted fields,
-  doubled quotes, line breaks inside quotes.
+  doubled quotes, line breaks inside quotes. A file named `.json` (or `.jsonl`, `.ndjson`)
+  is read as JSON instead: an array of objects, or JSON Lines — an object a line — whichever
+  the text holds, each object a row and its fields the columns.
 - **`blank`** — the values that mean nothing (`""`, `Unknown`, `none`); such a cell is as
   if absent. **`replace`** — per column, values rewritten before anything else (an
   exporter's sentinel: CellarTracker's vintage `1001` for a non-vintage wine).
@@ -47,6 +49,20 @@ to `graph/schema.json` and its types to `graph/types.json` — no code.
   `double`, `bool` or `date` (with a `format`, e.g. `M/d/yyyy`; stored as ISO); or
   `{"ref": "wine:{iWine}"}`, a reference to another record; or `{"template": "…"}`. A value
   that cannot be read as what `as` says is left out, not guessed.
+
+- **`each`** — a cell may hold several values (a comma-separated column with `"sep"`, a
+  JSON list). `"each": "Column"` on an attribute's spec makes one value of each, so the
+  attribute has many (declare it `:db.cardinality/many`); on an entity it makes one entity
+  of each. Where a JSON list holds objects, each one's fields are columns named
+  `Column.field` while it is read: `{"each": "dependencies", "ref":
+  "issue:{dependencies.depends_on_id}"}`.
+- **`where`** — `{"Column": "value"}`, or a list of values; every column named must match.
+  On an entity, it is made only of the rows that match: a file that holds several kinds of
+  thing (an issue or a memory a line, told apart by `_type`) is one table with an entity
+  for each kind. On a spec with `each`, only the elements that match give a value, so one
+  list of typed dependencies becomes several relations (`:issue/parent` from those of type
+  `parent-child`, `:issue/blocked-by` from `blocks`). The second mapping,
+  `graph/records/improvise-issues.json`, uses all three (improvise-bead-export).
 
 Tables are read in order, and an entity met again is added to: a later table's value for an
 attribute replaces an earlier one's, so the most authoritative table goes last (for the
@@ -84,4 +100,5 @@ CSV.
 ## Sources
 
 - raw:wine-catalog/cellar.csv (the first table mapped)
+- raw:improvise/bead-export.json (the second file mapped)
 - [[facts#f9185601]] (this documentation came with the tool)

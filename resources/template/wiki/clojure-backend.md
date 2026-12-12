@@ -79,7 +79,7 @@ An unknown caveat fails closed. The operations, and the routes that need them:
 
 | Operation | Needed for |
 |---|---|
-| `read` | every GET: pages, files, listings, page source, the model list, `/api/search`, `/api/graph`, `/api/neighbours` (what is like a document, from the committed vectors: nothing is embedded — [[moldable-ui]], `ticket:e48e9848`, the author's instruction); over every namespace, also the POSTs that only read the graph (`/api/ui-applicable`, `/api/ui-attributes`, `/api/ui-draft`) |
+| `read` | every GET: pages, files, listings, page source, the model list, `/api/search`, `/api/graph`, `/api/neighbours` (what is like a document, from the committed vectors: nothing is embedded — [[moldable-ui]], `ticket:e48e9848`, the author's instruction); over every namespace, also the POSTs that only read the graph (`/api/ui-applicable`, `/api/ui-attributes`, `/api/ui-draft`); and the drawings that are posted for, cut down to the reader as a GET's is (`/api/ui-panes`, `/api/ui-records`, and `/api/ui-view` — one view's data, `ticket:c9519085`, [[moldable-ui]]) |
 | `fetch` | fetching a federated page that is not cached yet |
 | `embed` | `/api/embed-query`, and the semantic side of `/api/search` |
 | `ask` | `/api/ask`, `/api/ui-prompt`, `/api/ui-explain` (the `model` caveat applies) |

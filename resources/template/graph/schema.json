@@ -744,7 +744,12 @@
   ":ticket/status": {
     ":graph/layer": "pipeline",
     ":graph/writable": true,
-    ":graph/values": ["open", "doing", "done", "dropped"],
+    ":graph/values": [
+      "open",
+      "doing",
+      "done",
+      "dropped"
+    ],
     ":graph/doc": "Where a ticket stands: open, doing, done, or dropped. A view may change it (the change command); the ticket's dates and assignee follow."
   },
   ":ticket/opened": {
@@ -1020,5 +1025,100 @@
     ":graph/doc": "The raw files an upload was filed as.",
     ":graph/label": "uploaded",
     ":graph/inverse": "uploaded in"
+  },
+  ":record/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a set of records is about: the page of the project an issue or a memory belongs to.",
+    ":graph/label": "of",
+    ":graph/inverse": "records"
+  },
+  ":issue/status": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where an issue stands in its tracker (open, in_progress, blocked, deferred, closed), as the tracker spells it. An issue is a row of a tracker's export made a record (graph/records/); its ref is issue:<the tracker's id>."
+  },
+  ":issue/kind": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What kind of issue it is, as the tracker spells it: bug, task, feature, epic, decision, chore."
+  },
+  ":issue/priority": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "An issue's priority, a number: the smaller, the more urgent."
+  },
+  ":issue/description": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "An issue's description, as filed."
+  },
+  ":issue/close-reason": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What was said when the issue was closed."
+  },
+  ":issue/created": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When the issue was filed (ISO)."
+  },
+  ":issue/updated": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When the issue last changed (ISO)."
+  },
+  ":issue/started": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When work on the issue began (ISO)."
+  },
+  ":issue/closed": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When the issue was closed (ISO)."
+  },
+  ":issue/label": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "A label the issue carries.",
+    ":graph/label": "labelled",
+    ":graph/inverse": "issues"
+  },
+  ":issue/parent": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The issue this one is part of (an epic, a larger task).",
+    ":graph/label": "part of",
+    ":graph/inverse": "parts"
+  },
+  ":issue/blocked-by": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "An issue that must be done before this one.",
+    ":graph/label": "blocked by",
+    ":graph/inverse": "blocks"
+  },
+  ":issue/discovered-from": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The issue whose work turned this one up.",
+    ":graph/label": "discovered from",
+    ":graph/inverse": "turned up"
+  },
+  ":issue/supersedes": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "An issue this one takes the place of.",
+    ":graph/label": "supersedes",
+    ":graph/inverse": "superseded by"
+  },
+  ":issue/related": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "An issue the tracker says is related to this one.",
+    ":graph/label": "related to",
+    ":graph/inverse": "related from"
+  },
+  ":memory/text": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a memory says: a lesson or a ruling an agent saved in a project's tracker, in its words. Its ref is memory:<its key>."
   }
 }
