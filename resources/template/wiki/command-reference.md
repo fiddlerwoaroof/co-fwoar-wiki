@@ -385,7 +385,7 @@ PyYAML, is in pyproject.toml).
   web has it (a note's number set apart from its text, and repeated as a superscript, is
   read as one note) — else a trailing run of numbered notes (`1.`, `(1)`,
   `[1]`) that the text refers to — saved as `sources/<same basename>.md`. A gzipped file
-  (`name.html.gz`) is extracted as the document inside it (`sources/name.md`). A PDF has no structure to keep: plain
+  (`name.html.gz`) is extracted as the document inside it (`sources/name.md`). A Safari `.webarchive` (a binary property list, read by `wiki.bplist` on the JVM — no `plutil`) is extracted by its main resource: decoded by its text encoding (UTF-8 by default) and, when it is `text/html`, through the same path as an `.html` file (`--all` as there); a non-text resource is an error. A PDF has no structure to keep: plain
   text with `--- page N ---` markers, saved as `.txt`. Mirror raw/'s folders (a file under
   `raw/letters/` goes to `sources/letters/`) and cite as `[[source:<name>.txt]] (page N)`, or by paragraph or line
   where there are no pages. **New documents only**: existing `sources/` files came from older extractors

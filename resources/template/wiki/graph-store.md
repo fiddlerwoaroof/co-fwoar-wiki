@@ -678,6 +678,11 @@ ledger (`ticket:eb90c844`).
 - **A change to the deriving code** is migrated the same way: derive at the store's commit and
   transact the difference.
 
+Seen as incremental-view-maintenance, the commits are the layer's time and the store holds its
+running sum; deriving everything and then taking the difference is the plain form of an
+incremental computation, which costs as much as a full derivation — which the replay, below,
+narrows to what a commit changed. The comparison is drawn on that page (dbsp).
+
 Tried on this knowledge base on 2026-12-10: a store built as of 2026-11-20 and brought to the
 present by one difference (58,320 facts asserted, 1,657 retracted, 9 entities removed; 2.5 s on
 datascript, 4.6 s on Datahike) has exactly the 112,112 facts of a store built from the present
