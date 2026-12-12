@@ -1,13 +1,13 @@
 ;; A fact in brief: when it was recorded and what was said. Useful on its own (a tab of
 ;; the inspector) and as the head of fact-card.
 ;;
-;; It has no :example yet: an example must be an invented fact that `wiki init` ships,
-;; and none is recorded (the facts hold what the operator said). When one is, name it
-;; here and in fact-card — the template takes a fact a view's example names (wiki.init).
+;; Its example is an invented fact (said by nobody, and saying so), which the template
+;; takes because a view's example names it (wiki.init): fact-card names it too.
 {:doc      "a fact in brief: when it was recorded, and what the operator said, drawn as it is on the facts' page"
  :presents :fact
  :title    "Fact"
  :order    20
+ :example  {:object "facts#5ecd938e"}
  :props    {:object {:type :object :required true :doc "the fact"}}
  :sources  {:when  {:query [:find ?t . :in $ ?f :where [?f :fact/time ?t]] :inputs [[:prop :object]]}
             :cited {:query [:find (count ?p) . :in $ ?f :where [?p :node/cites ?f]] :inputs [[:prop :object]]}

@@ -291,7 +291,7 @@
       (and (exists? js/state) (unchecked-get js/state "editing")) nil
       (= "ui" kind) (client/redraw! false)
       (and ref (= "page" (get cur "view")))
-      (-> (dom/fetch-json (ui-path (get (describe-ref ref) "ui") {"page" ref}))
+      (-> (client/busy! (dom/fetch-json (ui-path (get (describe-ref ref) "ui") {"page" ref})))
           (.then (fn [ui]
                    (let [article (get-in ui ["regions" "article"])]
                      (when (and (= ref (get (dom/current) "ref"))
@@ -691,6 +691,11 @@
   asked for after it."}
   pages-asked (atom 0))
 
+(defonce ^{:private true
+           :doc "The request for what the article is to show — a page, the results of a
+  search, the pages like one — last made (`dom/supersede!`): the next one aborts it."}
+  article-asking (atom nil))
+
 (defn show-page
   "The viewer's route for a page — a wiki page (ui/page.edn), a source
   (ui/source.edn), every other kind — which app.js calls as showPage. The view
@@ -705,9 +710,14 @@
   shows itself says so: `dom/current!`). A slow answer for a page left meanwhile
   — for another page, the list of UIs, the graph — would be drawn over what was
   opened since, and the viewer told it shows that page. (The address does not
-  say: a command that shows a page puts its address in the bar afterwards.)"
+  say: a command that shows a page puts its address in the bar afterwards.)
+
+  And the request for a page is aborted when the next thing is asked for — a
+  page, a search, the pages like one: it ends there, where it would have run on
+  for an answer nobody draws."
   [ref]
   (let [{:strs [ref] ui-name "ui"} (describe-ref ref)
+        signal  (dom/supersede! article-asking)
         art     ($ "#article")
         turn    (swap! pages-asked inc)
         showing (fn [] (unchecked-get js/state "current"))
@@ -720,12 +730,14 @@
           (adopt-page! ref nil))
       (do
         (.removeAttribute art "data-drawn")
-        (-> (if (seq js/WIKI_BASE)
-              ;; in a share: the page's own address, drawn
-              (-> (js/fetch (str (.-pathname js/location) (.-search js/location)))
-                  (.then (fn [r] (if (.-ok r) (.text r) (throw (js/Error. "not found")))))
-                  (.then (fn [html] (drawn-page ref html))))
-              (dom/fetch-json (ui-path ui-name {"page" ref})))
+        ;; (in flight until its answer is here: `client/when-drawn`)
+        (-> (client/busy!
+             (if (seq js/WIKI_BASE)
+               ;; in a share: the page's own address, drawn
+               (-> (js/fetch (str (.-pathname js/location) (.-search js/location)) #js {:signal signal})
+                   (.then (fn [r] (if (.-ok r) (.text r) (throw (js/Error. "not found")))))
+                   (.then (fn [html] (drawn-page ref html))))
+               (dom/fetch-json (ui-path ui-name {"page" ref}) {:signal signal})))
             (.then (fn [ui]
                      ;; drawn, and its text was at hand (a file that is not text has no view)
                      (let [article (get-in ui ["regions" "article"])]
@@ -733,7 +745,8 @@
                          (if (and (seq article) (not (str/includes? article "ui-waiting")))
                            (adopt-page! ref ui)
                            (show-lost! ref))))))
-            (.catch (fn [_] (when (still?) (show-lost! ref))))))))))
+            ;; (aborted: something else was asked for, and it is that which shows)
+            (.catch (fn [e] (when (and (not (dom/aborted? e)) (still?)) (show-lost! ref))))))))))
 
 (defonce ^:private search-seq (atom 0)) ; the latest search asked for: an older answer is dropped
 
@@ -745,6 +758,7 @@
   overtaken."
   [q]
   (let [seq    (swap! search-seq inc)
+        signal (dom/supersede! article-asking) ; the search typed before this, or a page on its way, ends here
         mode   (let [m (unchecked-get js/state "searchMode")] (if (#{"hybrid" "semantic" "lexical"} m) m "hybrid"))
         stale? (fn [] (or (not= seq @search-seq) (not= "search" (get (dom/current) "kind"))))]
     (dom/current! {:kind "search" :view "page"})
@@ -756,9 +770,10 @@
                   {:reveal? true :scroll? true})
     ;; in a share the view is drawn here, from the share's own search: its mirror
     ;; answers a search but draws nothing
-    (-> (if (not-empty js/WIKI_BASE) ; (`seq` is this search's number here)
-          (local/page "search" {"q" (str "=" q) "mode" (str "=" mode)})
-          (dom/fetch-json (ui-path "search" {"q" (str "=" q) "mode" (str "=" mode)})))
+    (-> (client/busy!
+         (if (not-empty js/WIKI_BASE) ; (`seq` is this search's number here)
+           (local/page "search" {"q" (str "=" q) "mode" (str "=" mode)})
+           (dom/fetch-json (ui-path "search" {"q" (str "=" q) "mode" (str "=" mode)}) {:signal signal})))
         (.then (fn [ui]
                  (when-not (stale?)
                    (draw-places! {"article"         (get-in ui ["regions" "article"] "")
@@ -768,7 +783,7 @@
                                     :context "command" :accepting nil :tested {}
                                     :holds (get-in ui ["tested" "commands"] {}) :draw nil :source nil}))))
         (.catch (fn [e]
-                  (when-not (stale?)
+                  (when-not (or (dom/aborted? e) (stale?))
                     (draw-places! {"article" (str "<p class=\"no-results\">search unavailable: " (esc (.-message e)) "</p>")}
                                   {:reveal? true :scroll? true})))))))
 
@@ -781,15 +796,17 @@
   [ref]
   (let [{:strs [ref]} (describe-ref ref)
         here?  (fn [] (let [cur (dom/current)] (and (= "similar" (get cur "kind")) (= ref (get cur "ref")))))
+        signal (dom/supersede! article-asking)
         given  {"of" ref}]
     (dom/current! {:kind "similar" :ref ref :view "page"})
     (client/leave!) ; the page that was showing is not, from now
     (dom/text! ($ "#kicker") "similar pages")
     (set! (.-title js/document) "Similar pages — llm-wiki")
     (js/markActive nil nil)
-    (-> (if (seq js/WIKI_BASE)
-          (local/page "similar" given)
-          (dom/fetch-json (ui-path "similar" given)))
+    (-> (client/busy!
+         (if (seq js/WIKI_BASE)
+           (local/page "similar" given)
+           (dom/fetch-json (ui-path "similar" given) {:signal signal})))
         (.then (fn [ui]
                  (when (here?)
                    (draw-places! {"article"         (get-in ui ["regions" "article"] "")
@@ -798,7 +815,7 @@
                    (swap! rt merge {:name "similar" :table (get ui "table") :state (get ui "state" {})
                                     :context "command" :accepting nil :tested {}
                                     :holds (get-in ui ["tested" "commands"] {}) :draw nil :source nil}))))
-        (.catch (fn [_] (when (here?) (show-lost! (str "similar/" ref))))))))
+        (.catch (fn [e] (when (and (not (dom/aborted? e)) (here?)) (show-lost! (str "similar/" ref))))))))
 
 ;; what the hand-written viewer and the end-to-end test reach by name
 (unchecked-set js/window "showPage" show-page)

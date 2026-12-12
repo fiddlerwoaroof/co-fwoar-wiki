@@ -2,11 +2,12 @@
 ;; cite it, the tickets it asked for and the ones it is a note on, the questions of the
 ;; review queue it answered, and the graph transactions it grounds.
 ;;
-;; It has no :example yet, as fact-brief has none.
+;; Its example is the invented fact fact-brief names.
 {:doc      "a fact in full: what was said and when, then what was made of it — the pages that cite it, the tickets it asked for or is a note on, the review questions it answered, the graph transactions it grounds"
  :presents :fact
  :title    "Fact in full"
  :order    1
+ :example  {:object "facts#5ecd938e"}
  :props    {:object {:type :object :required true :doc "the fact"}}
  :sources  {:pages    {:query [:find ?p :in $ ?f :where [?p :node/cites ?f]] :inputs [[:prop :object]]}
             :asked    {:query [:find ?t ?s :in $ ?f :where [?t :ticket/cites ?f] [?t :ticket/status ?s]] :inputs [[:prop :object]]}

@@ -3,8 +3,13 @@
   shows as the page's description.
 
   The fast local model writes a first-pass summary the first time a page is
-  served; `ensure!` reuses it while the page is unchanged (by content hash) or
-  once a human has edited it. Each summary is scored by cosine similarity between
+  served (the operator's decision, facts#b6278581: the lazy summaries stay beside
+  the rule that no model is asked unshown); `ensure!` reuses it while the page is
+  unchanged (by content hash) or once a human has edited it. **A server started
+  for a test asks nothing**: with WIKI_SUMMARIES=off in the environment
+  `ensure-async!` does nothing (ticket:44aab663 — a browser test run once rewrote
+  graph/summaries/ with a model's text). `wiki summaries stale` lists what is
+  missing or out of date, `regen REF|--stale [--model ID]` writes on request. Each summary is scored by cosine similarity between
   the page's vector and the summary's, so the review queue lists the likeliest
   divergences first. Approving marks a row reviewed; editing replaces the text,
   pins it (never regenerated) and re-scores it.
@@ -156,11 +161,12 @@
       s)))
 
 (defn- generate
-  "-> [summary model-id] from the summary model ($SUMMARY_MODEL, else the registry
-  default). Only the content stream is kept: a reasoning model's thinking arrives
-  separately, so max-tokens leaves room for both."
-  [title body]
-  (let [m    (models/resolve-model (env/get "SUMMARY_MODEL" ""))
+  "-> [summary model-id] from the model named (a models.json id), else the
+  summary model ($SUMMARY_MODEL, else the registry default). Only the content
+  stream is kept: a reasoning model's thinking arrives separately, so max-tokens
+  leaves room for both."
+  [title body model-id]
+  (let [m    (models/resolve-model (or (not-empty model-id) (env/get "SUMMARY_MODEL" "")))
         base (get m "api_base")
         key  (or (models/api-key m) "")
         model (or (not-empty (get m "model")) (ask/detect-model base key))
@@ -214,9 +220,10 @@
 (defn ensure!
   "The summary row for a wiki ref, generating it if missing or stale. A row is
   reused when the page is unchanged or the row was human-edited. With
-  :regenerate? false, whatever exists is returned without calling the model."
+  :regenerate? false, whatever exists is returned without calling the model;
+  :model names the models.json entry that writes it."
   ([ref] (ensure! ref {:regenerate? true}))
-  ([ref {:keys [regenerate?]}]
+  ([ref {:keys [regenerate? model] :or {regenerate? true}}]
    (when (wiki-ref? ref)
      (let [page   (page-text ref)
            h      (e/content-hash page)
@@ -234,7 +241,7 @@
                row
                (let [title (or (not-empty (e/heading-of page)) ref)
                      [summary model] (do (.acquire ^Semaphore @generating)
-                                         (try (generate title page)
+                                         (try (generate title page model)
                                               (finally (.release ^Semaphore @generating))))
                      t (now)]
                  (put! ref (cond-> {"title" title "summary" summary "content_hash" h "model" model
@@ -242,10 +249,34 @@
                              (nil? row) (assoc "edited" 0 "created_at" t)))
                  (get-summary ref))))))))))
 
+(defn lazy?
+  "May a page being served start its summary? Not where the environment says
+  WIKI_SUMMARIES=off — what a test harness sets for the server it starts, so that a
+  test run asks no model. Unset (the default), summaries are lazy as ever."
+  []
+  (not= "off" (some-> (env/get "WIKI_SUMMARIES") str/trim str/lower-case)))
+
 (defn ensure-async!
-  "Generate in the background, so a request is never blocked on the model."
+  "Generate in the background, so a request is never blocked on the model. Does
+  nothing where `lazy?` says no."
   [ref]
-  (future (try (ensure! ref) (catch Exception _ nil))))
+  (when (lazy?)
+    (future (try (ensure! ref) (catch Exception _ nil)))))
+
+(defn stale
+  "The refs of wiki pages whose summary is missing or was written from another
+  version of the page (and not pinned by a human edit), sorted: what `regen
+  --stale` would write. Reads files only."
+  []
+  (let [d (nss/file "wiki")]
+    (vec (sort (for [^File f (or (seq (.listFiles d)) [])
+                     :let [n (.getName f)]
+                     :when (and (.isFile f) (str/ends-with? n ".md"))
+                     :let [ref (subs n 0 (- (count n) 3))
+                           row (get-summary ref)]
+                     :when (not (and row (or (= 1 (get row "edited"))
+                                             (= (e/content-hash (page-text ref)) (get row "content_hash")))))]
+                 ref)))))
 
 (defn set-reviewed! [ref reviewed?]
   (if (get-summary ref)
@@ -285,9 +316,13 @@
     ["edit"    {:doc "set and pin a summary manually"
                 :positionals [{:name "REF" :required true} {:name "TEXT" :required true}]
                 :options []}]
-    ["regen"   {:doc "delete and regenerate a page's summary"
-                :positionals [{:name "REF" :required true}]
+    ["stale"   {:doc "list the pages whose summary is missing or older than the page (asks no model)"
+                :positionals []
                 :options []}]
+    ["regen"   {:doc "delete and regenerate a page's summary (a request to a model), or with --stale every missing or stale one"
+                :positionals [{:name "REF"}]
+                :options [{:long "--stale" :doc "every page `summaries stale` lists, in place of REF"}
+                          {:long "--model" :arg "ID" :doc "models.json id (default: $SUMMARY_MODEL, else the registry's default)"}]}]
     ["delete"  {:doc "delete a summary file"
                 :positionals [{:name "REF" :required true}]
                 :options []}]
@@ -328,10 +363,22 @@
          "edit" (if-let [r (set-summary! ref (second pos))]
                   (do (println (str "saved (score " (fmt-score (get r "score")) ", pinned as edited).")) 0)
                   (fail (str "'" ref "' is not a wiki page")))
-         "regen" (do (delete! ref)
-                     (if-let [r (ensure! ref)]
-                       (do (println (str "regenerated (score " (fmt-score (get r "score")) "):\n\n" (get r "summary"))) 0)
-                       (fail (str "'" ref "' is not a wiki page"))))
+         "stale" (do (run! println (stale)) 0)
+         "regen" (let [model (opts "--model")]
+                   (cond
+                     (opts "--stale")
+                     (let [refs (stale)]
+                       (doseq [r refs]
+                         (let [row (ensure! r {:model model})]
+                           (println (str r ": " (fmt-score (get row "score")) " (" (get row "model") ")"))))
+                       (println (str "regenerated " (count refs) " summaries."))
+                       0)
+                     (nil? ref) (fail "summaries regen: give a REF, or --stale")
+                     :else
+                     (do (delete! ref)
+                         (if-let [r (ensure! ref {:model model})]
+                           (do (println (str "regenerated (score " (fmt-score (get r "score")) ", " (get r "model") "):\n\n" (get r "summary"))) 0)
+                           (fail (str "'" ref "' is not a wiki page"))))))
          "delete" (do (println (if (delete! ref) "deleted." (missing))) 0)
          "import" (let [iso  (fn [t] (if (number? t) ; the old store's epoch seconds
                                        (str (.truncatedTo (java.time.Instant/ofEpochMilli (long (* 1000 (double t))))

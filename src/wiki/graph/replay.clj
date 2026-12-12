@@ -15,7 +15,8 @@
   by the code running now —
   never by the commit's own (the graph was derived by Python and node when it began, and
   the code has since moved). A commit that changes only code changes nothing derived, and
-  is passed over. What the deriving code learns of a file is kept while the file is
+  is passed over (a merge is one only if the commits it brings are too: they change the
+  files' history, whatever the merge's own files). What the deriving code learns of a file is kept while the file is
   unchanged (wiki.text/*kept*), so a commit costs what it changed and the joins.
 
   **Repeatable.** The same history replayed by the same code gives the same store: the
@@ -125,28 +126,39 @@
   (:commit (first (line-of to))))
 
 (defn- changed
-  "{commit [paths it changed from the one before it on the line]} for the commits of `line`."
+  "{commit [paths it changed from the one before it on the line]} for the commits of `line`.
+  A merge changes, besides, what the commits it brings to the line changed, though its
+  files be those of the commit before it: they are in git's history of those files from
+  the merge on, and a page's dates and count of commits are read from that history
+  (wiki.graph.pipeline/history-since) — ticket:d220094e."
   [line]
   (let [{:keys [exit out err]} (sh/sh "git" "-c" "core.quotepath=false" "log" "--no-walk=unsorted" "--stdin" "--no-renames"
-                                      "--diff-merges=first-parent" "--name-only" "--format=%x01%H"
+                                      "--diff-merges=first-parent" "--name-only" "--format=%x01%H %P"
                                       :in (str (str/join "\n" (map :commit line)) "\n") :dir (str nss/*root*))
         _      (when-not (zero? exit) (environment "git log: " (str/trim err)))
-        by-git (reduce (fn [[c out] ^String l]
-                         (cond (str/starts-with? l "\u0001") [(subs l 1) (assoc out (subs l 1) [])]
-                               (str/blank? l) [c out]
-                               :else [c (update out c conj l)]))
-                       [nil {}] (str/split-lines out))]
+        [_ by-git merges]
+        (reduce (fn [[c out merges] ^String l]
+                  (cond (str/starts-with? l "\u0001") (let [[c & parents] (str/split (subs l 1) #" ")]
+                                                        [c (assoc out c []) (cond-> merges (next parents) (conj c))])
+                        (str/blank? l) [c out merges]
+                        :else [c (update out c conj l) merges]))
+                [nil {} #{}] (str/split-lines out))
+        ;; (as the pipeline's log counts them: each commit's own changes, a merge's none)
+        brought (fn [parent commit]
+                  (remove str/blank? (str/split-lines (git "log" "--no-renames" "--name-only" "--format=" (str "^" parent) commit))))]
     (into {} (for [{:keys [commit parent first]} line]
                [commit
-                (if (and parent (not= parent first))
-                  ;; (told from the commit before it on the line, not from its first parent)
-                  (vec (remove str/blank? (str/split (git "diff-tree" "-r" "-z" "--name-only" "--no-renames" parent commit) #"\u0000")))
-                  (get (second by-git) commit []))]))))
+                (cond-> (if (and parent (not= parent first))
+                          ;; (told from the commit before it on the line, not from its first parent)
+                          (vec (remove str/blank? (str/split (git "diff-tree" "-r" "-z" "--name-only" "--no-renames" parent commit) #"\u0000")))
+                          (get by-git commit []))
+                  (and parent (merges commit)) (-> (into (brought parent commit)) distinct vec))]))))
 
 (defn history
   "The line of `to` (`line-of`, or `line` as it gave it) from `from` (the origin) on, oldest
   first: [{:commit :date :paths :brings}]. :date is as a replay of the whole line gives it;
-  :paths what the commit changed from the one before it on the line."
+  :paths what the commit changed from the one before it on the line, and for a merge what
+  the commits it brings changed (`changed`)."
   ([from to] (history from to (line-of to)))
   ([from to line]
    (let [from (commit-of from)
@@ -222,9 +234,10 @@
       (when-not (zero? (.waitFor proc)) (environment "git cat-file failed")))))
 
 (defn- tree-entries
-  "What `git -z` lists, split: [fields path] for each."
+  "What `git -z` lists, split: [fields path] for each (none where it lists nothing: two
+  commits with the same files)."
   [out]
-  (let [parts (str/split out #"\u0000")]
+  (let [parts (remove str/blank? (str/split out #"\u0000"))]
     (loop [parts parts, acc []]
       (if-let [head (first parts)]
         (if (str/starts-with? head ":")
@@ -416,8 +429,12 @@
   `show-similar` and two effects in the wiki's table, the document `similar`, a row of the
   route table — ticket 111f6829).
   16: the `:row` component has three more props (`:distribute`, `:gap`, `:min`) and another
-  description: its children stand at their own widths unless it says otherwise."
-  16)
+  description: its children stand at their own widths unless it says otherwise.
+  17: a merge is derived when a commit it brings to the line changed something not code,
+  though its own files be those of the commit before it: the page's dates and count of
+  commits follow git's history from the merge on, as a build of the commit says, where
+  before they waited for the next commit derived — ticket d220094e."
+  17)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

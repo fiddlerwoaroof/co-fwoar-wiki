@@ -16,9 +16,13 @@
                    --untyped      pages with no LLM facts
                    --notes        operator notes not yet read into the graph
                    --max N        cap the batch (default 12)
-                   --model ID     a models.json id (default: its default)
+                   --model ID     ask this model (a models.json id) for the draft
                    --response FILE|-  skip the model: validate and file a
                                   transaction drafted elsewhere
+
+  **With neither --model nor --response no model is asked**: the targets are
+  listed (one a line) and nothing else is done — a request goes only to a model
+  the person named (ticket:44aab663). `--stale` alone is thus a listing.
                    --write        file it (else print the draft)
                    --label TEXT   :tx/label (default \"review: <targets>\")
                    --slug SLUG    filename slug (default from the label)
@@ -60,7 +64,7 @@
              {:long "--untyped" :key :untyped :doc "include untyped wiki pages"}
              {:long "--notes" :key :notes :doc "include untyped annotations"}
              {:long "--max" :key :max :arg "N" :type :long :default 12 :doc "maximum targets"}
-             {:long "--model" :key :model :arg "ID" :doc "model id"}
+             {:long "--model" :key :model :arg "ID" :doc "the model to ask (a models.json id); without it or --response the targets are only listed"}
              {:long "--response" :key :response :arg "FILE|-" :doc "read JSON reply from file or stdin"}
              {:long "--write" :key :write :doc "write validated transaction to graph/llm/"}
              {:long "--label" :key :label :arg "T" :doc ":tx/label value"}
@@ -213,8 +217,17 @@
   [args]
   (let [o       (parse-args args)
         targets (pick-targets o)]
-    (if (empty? targets)
+    (cond
+      (empty? targets)
       (do (println "no targets (nothing stale/untyped, and no refs given)") 0)
+      ;; no model was named and no reply given: list, and ask nothing
+      (not (or (not-empty (:model o)) (:response o)))
+      (do (run! println targets)
+          (note "(" (count targets) " target(s) listed; no model was asked — name one with --model ID, "
+                "or give a drafted reply with --response FILE)")
+          ;; a listing was asked for by a selector; refs alone asked for a draft
+          (if (or (:stale o) (:untyped o) (:notes o)) 0 2))
+      :else
       (let [_       (note "targets (" (count targets) "): " (str/join ", " targets))
             raw     (cond (= "-" (:response o)) (slurp *in*)
                           (:response o) (slurp (:response o))

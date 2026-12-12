@@ -125,6 +125,7 @@
             [nrepl.server :as nrepl]
             [wiki.ask :as ask]
             [co.fwoar.moldable.change :as change]
+            [co.fwoar.moldable.interact :as interact]
             [co.fwoar.moldable.store :as mstore]
             [co.fwoar.moldable.ui :as mui]
             [wiki.cap :as cap]
@@ -510,27 +511,46 @@
   "The shell's own parts (the sidebar catalog, search model options, colophon) as
   drawn from a snapshot: the last one asked for is kept when snapshot and model
   registry match, since they depend on nothing else — and a share's sitemap
-  draws every page of the share over one snapshot. The one thing of the frame
-  that is the session's own is what it may do (the command table's \"ops\":
-  co.fwoar.moldable.ui/*operations*, as the request bound it): the table is kept
-  without it, and written with it for each set of operations asked for."
+  draws every page of the share over one snapshot. What of the frame is the
+  session's own is what it may do (co.fwoar.moldable.ui/*operations*, as the
+  request bound it): the command table says it (\"ops\") and the drawing is
+  made for it — a gadget of the frame whose command needs an operation the
+  session lacks comes disabled, and what is there for a command's sake alone
+  comes shown or hidden (ticket:1951dea3). So the parts are kept for each set of
+  operations asked for, as the table is written for each."
   (let [kept (atom nil)]
     (fn [snapshot models]
       (let [ms  (when models (models))
             ops (some->> mui/*operations* (map str) sort vec)
-            [for-snapshot for-models parts table written] @kept
-            [parts table written]
-            (if (and (identical? for-snapshot snapshot) (= for-models ms))
-              [parts table written]
-              (let [ui (binding [ui-store/*models* (when models (constantly ms))
-                                 mui/*operations* nil]
-                         (ui-store/page snapshot "shell" {} nil))]
-                [(get ui "regions") (get ui "table") {}]))
-            ;; with its regions, the command table every page has (the route table's commands)
-            text (or (get written ops)
-                     (mstore/script-data {"table" (cond-> table (and table ops) (assoc "ops" ops))}))]
-        (reset! kept [snapshot ms parts table (assoc written ops text)])
-        (assoc parts "shell-ui" text)))))
+            [for-snapshot for-models drawn] @kept
+            drawn (if (and (identical? for-snapshot snapshot) (= for-models ms)) drawn {})
+            parts (or (get drawn ops)
+                      (let [ui (binding [ui-store/*models* (when models (constantly ms))
+                                         mui/*operations* ops]
+                                 (ui-store/page snapshot "shell" {} nil))]
+                        ;; with its regions, the command table every page has (the route table's commands)
+                        (assoc (get ui "regions") "shell-ui"
+                               (mstore/script-data {"table" (get ui "table")}))))]
+        (reset! kept [snapshot ms (assoc drawn ops parts)])
+        parts))))
+
+(defn- frame-for-page
+  "The frame's drawing (`shell`) as it stands while a page's document is shown:
+  what is in it for a command's sake alone (a toolbar's item) shown or hidden as
+  the command stands in the table in force — the shown document's (`ui`: its
+  \"table\", with the session's operations, and its commands' answers for the
+  state, \"tested\") over the frame's — which is what the browser's command loop
+  decides once the page is running, so it finds nothing to change. A command the
+  document's table does not hold stays as the frame drew it; where nobody says
+  what the session may do, everything does."
+  [shell ui]
+  (let [table (get ui "table")]
+    (if-not (and (string? shell) (some? (get table "ops")))
+      shell
+      (let [off (set (interact/disabled {:table table :tested (get ui "tested")}))]
+        (mui/shown-html shell (fn [command]
+                                (when (contains? (get table "commands") command)
+                                  (contains? off command))))))))
 
 (def ^:private no-graph
   "A snapshot of nothing: what the frame is drawn over before any graph is built."
@@ -547,8 +567,9 @@
   ([snapshot text listing models]
    (fn [ref]
      (binding [ui-store/*text* text ui-store/*listing* listing ui-store/*models* models]
+       (let [frame (shell-parts-of snapshot models)]
        (merge
-        (shell-parts-of snapshot models)
+        frame
         (try
           ;; which UI document shows this kind of page
           ;; (views/shown-by: the rule the viewer and the native apps follow too; a wiki
@@ -557,9 +578,11 @@
                                   "page"
                                   (let [doc (views/shown-by ref)] (when-not (= "page" doc) doc)))
                                 (as-> doc (ui-store/page snapshot doc {"page" ref} nil)))]
-            (assoc (get ui "regions") "page-ui"
-                   (mstore/script-data (select-keys ui ["table" "state" "tested"]))))
-          (catch Exception _ nil)))))))
+            (cond-> (assoc (get ui "regions") "page-ui"
+                           (mstore/script-data (select-keys ui ["table" "state" "tested"])))
+              ;; the frame's bar, as the page's commands stand
+              (contains? frame "shell") (assoc "shell" (frame-for-page (get frame "shell") ui))))
+          (catch Exception _ nil))))))))
 
 (defn render-shell
   "The SPA shell (the viewer's index.html) with per-page Open Graph tags and, for a
