@@ -10,6 +10,9 @@
                       links, lists, quotes, tables; menus and footers left
                       out; --all keeps the whole body); save as
                       sources/<name>.md, cite by paragraph or line
+      .webarchive     a Safari web archive (a binary property list): its main
+                      resource, decoded by its text encoding, and, when it is
+                      HTML, extracted as an .html file is; save as sources/<name>.md
       anything else   whatever Apache Tika can read: Word (.doc, .docx), RTF,
                       OpenDocument, EPUB, ...; Markdown too (Tika's XHTML through
                       the HTML path, whole body); save as sources/<name>.md
@@ -29,6 +32,7 @@
   Replaces scripts/pdf_text.py, html_text.py, pdf_render.py and doc_text.sh."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
+            [wiki.bplist :as bplist]
             [wiki.cli :as cli]
             [wiki.text :as text])
   (:import (java.io File)
@@ -502,6 +506,20 @@
     (.deleteOnExit out) (.deleteOnExit dir)
     out))
 
+(defn webarchive-markdown
+  "A Safari .webarchive (bytes) -> Markdown of its main resource: text/html goes
+  through html-markdown, decoded by WebResourceTextEncodingName (default UTF-8);
+  another text type is returned as it is."
+  [^bytes bs all?]
+  (let [main (get (bplist/parse bs) "WebMainResource")
+        data (get main "WebResourceData")
+        mime (str/trim (first (str/split (str/lower-case (str (get main "WebResourceMIMEType"))) #";" 2)))
+        enc  (or (get main "WebResourceTextEncodingName") "UTF-8")]
+    (when-not (bytes? data) (fail "no WebMainResource data in the web archive"))
+    (when-not (str/starts-with? mime "text/") (when-not (= mime "application/xhtml+xml") (fail "web archive holds " mime ", not text")))
+    (let [s (String. ^bytes data ^java.nio.charset.Charset (try (java.nio.charset.Charset/forName (str enc)) (catch Exception _ java.nio.charset.StandardCharsets/UTF_8)))]
+      (if (#{"text/html" "application/xhtml+xml"} mime) (html-markdown s all?) s))))
+
 (defn run
   "The extract command: FILE [first [last]] -> text on stdout. -> exit code. A gzipped
   file (`.gz`) is extracted as the document inside it."
@@ -514,6 +532,7 @@
            f (if (= "gz" (extension f)) (gunzipped f) f)]
        (case (extension f)
          "pdf" (print (pdf-text f (or (some-> first-page parse-long) 1) (some-> last-page parse-long)))
+         "webarchive" (println (webarchive-markdown (java.nio.file.Files/readAllBytes (.toPath f)) (boolean (opts "--all"))))
          ("html" "htm") (println (html-markdown (text/read-text f) (boolean (opts "--all"))))
          (println (tika-markdown f)))
        (flush)
