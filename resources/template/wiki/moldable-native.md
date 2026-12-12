@@ -133,9 +133,14 @@ How native controls become CLIM gadgets and how a platform's events reach the tr
   sheet with a field and the list the core gives for what is typed (`Core.palette`,
   the loop's `palette`: the same list, in the same order, as the browser's — given the session's `tested`
   answers, so a command that is not enabled is not in it). A command
-  chosen (`Session.runFromPalette`), or Return for the first (`acceptPalette`), is run
+  chosen (`Session.runFromPalette`), or Return for the row selected (`acceptPalette`:
+  the first of what was typed, until an arrow key moves the selection —
+  `Session.paletteStep`, the core's `paletteStep`, which steps as the browser's
+  arrow keys do; `ticket:c033c876`), is run
   by `Session.run` with nothing given, as its menu item runs it: what it lacks is
   asked for as above. It does not open while an object is pointed at or a sheet asks.
+  A command bound to several chords (`:keys` a vector) takes the first as its menu
+  item's shortcut.
   - **A value is asked for in a sheet of all the command's arguments**, as the browser asks
     (the author's instruction). The core's `run` answers `"asking"` when a value (type `any`) is lacking, or
     the command always asks (`:sheet`), and it has not been asked yet. The answer lists
@@ -150,9 +155,33 @@ How native controls become CLIM gadgets and how a platform's events reach the tr
       place and its gadget holds the value under the argument's own live name
       (`ticket:ce39652f`, the author's instruction; [[moldable-ui]]). `Core.specs(of:)` sends
       the kind with the signature; `Core.editPanes(kind:value:)` is such a view by itself.
+      A value of the attribute another argument names says `{"of": argument}` as its
+      `"is"` (the `change` command's new value): `Core.specs(of:)` sends it whole, and
+      the sheet's maker reads what it is from that attribute (`ticket:47fddf90`).
+    - A value edited in place (an `:edit` pane, `ticket:47b81678`; [[moldable-ui]]): the
+      pane says the live name its child's gadget holds the value under (`"edits"`), the
+      command a new value runs (`"changed"`) and the value as drawn. `EditPane` draws the
+      child and a button *Set*; `Session.commit(live:)` runs the command with what is
+      held, last, as a plain value, and lets it go (`Session.editing(live:)` finds the
+      pane, `uncommitted(live:)` says whether there is anything to give). A menu's
+      choice is given as it is made, a field's text on Return.
     - The view's `:field` and `:menu` are gadgets that hold their own value: what is typed
       or chosen is a live source of one row under the gadget's live name (`Session.setLive`,
       `held`; since `ticket:3f855b1a` not a map of its own, below).
+    - A field that accepts only what it offers is a menu of its options; one whose
+      source holds more than a browser's field is sent (its gadget says `"complete"`)
+      is a button that opens a list searched as it is typed in — those that fit, found
+      by the core as the server finds them for the browser's field (`loop/completions`,
+      `Core.completions`, `Session.completions(of:for:)`), the first fifty with how
+      many there are (`ticket:c425d2f6`, the author's instruction; [[moldable-ui]]). The pane
+      still holds every option: the port does not ask the server as it is typed.
+    - The server is told the document the command is run in (`ui`, with the
+      signature), so an argument whose type only that document declares is asked for
+      by the view that accepts its supertype; the core, offline, is not.
+    - While an object is pointed at, the line's buttons run the commands every table
+      has for it — `accept-name`, `accept-cancel`, `accept-default` — through
+      `Session.run`, and their effects are the session's (`frameworkEffect`); they
+      used to call the session directly, and the effects were not handled.
     - Accepted (Return, or the button with the command's own words), the core's
       `accepted` turns what the sheet holds into the command again, as the browser's loop
       does. A value is marked as one; an object typed is a ref, and an object left empty
@@ -370,6 +399,7 @@ What the SwiftUI frame manager resolves each abstract pane to:
 | `:columns` | `NavigationSplitView` on Mac and iPad; a `NavigationStack` push on a phone |
 | `:input` `:field` `:button` `:reply` `:menu` | `TextField`, `Button`, `TextEditor`, `Menu` |
 | `:grid` `:import` | rows of fields with a button to add and to take out a row; the platform's file picker, then a form (`ticket:2240f78f`) |
+| `:edit` | the view that edits the value's kind (its child), and a button that gives what it holds to the pane's command (`ticket:47b81678`) |
 | `:dialog`, and any argument a command lacks | a sheet, as on the web: never a hand-wired alert |
 | anything else | the HTML island |
 
@@ -656,8 +686,21 @@ order:
     page's source (`/api/page-src`, through `Transport.read`) and runs `page-save` with it
     proposed in a text area, and with what it was read with (its mtime and the notes
     materialized in it) as the argument `base`, so a save over a change made meanwhile is
-    refused (the server's 409, said under the UI). `share-page` asks how far the link
-    reaches (a menu), until when and a note, posts `/api/share`, and copies the link.
+    refused (the server's 409, said under the UI). `share-page` asks, in the sheet the
+    browser asks in (`ticket:816de8e6`, the author's instruction; [[moldable-ui]], *Sharing is
+    the command share-page*), how the link shows the page (alone, or in the viewer), how
+    many links it follows and which of the pages within reach are left out, when it
+    expires (a menu: a day, a week, 30 days, never — it was a field that took any
+    interval) and a note; posts `/api/share` with the mode and the pages left out, and
+    copies the link. What the link would cover is the `:share-coverage` component, which
+    `WikiKit` draws (`Sharing.swift`): the menu of depths and, under it, the pages by
+    distance, each a toggle — the checklist without the browser's graph. It is shown while
+    the mode's menu says *in the viewer* (it reads that menu's live value from the
+    session), holds the pages left out under its live name, and, when another depth is
+    chosen than the one the sheet was drawn with, asks the server what the link would
+    then cover (`POST /api/share-preview`, through `Transport.write`). It does not work
+    out which pages a page left out takes with it — the server does when the link is
+    made — so it says only how many are left out.
     *Upload for Ingest* chooses files (`fileImporter`), reads them at once and holds them,
     and runs `upload-files` with their names: a sheet asks a name and a note, then each
     file is sent as it is (`Transport.upload`, `/api/ingest-file`) and the batch filed
@@ -1988,9 +2031,15 @@ order:
       way of asking its server to draw a table again — is nothing for a session to
       do, and is no longer said to be "not done here yet". *Of `ticket:856be89e`
       this is its second item whole* (the pane carries the order, the heading and
-      "more" gadgets, and only the rows shown); its first (views for plain-value
-      columns) and third (`ui --check` warning of `:views` without `:sort`) are not
-      touched.
+      "more" gadgets, and only the rows shown). **Its first and third, and the table
+      with views and no slot, are `ticket:856be89e`'s own** (the author's instruction;
+      [[moldable-ui]]): such a table's pane now holds the rows the web shows, in its
+      order, and an `"order"` with no gadgets, so `TableOrder` is not nil and says it
+      is not `sortable` — the grid's headings are then names and not buttons, the
+      cards have no **Sort** menu, the Mac's table has neither sort descriptors nor a
+      heading that does anything, and the line under it has no **more**. A cell or a
+      list's item that is a plain value shown by a view of its type carries the
+      view's pane as an object's does, and `Cell` draws it with no change.
     - *`:grid`.* A gadget of class `grid`: a field in every cell (never corrected:
       what a cell holds is a pattern, a command or data), a button that takes a row
       out and one that adds one (`GridGadget`, `GridRows` in

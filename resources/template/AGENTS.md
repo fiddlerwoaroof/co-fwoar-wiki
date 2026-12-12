@@ -285,7 +285,9 @@ a graph attribute they query.
 - **A view's `:example` names an invented example page** (`example-author`, `example-work`,
   `example-concept`, `example-recipe`, or one added beside them as a Meta page), never a page
   of this knowledge base's own content: the examples ship with `wiki init`, and a view must
-  have something to show in a knowledge base that has nothing else.
+  have something to show in a knowledge base that has nothing else. (What is not a page is
+  invented the same way and shipped by `wiki.init`: the example ticket and review item, the
+  log's example entry — which mentions example pages only.)
 - **Views are found by type.** A composite that `:presents` a type is a view of that kind of
   object (add `:when`, a query on the object, where type is not what decides); the inspector
   finds it, so a new view is one new file. Give it an `:example {:object "<ref>"}`.
@@ -300,10 +302,20 @@ a graph attribute they query.
   says its kind (`:is "routes"`); a composite that `:edits` that kind — given the value as
   `:value`, naming as `:value` the source that holds the edited one — is what the designer
   shows for it. A new way of editing a kind of value is one such file, never code in the
-  designer. **A command's value says its kind the same way** (`:args [[name :any "routes"]]`)
+  designer. **A command's value says its kind the same way** (`:args [[name :any "routes"]]`;
+  or whose it is — `[name :any {:of other}]`, a value of the attribute another argument
+  names, its kind read from that attribute as an entity)
   and is asked for, in the sheet its signature makes, through that view — a native port
   included, where the view is made of gadgets it draws; an instance placed in a document
-  is named with `:as` and read as any component's data is.
+  is named with `:as` and read as any component's data is. **A value edited where it
+  stands is an `:edit`** (`[:edit {:is kind :value v :command c}]`: the view found for
+  the kind, its command run with the new value), never a field wired to a command by a
+  script.
+- **A field that completes is sent at most fifty of what it completes to**
+  (`interact/completion-limit`); the rest are asked of the store as it is typed (the graph
+  function `options`, under `/api/graph`'s authority — a share's graph inside a share) and
+  a strict field is settled there. Never every row of a long source shipped to be
+  filtered in the browser.
 - **A command asks for what it lacks; nothing asks on its behalf.** An object is pointed at; a
   value (an argument of type `:any`) is asked for in a sheet — never by `prompt()`, `confirm()`
   or a form wired by hand. To ask in a particular way, make a view that `:accepts` the
@@ -565,6 +577,10 @@ a graph attribute they query.
   request's behalf it reads through functions made from that request's token (`may-read?`, a
   snapshot cut down to it); a share's reads ask the share token. Code that draws never takes a
   list of pages as its permission, and never reads a file a token was not asked about.
+- **No request waits for a rebuild of the graph** ([[viewer]], "A rebuild under way"): a
+  drawing is made over the graph as it is and says one is under way (`"rebuilding"`), and a
+  port that was told so draws again when it has ended. What a rebuild writes it writes whole
+  (`wiki.text/spit-whole!`), and no test rebuilds this knowledge base's own graph.
 - A new server route names the operation it needs in `wiki.server/operation`; every read by
   a client-supplied ref goes through `wiki.namespaces/readable-file`.
 - **Before committing changes under `src/`, `libs/` or `plugins/`**: `nix develop -c clj-kondo --lint
@@ -642,6 +658,9 @@ Full reference: [[command-reference]].
   stores follow main's first-parent line, which may only grow ([[graph-store]]). Never
   fast-forward main to a branch. `scripts/git-rules.sh` sets a clone up for this: run it once
   in a new one, and never pass `--no-verify` to a rebase unless the operator says so.
+  **The branch is merged into main, never main into the branch first** (that is the same
+  merge done twice), and branches waiting together are merged one after another and tested
+  once, what the tests find mended on main ([[facts#905b1011]]).
   **A merge into main rebuilds the compiled bundles in the merge commit itself**
   ([[facts#14dd5cdf]]): never resolve one by taking a side, and never leave the merge holding
   stale ones for a later commit. **Merge with `--no-autostash`**: in a shared checkout an

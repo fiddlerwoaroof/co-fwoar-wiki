@@ -79,7 +79,7 @@ An unknown caveat fails closed. The operations, and the routes that need them:
 
 | Operation | Needed for |
 |---|---|
-| `read` | every GET: pages, files, listings, page source, the model list, `/api/search`, `/api/graph`; over every namespace, also the POSTs that only read the graph (`/api/ui-applicable`, `/api/ui-attributes`, `/api/ui-draft`) |
+| `read` | every GET: pages, files, listings, page source, the model list, `/api/search`, `/api/graph`, `/api/neighbours` (what is like a document, from the committed vectors: nothing is embedded — [[moldable-ui]], `ticket:e48e9848`, the author's instruction); over every namespace, also the POSTs that only read the graph (`/api/ui-applicable`, `/api/ui-attributes`, `/api/ui-draft`) |
 | `fetch` | fetching a federated page that is not cached yet |
 | `embed` | `/api/embed-query`, and the semantic side of `/api/search` |
 | `ask` | `/api/ask`, `/api/ui-prompt`, `/api/ui-explain` (the `model` caveat applies) |
@@ -91,7 +91,7 @@ An unknown caveat fails closed. The operations, and the routes that need them:
 | `design` | `/api/ui-save`: writing a [[moldable-ui]] document (`ui/<name>.edn`) |
 | `ingest` | `/api/ingest-file`, `/api/ingest`: uploading sources into `raw/` for the [[ingest-queue]] |
 | `pair` | `/api/pair`: a device pairing over Iroh, with a pairing token that is spent (`once`) |
-| `change` | `/api/change`: one attribute of the object a view presents, from one value to another. Always asked of the request's token **narrowed to that object** (its `Moldable-Scope` header; `wiki.cap/scoped?`), never of the token as it came; a change with no scope is refused ([[moldable-ui]], "A view changes the object it presents") |
+| `change` | `/api/change`: one attribute of the object a view presents, from one value to another. Always asked of the request's token **narrowed to that object** (its `Moldable-Scope` header; `wiki.cap/scoped?`), never of the token as it came; a change with no scope is refused ([[moldable-ui]], "A view changes the object it presents"). Also `/api/ticket-start`, `/api/ticket-done`, `/api/ticket-drop` and `/api/review-resolve` (`{object, text}`): a ticket taken, closed or dropped and a review item resolved from their documents, asked of the token narrowed to the object the body names ([[tickets]], [[review-queue]]; `ticket:70d62a9f`) |
 
 **No ambient reads.** Reaching `/mcp` or `/api/ask` gives the engines behind them no
 authority of their own: they read on the caller's behalf, so every read is checked against
@@ -292,12 +292,18 @@ makes root-relative `fetch`, `history` and `href`/`src` addresses mean "relative
 share" (see [[viewer]]).
 
 **From the viewer.** A session allowed the new `share` operation gets a **⤴ share** button
-on pages (the author's instruction). Its dialog chooses the mode and how many links to follow, draws
-the pages the link would cover as a graph laid out by distance from the page, and lists
-them; clicking a page in either leaves it out, and pages reachable only through it drop
-out with it. `POST /api/share-preview {ref, depth}` returns the pages and the links among
-them; `POST /api/share {ref, mode, depth, pages, expires}` makes the link for exactly the
-pages still in. Both need `share`, which anonymous visitors and share links never have.
+on pages (the author's instruction). It runs the command `share-page`, whose sheet chooses the mode
+and how many links to follow, draws the pages the link would cover as a graph laid out by
+distance from the page, and lists them; clicking a page in either leaves it out, and pages
+reachable only through it drop out with it ([[viewer]], "Sharing"; `ticket:816de8e6`,
+the author's instruction). `POST /api/share-preview {ref, depth}` returns the pages and the links
+among them; `POST /api/share {ref, mode, depth, without, expires, note}` makes the link for
+the pages within `depth` links less those in `without` and whatever was reachable only
+through them (`wiki.share/closure`, as `--without` does; `pages`, an exact list, is still
+accepted in its place). Both need `share`, which anonymous visitors and share links never
+have. The sheet's first drawing of what a link would cover is the same `wiki.share/preview`,
+handed to the drawing as the capability `:coverage` only for a request that may `share`
+(`wiki.server/share-coverage`).
 
 The links a share follows are to wiki pages and to `source:` pages, so a shared page's citations
 and a source's links to other sources (a playlist's transcripts) resolve inside the share.
@@ -325,7 +331,7 @@ against guessing over a network, where each guess is a request; there is no rate
 guesses yet.
 
 Verified: the scoping by request; the shared viewer (navigation, back, direct loads,
-search) and the share dialog in headless Chrome; revocation; and the tunnel plumbing with
+search) and the share sheet in headless Chrome; revocation; and the tunnel plumbing with
 a stand-in program. **Not verified here: a real Tailscale Funnel or cloudflared tunnel**,
 which only the operator should open.
 

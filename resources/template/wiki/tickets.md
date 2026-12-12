@@ -126,13 +126,73 @@ says what the ticket's status is instead. The wiki's writer for tickets
 It asks for no outcome and checks no assignee — the moves the command line guards
 (`start` refused on a ticket someone has, `done` saying what was done) are the agents'
 rules; this is the operator's hand. `POST /api/change` needs the `change` operation on that
-ticket. No view the program ships has such buttons yet.
+ticket. No view the program ships has such buttons; this knowledge base's own
+`subticket-view` has the menu.
+
+**Starting, closing and dropping from the board.** Over the ticket being read the board
+has three buttons — *Start…*, *Done…*, *Drop…* — for the moves that say something a
+change of one attribute cannot: who takes the ticket, what was done, why not
+(`ticket:70d62a9f`, the author's instruction). They are commands of the document `tickets`
+(`:ui/commands`: `start`, `done`, `drop`):
+
+```edn
+:start {:doc "Start this ticket: take it, saying who you are"
+        :args [[:ticket :ticket] [:who :any]]
+        :do [[:start-ticket :ticket :who]]
+        :ops ["change"]
+        :when {:query [:find ?t . :in $ ?t :where [?t :ticket/status "open"]]
+               :inputs [[:state :ticket]]}}
+
+[:button {:command [:start [:state :ticket]] :label "Start…"}]
+```
+
+- **Each says when it applies** ([[moldable-ui]], "When a command is enabled"): it needs
+  the `change` operation, and its `:when` asks about the ticket in the board's slot —
+  `start` an open one, `done` and `drop` one that is open or being done. So with no
+  ticket being read the three are drawn disabled; on a ticket someone has, *Start…* is;
+  on a closed one, all three. Nothing shows or hides them by hand.
+- **Each asks for what it lacks in a sheet.** The button gives the command the ticket
+  being read; the value it was not given — who, what was done, why — is asked for in
+  the sheet the command's signature makes (the ticket is shown there too), in the
+  browser and in the native apps alike.
+- **Each ends in a route of the server's**, which does what the command line does and
+  refuses as it does: `POST /api/ticket-start`, `/api/ticket-done`, `/api/ticket-drop`,
+  each `{object, text}` — the ticket's ref and what was said. `start` is
+  `wiki.tickets/start!` with the name given: **the lock holds** — a ticket that has an
+  assignee, or is being done, does not start (409, saying who has it and since when),
+  and who takes it must be said. `done` and `drop` need their words, and, asked from a
+  page, refuse a ticket that is closed already (409): the page may show it as it was.
+  A refusal is said in a sheet; otherwise the graph is waited for and the board drawn
+  again. The effects are `start-ticket`, `finish-ticket` and `drop-ticket`
+  (`wiki.ui`'s table; `wiki.ui.shell` in the browser, WikiKit's `Writing.swift` in the
+  apps).
+- **The operation is `change`, on that ticket.** The routes ask what `POST /api/change`
+  asks: the request's token narrowed to the object the body names
+  (`wiki.server/authorize-change!`, `wiki.cap/scoped?`), never the token as it came. A
+  `Moldable-Scope` header, where one is sent, must name the same object.
+- **Why these are not the `change` command.** A view writes to the graph only by
+  `change`: one attribute, from the value it saw to another. Starting a ticket for
+  someone named, or closing it with what was done, writes two things that belong
+  together (the status and the assignee; the status and the outcome), and the first
+  must be refused by who has the ticket, not by what its status was. So they are
+  commands of the document with routes of their own, as filing a ticket is. Giving one
+  back and opening a closed one again say nothing more than the new status, and stay
+  with `change` (the menu above) and the command line (`stop`, `reopen`).
+- This knowledge base's own board (`ui/tickets.edn`, which takes the program's place
+  here) has the same three commands and buttons, over its `subticket-view`.
+
+*Not done.* The three take no place in the toolbar: a toolbar's item runs its command
+with nothing given, and a command cannot yet say that an argument it lacks is the one a
+slot holds — it would ask for the ticket by name. The buttons are in the two board
+documents, not in `ticket-card`: a view's own command cannot ask about the object the
+view presents (`:when` is a query over the state), so in an inspector elsewhere a ticket
+is still moved by `change` or the command line.
 
 **A note** is the `:reply` gadget, as a review item's answer is: `POST /api/reply` with a
 ticket's ref appends `About ticket:<id> (<title>): <text>` to the facts and links the fact
 from the ticket.
 
-**The board shows the graph, the command the files.** `bin/wiki ticket list` reads `graph/tickets/*.json` as they are; the board (in the browser and in the native apps) reads the built graph. A ticket filed from the board is in the graph at once, since the server rebuilds it after its own writes; one filed, started or closed from the command line is written to its file and nothing else, so a running server notices: before it answers anything read from the graph it compares the time of `graph/tickets/` and `graph/review/` (each write moves a file into place, which stamps the directory) with when the graph was last built or a rebuild last asked for, and rebuilds first if either is newer. The first request after such a write therefore waits for the rebuild (some seconds); with no server running the graph is brought up to date by the next `bin/wiki build-index`, as before (`ticket:c1030246`, the author's instruction).
+**The board shows the graph, the command the files.** `bin/wiki ticket list` reads `graph/tickets/*.json` as they are; the board (in the browser and in the native apps) reads the built graph. A ticket filed from the board is in the graph at once, since the server rebuilds it after its own writes; one filed, started or closed from the command line is written to its file and nothing else, so a running server notices: before it answers anything read from the graph it compares the time of `graph/tickets/` and `graph/review/` (each write moves a file into place, which stamps the directory) with when the graph was last built or a rebuild last asked for, and starts a rebuild if either is newer. The request is not kept waiting for it (the author's instruction): it is answered from the graph as it was, the answer says a rebuild is under way, and the browser draws the board again when it has ended ([[viewer]], "A rebuild under way"), so the board follows the command line by as long as a rebuild takes; with no server running the graph is brought up to date by the next `bin/wiki build-index`, as before (`ticket:c1030246`, the author's instruction).
 
 ## In a new knowledge base
 
@@ -144,9 +204,10 @@ this knowledge base's own work.
 
 ## Where it fits
 
-- The code is `wiki.tickets` (`libs/wiki/src/wiki/tickets.clj`); the endpoint is in
-  `wiki.server`, the command and its effect in `wiki.ui` and `wiki.ui.shell`, and in the
-  apps in WikiKit's `Writing.swift`.
+- The code is `wiki.tickets` (`libs/wiki/src/wiki/tickets.clj`); the endpoints are in
+  `wiki.server`, the global command (`file-ticket`) and the effects in `wiki.ui` and
+  `wiki.ui.shell`, and in the apps in WikiKit's `Writing.swift`; the board's own
+  commands are in the document.
 
 ## See also
 

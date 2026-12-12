@@ -86,13 +86,13 @@
       "isa": [
         "entity"
       ],
-      "doc": "A recorded prompt in facts.md."
+      "doc": "A recorded fact: what the operator said directly, one line of the facts, cited as facts#<id>."
     },
     "log": {
       "isa": [
         "entity"
       ],
-      "doc": "An entry of log.md."
+      "doc": "An entry of the log: one thing done to the knowledge base, with its date and operation."
     },
     "special": {
       "isa": [

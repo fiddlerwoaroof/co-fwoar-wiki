@@ -74,6 +74,21 @@ for the graph to be rebuilt, and the page is redrawn: the question has moved to
 too: of a ticket, as a note on it ([[tickets]]); of anything else, as a fact that names it
 (`About [[ref]]: …`).
 
+**Resolving from the page.** Over the question being read is a button, *Resolve…*: the
+document's command `resolve` (`ticket:70d62a9f`, the author's instruction), as the tickets
+board has its three ([[tickets]], "Starting, closing and dropping from the board"). It
+needs the `change` operation and applies while the question in the slot is not
+resolved (`:when`), so with none being read, or on a resolved one, it is drawn
+disabled. The button gives it the question; what was done about it is asked for in a
+sheet. Its effect, `resolve-review`, posts `{object, text}` to `POST
+/api/review-resolve`, which asks `change` of the request's token narrowed to that item
+and does what `bin/wiki review resolve` does — refusing an empty resolution and, asked
+from a page, an item resolved already (409). The status is not an attribute a view may
+`change`: a resolution is the status and what was done, together.
+
+**Answering stays the operator's.** Nothing was added for it: the answer is the `:reply`
+box, the `annotate` operation, and an agent never records one.
+
 ## Where it fits
 
 - **Lint and ingest** file an item instead of leaving an unresolved finding in the log.

@@ -236,6 +236,26 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
   resolution) — so crawlers, `curl`, and no-JS readers get real prose; the client then
   re-renders `#article` authoritatively on load (progressive enhancement).
 
+## A rebuild under way
+
+**No request waits for a rebuild of the graph** (the author's instruction). After a write — a page
+saved, a note filed, a ticket or a review item written from the browser or the command line, a
+federated page fetched — the server rebuilds the graph and the search index in the background
+(`wiki.server/reindex!`), which takes many seconds on a large knowledge base. A drawing asked
+for meanwhile is made at once over the graph as it was, and its answer says so
+(`"rebuilding": true`); `GET /api/rebuild` answers `{"pending": true|false}`. The browser
+(`wiki.ui.shell/watch-rebuild!`) asks that once a second while a rebuild is pending — after a
+write of its own, after an answer that said one was under way, and once when a page arrives —
+and when it has ended draws what is showing again where it stands, by its difference: nothing
+is scrolled or revealed anew, and a page whose source is being edited is left alone. So what
+was just written shows first as the files have it (a page's text at once) and what the graph
+adds to it (a note's place in the index, a backlink, a ticket's row on the board) when the
+rebuild lands. A native port is told the same (`"rebuilding"` in a pane tree's answer) and
+does not yet draw again on its own. The files a rebuild writes (`graph/db.json`,
+`graph/transactions.json`, `graph/meta.json`, `search-index.json`, `index.md`) are each
+written beside and moved into place (`wiki.text/spit-whole!`), so a request never reads half
+of one.
+
 ## Federated wikis
 
 Several MediaWiki sites behave as **federated wikis**, lazily expanded as the operator browses:
@@ -246,7 +266,7 @@ viewer asks for when such a link is followed), a federated page comes from the c
 wikitext written with a `<slug>.json` metadata sidecar (nested directories for `lm:` subpages) —
 for a request whose capability allows `fetch`, and only the page asked for, never one a drawing
 merely mentions (`wiki.server/pull-through!`; the author's instruction). `GET /api/wiki/<wiki>/<slug>`
-(`/api/wp/<slug>` the wp alias) gives the same page as JSON. The graph and the search index are rebuilt in the background after a fetch, and no page shown meanwhile waits for that rebuild (it takes many seconds): the new page is searchable when it ends. Internal links inside a rendered article stay inside the
+(`/api/wp/<slug>` the wp alias) gives the same page as JSON. The graph and the search index are rebuilt in the background after a fetch: the new page is searchable when that ends. Internal links inside a rendered article stay inside the
 viewer, so browsing crawls more of each wiki into the local cache. All four are indexed and
 embedded like the rest of the corpus; a new federated wiki is registered in `namespaces.json`
 (the per-namespace data, shared verbatim by `wiki.namespaces` and `libs/wiki/resources/viewer/namespaces.js`
@@ -489,27 +509,47 @@ never sent to a server, so the token does not reach a log (the author's instruct
 
 ## Sharing
 
-**Sharing from a page** (`libs/wiki/resources/viewer/share.js` — still a dialog of its
-own, not yet the command `share-page` a native port runs: [[moldable-ui]], *The browser
-writes by the commands a port runs*). A session allowed the `share` operation (the
-viewer asks `GET /api/session` at boot) sees a **⤴ share** button on wiki, source, raw and
-federated pages (the author's instruction): the command `share-current` says so itself — the operation it
-needs and, as a query, the pages it applies to — and its button is there where it is enabled
-([[moldable-ui]], "When a command is enabled"). The dialog offers:
+**Sharing from a page** is the command `share-page`, as a native port runs it
+(`ticket:816de8e6`, the author's instruction; [[moldable-ui]], *Sharing is the command
+share-page*): the dialog `share.js` drew, posting `/api/share` itself, is gone. A session
+allowed the `share` operation (the viewer asks `GET /api/session` at boot) has **Share**
+in the bar across the top of the window on wiki, source, raw and federated pages
+(the author's instruction): the command `share-current` says so itself — the operation it needs
+and, as a query, the pages it applies to — and its button is there where it is enabled
+([[moldable-ui]], "When a command is enabled"). It runs `share-page` with the page, which
+asks for the rest in its sheet (the view `share-page-values`):
 
-- **this page only** — a link to the page as a plain document, with links to other pages
-  turned into text (markdown and plain-text pages);
-- **in the viewer** — a link to this viewer limited to the page and the pages within 0–3
-  links of it. The dialog draws what the link would cover: a graph (d3-force, laid out
-  left to right by distance from the page; hidden above 250 pages) and, beneath it, the
-  same pages as a checklist grouped by distance. Clicking a page in either leaves it out
-  (dashed, struck through); pages that were reachable only through it drop out too
-  (faded), and the count updates. Changing the depth keeps what was left out.
+- **show** — a menu: *this page only*, a link to the page as a plain document, with links
+  to other pages turned into text (offered for wiki pages and Markdown or plain-text
+  files, and then what the sheet begins on); or *in the viewer*, a link to this viewer
+  limited to the page and the pages around it.
+- For the viewer, **what the link would cover** (the `:share-coverage` component, out of
+  sight while *this page only* is chosen): *follow links*, 0–3 steps (it begins on 1), and
+  the pages within that many links of the page — a graph laid out left to right in columns
+  by distance (not drawn above 250 pages) and, beneath it, the same pages as a checklist
+  grouped by distance. Clicking a page in either leaves it out (dashed, struck through);
+  pages that were reachable only through it drop out too (faded), and the line beside the
+  menu counts what is in, left out and no longer reachable. Changing the depth keeps what
+  was left out and is still within reach. The server draws the first of these with the
+  sheet; another depth asks it again (`POST /api/share-preview`).
+- **link expires** — in a day, a week (the default), 30 days, or never — and a **note**
+  for whoever keeps the list of shares.
 
-"create link" posts the pages still in to `/api/share` and shows the link, with its
-expiry (a day, a week — the default — 30 days, or never). The link's address is the share
-tunnel's public address when the server knows one, else this server's. See
-[[clojure-backend]] for the links themselves.
+*Share this page* posts the page, the mode, the depth and the pages left out to
+`/api/share` — the server works out the pages still in, as `bin/wiki share --without`
+does — copies the link, and says it in a sheet: how many pages, the link in a box to copy
+by hand, and how it is withdrawn. The link's address is the share tunnel's public address
+when the server knows one, else this server's. See [[clojure-backend]] for the links
+themselves.
+
+What differs from the dialog it replaces: the choice of mode is a menu, not two radio
+buttons, and a page that cannot be a plain document is not offered *this page only*
+(it was shown, disabled); the sheet's own *cancel* and ✕ close it (there is no *close*
+button of its own, and a click on the backdrop does not close a sheet); once the link is
+made the sheet goes and the link is said in a second one, copied already (the dialog
+stayed open, showed the link under its controls with a *copy* button, and could make
+another); and there is a note to give. `share.js` keeps only what is asked at boot — what
+this session may do, and inside a share the page that was shared.
 
 **Shared views** (`libs/wiki/resources/viewer/share-boot.js`). A sub-wiki link opens this same viewer under
 the share's own path, `/s/<name>/<page>` (the author's instruction). The viewer is written against

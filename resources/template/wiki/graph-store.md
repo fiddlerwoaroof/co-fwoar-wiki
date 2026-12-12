@@ -25,7 +25,9 @@ Facts reach the store in two ways, split by whether working them out takes judgm
   (`:node/links-to`), the citations in each page's `## Sources` section (`:node/cites`), the
   [[index]] category, summary and touched date, word counts and headings, git
   created/modified dates, annotation anchors and quotes, [[log]] entries and the pages they
-  mention, the facts, federated-wiki sidecars, which `sources/` extraction came
+  mention (each entry a node, `log:<YYYY-MM>#<id>`: the month of its date and the id its
+  heading has on that month's page, so the ref is its address; its type is `log`, and what it
+  says is `:log/text` — `ticket:cf14e603`, the author's instruction), the facts, federated-wiki sidecars, which `sources/` extraction came
   from which `raw/` file, each document's embedding record (`:embed/hash`,
   `:embed/chunks`, `:embed/tokens` from `embeddings/manifest.json`, plus `:embed/stale`
   when its current text no longer hashes to what was embedded), and page summaries
@@ -417,7 +419,7 @@ natively.
 | `libs/wiki/src/wiki/graph/core.cljc` | JSON → datascript conversion, `build-db` and LLM-transaction validation, running and shaping queries (entity columns, result shapes), `describe` / `relations`, LLM facts, neighbour ranking, the preset queries |
 | `libs/wiki/src/wiki/graph/checks.cljc` | the health checks |
 | `libs/wiki/src/wiki/graph/interop.cljs` | Clojure data → plain JS; loading a `graph/db.json` snapshot (either form) |
-| `libs/wiki/src/wiki/graph/api.cljc` | the functions behind `GET /api/graph?fn=…` (meta, q, execute, cells, pull, describe, relations, queryInputs, checks, presets, render), portable |
+| `libs/wiki/src/wiki/graph/api.cljc` | the functions behind `GET /api/graph?fn=…` (meta, q, execute, cells, pull, describe, relations, queryInputs, checks, presets, render, and the framework's `options` — what a completing field is offered for what is typed, `ticket:c425d2f6`), portable |
 | `libs/wiki/src/wiki/web.clj` | the viewer's queries on the server: `GET /api/graph` (calling `api.cljc`) and `GET /api/search` |
 | `libs/wiki/src/wiki/graph/store.clj`, `commands.clj`, `draft.clj`, `derived.clj`, `records.clj` | on the JVM: loading the snapshot; the `graph-query` / `graph-check` commands; `draft-graph-tx`; the named queries behind `catalog.json` and `backlinks.json`; [[tabular-records]] |
 | `libs/wiki/src/wiki/graph/cli.cljs` | the node CLI: `snapshot`, `query`, `check` |
@@ -620,7 +622,11 @@ ledger (`ticket:eb90c844`).
 
 - **Facts by name.** Every entity the pipeline speaks of has an identity attribute
   (`:node/ref`, `:anchor/id`, `:log/key`, `:type/name`, `:moldable/ident`), so a fact is
-  compared as identity, attribute and value, and a reference by what it refers to. An entity
+  compared as identity, attribute and value, and a reference by what it refers to.
+  (`:log/key` is no longer asserted: since `ticket:cf14e603` a log entry is a node, named
+  by its `:node/ref`. The attribute stays in the schema for the files and stores written
+  while it was; a store brought to a commit derived the new way drops the old entities and
+  gains the nodes, and `derivation-version` is 3 for it.) An entity
   given two identities is named by the first, in that order. A store, or a store and the
   files, can be compared without their numbers.
 - **What the pipeline owns** is what a pipeline transaction asserted. The difference adds what
@@ -967,7 +973,11 @@ A merge is one more commit of a line, and a store follows its line through it
 (`wiki.graph.merge`, `wiki store bring`, `ticket:43e6cb2f`, the author's instruction,
 the author's instruction, the author's instruction). Stores are not merged with each other: what the
 other side's store holds is only read, to find what the two sides say differently before
-anything is applied. Nothing runs the step unasked yet; it becomes part of a merge when
+anything is applied. (A branch is merged into main directly — main is not first merged
+into the branch — and branches waiting together go in one after another, tested once:
+the author's instruction. Where several of them filed transactions saying different things of
+one page, one transaction filed after the merges settles it, as
+`0407-summaries-settled-after-merges` did for four pages' summaries.) Nothing runs the step unasked yet; it becomes part of a merge when
 the commands read the store (`ticket:eb90c844`).
 
 - **A merge into main is applied in main's order.** The merge commit brings the branch's

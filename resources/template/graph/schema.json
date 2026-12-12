@@ -155,20 +155,20 @@
   },
   ":fact/time": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "ISO timestamp of a facts.md entry."
+    ":graph/doc": "ISO timestamp of a recorded fact (a line of facts/<YYYY-MM>.md)."
   },
   ":fact/text": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "The verbatim prompt recorded in facts.md."
+    ":graph/doc": "The verbatim prompt a fact records."
   },
   ":log/key": {
     ":db/unique": ":db.unique/identity",
     ":graph/layer": "pipeline",
-    ":graph/doc": "Stable key of a log.md entry (date|op|title, deduplicated)."
+    ":graph/doc": "No longer asserted: an entry of the log is a node, named by its :node/ref (log:<YYYY-MM>#<its heading's id>). Once the key of an entry (date|op|title, deduplicated); kept for the layers and stores written while it was."
   },
   ":log/date": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "Date (YYYY-MM-DD) of a log.md entry."
+    ":graph/doc": "Date (YYYY-MM-DD) of a log entry."
   },
   ":log/op": {
     ":graph/layer": "pipeline",
@@ -176,17 +176,21 @@
   },
   ":log/title": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "Title of a log.md entry."
+    ":graph/doc": "Title of a log entry."
+  },
+  ":log/text": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a log entry says under its heading, as written (Markdown); absent where it says nothing."
   },
   ":log/seq": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "Position of the entry in log.md (1-based)."
+    ":graph/doc": "Position of the entry in the log, all its months read as one (1-based)."
   },
   ":log/mentions": {
     ":db/valueType": ":db.type/ref",
     ":db/cardinality": ":db.cardinality/many",
     ":graph/layer": "pipeline",
-    ":graph/doc": "Nodes [[linked]] from a log.md entry's heading or body.",
+    ":graph/doc": "Nodes [[linked]] from a log entry's heading or body.",
     ":graph/label": "mentions",
     ":graph/inverse": "log entries"
   },

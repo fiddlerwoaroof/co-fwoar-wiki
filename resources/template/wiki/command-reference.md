@@ -28,8 +28,8 @@ PyYAML, is in pyproject.toml).
   (title, annotation pages/anchors/kind) from the graph, adding only token lengths and
   postings. `catalog.json` and `backlinks.json` are not files: the server answers them with
   named Datalog queries (`wiki.graph.derived`, queries as data in its `queries` map),
-  waiting for a pending rebuild so they are fresh after a save; share links scope the same
-  data.
+  over the graph as it is — no request waits for a rebuild ([[viewer]], "A rebuild under
+  way"); share links scope the same data.
 - `bin/wiki build-graph [--no-snapshot] [--strict] [--quiet]` — the deterministic graph
   pipeline alone: writes `graph/transactions.json`, then snapshots schema + pipeline +
   `graph/llm/*.json` into `graph/db.json` in-process (prints LLM-tx warnings).
@@ -61,9 +61,20 @@ PyYAML, is in pyproject.toml).
 - `bin/wiki check-links [--graph-strict]` — lint: broken links, orphan pages, missing
   citations, malformed facts, annotation marker pairing and stand-off anchor validity,
   stale graph-store bundles (inputs stamp mismatch), plus the graph health report's errors
-  and warnings (failing on graph errors only with `--graph-strict`).
+  and warnings (failing on graph errors only with `--graph-strict`). **What is a link is the
+  Markdown engine's to say**: a text's links and annotation markers are taken from the tree
+  `co.fwoar.markdown` reads it into (in the wiki's dialect), so what is inside a code span, a
+  fenced or an indented block, mathematics or raw HTML is no link, a footnote's link is one,
+  and the lint pairs no backticks of its own (`ticket:c9deb5c5`, the author's instruction: code
+  spans holding literal fences had left every later backtick paired with the wrong one, and a
+  fenced block's EDN was reported as a broken link). A link a table's cell cuts in two — a
+  label's `|` there — is likewise not one, and is drawn as text: in a table, write the link
+  without a label. (The graph still reads a page's links by pattern, `wiki.graph.pipeline`.)
 - `bin/wiki linkify-raw [--write]` — convert plain `raw/<path>` citations in wiki/ to
-  `[[raw:...]]` links (skips code spans and existing links; only where the target exists).
+  `[[raw:...]]` links (skips code and existing links; only where the target exists). It
+  changes a text in place and so finds code by position — fenced blocks first, by the
+  engine's own rule for a fence's opening and closing lines, then each paragraph's code
+  spans by the length of their backtick runs — not by a pattern over the whole page.
   Dry-run by default; doubles as a check, exiting non-zero if conversions are pending.
 - `bin/wiki graph-query '<datalog>' [--in V]... [-n N] [--json] | --preset NAME | --presets
   | --test-presets` — query the graph snapshot (entity columns print as refs); `--facts REF…` prints refs'
@@ -105,7 +116,9 @@ PyYAML, is in pyproject.toml).
   commands and a summary on stderr, the resulting document on stdout, saved with
   `--write`; prompts in `libs/wiki/resources/wiki/ui.json`, logic in `wiki.ui-prompt`), check every document and
   composite component — each well-formed document is also **drawn over the graph as a
-  test** (a failing query is a problem; exit 1 on problems) — or print the component
+  test** (a failing query is a problem; exit 1 on problems; a `warning:` line — a table
+  with `:views` and no `:sort` slot, `ticket:856be89e` — is counted apart and does not
+  fail it) — or print the component
   vocabulary as JSON. Run `--check` after editing anything under `ui/` or a graph
   attribute the examples query.
 
@@ -117,7 +130,8 @@ PyYAML, is in pyproject.toml).
   committed entity under `graph/review/`. `add` files one (kinds: unsourced, contradiction,
   transcription, gap, question); `reply` records the operator's answer as a fact and links
   it (the `/ui/review` page does the same through `POST /api/reply`); `resolve` marks it
-  done, saying what was done. With no arguments it lists what is open or answered.
+  done, saying what was done (the page's *Resolve…* does the same through `POST
+  /api/review-resolve`). With no arguments it lists what is open or answered.
 - `bin/wiki ticket [list [--open|--doing|--done|--all]] | add "title" [--kind K] [--about
   REF]... [--after ID]... [--part-of ID] [--cites facts#ID]... [--detail T] | show ID |
   start ID --as NAME | stop ID (--as NAME | --force) | done ID "what was done" | drop ID
@@ -127,7 +141,9 @@ PyYAML, is in pyproject.toml).
   it is already assigned or being done (a ticket is a lock between agents), `stop` gives it
   back; `done` and `drop` close it, saying what was done or why. The
   `/ui/tickets` board files one through `POST /api/ticket`, and a note on one through
-  `POST /api/reply`. With no arguments it lists what is open or being done.
+  `POST /api/reply`; its *Start…*, *Done…* and *Drop…* do what `start`, `done` and `drop`
+  do, through `POST /api/ticket-start`, `/api/ticket-done` and `/api/ticket-drop`. With no
+  arguments it lists what is open or being done.
 
 **The Datahike store**
 
@@ -204,7 +220,12 @@ PyYAML, is in pyproject.toml).
     says of them (types, authors, years, relations: every assertion of the LLM layer about a
     template page, less any relation leading out of the template) and with the one example
     question put to the review queue about them, and the ticket a view names as its example
-    (less the facts it cites). The views' `:example`s name these, so a view
+    (less the facts it cites). So does the invented entry of the log that the views of a log
+    entry name (`ticket:cf14e603`, the author's instruction): it comes as it was written, in the
+    file of its month, if it mentions template pages alone, and a new knowledge base's own
+    first entry follows it; an invented fact a view named would come the same way, beside
+    the one fact, and a page's citation of it would stay. (Run in a knowledge base that is
+    one already, `init` writes no month of either journal.) The views' `:example`s name these, so a view
     has something to show in a new knowledge base. What is this knowledge base's own (the
     cellar's UI and views, plugins, record mappings, `models.json`) is not in the template.
   - **No UI is written.** The documents and views come with the program
@@ -513,7 +534,7 @@ PyYAML, is in pyproject.toml).
   links of it in the full viewer under `/s/<name>/…`, cut down to those pages. The links followed
   are to wiki pages and `source:` pages (so a page's citations and a source's links to other
   sources resolve inside the share); `raw:` files and federated pages are covered only when
-  listed explicitly (the share dialog's page list, `POST /api/share` `pages`). Also the
+  listed explicitly (`POST /api/share` `pages`). Also the
   viewer's **⤴ share** button (needs the `share` operation). `serve --share-port N` opens a
   localhost listener that serves only share links, for a tunnel the operator runs
   (`--share-base URL` records its address; `--share-tunnel tailscale|cloudflared` runs the

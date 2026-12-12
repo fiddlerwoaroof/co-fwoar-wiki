@@ -54,7 +54,9 @@ Only the share is pulled, never the whole wiki (the author's instruction).
   below), the covered pages' files, `index` (the shell with the share's index drawn), `namespaces.json`, the scoped `catalog.json`, `backlinks.json` and `index.md`,
   `graph.json` (the graph snapshot cut down to the share, `share/scoped-db`, in
   `graph/db.json`'s shape), `search.json` (the search index cut down to the share's documents,
-  its statistics the share's own), and every viewer file (from the viewer
+  its statistics the share's own), `neighbours.json` (what is like each covered page among
+  the covered pages, by the embeddings as committed: for the `:neighbours` capability of a
+  view drawn in the browser — `ticket:e48e9848`, the author's instruction, [[moldable-ui]]), and every viewer file (from the viewer
   directory, or the jar's `viewer/` entries).
 
 Each entry is hashed from the very response the share listener gives for that path, so the
@@ -227,7 +229,7 @@ Otherwise:
 
 - `/s/<name>/`: the page (page mode), or a redirect to the root page (viewer mode);
   the share's own index is always at `/s/<name>/index`, and inside the viewer "/" (the wordmark)
-  goes to the page shared as the server's redirect does (`shareHome`, `libs/wiki/resources/viewer/share.js`);
+  goes to the page shared as the server's redirect does (`shareHome`, `libs/wiki/resources/viewer/share.js` — all that file still holds, with the session's operations read at boot);
 - a path in the manifest: its blob, with an `ETag` of its hash (`If-None-Match` answers 304);
 - `api/session`, `api/models`: fixed answers;
 - `api/graph`: answered from the share's `graph.json` by the server's own code

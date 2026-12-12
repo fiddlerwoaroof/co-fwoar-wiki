@@ -25,7 +25,9 @@ there through two views of the type `ingest`:
 - `ingest-brief` — where the request stands, when it was made and ingested, the
   operator's note, the raw files it was filed as. Useful by itself.
 - `ingest-card` — the brief view, then what has been made of the files: the extractions
-  under `sources/`, the wiki pages that cite a file or an extraction of one, and the files
+  under `sources/`, the wiki pages that cite a file, an extraction of one or a folder it
+  is in (`raw:<folder>`: the health check counts such a file reached, and the card now
+  lists the page — `ticket:70d62a9f`), and the files
   the graph's health check (`uningested-raw`, [[graph-store]]) still finds no page reaching.
 
 When an upload is filed the server waits for the graph and the page is drawn again, so

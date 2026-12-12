@@ -167,6 +167,14 @@ fresh embedding of the same text.
   centered similarity, computed once from each ref's own neighbourhood. Centering is
   asymmetric by construction (A's correction direction differs from B's), so both
   directions are printed alongside their average, rather than picking one arbitrarily.
+- **In the UIs** — the same two reports are drawn by the moldable UIs
+  (`ticket:e48e9848`, the author's instruction; [[moldable-ui]], "Nearest neighbours"): any
+  embedded document has a **Similar** tab in the inspector — its ten nearest documents by
+  the centered measure, none below 0.35, one not yet linked marked so — and
+  `/ui/uncovered` lists the forty sources least like any wiki page, each with the page
+  closest to it (`--discover`). Both are read by `wiki.neighbours` from the vectors as
+  committed: drawing them embeds nothing and asks no model, so they need `read` and not
+  `embed`, and they name only what the reader may read.
 - **Viewer** — the sidebar search has a **hybrid / semantic / catalog** toggle (default
   hybrid), answered by the server (`GET /api/search`): it embeds the query and ranks the
   chunk vectors there, so the browser downloads neither `chunks.npy` nor the manifest.
