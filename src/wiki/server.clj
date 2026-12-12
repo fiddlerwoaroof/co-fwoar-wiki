@@ -236,7 +236,7 @@
                (permitted? request "fetch" {:ns (:name ns) :ref (str ref)}))
       (try
         (fetch/cache-page! rest ns)
-        (reindex! {:await? false}) ; searchable soon; no page shown meanwhile waits for it
+        (reindex!) ; searchable when the rebuild ends
         (ui-store/file-text ref)
         (catch Exception _ nil)))))
 
@@ -626,18 +626,13 @@
 (defn reindex!
   "Rebuild the graph store and then the search index (its document records come
   from the graph) in the background, coalescing bursts into one pending rebuild.
-  The generated files the viewer refetches after a write wait for it (see
-  await-rebuild!), so the next request still sees the edit — unless nothing need
-  wait (`:await? false`: a federated page newly cached, which only search and the
-  graph's own views of it lack meanwhile; a rebuild takes many seconds, and every
-  page shown in that time would wait on it). One that is already awaited stays so."
-  ([] (reindex! {:await? true}))
-  ([{:keys [await?]}]
-  (let [mine   (Object.)
-        await? (or await? (some-> @graph-pending realized? not))]
+  Nothing waits for it (`rebuilding?`): what is drawn meanwhile is drawn over the
+  graph as it was, and a browser told so draws again when the rebuild has ended."
+  []
+  (let [mine (Object.)]
     (reset! graph-asked (System/currentTimeMillis))
     (reset! graph-rebuild mine)
-    ((if await? #(reset! graph-pending %) identity)
+    (reset! graph-pending
      (future
       (locking graph-rebuild
         (when (identical? mine @graph-rebuild) ; a later edit will rebuild instead
@@ -649,10 +644,10 @@
                  ;; the share edge mirror pulls any share whose files changed
                  (when @edge-notify (edge/notify-all-async!)))
                (catch Exception exc
-                 (binding [*out* *err*] (println "rebuild failed:" (ex-message exc))))))))))))
+                 (binding [*out* *err*] (println "rebuild failed:" (ex-message exc)))))))))))
 
 (defn- reindex-unawaited!
-  "Rebuild as `reindex!` does, but with nothing waiting for it: for a write whose
+  "Rebuild as `reindex!` does, but with no browser told of it (`rebuilding?`): for a write whose
   own drawing does not read what the rebuild changes (a UI document saved: the
   designer shows it from its file at once; the graph's account of the UIs — the
   list of them — follows in the seconds the build takes). A drawing made
@@ -678,20 +673,22 @@
     (when (and (pos? built) (> newest built))
       (reindex!))))
 
-(defn- await-rebuild!
-  "Wait (briefly) for a pending rebuild, so a generated file reflects the last write —
-  the server's own, or one the command line made (notice-journals!)."
+(defn- rebuilding?
+  "Is the graph being rebuilt — after a write of the server's own, or one the command
+  line made, which is noticed here (notice-journals!)? Nothing waits for a rebuild
+  ([[facts#0f61f09a]]: it takes many seconds on a large knowledge base): a drawing is made
+  over the graph as it is and says that one is under way (\"rebuilding\"), GET
+  /api/rebuild says when it has ended, and the browser then draws again what it shows."
   []
   (notice-journals!)
-  (when-let [p @graph-pending] (deref p 30000 nil)))
+  (boolean (some-> @graph-pending realized? not)))
 
 (defn- serve-derived
   "A file answered by a Datalog query over the graph (wiki.graph.derived), with the
-  snapshot's time as its Last-Modified. A pending rebuild is awaited first (it takes
-  a second or two), so the viewer's refetch right after a save sees the edit."
+  snapshot's time as its Last-Modified: the graph as it is, a rebuild under way or not."
   [rel req]
   (when (derived/files rel)
-    (await-rebuild!)
+    (rebuilding?) ; (a command line's write is noticed)
     (if-let [{:keys [body modified]} (derived/file rel)]
       (let [modified (.truncatedTo (Instant/ofEpochMilli modified) ChronoUnit/SECONDS)
             since    (try (some-> (get-in req [:headers "if-modified-since"])
@@ -722,7 +719,7 @@
                                "wikitext" (text/read-text f))
                         (let [_    (authorize! request "fetch") ; reaching out to the origin
                               info (fetch/cache-page! slug ns)]
-                          (reindex! {:await? false}) ; newly cached pages become searchable soon
+                          (reindex!) ; newly cached pages become searchable when the rebuild ends
                           info))))
       (catch Exception exc ; surface fetch errors to the client
         (respond-json (or (:status (ex-data exc)) 502) {"error" (ex-message exc)})))))
@@ -978,8 +975,6 @@
               ;; a ticket the operator files: their words a fact, which it cites
               "/api/ticket" (tickets/file! (s "title") (s "detail")))]
     (reindex!)
-    ;; a reply or a ticket is read back at once (the board is redrawn): wait for the graph
-    (when (#{"/api/reply" "/api/ticket"} path) (await-rebuild!))
     out))
 
 ;; ------------------------------------------------- the viewer's queries (wiki.web)
@@ -1053,8 +1048,8 @@
   tree itself when the server is out of reach (wiki.native)."
   ([request name given panes?] (ui-drawing request name given panes? nil))
   ([request name given mode known]
-   (await-rebuild!)
-   (let [t0       (System/nanoTime)
+   (let [pending  (rebuilding?)
+         t0       (System/nanoTime)
          panes?   (true? mode)
          records? (= :records mode)
          {:keys [may-read? may-graph?]} (read-authority request)
@@ -1078,7 +1073,10 @@
                       records? (ui-store/page-records snapshot name given grant known)
                       :else    (ui-store/page snapshot name given grant)))]
        (let [t1   (System/nanoTime)
-             resp (respond-json 200 (cond-> out read (assoc "texts" (texts-not-held request @read))))
+             resp (respond-json 200 (cond-> out
+                                      read    (assoc "texts" (texts-not-held request @read))
+                                      ;; drawn over the graph as it was: there is more to come
+                                      pending (assoc "rebuilding" true)))
              ms   (fn [a b] (String/format java.util.Locale/ROOT "%.1f" (object-array [(/ (- b a) 1e6)])))]
          ;; what drawing it took, and writing it out, for a client to tell from the
          ;; network's share of the wait (MoldableCore's request timings)
@@ -1089,6 +1087,8 @@
 (defn- handle-get* [path request]
   (cond
     (= path "/api/session") (respond-json 200 (session-info request))
+    ;; is the graph being rebuilt: what a browser asks until it is not, then draws again
+    (= path "/api/rebuild") (respond-json 200 {"pending" (rebuilding?)})
     (str/starts-with? path "/api/wp/")
     (wiki-api request (nss/by-name "wp") (subs path (count "/api/wp/")))
 
@@ -1170,7 +1170,7 @@
     (if-not (:may-graph? (read-authority request))
       (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
       (let [f (nss/file "graph" "db.json")]
-        (await-rebuild!)
+        (rebuilding?)
         (if (.isFile f)
           {:status 200 :headers {"Content-Type" "application/json" "Cache-Control" "no-cache"} :body f}
           (respond-json 404 {"error" "no graph snapshot"}))))
@@ -1179,7 +1179,7 @@
       ;; the graph can't be cut down per caller: it needs read over every namespace
       (if-not may-graph?
         (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
-        (do (await-rebuild!)
+        (do (rebuilding?)
             (web-graph request (web/load-snapshot) may-read?))))
     ;; moldable UIs: their queries read the whole graph, so the same authority
     (or (= path "/api/ui") (str/starts-with? path "/api/ui/"))
@@ -1229,8 +1229,7 @@
                     ;; later direct hit has a description for its link preview
                     (when (and (str/starts-with? rel "wiki/") (str/ends-with? rel ".md"))
                       (summaries/ensure-async! (nss/ref-for-path rel)))
-                    ;; generated files: the rebuild after a write may still be running
-                    (when (#{"search-index.json" "graph/db.json"} rel) (await-rebuild!))
+                    (when (#{"search-index.json" "graph/db.json"} rel) (rebuilding?))
                     (serve-file f rel request)))))
           (if (nss/spa-path? rel)
             {:status 200
@@ -1615,8 +1614,6 @@
         (let [out (ingest/file! {:batch (str (get req "batch" "")) :name (get req "name")
                                  :note (get req "note")})]
           (reindex!)
-          ;; the queue is read back at once (the page is drawn again): wait for the graph
-          (await-rebuild!)
           (respond-json 200 out))
         ;; a device pairs: the pairing token (allowed above) is spent, and the device's
         ;; own token, bound to its endpoint, goes into the registry — never to it
@@ -1720,7 +1717,6 @@
                 out  (change/change! (:db snap) (:schema snap) :node/ref scope req
                                      #(wiki-change/write! % "the operator"))]
             (reindex!)
-            (await-rebuild!)
             (respond-json 200 out)))
         (write-endpoints path) (respond-json 200 (write-endpoint path req))
         :else (respond-json 404 {"error" "unknown endpoint"})))

@@ -83,6 +83,8 @@
 ;; that names a property of a viewer object goes through a string, so advanced
 ;; compilation cannot rename it.
 
+(declare watch-rebuild! describe-ref)
+
 (dom/host!
  {:mount   "#article"
   :api     "/api"
@@ -110,7 +112,8 @@
   :ui-page (fn [name given]
              (if (seq js/WIKI_BASE)
                (local/page name given)
-               (dom/fetch-json (ui-path name given))))})
+               (-> (dom/fetch-json (ui-path name given))
+                   (.then (fn [ui] (when (get ui "rebuilding") (watch-rebuild!)) ui)))))})
 
 ;; the knowledge base's plugins that run here (plugins/*.cljs, *.cljc): each its own
 ;; script, added once; a share has none
@@ -224,6 +227,51 @@
 (client/effect! "trash-and-reload" (fn [[a] _] (page/trash-note! (plain a)) false))
 ;; a note or record written from a sheet: filed, companions refreshed, and
 ;; updated in place via dom/draw! without reloading the window
+;; ---- a rebuild of the graph under way. The server waits for none: what it draws
+;; meanwhile is drawn over the graph as it was, and says so ("rebuilding"). The one watch
+;; asks GET /api/rebuild each second until the rebuild has ended, and what is showing is
+;; then drawn again where it stands — nothing scrolled, nothing revealed anew. A share
+;; has no such route, and nothing is rebuilt behind it.
+(declare refresh-companions! adopt-page!)
+(defonce ^:private rebuild-watch (atom nil)) ; the pending tick of the one watch, or nil
+
+(defn- draw-again-quietly!
+  "What is showing, drawn again in place by its difference: a UI document by the
+  command loop, a page by its view. Not while its source is being edited."
+  []
+  (let [cur  (dom/current)
+        kind (get cur "kind")
+        ref  (get cur "ref")]
+    (cond
+      (and (exists? js/state) (unchecked-get js/state "editing")) nil
+      (= "ui" kind) (client/redraw! false)
+      (and ref (= "page" (get cur "view")))
+      (-> (dom/fetch-json (ui-path (get (describe-ref ref) "ui") {"page" ref}))
+          (.then (fn [ui]
+                   (let [article (get-in ui ["regions" "article"])]
+                     (when (and (= ref (get (dom/current) "ref"))
+                                (seq article) (not (str/includes? article "ui-waiting")))
+                       (adopt-page! ref ui {:quiet? true})))))
+          (.catch (fn [_] nil))))))
+
+(defn- watch-rebuild!
+  "Ask whether the graph is being rebuilt until it is not; if it was, draw again."
+  []
+  (when (and (not (seq js/WIKI_BASE)) (nil? @rebuild-watch))
+    (let [seen (atom false)
+          tick (fn tick []
+                 (-> (dom/fetch-json "/api/rebuild")
+                     (.then (fn [out]
+                              (if (get out "pending")
+                                (do (reset! seen true)
+                                    (reset! rebuild-watch (js/setTimeout tick 1000)))
+                                (do (reset! rebuild-watch nil)
+                                    (when @seen
+                                      (-> (js/Promise.resolve (refresh-companions!))
+                                          (.then (fn [_] (draw-again-quietly!)))))))))
+                     (.catch (fn [_] (reset! rebuild-watch nil)))))]
+      (reset! rebuild-watch (js/setTimeout tick 0)))))
+
 (defn- refresh-companions! []
   (reset! previews {})
   (when (exists? js/state)
@@ -239,8 +287,11 @@
 (defn- show-again!
   "After something was written from a command: what the viewer keeps of the
   wiki is read again, and what is showing is drawn again — a UI by the command
-  loop (-> a promise of true), a page by its route (false)."
+  loop (-> a promise of true), a page by its route (false). The graph is rebuilt
+  after a write and nothing waits for that: it is drawn once more when the
+  rebuild has ended (watch-rebuild!)."
   []
+  (watch-rebuild!)
   (-> (js/Promise.resolve (refresh-companions!))
       (.then (fn [_]
                (if (= "ui" (get (dom/current) "kind"))
@@ -484,7 +535,10 @@
   the shell's places via `dom/draw!`. The viewer is told what page is showing,
   so what acts on the current page (edit, share, refine) does, and the page's
   behaviour is attached to what its components drew (wiki.ui.page)."
-  [ref ui]
+  ([ref ui] (adopt-page! ref ui nil))
+  ([ref ui {:keys [quiet?]}]
+  ;; drawn over a graph being rebuilt (or arrived drawn, which does not say): once more after
+  (when (or (nil? ui) (get ui "rebuilding")) (watch-rebuild!))
   (when-not (unchecked-get js/state "models") (sync-models!))
   (let [{:keys [path title current active arrive] ui-name :ui} (shown-as ref)
         art   ($ "#article")
@@ -493,7 +547,7 @@
     (dom/text! ($ "#kicker") path)
     (when title (set! (.-title js/document) (str title " — llm-wiki")))
     (if-let [regions (get ui "regions")]
-      (draw-places! regions {:reveal? true :scroll? true})
+      (draw-places! regions {:reveal? (not quiet?) :scroll? (not quiet?)})
       ;; a page that arrived drawn: snapshot its SSR places after `takeSsrBlocks`
       ;; so future navigations diff cleanly; open at top unless fragment/ann scrolls
       (do (js/hidePreview)
@@ -515,7 +569,7 @@
     (page/behave!)
     (js/hydrateDatalogBlocks art (:ref current) #js {:onNodeClick (fn [eid ev] (client/node-click! art eid ev)) :allowAlt true})
     (js/markActive (first active) (second active))
-    (if arrive (arrive) (js/scrollToLocationHash))))
+    (when-not quiet? (if arrive (arrive) (js/scrollToLocationHash))))))
 
 (defn- drawn-page
   "A page as its own address serves it — the shell with the page's view drawn in
