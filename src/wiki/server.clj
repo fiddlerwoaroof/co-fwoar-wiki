@@ -614,6 +614,17 @@
                (catch Exception exc
                  (binding [*out* *err*] (println "rebuild failed:" (ex-message exc)))))))))))
 
+(defn- reindex-unawaited!
+  "Rebuild as `reindex!` does, but with nothing waiting for it: for a write whose
+  own drawing does not read what the rebuild changes (a UI document saved: the
+  designer shows it from its file at once; the graph's account of the UIs — the
+  list of them — follows in the seconds the build takes). A drawing made
+  meanwhile is made over the graph as it was, as it would have been."
+  []
+  (let [waited-for @graph-pending]
+    (reindex!)
+    (reset! graph-pending waited-for)))
+
 (def ^:private journals
   "The directories of what the command line writes while a server runs (`wiki ticket`,
   `wiki review`, `wiki ingest-queue`: each a file moved into place, so the directory's
@@ -1647,7 +1658,11 @@
                                    (str (get req "query" "")) (str (get req "inputs" ""))
                                    (not-empty (str (get req "model" ""))))})
         (= path "/api/ui-save")
-        (respond-json 200 (ui-store/save! (str (get req "name" "")) (str (get req "source" ""))))
+        ;; (the UIs are in the graph, which the list of them is drawn from: a document
+        ;; saved is a graph to build again)
+        (let [out (ui-store/save! (str (get req "name" "")) (str (get req "source" "")))]
+          (reindex-unawaited!)
+          (respond-json 200 out))
         ;; one attribute of the object a view presents, from the value the view saw to
         ;; another (co.fwoar.moldable.change). The request's token is narrowed to the
         ;; object its scope header names before it is asked anything, and a change

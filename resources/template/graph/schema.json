@@ -899,6 +899,23 @@
     ":graph/label": "needs",
     ":graph/inverse": "is needed by"
   },
+  ":moldable/exemplifies": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a UI document: the components and views it is an example of (its :ui/exemplifies).",
+    ":graph/label": "is an example of",
+    ":graph/inverse": "has the example"
+  },
+  ":moldable/address": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a UI document: the address it is shown at, by the frame's route table."
+  },
+  ":moldable/required": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a view or component: a prop it must be given."
+  },
   ":moldable/when": {
     ":graph/layer": "pipeline",
     ":graph/doc": "Of a view: the Datalog predicate query saying when it applies."

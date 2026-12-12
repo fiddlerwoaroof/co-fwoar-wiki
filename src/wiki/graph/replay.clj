@@ -372,8 +372,11 @@
   otherwise than before — another datom, another number — so that a store derived the old
   way is told from one derived the new (`generation`). Nothing but a test holds this rule:
   wiki.graph.forward-test pins the fingerprint of a small history, and fails when what it
-  derives to changes until this is raised and the pin is written again."
-  1)
+  derives to changes until this is raised and the pin is written again.
+
+  2: the UI as the graph has it says more (co.fwoar.moldable.meta: what a document is an
+  example of, where it is shown, the props a component must be given — ticket 2a221e57)."
+  2)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
