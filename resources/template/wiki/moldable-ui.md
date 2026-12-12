@@ -3633,6 +3633,11 @@ the persistent cache with a browser DOM replayer (`co.fwoar.moldable.replay`). U
 records whose 64-bit cache tokens appear in `:known` serialize as compact `{"reuse": true}`
 stubs instead of HTML (`strip-known`); `replay/replay-into!` resolves those tokens against
 live DOM nodes via `dom/draw-fragment!`, delegating subtree diffing to `dom/draw!`.
+**The cache keeps every record whole**: it is shared by all the clients of a document, and a
+stub says what one client held. So the stubs are made after the cache, for the client asking
+(a parent drawn anew for a client that held its children was once kept with their stubs in
+it, and sent to a client that held nothing — `ticket:950f4105`); only where nothing is kept
+(no cache) is a known subtree left undrawn.
 `dom/draw!` reconciles children by CLIM unique-id (`data-uid`), presentation row/list key,
 and structural position without inserting illegal wrappers inside `<tbody>` or lists, preserves
 element identity and text focus (`move-keeping-focus!`), and invokes WeakMap-registered
