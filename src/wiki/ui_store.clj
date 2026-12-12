@@ -113,6 +113,17 @@
   it for a request that may share; unbound, nothing is known."
   nil)
 
+(def ^:dynamic *neighbours*
+  "The documents most like one, for a drawing: (fn [ref] -> wiki.neighbours/of's
+  answer), for wiki.ui's :neighbours capability. The server binds it to the reader's
+  authority; unbound, none are shown."
+  nil)
+
+(def ^:dynamic *uncovered*
+  "The sources no page covers, for a drawing: (fn [] -> wiki.neighbours/uncovered's
+  answer), for wiki.ui's :uncovered capability. Bound like *neighbours*."
+  nil)
+
 (def ^:dynamic *history*
   "What a drawing may read of the graph's past: (fn [ref-or-reference] ->
   wiki.graph.temporal/history-view), for the framework's :history capability. The server
@@ -144,6 +155,7 @@
      (binding [store/*given* {:text *text* :listing *listing* :search *search* :models *models*
                               :coverage *coverage*
                               :history *history* :as-of *as-of*
+                              :neighbours *neighbours* :uncovered *uncovered*
                               :schema (fn [] (views/schema-view snapshot#))}]
        ~@body)))
 
@@ -246,7 +258,12 @@
                ;; …and searches the whole knowledge base (resolved when asked: the search loads the indexes)
                *search* (fn [q mode]
                           ((requiring-resolve 'wiki.web/search-view) q
-                           {:mode mode :snapshot ((requiring-resolve 'wiki.web/load-snapshot))}))]
+                           {:mode mode :snapshot ((requiring-resolve 'wiki.web/load-snapshot))}))
+               ;; …and is told what is like what, from the vectors committed (no model is asked)
+               *neighbours* (fn [ref]
+                              ((requiring-resolve 'wiki.neighbours/of) ref
+                               {:db (:db ((requiring-resolve 'wiki.web/load-snapshot)))}))
+               *uncovered* (fn [] ((requiring-resolve 'wiki.neighbours/uncovered) {}))]
        (let [snapshot (delay ((requiring-resolve 'wiki.web/load-snapshot)))
              name     (first pos)]
          (cond

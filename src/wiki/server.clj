@@ -16,6 +16,10 @@
     GET  /api/raw-ls/<path>    {path, entries: [{name, dir}]} for a raw/ directory
     GET  /api/source-ls/<path> the same for a sources/ directory
     GET  /api/models           the Ask model registry, for the picker
+    GET  /api/neighbours?ref=  {ref, neighbours}: the documents most like one, by the
+                               embeddings as committed (wiki.neighbours: nothing is
+                               embedded); ?uncovered=1 {uncovered}: the sources least
+                               like any wiki page. Only what the reader may read
     POST /api/embed-query      {q} -> {embedding, dim}: proxies the embedding server,
                                so the viewer's semantic search needs no cross-origin access
     POST /api/ask              {q, model?, top?, use_tools?, draft?, draft_ref?,
@@ -133,6 +137,7 @@
             [wiki.ingest :as ingest]
             [wiki.models :as models]
             [wiki.namespaces :as nss]
+            [wiki.neighbours :as neighbours]
             [wiki.markdown.wiki :as markdown]
             [wiki.render :as render]
             [wiki.search :as search]
@@ -1092,6 +1097,10 @@
                             ui-store/*models* available-models
                             ui-store/*history* (:history (reader-past request))
                             ui-store/*as-of* (:as-of (reader-past request))
+                            ;; what is like what, of what this reader may read (the
+                            ;; vectors committed: nothing is embedded, no model asked)
+                            ui-store/*neighbours* (fn [ref] (neighbours/of ref {:may-read? may-read? :db (:db snapshot)}))
+                            ui-store/*uncovered* (fn [] (neighbours/uncovered {:may-read? may-read?}))
                             ;; the viewer's search, for the search view: what this reader may read
                             ui-store/*search* (fn [q mode]
                                                 (web/search-view q {:mode mode :may-read? may-read?
@@ -1196,6 +1205,22 @@
         (respond-json 200 out)
         (respond-json 404 {"error" "no view edits that kind of value"})))
     (= path "/api/search") (web-search request (read-authority request))
+    ;; what is like a document, or the sources no page covers — of what this reader
+    ;; may read, from the vectors committed (wiki.neighbours): for the renderer in
+    ;; the browser, which draws what the server would
+    (= path "/api/neighbours")
+    (let [{:keys [may-read?]} (read-authority request)]
+      (if (= "1" (query-param request "uncovered"))
+        (if-let [found (neighbours/uncovered {:may-read? may-read?})]
+          (respond-json 200 {"uncovered" found})
+          (respond-json 404 {"error" "no embeddings here"}))
+        (let [ref (text/strip (query-param request "ref"))]
+          ;; one answer for a document that has no vectors and one this reader may
+          ;; not read: which it is, is not said
+          (if-let [found (when (seq ref)
+                           (neighbours/of ref {:may-read? may-read? :db (:db (reader-snapshot request))}))]
+            (respond-json 200 {"ref" ref "neighbours" found})
+            (respond-json 404 {"error" "nothing is known to be like it"})))))
     ;; the graph snapshot itself, for the renderer in the browser (wiki.ui.local):
     ;; what /api/graph answers queries from, so the same authority
     (= path "/graph.json")
@@ -1442,7 +1467,7 @@
                 (distinct (concat pages
                                   (keep share/rel-of pages)
                                   ["index" "namespaces.json" "catalog.json" "backlinks.json" "index.md"
-                                   "graph.json" "search.json" "ui.json"]
+                                   "graph.json" "search.json" "neighbours.json" "ui.json"]
                                   (viewer-rels))))
         entries (vec (for [p paths
                            :let [resp (get-path p)]

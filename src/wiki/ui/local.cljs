@@ -26,6 +26,11 @@
     :search    a search's hits     GET /api/search, shaped by wiki.views/search-hits
                                    with the catalog (/catalog.json), the graph, and
                                    the text of a hit that came without a passage
+    :neighbours what is like a page GET /api/neighbours?ref=; in a share its own
+                                   neighbours.json — a file, which its mirror keeps:
+                                   what is like each covered page among the covered
+    :uncovered the sources no page GET /api/neighbours?uncovered=1 (not in a share,
+               covers              which covers pages and serves no such list)
 
   Inside a share (WIKI_BASE) the documents and components to draw with come
   from the share's own /ui.json, since /api/ui is not served there. `page` is
@@ -142,6 +147,41 @@
                                        :mode mode))))))))
         (.catch (fn [_] (swap! searches assoc k :none))))))
 
+(defonce ^:private neighbours (atom {}))   ; ref -> [{"ref" "title" "similarity" "linked"} ...], or :none
+(defonce ^:private shared-neighbours (atom nil)) ; in a share: a promise of its neighbours.json's {ref [...]}
+(defonce ^:private uncovered (atom :unloaded))   ; [{"ref" "title" "similarity" "closest"} ...], :none, or :unloaded
+
+(defn- fetch-neighbours!
+  "What is like a document into `neighbours` -> a promise. In a share it is the
+  share's own file that is read, once: every covered page's neighbours among the
+  covered pages (a share answers no /api/neighbours, and its mirror works nothing
+  out)."
+  [ref]
+  (-> (if (share?)
+        (-> (or @shared-neighbours
+                (reset! shared-neighbours
+                        (-> (fetch-json "/neighbours.json")
+                            (.then (fn [out] (get (js->clj out) "neighbours")))
+                            (.catch (fn [_] {})))))
+            (.then (fn [by-ref] (get by-ref ref))))
+        (-> (js/fetch (str "/api/neighbours?" (js/URLSearchParams. #js {:ref ref})))
+            (.then (fn [^js r] (if (.-ok r) (.json r) nil)))
+            (.then (fn [out] (when out (get (js->clj out) "neighbours"))))))
+      (.then (fn [found] (swap! neighbours assoc ref (if (vector? found) found :none))))
+      (.catch (fn [_] (swap! neighbours assoc ref :none)))))
+
+(defn- fetch-uncovered!
+  "The sources no page covers into `uncovered` -> a promise (none in a share)."
+  []
+  (if (share?)
+    (do (reset! uncovered :none) (js/Promise.resolve nil))
+    (-> (js/fetch "/api/neighbours?uncovered=1")
+        (.then (fn [^js r] (if (.-ok r) (.json r) nil)))
+        (.then (fn [out]
+                 (let [found (when out (get (js->clj out) "uncovered"))]
+                   (reset! uncovered (if (vector? found) found :none)))))
+        (.catch (fn [_] (reset! uncovered :none))))))
+
 (def ^:private output-cache (ui/make-output-cache))
 
 (defn- drawn
@@ -160,13 +200,16 @@
            unlisted (volatile! #{})
            unsearched (volatile! #{})
            unmodeled (volatile! false)
+           unlikened (volatile! #{})
+           uncovered? (volatile! false)
            out (binding [views/*namespaces* namespaces]
                  (draw snapshot (ui/parse source)
                             (merge
                              {:library library
                               :cache output-cache
                               :cap-version [(count @texts) (count @listings) (count @searches)
-                                            (if (vector? @models-cache) (count @models-cache) -1)]
+                                            (if (vector? @models-cache) (count @models-cache) -1)
+                                            (count @neighbours) (if (= :unloaded @uncovered) -1 0)]
                               ;; the graph's attributes, as the server gives them
                               :schema (fn [] (views/schema-view snapshot))
                               :models (fn []
@@ -184,17 +227,31 @@
                                            (cond (vector? l) l
                                                  (= :none l) nil
                                                  :else (do (vswap! unlisted conj ref) nil))))
+                              :neighbours (fn [ref]
+                                            (let [found (get @neighbours ref)]
+                                              (cond (vector? found) found
+                                                    (= :none found) nil
+                                                    :else (do (vswap! unlikened conj ref) nil))))
+                              :uncovered (fn []
+                                           (let [found @uncovered]
+                                             (cond (vector? found) found
+                                                   (= :none found) nil
+                                                   :else (do (vreset! uncovered? true) nil))))
                               :search (fn [q mode]
                                         (let [found (get @searches [q mode])]
                                           (cond (map? found) found
                                                 (= :none found) nil
                                                 :else (do (vswap! unsearched conj [q mode]) nil))))}
                              extra)))]
-       (if (or (and (empty? @missing) (empty? @unlisted) (empty? @unsearched) (not @unmodeled)) (>= round 4))
+       (if (or (and (empty? @missing) (empty? @unlisted) (empty? @unsearched) (not @unmodeled)
+                    (empty? @unlikened) (not @uncovered?))
+               (>= round 4))
          out
          (js-await [_ (js/Promise.all (clj->js (concat (map #(fetch-text! % namespaces) @missing) (map fetch-listing! @unlisted)
                                                          (map #(fetch-search! % loaded) @unsearched)
-                                                         (when @unmodeled [(fetch-models!)]))))]
+                                                         (when @unmodeled [(fetch-models!)])
+                                                         (map fetch-neighbours! @unlikened)
+                                                         (when @uncovered? [(fetch-uncovered!)]))))]
            (drawn draw source state extra (inc round))))))))
 
 (defn render-records

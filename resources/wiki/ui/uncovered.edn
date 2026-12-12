@@ -1,0 +1,20 @@
+;; Ingested material no page yet covers: the extracted and raw documents least like
+;; any wiki page, by their embeddings (what `wiki connections --discover` lists).
+;; Clicking one — or the page closest to it — inspects it beside the list, where its
+;; own "Similar" tab says what else it is like.
+;;
+;; Nothing is embedded to draw this: the list is worked out, once per version of
+;; the vectors, from the ones committed (the :uncovered capability).
+{:ui/title "Uncovered sources"
+ :ui/doc   "The sources least like any wiki page: ingested material no page yet covers. Click one to inspect it."
+ :ui/exemplifies [:uncovered-sources :neighbours-of]
+ ;; :view holds which of the object's views is shown: only that one is worked out
+ :ui/state {:object nil :view nil}
+ :ui/commands
+ {:show {:doc "Inspect it" :args [[:object :entity]] :do [[:set :object :object]]}}
+ :ui/translators
+ [{:from :entity :gesture :select :command [:show :object]}]
+ :ui/layout
+ [:row {:ratio [1 1]}
+  [:uncovered-sources {:title "Least like any page"}]
+  [:inspector {:slot :object :tab :view :title "Object" :empty "Click a source, or the page closest to it."}]]}

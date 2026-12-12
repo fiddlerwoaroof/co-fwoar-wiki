@@ -523,7 +523,104 @@
        :present    (fn [ref & [title]]
                      (ref-presentation db lattice ref title))})))
 
+;; What is like what. The vectors are the server's to read (wiki.neighbours, from
+;; embeddings/ as committed: nothing is embedded for a drawing and no model is
+;; asked), so both are given by whoever draws, under the reader's authority; a
+;; browser asks an address for them (GET /api/neighbours; in a share its own
+;; neighbours.json) and draws again when they arrive.
+
+(m/capability! :neighbours
+  "(fn [ref]) -> the documents most like one, by their embeddings as committed — the measure of `wiki connections` — [{\"ref\" \"title\" \"similarity\" (text, three decimals) \"linked\" (whether the graph joins the two already)} ...], the most like first; [] where none is like enough; nil where that is not at hand (no vectors for it, or none here). It comes from whoever is drawing (`render`'s :neighbours), under the reader's authority: a document the reader may not read is never named."
+  (fn [env] (fn [ref] (when-let [neighbours (:neighbours (:given env))] (neighbours ref))))
+  {:arrives? true})
+
+(m/capability! :uncovered
+  "(fn []) -> the extracted and raw documents least like any wiki page — material no page yet covers (`wiki connections --discover`) — [{\"ref\" \"title\" \"similarity\" (to its closest page; text) \"closest\" {\"ref\" \"title\"}} ...], the least covered first; nil where that is not at hand. It comes from whoever is drawing (`render`'s :uncovered), under the reader's authority."
+  (fn [env] (fn [] (when-let [uncovered (:uncovered (:given env))] (uncovered))))
+  {:arrives? true})
+
+(defn- like-link
+  "A document named in a list of what is like what, as data: where it is, what it
+  is called, and what it presents."
+  [present ref title]
+  {"ref" ref "href" (views/href ref) "title" (str title) "presentation" (present ref (str title))})
+
+(defn- like-link-html [{:strs [href title presentation]}]
+  (str "<a class=\"wl\" href=\"" (esc href) "\"" (pres-attrs-str presentation) ">" (esc title) "</a>"))
+
 ;; ------------------------------------------------------------ the components
+
+(register! :neighbours-of
+  {:kind :control
+   :doc "the documents most like one, by their embeddings (what `wiki connections` reports of a page): each a link, with how like it is and whether the two are linked yet — one not yet linked is a link that may be worth adding. Nothing is embedded to draw it: the vectors are the ones committed"
+   :props {:object {:type :object :doc "the document (in a view of an object): a ref, or [:state slot]"}
+           :slot   {:type :slot :doc "the slot that holds the document, in place of :object"}
+           :title  {:type :string :doc "a heading: with one it is a panel like a view, and lines up with the views beside it"}}
+   :needs #{:neighbours :wiki-meta}
+   :prepare (fn [{:keys [neighbours wiki-meta]} {:keys [slot object title]} _]
+              (let [held    (or (when (string? object) object)
+                                (let [v (:value slot)] (when (and (string? v) (not (value? v))) v)))
+                    present (or (:present wiki-meta) default-present)
+                    found   (when (seq held) (neighbours held))]
+                (cond-> (cond
+                          (not (seq held)) {}
+                          (nil? found)     {"of" held "empty" "nothing is known to be like it here: it has no embedding, or none is at hand"}
+                          (empty? found)   {"of" held "empty" "nothing is like enough"}
+                          :else {"of" held
+                                 "items" (vec (for [{:strs [ref similarity linked] t "title"} found]
+                                                (assoc (like-link present ref t)
+                                                       "similarity" (str similarity)
+                                                       "linked" (boolean linked))))})
+                  title (assoc "title" title))))
+   :html (fn [{:strs [empty items title]} _ _ _]
+           (let [body (str "<div class=\"ui-neighbours ui-part\">"
+                           (cond
+                             empty (str "<p class=\"g-empty\">" (esc empty) "</p>")
+                             (seq items)
+                             (str "<ul class=\"ui-list\">"
+                                  (apply str (for [{:strs [similarity linked] :as item} items]
+                                               (str "<li>" (like-link-html item)
+                                                    " <span class=\"ui-note\">" (esc similarity)
+                                                    (when-not linked " · not linked") "</span></li>")))
+                                  "</ul>")
+                             :else "")
+                           "</div>")]
+             (if title
+               (str "<section class=\"ui-panel\"><header class=\"ui-view-head\"><h3 class=\"ui-title\">" (esc title) "</h3></header>"
+                    "<div class=\"ui-panel-body\">" body "</div></section>")
+               body)))})
+
+(register! :uncovered-sources
+  {:kind :control
+   :doc "the extracted and raw documents least like any wiki page — ingested material no page yet covers (`wiki connections --discover`) — the least covered first: each a link, with the page closest to it and how like the two are"
+   :props {:title {:type :string :doc "a heading: with one it is a panel like a view"}}
+   :needs #{:uncovered :wiki-meta}
+   :prepare (fn [{:keys [uncovered wiki-meta]} {:keys [title]} _]
+              (let [present (or (:present wiki-meta) default-present)
+                    found   (uncovered)]
+                (cond-> (cond
+                          (nil? found)   {"empty" "not shown here: there are no embeddings at hand"}
+                          (empty? found) {"empty" "no sources"}
+                          :else {"items" (vec (for [{:strs [ref similarity closest] t "title"} found]
+                                                (assoc (like-link present ref t)
+                                                       "similarity" (str similarity)
+                                                       "closest" (like-link present (get closest "ref") (get closest "title")))))})
+                  title (assoc "title" title))))
+   :html (fn [{:strs [empty items title]} _ _ _]
+           (let [body (str "<div class=\"ui-uncovered ui-part\">"
+                           (if empty
+                             (str "<p class=\"g-empty\">" (esc empty) "</p>")
+                             (str "<ul class=\"ui-list\">"
+                                  (apply str (for [{:strs [similarity closest] :as item} items]
+                                               (str "<li>" (like-link-html item)
+                                                    " <span class=\"ui-note\">" (esc similarity) " · closest: "
+                                                    (like-link-html closest) "</span></li>")))
+                                  "</ul>"))
+                           "</div>")]
+             (if title
+               (str "<section class=\"ui-panel\"><header class=\"ui-view-head\"><h3 class=\"ui-title\">" (esc title) "</h3></header>"
+                    "<div class=\"ui-panel-body\">" body "</div></section>")
+               body)))})
 
 (register! :link-cards
   {:kind :behaviour

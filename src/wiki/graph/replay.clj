@@ -388,8 +388,10 @@
   (ticket c033c876) and `complete-field` (ticket c425d2f6).
   7: an entry of the log is a node (:node/ref log:<month>#<its heading's id>, type log, its
   text in :log/text) and no longer an entity named by :log/key; the views of a fact and of
-  a log entry are parts of the UI — ticket cf14e603."
-  7)
+  a log entry are parts of the UI — ticket cf14e603.
+  8: the UI in the graph has two more capabilities, two more components, a view and a
+  document (what is like what: :neighbours, :uncovered — ticket e48e9848)."
+  8)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

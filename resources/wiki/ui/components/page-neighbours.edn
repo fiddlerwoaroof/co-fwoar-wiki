@@ -1,0 +1,18 @@
+;; Any document that has been embedded, among the documents most like it: what
+;; `wiki connections` reports of a page, as a tab of the inspector. One that is not
+;; yet linked is a link that may be worth adding.
+;;
+;; It says when it applies with a query, since having vectors is not a matter of
+;; type: the graph records the text a document was last embedded from
+;; (:embed/hash), and nothing without one has neighbours to show. The neighbours
+;; themselves are not in the graph: they are read from the vectors committed, by
+;; the :neighbours capability, when the view is drawn — nothing is embedded and no
+;; model is asked.
+{:doc      "the documents most like this one, by their embeddings: how like, and whether linked yet"
+ :presents :entity
+ :when     [:find ?h . :in $ ?e :where [?e :embed/hash ?h]]
+ :title    "Similar"
+ :order    92
+ :props    {:object {:type :object :required true :doc "the document"}}
+ :example  {:object "example-concept"}
+ :layout   [:neighbours-of {:object [:prop :object]}]}

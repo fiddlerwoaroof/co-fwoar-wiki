@@ -30,7 +30,8 @@
   "source",
   "sources",
   "tickets",
-  "types"
+  "types",
+  "uncovered"
  ],
  "components": [
   "annotate-values",
@@ -50,6 +51,7 @@
   "model-editor",
   "note-rewrite-values",
   "page-links",
+  "page-neighbours",
   "page-save-values",
   "person-circle",
   "person-works",

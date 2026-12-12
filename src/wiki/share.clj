@@ -55,6 +55,7 @@
             [wiki.graph.derived :as derived]
             [wiki.graph.pipeline :as pipeline]
             [wiki.namespaces :as nss]
+            [wiki.neighbours :as neighbours]
             [wiki.render :as render]
             [wiki.search :as search]
             [wiki.text :as text])
@@ -450,12 +451,28 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
             (swap! scoped-indexes #(assoc (if (> (count %) 16) {} %) k idx))
             idx)))))
 
+(defn- scoped-neighbours-json
+  "What is like each covered page, among the covered pages and no others
+  (wiki.neighbours/of, asked with the share's pages as all that may be read) ->
+  {\"neighbours\" {ref [{\"ref\" \"title\" \"similarity\" \"linked\"} ...]}}: a page
+  with no vectors has no entry. It is a file so that a share's mirror, which
+  keeps files and works nothing out, can answer what the laptop would."
+  [pages]
+  (let [may-read? (set pages)
+        db        (some->> ((requiring-resolve 'wiki.web/load-snapshot)) (scoped-db pages) :db)]
+    (write-json {"neighbours" (into (sorted-map)
+                                    (for [ref pages
+                                          :let [found (neighbours/of ref {:may-read? may-read? :db db})]
+                                          :when found]
+                                      [ref found]))})))
+
 (def ^:private scoped-builders
   {"catalog.json"      [scoped-catalog "application/json"]
    "backlinks.json"    [scoped-backlinks "application/json"]
    "index.md"          [scoped-index-md "text/markdown; charset=utf-8"]
    "graph.json"        [scoped-graph-json "application/json"]
-   "search.json"       [scoped-search-json "application/json"]})
+   "search.json"       [scoped-search-json "application/json"]
+   "neighbours.json"   [scoped-neighbours-json "application/json"]})
 
 (def ^:private scoped-cache (atom {}))
 
@@ -470,9 +487,12 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
     (let [f (cond (derived/files rel) (derived/snapshot-file)
                   (= rel "graph.json") (nss/file "graph" "db.json")
                   (= rel "search.json") (nss/file "search-index.json")
+                  (= rel "neighbours.json") (nss/file "embeddings" "doc.npy")
                   :else (nss/file rel))]
       (when (.isFile f)
-        (let [k [rel (vec pages) (.lastModified f)]]
+        (let [k [rel (vec pages) (.lastModified f)
+                 ;; which of them the graph joins already is the graph's to say
+                 (when (= rel "neighbours.json") (.lastModified (nss/file "graph" "db.json")))]]
           (when-let [body (or (get @scoped-cache k)
                               (when-let [b (build pages)]
                                 ;; keep only current versions, and not without bound
