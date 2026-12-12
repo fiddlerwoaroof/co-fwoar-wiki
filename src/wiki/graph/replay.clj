@@ -378,8 +378,10 @@
   example of, where it is shown, the props a component must be given — ticket 2a221e57).
   3: sharing's own (the components :share-options and :share-coverage, the command
   share-leave-out, the capability :coverage, share-page's mode and pages left out —
-  ticket 816de8e6)."
-  3)
+  ticket 816de8e6).
+  4: the framework has another component, `:edit` (a value edited in place), so the UI as
+  the graph has it holds another entity — ticket 47b81678."
+  4)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
