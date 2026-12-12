@@ -3431,7 +3431,8 @@ drew by hand: `client/show-list` asked `GET /api/ui` for the listing and wrote a
 a list, two forms and a table as markup. It is now a document, **`uis`**, one of the
 screens the framework comes with (`libs/moldable/resources/co/fwoar/moldable/app/ui/uis.edn`,
 in `co.fwoar.moldable.builtin`), read from the UI as the graph has it and shown as any
-document is (`ticket:2a221e57`, left from `ticket:6ecd8188`; the author's instruction). It is
+document is (`ticket:2a221e57`, left from `ticket:6ecd8188`; the author's instruction); what a
+reader sees differently from the old list the operator took as built (the author's instruction). It is
 the framework's and not the wiki's because the list was: any application has UIs to
 list, the framework's own application showed the same one, and it is written with
 nothing but `:moldable/*` and the type `moldable`.
