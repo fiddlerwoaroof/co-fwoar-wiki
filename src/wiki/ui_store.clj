@@ -226,7 +226,7 @@
              {:long "--prompt" :arg "TEXT" :doc "ask designer model for edits"}
              {:long "--model" :arg "ID" :doc "designer model id"}
              {:long "--write" :doc "save proposed changes to ui/"}
-             {:long "--check" :doc "validate every UI document and composite component"}
+             {:long "--check" :doc "validate every UI document and composite component (a warning — a table with :views and no :sort — is listed and does not fail it)"}
              {:long "--vocabulary" :doc "print component vocabulary as JSON"}]})
 
 (defn run
@@ -249,11 +249,15 @@
 
            (opts "--check")
            (let [{:keys [components]} (library)
-                 found (drawing @snapshot (doall (store/check @snapshot)))]
-             (doseq [{:keys [file path message]} found]
-               (println (str file ": " (str/join " " (map pr-str path)) " — " message)))
+                 all   (drawing @snapshot (doall (store/check @snapshot)))
+                 ;; a warning stops nothing: it is said, and counted apart
+                 found (remove :warning all)
+                 warns (filter :warning all)]
+             (doseq [{:keys [file path message warning]} all]
+               (println (str file ": " (str/join " " (map pr-str path)) " — " (when warning "warning: ") message)))
              (println (str (count (names)) " UI document(s), " (count components) " composite component(s), "
-                           (count found) " problem(s)"))
+                           (count found) " problem(s)"
+                           (when (seq warns) (str ", " (count warns) " warning(s)"))))
              (if (seq found) 1 0))
 
            ;; NAME --prompt TEXT: a model's proposal, printed (and with --write, saved)
