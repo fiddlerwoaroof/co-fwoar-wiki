@@ -2844,8 +2844,8 @@ asked for under the rules every value is: when the command lacks it, or always a
   route table is edited in a port's sheet as rows. An application's own island
   components still leave a plain field.) The loop's `"asking"` says each argument's kind (`"is"`), the
   Swift core sends it in the signature (`Core.specs(of:)`), and nothing else in the
-  port changed: the view's gadgets hold their values in `Session.live` as any
-  sheet's do. `edit-panes` (the core's `editPanes`, `Core.editPanes(kind:value:)`,
+  port changed: the view's gadgets hold their values under their live names
+  (`Session.setLive`) as any sheet's do. `edit-panes` (the core's `editPanes`, `Core.editPanes(kind:value:)`,
   `GET /api/ui-editor?format=panes`) is the editing view by itself as panes, with
   the live name its value is read under — nil for a kind no view a port can draw
   edits.
@@ -3410,8 +3410,10 @@ governs, in the flow); a UI document's commands may go in it, a view's own may n
   that may `ask`, and its sheet then has no model to offer.
 - **Natively nothing is drawn for it.** A `:toolbar`'s pane is empty and the library
   registers nothing to draw (`Frame.swift`); the platform's toolbar is made of the same
-  commands. `TableCommand.toolbarGroups(in:)` lists the groups the table in force names
-  (the frame's own last), and the wiki's app puts every group but `"page"` and
+  commands — of the very rows a `:toolbar` follows (`Session.toolbarRows`: the frame's
+  `:commands` component's live `:toolbar`, asked of the core; `ticket:3f855b1a`,
+  [[moldable-native]]), so the groups and their order (the frame's own last) are not
+  worked out again in Swift — and the wiki's app puts every group but `"page"` and
   `"annotate"` (which are in its Annotate menu) in the top bar — so a document's command
   that names a group is a toolbar item while that document is shown, the session's
   table being the shown document's over the frame's (`loop/inherit`). The core answers

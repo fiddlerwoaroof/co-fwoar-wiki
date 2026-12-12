@@ -325,7 +325,11 @@ a graph attribute they query.
   which port's bar: a frame that has another control for a group leaves the group out of
   its bar (`:without`). The bar follows the table in force (a UI document's commands are in
   it while the document is shown; a view's own never are) and is placed in the flow, never
-  over what it governs ([[moldable-ui]]).
+  over what it governs ([[moldable-ui]]). **In a Swift port the bar is always the platform's
+  own** — the window's `NSToolbar` on the Mac, the navigation bar's items and the bottom
+  toolbar on iOS — laid out by the platform's conventions: a port never draws a bar of its
+  own in the content, and has its bar whether or not the frame draws one
+  ([[moldable-native]], [[facts#c7d4ad6a]]).
 - **A slot that holds an object says its type** (`:ui/slots {slot {:type <presentation
   type>}}`): what the designer offers for the slot — the views that fit it — comes from
   that, never from a list kept by hand.

@@ -195,12 +195,13 @@ it".)
     a share's search, and `wiki/search` in a share's graph queries, from the same cut-down
     index (`share/scoped-search-index`), so laptop and mirror agree exactly; scores inside a
     share differ from what they were, and from the whole wiki's.
-- **From a REPL the server does not notify on start** (`:edge-notify? false`, which
-  `dev/user.clj` passes): reloading code restarts the server, and that set the mirror looking
-  at every share each time. `(user/notify-edge!)` does it when wanted and returns how many
+- **From a REPL the server never notifies on its own** — not on start and not after a
+  rebuild (`:edge-notify? false`, which `dev/user.clj` passes; the author's instruction): reloading
+  code restarts the server, a rebuild soon follows a restart (a ticket written meanwhile, a
+  federated page fetched), and each set the mirror pulling every share's pages. `(user/notify-edge!)` does it when wanted and returns how many
   shares answered which status — no names, since a share's name is its permission. Started
-  from the command line (`wiki serve`) the server notifies on start as before, and in both it
-  notifies after a rebuild.
+  from the command line (`wiki serve`) the server notifies on start and after each rebuild,
+  as before. A share made or revoked is told to the mirror at once in both.
 - The Worker's part (the conditional request, `current`) needs the Worker **deployed again**
   (`scripts/build-edge.sh`, `wrangler deploy -c edge/wrangler.toml`). The deployed one keeps
   working meanwhile: it ignores the generation in a notification and fetches the sitemap,

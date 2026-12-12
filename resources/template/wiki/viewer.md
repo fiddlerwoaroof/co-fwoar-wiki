@@ -240,10 +240,13 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
 
 Several MediaWiki sites behave as **federated wikis**, lazily expanded as the operator browses:
 `wp:` (Wikipedia), `rldev:` (RogueBasin), `osdev:` (the OSDev wiki), and `lm:` (the Logic
-Museum). Following any such link calls `GET /api/wiki/<wiki>/<slug>` (with `/api/wp/<slug>` kept
-as the wp alias), which serves `<dir>/<slug>.wikitext` from cache or fetches it from the wiki's
-`api.php` on first visit, writing the wikitext plus a `<slug>.json` metadata sidecar (creating
-nested directories for `lm:` subpages). Internal links inside a rendered article stay inside the
+Museum). A page is read by its prefix: asked for by its address (`/wp:<slug>`, or the view the
+viewer asks for when such a link is followed), a federated page comes from the cache,
+`<dir>/<slug>.wikitext`, and one not yet cached is fetched from the wiki's `api.php` first, the
+wikitext written with a `<slug>.json` metadata sidecar (nested directories for `lm:` subpages) —
+for a request whose capability allows `fetch`, and only the page asked for, never one a drawing
+merely mentions (`wiki.server/pull-through!`; the author's instruction). `GET /api/wiki/<wiki>/<slug>`
+(`/api/wp/<slug>` the wp alias) gives the same page as JSON. The graph and the search index are rebuilt in the background after a fetch, and no page shown meanwhile waits for that rebuild (it takes many seconds): the new page is searchable when it ends. Internal links inside a rendered article stay inside the
 viewer, so browsing crawls more of each wiki into the local cache. All four are indexed and
 embedded like the rest of the corpus; a new federated wiki is registered in `namespaces.json`
 (the per-namespace data, shared verbatim by `wiki.namespaces` and `libs/wiki/resources/viewer/namespaces.js`

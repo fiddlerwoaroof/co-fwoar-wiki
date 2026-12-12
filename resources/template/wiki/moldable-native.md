@@ -151,7 +151,8 @@ How native controls become CLIM gadgets and how a platform's events reach the tr
       (`ticket:ce39652f`, the author's instruction; [[moldable-ui]]). `Core.specs(of:)` sends
       the kind with the signature; `Core.editPanes(kind:value:)` is such a view by itself.
     - The view's `:field` and `:menu` are gadgets that hold their own value: what is typed
-      or chosen is kept in `Session.live` under the gadget's live name.
+      or chosen is a live source of one row under the gadget's live name (`Session.setLive`,
+      `held`; since `ticket:3f855b1a` not a map of its own, below).
     - Accepted (Return, or the button with the command's own words), the core's
       `accepted` turns what the sheet holds into the command again, as the browser's loop
       does. A value is marked as one; an object typed is a ref, and an object left empty
@@ -535,7 +536,7 @@ order:
     `:wordmark`, `:search-box` and `:catalog-drawers` (its drawers and their pages);
     `:catalog-toggle` and `:toolbar` have empty ones (the browser's narrow window; the
     browser's bar of the commands in force, which a port's platform toolbar takes the
-    place of — made of the same commands, `TableCommand.toolbarGroups`: `ticket:35f4673b`,
+    place of — made of the rows it follows, `Session.toolbarRows`: `ticket:35f4673b`, `ticket:3f855b1a`,
     the author's instruction, the author's instruction, [[moldable-ui]]). So the shell's pane tree is native: before, each part was one
     HTML island, the catalog among them.
   - The layout components added with them (the author's instruction) have native panes too
@@ -1880,9 +1881,9 @@ order:
       ([[moldable-ui]]), so both mark *Ingest* at `/m/ingest`, one link.
     - *The two kinds of follower.* One has rows of its own and marks those the source
       names (`followed`, `follows`); the other is drawn from the rows (`rows(of:)`). The
-      toolbar is the only one of the second kind, and nothing reads its rows to draw a
-      bar: `TableCommand.toolbarGroups` still makes the platform's from the table, and a
-      test holds the two to the same commands in the same order.
+      toolbar is the only one of the second kind. (Then nothing read its rows to draw a
+      bar — `TableCommand.toolbarGroups` made the platform's from the table; since
+      `ticket:3f855b1a`, below, the platform's bar is made of the rows.)
 
     Tested: `loop_test` (`what-is-being-shown-is-the-routers-live-data`),
     `conformance_test` (`what-provides-live-data-says-its-name-and-what-follows-it-says-whose`;
@@ -1892,10 +1893,74 @@ order:
     `ShellBarTests` (the shipped shell: a page, home, `/ui`, `/m/ingest`, a source);
     in the browser, a check that `/m/ingest` and `/m/tickets` mark their own link and
     not *UIs*. **Not looked at
-    in a running app or on a device.** Not done: a sheet's gadget values
-    (`Session.live`, `form:<id>/<field>`) are live relations too and are still kept
-    apart; the search box's `:mode` has no native follower (the sidebar's search is the
-    platform's).
+    in a running app or on a device.** Not done then: a sheet's gadget values
+    (`Session.live`, `form:<id>/<field>`) are live relations too and were still kept
+    apart; the search box's `:mode` had no native follower (the sidebar's search is the
+    platform's) — both are the next item's.
+  - **Gadget values as live sources, the platform's toolbar from the core's rows, the
+    search's mode** (`ticket:3f855b1a`, the author's instruction; left from `ticket:50b2307d`).
+    - *What a gadget holds is a live source of one row.* A gadget that says `live` — a
+      field or a menu of a sheet, a form's field (`form:<id>/<field>`) — provides its
+      value under that name, as the browser's field provides `:value`. `Session.live`
+      was a map of its own beside the published rows; now `setLive(name, value)` says
+      the source's one row, `held(name)` reads it, and `rows(of:)`, `followed` and
+      `follows` answer for it as for any live source. What is said of a source —
+      by the application (`publish`) or by a gadget — is one store, by name
+      (`Session.said`), and each source is observed on its own: a key typed in a
+      sheet's field draws again what reads that field's value, and not the sidebar,
+      the catalog or the toolbar, which read other sources. What a gadget holds is let
+      go of when its sheet is accepted or cancelled, and a form's when what it is in is
+      drawn again (`release`); what the application said stays, its own to take back.
+      `Session.live` is still there to read — everything gadgets hold, by name —
+      computed from the same store.
+    - *The bar is always the platform's own* (the author's instruction: "The toolbar in swift
+      should always be a native toolbar, matching macos/ios UI conventions"): the
+      window's `NSToolbar` on the Mac (`AppKitShell`), `UIBarButtonItem`s in the
+      navigation bar and the navigation controller's bottom toolbar on iOS
+      (`UIKitShell`). The frame's `:toolbar` component draws nothing in a port, and a
+      frame with no `:commands` component still has its bar there, made of the table in
+      force.
+    - *The platform's toolbar is made of the core's rows.* `Session.toolbarRows` is
+      the rows of the frame's `:commands` component's live `:toolbar` — asked by
+      `rows(of:)` of the name its pane says, so what an application publishes or
+      provides for the source is what the bar is made of — and `toolbarCommands` is
+      those rows as commands, in the rows' order, each with what its command says of
+      itself in the table (its label, its key, its menu, whether it asks);
+      `toolbarGroup(_:)`, `toolbarGroups` and `barCommands(without:)` read that list.
+      Which commands take a place in a bar, in which group and in what order is
+      `co.fwoar.moldable-native.loop/toolbar`'s to say and nothing in Swift sorts or
+      groups: `TableCommand.toolbarGroup(_:in:)`, `toolbarGroups(in:)`, `barGroups` and
+      `frameToolbarGroup` are gone. The rows are kept until the table in force changes
+      (a bar asks at every drawing, and the core is asked once). Where no pane provides
+      them — before the frame is drawn — they are the core's for the table in force,
+      so the bar is there as early as it was. Two things the core's rows decide
+      differently from the Swift they replace, neither of which changes a bar there is:
+      a tie in `:order` is broken by the short label where a command has one (Swift
+      compared the long label), and a view's own command (`"view"`) takes no place.
+    - *The search's mode.* The search box's pane says the name of its live `:mode`
+      (`search/mode`), which in the browser its three tabs choose and follow. The
+      native box has no tabs and nothing chooses a mode: every search here is the
+      usual one (hybrid, the server's default). So there is no follower to make; what
+      there is to say is the mode in use, and WikiKit now says it once, as the box's
+      live data (`provide(live: "search-box")`), and what searches reads it there
+      (`WikiReader.searchMode(in:)`: the palette's `search`, the box and the sidebar's
+      search, which now send `mode` to `/api/search`) — so a control that chose
+      another would only publish it. No such control was added: that would change
+      what the operator sees.
+    - `libs/wiki-apple/README.md` named the iOS scheme `Wiki` and the bundle identifier
+      `co.fwoar.moldable.Wiki`; they are `MoldableWiki` and
+      `co.fwoar.moldable.MoldableWiki`.
+
+    Tested in Swift: `LiveTests` (a gadget's value read as a live source, let go of
+    with its sheet, the application's kept; each source observed on its own; the
+    toolbar's rows from the pane and, with none, from the core; rows an application
+    provides), `CommandsTests` (the bar's commands of the core's rows), and WikiKit's
+    `ToolbarTests`, which pins both of the wiki's bars whole — every item's id, title,
+    symbol, placement, key and whether it is enabled, and every entry of its menus, on
+    the Mac's bar and the phone's compact one, before the frame is drawn and in it, on
+    a page and on what is not one, and for a session that may only read — to what they
+    were before the change. **Not looked at in a running app or on a device**: the
+    marking `ticket:50b2307d` built, and these bars, have only been seen by tests.
 
     (The first and the third of these are the next item, `ticket:2240f78f`; the second
     is `ticket:50b2307d`.)
@@ -1930,7 +1995,7 @@ order:
       what a cell holds is a pattern, a command or data), a button that takes a row
       out and one that adds one (`GridGadget`, `GridRows` in
       `MoldableSwiftUI/GridGadget.swift`). The port keeps each cell's text; what the
-      grid *holds* — its rows as written, under its live name in `Session.live` —
+      grid *holds* — its rows as written, under its live name (`Session.setLive`) —
       is made by the core on every change (`moldableCore.gridValue`,
       `Session.gridValue`, `co.fwoar.moldable.ui/grid-value`), so how a cell of data
       is read is not decided in Swift. So the view that edits a route table
