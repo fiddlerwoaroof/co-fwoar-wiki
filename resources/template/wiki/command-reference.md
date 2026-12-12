@@ -68,8 +68,12 @@ PyYAML, is in pyproject.toml).
   and the lint pairs no backticks of its own (`ticket:c9deb5c5`, the author's instruction: code
   spans holding literal fences had left every later backtick paired with the wrong one, and a
   fenced block's EDN was reported as a broken link). A link a table's cell cuts in two — a
-  label's `|` there — is likewise not one, and is drawn as text: in a table, write the link
-  without a label. (The graph still reads a page's links by pattern, `wiki.graph.pipeline`.)
+  label's `|` there — is likewise not one: it is drawn as broken text, and the row has a cell
+  too many. `check-links` reports it on a wiki page (a `[[` that the tree shows as text in a
+  table's cell: "link cut in two by a table cell"); in a table the bar of a labelled link is
+  escaped, `[[ref\|label]]`, which the lint and the graph both read as the link it is drawn
+  as. The graph reads a page's links from the same tree (`wiki.graph.pipeline/links-in`;
+  [[graph-store]], `ticket:f79999f5`, the author's instruction).
 - `bin/wiki linkify-raw [--write]` — convert plain `raw/<path>` citations in wiki/ to
   `[[raw:...]]` links (skips code and existing links; only where the target exists). It
   changes a text in place and so finds code by position — fenced blocks first, by the
@@ -402,8 +406,9 @@ PyYAML, is in pyproject.toml).
   model providers each adds, then every model provider ([[plugins]]). A plugin's commands appear
   in `bin/wiki`'s list marked `[plugin: <name>]`.
 - `scripts/publish-libs.sh [--dry-run]` (host) — split `libs/peg`, `libs/markdown`,
-  `libs/moldable`, `libs/wiki` and `libs/moldable-native`, in that order, and push each to its
-  repository. Before each split, it brings the commits they name one another by up to date
+  `libs/moldable`, `libs/wiki`, `libs/moldable-native` and `libs/wiki-remote`, in that order, and
+  push each to its repository (`libs/wiki-remote`, a Rust program, names none of the others:
+  nothing is pinned for it). Before each split, it brings the commits they name one another by up to date
   and commits them; each such commit holds only the files it names ([[clojure-backend]]).
   Nothing `scripts/local-only.txt` forbids is pushed, now or in history: a commit of
   `libs/wiki` that holds such a thing is not published on its own but folded into the
@@ -517,7 +522,7 @@ PyYAML, is in pyproject.toml).
   prints the code's text as well, to paste where there is no camera (`wiki-app --pair`, the
   iOS app's paste field); it is as much a credential as the QR code.
 - `bin/wiki device list | add ENDPOINT-ID --allow OPS [--name NAME] | modify ENDPOINT-ID
-  --allow OPS [--name NAME] | remove ENDPOINT-ID` —
+  --allow OPS [--name NAME] | remove ENDPOINT-ID | ticket` —
   the paired devices (`.wiki-devices`, a secret: never commit or print it). `add` pairs a
   device by the id it shows, without a code; `modify` gives a paired device a new token
   with the operations named (all it is to have, not ones to add) and revokes the old one,
@@ -527,6 +532,13 @@ PyYAML, is in pyproject.toml).
   do and what it is called are read from the token (`list` shows them so), because a
   copy beside it could say something the token does not — a registry edited by hand to
   list more operations granted none (the author's instruction, the author's instruction).
+  `ticket` prints the server's ticket — its endpoint id and the relay it was last at home
+  on, what `wiki pair` puts in its code, without the pairing token: an address and no
+  credential, for a device paired by `add` ([[wiki-remote]]).
+- `wiki-remote` (`libs/wiki-remote`, a Rust program of its own, not a command of
+  `bin/wiki`) — the wiki's MCP tools for an agent somewhere else, over Iroh: `id`, `server
+  TICKET`, `pair [CODE]`, `status`, `tools`, `call TOOL [K=V …]`, `mcp` (a stdio MCP server
+  proxying `/mcp`). See [[wiki-remote]].
 - `bin/wiki share REF [--mode page|viewer] [--depth N] [--without REFS] [--expires WHEN]
   [--note TEXT] [--base URL]`,
   `share --list`, `share --revoke NAME` — a share link `/s/<five-words>/` to a wiki,
@@ -615,7 +627,8 @@ PyYAML, is in pyproject.toml).
   `libs/moldable-native`'s sources ([[moldable-native]]). Host-only, under `nix develop`.
   Its conformance test is `wiki.native-test` (in `clojure -M:test:run-tests`: node runs the
   bundle against the server's trees); WikiKit's offline fixture is written by
-  `clojure -M:test -m wiki.native-fixtures`.
+  `clojure -M:test -m wiki.native-fixtures`, the same bytes at every run over the same
+  checkout ([[moldable-native]]).
 - `scripts/tlc.sh [-v] [MODEL.cfg ...]` — check the TLA+ specifications under `spec/` with TLC
   ([[sync-spec]]): every `spec/**/*.cfg`, or the ones named. A model's first line says what
   TLC must find (`\* expect: ok`, `violation of invariant NAME`, or `violation of property

@@ -22,12 +22,16 @@ Facts reach the store in two ways, split by whether working them out takes judgm
   `facts#<id>`), titles (the same ones the
   search index gives: a `raw:`/`source:` file's path, an annotation's note or highlighted
   text) the author's instruction, `[[links]]` in page bodies
-  (`:node/links-to`), the citations in each page's `## Sources` section (`:node/cites`), the
+  (`:node/links-to`), the citations in each page's `## Sources` section (`:node/cites`; see
+  "What is a link", below), the
   [[index]] category, summary and touched date, word counts and headings, git
   created/modified dates, annotation anchors and quotes, [[log]] entries and the pages they
   mention (each entry a node, `log:<YYYY-MM>#<id>`: the month of its date and the id its
   heading has on that month's page, so the ref is its address; its type is `log`, and what it
-  says is `:log/text` — `ticket:cf14e603`, the author's instruction), the facts, federated-wiki sidecars, which `sources/` extraction came
+  says is `:log/text` — `ticket:cf14e603`, the author's instruction; a month's page itself,
+  `log:<YYYY-MM>`, a node once something links to it, has the same namespace and is no
+  entry: its type is `special`, one of the wiki's own pages as `log` is —
+  `wiki.graph.core/primary-type`, `ticket:15d549be`), the facts, federated-wiki sidecars, which `sources/` extraction came
   from which `raw/` file, each document's embedding record (`:embed/hash`,
   `:embed/chunks`, `:embed/tokens` from `embeddings/manifest.json`, plus `:embed/stale`
   when its current text no longer hashes to what was embedded), and page summaries
@@ -62,6 +66,34 @@ relation is added to the schema and nowhere else. An attribute renamed keeps its
 `:graph/was` (a list): a file of the LLM layer written before the rename says the old name,
 which means the new one, and a store that lasts moves what it holds to it (see "Schema and
 types in a store that lasts").
+
+**What is a link** is the Markdown engine's to say (`ticket:f79999f5`, left from
+`ticket:c9deb5c5`; the author's instruction). The pipeline reads a page — and an annotation's
+note, and an entry of the log — into the tree `co.fwoar.markdown` makes of it in the wiki's
+dialect (`wiki.graph.pipeline/links-in`), and a link is a link of that tree: what a reader
+is drawn as one. It used to find links with a pattern, after taking out what another
+pattern took for code. That pattern paired backticks without finding the fenced blocks
+first, so a code span holding a literal fence (as [[clojure-backend]] has, to name a
+`datalog` block) paired every backtick after it with the wrong one: the graph lost the real
+links that then fell inside "code", and could gain links out of code. Read from the tree:
+
+- Nothing of a code span, a fenced or an indented block, mathematics or raw HTML is a link;
+  nor is an annotation marker. A footnote's link is one, of the page's body.
+- The `## Sources` section is the first second level heading of the tree that says
+  Sources, with the blocks down to the next second level heading: a line of a fenced block
+  is no heading. The links under it are the page's citations (`:node/cites`), the rest its
+  links (`:node/links-to`). A path written plainly there (`raw/<path>`) is looked for in
+  the section's text as a reader reads it — a link's label included, code not.
+- A `[[ref|label]]` in a table is cut in two by the cell its bar ends, and is no link:
+  `check-links` reports it ([[command-reference]]), and it is written `[[ref\|label]]`,
+  which is read as the link it is drawn as.
+
+On this knowledge base (2026-12-11, 615 pages) the change added 47 links, all of
+[[clojure-backend]]'s after its literal fence (to [[command-reference]], [[plugins]],
+sollicitudo-rei-socialis and 44 facts), and took none away; what the log's entries
+mention and what the annotations' notes link to did not change. In a replay an entry's
+links are kept by its text (`wiki.text/*kept*`), the log being appended to at nearly every
+commit. `derivation-version` is 9 for it.
 
 **Snapshot.** `bin/wiki build-graph` (in-process; `node scripts/graph.cjs snapshot` does the
 same) applies the schema, then the pipeline

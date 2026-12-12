@@ -164,7 +164,16 @@ How native controls become CLIM gadgets and how a platform's events reach the tr
       child and a button *Set*; `Session.commit(live:)` runs the command with what is
       held, last, as a plain value, and lets it go (`Session.editing(live:)` finds the
       pane, `uncommitted(live:)` says whether there is anything to give). A menu's
-      choice is given as it is made, a field's text on Return.
+      choice is given as it is made, a field's text on Return. Where the value is
+      read from a source (`:current`, `ticket:dce27dd6`) the pane's `"value"` is what
+      the query found and `"changed"` already ends with it, tagged — the command is
+      given the held value, then the new one.
+    - A sheet follows the fields that decide how another of its values is asked for
+      (`ticket:9f5e3fee`; [[moldable-ui]]): a gadget says `"decides"`, the session
+      keeps what each held when the sheet was made (`Asking.decided`) and what the
+      loop asked (`Asking.asked`), and `acceptSheet()`, while one holds something else
+      (`sheetIsStale`), asks for the panes again with what the gadgets hold
+      (`followSheet()`) and leaves the sheet up — what was typed kept.
     - The view's `:field` and `:menu` are gadgets that hold their own value: what is typed
       or chosen is a live source of one row under the gadget's live name (`Session.setLive`,
       `held`; since `ticket:3f855b1a` not a map of its own, below).
@@ -173,11 +182,33 @@ How native controls become CLIM gadgets and how a platform's events reach the tr
       is a button that opens a list searched as it is typed in — those that fit, found
       by the core as the server finds them for the browser's field (`loop/completions`,
       `Core.completions`, `Session.completions(of:for:)`), the first fifty with how
-      many there are (`ticket:c425d2f6`, the author's instruction; [[moldable-ui]]). The pane
-      still holds every option: the port does not ask the server as it is typed.
+      many there are (`ticket:c425d2f6`, the author's instruction; [[moldable-ui]]). **Online
+      the list is the server's** (`ticket:77a985ee`, the author's instruction): the picker
+      asks the graph function `options` as the browser's field does
+      (`Session.completions(asking:for:)`: `GET /api/graph?fn=options`, through
+      `Transport.read`, with the query and inputs the gadget's `"complete"` names and
+      what was typed; the limit is the server's), once typing has rested 200 ms, and
+      an answer to what is no longer typed is not shown. So it finds among all the
+      source holds now, an object made since the sheet was drawn included; what a
+      value chosen there is called is kept with the choice. Until the answer comes,
+      and wherever the server is not asked or does not answer — what is shown was
+      drawn from the copy, a transport with no server, a token that may not read the
+      whole graph — the list is the core's over the options the pane came with, as
+      before. The pane still holds every option: that is what offline searches.
+      A
+      `:menu` over more than fifty rows is that same gadget (`ticket:6a2d885c`); where
+      it names a command, `Gadget.changed(to:)` gives the choice bare, as an option's.
+      Tested in the session (`CompletionTests`); the picker itself has not been
+      looked at in a running app.
     - The server is told the document the command is run in (`ui`, with the
       signature), so an argument whose type only that document declares is asked for
-      by the view that accepts its supertype; the core, offline, is not.
+      by the view that accepts its supertype. The core, offline, is given the document
+      itself (`ticket:7b892900`, the author's instruction): `acceptPanes` takes its EDN text
+      after the signature — the source of the tree shown, else the copy's — and reads
+      its `:ui/types` from it as the server's store does, so the sheet asked offline is
+      the one asked online (`LocalTransport` does the same by the name it is told).
+      Not done: `&ui=` for a designer's working copy in the browser, whose types the
+      store knows only as saved.
     - While an object is pointed at, the line's buttons run the commands every table
       has for it — `accept-name`, `accept-cancel`, `accept-default` — through
       `Session.run`, and their effects are the session's (`frameworkEffect`); they
@@ -593,9 +624,9 @@ order:
     button's frame was outside its label, so only the strokes of its text were hit; the
     catalog's rows are no longer a lazy stack, whose rows a scroll view that is not lazy
     can hit apart from where they are drawn), and `fingerSized` gives a whole box to a
-    pointer too. `/ui` shows the gallery of the wiki's UIs natively (`Session.present`, a
-    tree the application makes — still, though the browser's list is now the document
-    `uis`: [[moldable-ui]], `ticket:2a221e57`); `/graph` was opened in the browser at first, and is
+    pointer too. `/ui` showed a gallery of the wiki's UIs the app drew itself
+    (`Session.present`, a tree the application makes); it now shows the document `uis`,
+    as the browser does (`ticket:fccecb5d`, below); `/graph` was opened in the browser at first, and is
     now the app's own explorer (step 5, below). A tree the application makes has no commands of its own; once
     shown, it left every address unfollowable ("no command show-ui"; the author's instruction),
     because the shown tree's table was the only one looked in. **Command tables
@@ -955,6 +986,51 @@ order:
     the server sends (`Session.received`), which keeps them (`OfflineCache.keep`, kind
     `texts`). A page read online can therefore be read again offline, its notes included; a
     page never read is drawn without its text (its place in the graph still drawn).
+  - **What is like what is kept the same way** (`ticket:88238fac`, the author's instruction):
+    the vectors are the server's, and no device has them. A tree asked for with `texts=1`
+    also carries `"like"` — what its `:neighbours-of` and `:uncovered-sources` panes say,
+    read back out of them (`wiki.ui/like-said`: `{"neighbours" {ref [...]} "uncovered"
+    [...]}`, a key only where a pane was given an answer). `WikiReader.keepLikeness`
+    keeps it (`OfflineCache`, kind `neighbours` by ref; `uncovered.json`), the wiki's
+    core is given the two capabilities (`wiki.native`: `:neighbours`, `:uncovered`),
+    answered by the host's `neighbours(ref)` and `uncovered()` from the copy, and a pane
+    drawn offline is then the one the server drew (a test compares the trees). What was
+    never asked online has no answer: the pane says nothing is at hand, as the server
+    does where there are no embeddings — a plain absence, never an error. So that a
+    pane says "none is like enough" again and not "nothing is at hand", one that was
+    given an empty answer now carries `"items" []`.
+  - **The core is told when its host holds something else.** A pane that draws a
+    capability's answer is kept from one drawing to the next (the framework's output
+    records, keyed by `:cap-version`), and the core's was the constant `:local`: a page
+    drawn before its text was kept stayed without it until the graph changed. The host
+    object may now answer `version()` (`co.fwoar.moldable-native.api`), and WikiKit's
+    counts what it has kept since the core was made (`KeptCount`, raised in
+    `Session.received` when a tree brings texts or likeness).
+  - **The two panes are drawn natively** (`WikiKit/Neighbours.swift`, registered as
+    every wiki pane is): each item a row that presents its document — a tap is the
+    select gesture, a held finger or a right click its menu — with the similarity
+    beside it and, for a neighbour, whether the page links it ("not linked"); for an
+    uncovered source, the page nearest it. The pane's `empty` line is drawn where there
+    are no items.
+  - **`/ui` is the document `uis`** (`ticket:fccecb5d`, the author's instruction), as in the
+    browser ([[moldable-ui]]): the app's gallery pane and its `show-ui` handler are
+    removed. Which document the address of no UI shows is the core's to say: `run` hands
+    the host `["show-ui" {"value" "uis"}]` where the command names none
+    (`loop/list-document`), and `loop/document` (`Core.document(shownBy:)`) says the
+    document a `show-ui` command shows, so the session keeps the list's state in the
+    address (`/ui?components==1 asc`) as it does any UI's. `LinkPane` draws each of a
+    `:link` pane's `links`, one to a line. Of the document's two buttons, `design-ui`
+    opens the server's designer at `/ui/<name>?design=1` over what is shown
+    (`MoldedView(document:)`, the sheet molding a view uses; offline it says the designer
+    is the server's), and when it closes the list of UIs is asked for again;
+    `ask-for-ui` says only that it is done in the browser's designer — the name a new UI
+    is given from the request's words is computed in the browser's client
+    (`co.fwoar.moldable.client`), and would have to become portable code the core runs
+    before a port could do it. **Not done**: a `document:`/`component:`/`view:` object
+    still has no address of its own (the wiki's `href` reads it as a page's ref; `uis`
+    opens such an object in the inspector by a translator), and `GET /api/ui`'s
+    `components` is still sent — the designer's palette reads it (`designer.cljs`), the
+    native listing does not (it reads `uis` and `library`).
   - `WikiReader` makes its session with the wiki's core (over HTTP and over Iroh alike).
     Opened online, it copies the wiki — `Session.sync()` and `namespaces.json` — when no
     copy is kept or the copy is over an hour old; the Go-to menu has *Copy for Offline*.
@@ -967,7 +1043,12 @@ order:
     preview in JavaScriptCore from a copy (`Fixtures/offline-copy.json`: the graph of a
     knowledge base new from the template, made in a directory of its own, cut down to the
     example pages, with the trees the server drew over that same copy; written by
-    `clojure -M:test -m wiki.native-fixtures`. It was this knowledge base's graph until its
+    `clojure -M:test -m wiki.native-fixtures` — the same bytes at every run over the same
+    checkout, so the fixtures change only when a pane or the template does: the one fact
+    the new knowledge base starts with is the shipped template's, where it used to be made
+    at each run under another id, and nothing is taken from the clock, neither the time
+    the snapshot was built nor the time its uncommitted transaction file was written
+    (`ticket:f79999f5`, the author's instruction). It was this knowledge base's graph until its
     log and transaction labels, carried into the library, stopped `publish-libs.sh`
     (the author's instruction)), every request
     failing as an unreachable server's does.

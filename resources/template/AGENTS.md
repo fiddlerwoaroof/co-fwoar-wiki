@@ -310,10 +310,12 @@ a graph attribute they query.
   included, where the view is made of gadgets it draws; an instance placed in a document
   is named with `:as` and read as any component's data is. **A value edited where it
   stands is an `:edit`** (`[:edit {:is kind :value v :command c}]`: the view found for
-  the kind, its command run with the new value), never a field wired to a command by a
-  script.
+  the kind, its command run with the new value; what the graph holds of an object is
+  given as `:current`, a source, and the command is then given the held value first),
+  never a field wired to a command by a script.
 - **A field that completes is sent at most fifty of what it completes to**
-  (`interact/completion-limit`); the rest are asked of the store as it is typed (the graph
+  (`interact/completion-limit`; a `:menu` over more is drawn as such a field); the rest
+  are asked of the store as it is typed (the graph
   function `options`, under `/api/graph`'s authority — a share's graph inside a share) and
   a strict field is settled there. Never every row of a long source shipped to be
   filtered in the browser.
@@ -410,6 +412,13 @@ a graph attribute they query.
   command loop. A new component needs no design-mode code and must add no listeners.
 - **The designer changes a document only through commands** (`wiki.ui/edit`): a new way of
   editing — a gesture, a model — issues those commands, it does not rewrite EDN.
+- **A tool that takes the page puts it in a mode** (`co.fwoar.moldable.client/mode!`: its
+  own command table, in force while it is shown), and everything it does is a command of
+  that table named by a gadget — the designer has no listener that decides what a click
+  or a change means, its bar is the toolbar's followers, and a condition only the browser
+  knows (something to undo) is answered by the tool (`mode-holds!`), never by a script
+  setting `disabled`. What a part of it shows of its data it follows as a live relation
+  (`co.fwoar.moldable.designing`), drawn by a portable function ([[moldable-ui]]).
 - A new code component is a `co.fwoar.moldable.ui/register!` call in its own namespace, never
   an edit to the renderer.
 - **The UI framework is a library, `libs/moldable` (`co.fwoar.moldable.*`), and knows nothing
@@ -437,6 +446,11 @@ a graph attribute they query.
 - **The wiki's native app is a library beside the program, `libs/wiki-apple`** (WikiKit and the
   Mac and iOS apps; its package names `libs/moldable-native`'s by path). Nothing of it goes
   back under `libs/wiki`.
+- **`libs/wiki-remote` is the wiki's MCP tools for an agent elsewhere** ([[wiki-remote]]): a
+  Rust program with its own `Cargo.lock` and flake, reaching `/mcp` over Iroh and nothing
+  else. It holds no token: what its endpoint may do is its pairing's. Its `AGENT-SETUP.md`
+  is what an agent is given, and never asks for a credential in a conversation. After
+  changing it: `cargo test` and `cargo clippy` in its directory (its flake's shell).
 - **Nothing that is only this knowledge base's goes under `libs/`**: no typeface or other
   licensed file, no address of the operator's machines or sites, no secret. A knowledge
   base's look is a theme (`wiki.plugin/assets!`, a directory under `plugins/`); its servers

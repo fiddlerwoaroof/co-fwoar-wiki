@@ -239,6 +239,9 @@
                          {:long "--name" :arg "NAME" :doc "a new label (default: the one it has)"}]}]
     ["remove" {:doc "unpair a device and revoke its token"
                :positionals [{:name "ENDPOINT-ID" :required true :doc "64-hex endpoint id"}]
+               :options []}]
+    ["ticket" {:doc "this server's ticket (its endpoint id and relay; no credential), for a device paired by `add`"
+               :positionals []
                :options []}]]})
 
 (defn pairing-code
@@ -246,6 +249,14 @@
   a device reads (MoldableIroh's PairingCode)."
   [ticket opts]
   (json/write-str {"ticket" ticket "pair" (pairing-token opts)}))
+
+(defn server-ticket
+  "This server's ticket: its endpoint id and the relay it was last at home on. It says
+  where the server is and grants nothing — what `wiki pair` puts in its code, without
+  the pairing token."
+  []
+  (let [id (server-id)]
+    ((iroh 'id-ticket) id (relay id))))
 
 (defn pair-command
   "wiki pair --allow OPS [--expires WHEN] [--text]."
@@ -257,7 +268,7 @@
            expires (some-> (opts "--expires") cap/expiry)
            id      (server-id)
            via     (relay id)
-           ticket  ((iroh 'id-ticket) id via)
+           ticket  (server-ticket)
            payload (pairing-code ticket {:ops ops :expires expires})]
        (run! println (qr-lines payload))
        (println)
@@ -297,4 +308,6 @@
        "remove"
        (if (remove! (first pos))
          (do (println "removed, and its token revoked") 0)
-         (do (println "no such device") 1))))))
+         (do (println "no such device") 1))
+       "ticket"
+       (do (println (server-ticket)) 0)))))

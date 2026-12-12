@@ -96,6 +96,34 @@ prepared text hash is unchanged reuses its cached vectors, so only new or edited
 pages are re-embedded (`--rebuild` forces a full rebuild). Because both arrays are
 L2-normalized, cosine similarity is a plain dot product everywhere.
 
+**A run that does not end keeps what it embedded** (`ticket:4a52e2a0`, the author's instruction,
+the author's instruction). A long build once wrote its index only after the last document, so a run
+that hung, lost its connection or was stopped left nothing and the next embedded everything
+again. Now:
+
+- **The index is written as the run goes**: after every fifty documents newly embedded, or a
+  minute since it last wrote (`wiki.embeddings/*keep-every*`), and once more at the end.
+- **It is written when the run fails** — a request that fails for good — and **when the
+  process is told to stop**: an interrupt from the keyboard (ctrl-C), a `TERM`. That is a
+  shutdown hook; a `kill -9` or a power cut leaves the last periodic write.
+- **What is written meanwhile is a whole index** (`so-far`): the documents the run has been
+  through, then what the index it began with holds of every document it has not reached,
+  under the hash it had. A search can use it, no vector already paid for is dropped, and the
+  next run embeds only what the stopped one did not get to. (A document since removed is in
+  it until a run ends; the last write of a whole run is exactly what it always was.)
+- **The three files go in together**: each is written beside its place
+  (`.doc.npy.writing` …) and then moved in (`wiki.embed/save-index!`). An index whose
+  matrices do not have the rows its manifest counts — a process killed between the moves —
+  is not reused: the build says so and embeds afresh.
+- **A dropped request is asked again**: a connection that fails or times out, or a 502, 503
+  or 504, is tried again after 1, 5 and 20 seconds (`wiki.embed/*retry-delays*`) before the
+  run gives up; connecting has a limit of thirty seconds, a request three minutes as before.
+
+Tested without a server (`test/wiki/embeddings_test.clj`: a failed run, the periodic writes,
+an index whose files disagree, the retry); the interrupt and `TERM` were tried by hand on the
+real command against a stand-in server — four documents embedded, stopped, four kept, and
+the next run embedded the other eight.
+
 **Check the model before committing.** The embedding server is shared and has at times
 served a different model (CodeRankEmbed) under the same endpoint. The manifest records only
 the model a build *requested*, so a wrong-model build looks normal: its re-embedded documents
