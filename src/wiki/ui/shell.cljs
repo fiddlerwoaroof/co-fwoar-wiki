@@ -422,21 +422,25 @@
   "How the viewer shows a ref by its view: derived from `wiki.views/describe-ref`
   plus the browser's catalog title and scroll arrival."
   [raw]
-  (let [{:strs [ref kind ns rest ui path kicker annotatable] named "title"} (describe-ref raw)
-        ns-obj (when ns (js-invoke js/NS "byName" ns))]
-    (case kind
+  (let [{:strs [ref kind ns rest ui path kicker annotatable] named "title" :as described} (describe-ref raw)
+        ns-obj (when ns (js-invoke js/NS "byName" ns))
+        ;; what the frame marks for it — the part of the viewer, the page — is said
+        ;; once, for the browser and a native port's core alike
+        {:strs [part] marked "ref"} (views/shows described)]
+    (assoc
+     (case kind
       "index"
-      {:ui ui :path kicker :active [kind nil] :title (catalog-title path)
+      {:ui ui :path kicker :title (catalog-title path)
        :current {:kind kind :path path :ns nil :rest nil :ref nil :view "page"}}
 
       ;; the log — its newest month — or one month of it (log:2026-12)
       "log"
-      {:ui ui :path kicker :active [kind nil] :title named
+      {:ui ui :path kicker :title named
        :current {:kind kind :path path :ns nil :rest nil :ref nil :view "page"}}
 
       ;; the facts, likewise a month at a time
       "facts"
-      {:ui ui :path kicker :title named :active ["facts" nil]
+      {:ui ui :path kicker :title named
        :current {:kind "facts" :view "page"}
        ;; a fact named in the address (#<id>) is brought into view and flashed. An
        ;; address from before the facts were a file a month (/facts#<id>) names no
@@ -457,20 +461,21 @@
                          (.catch (fn [_] nil))))))}
 
       "federated"
-      {:ui ui :path kicker :title nil :active [nil nil]
+      {:ui ui :path kicker :title nil
        :current {:kind "federated" :ns ns-obj :rest rest :ref ref :path path :view "page"}}
 
       "raw"
-      {:ui ui :path kicker :title path :active [nil nil]
+      {:ui ui :path kicker :title path
        :current {:kind "raw" :ns ns-obj :rest rest :ref ref :path path
                  :annotatable annotatable :view "page"}}
 
       "source"
-      {:ui ui :path kicker :title (if (= "source" ui) rest path) :active [nil nil]
+      {:ui ui :path kicker :title (if (= "source" ui) rest path)
        :current {:kind "source" :ns ns-obj :rest rest :ref ref :path path :view "page"}}
 
-      {:ui ui :path kicker :active ["page" ref] :title (catalog-title path)
-       :current {:kind "page" :path path :ns ns-obj :rest rest :ref ref :view "page"}})))
+      {:ui ui :path kicker :title (catalog-title path)
+       :current {:kind "page" :path path :ns ns-obj :rest rest :ref ref :view "page"}})
+     :active [part marked])))
 
 (defn- adopt-page!
   "A page drawn by its UI document (ui/page.edn, ui/source.edn), in the viewer's

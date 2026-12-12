@@ -330,6 +330,20 @@
          "title"       title
          "annotatable" ann?}))))
 
+
+(defn shows
+  "What the viewer's frame marks for a ref described (`describe-ref`): {\"ref\" (the
+  page, where it is one a catalog lists) \"part\" (the part of the viewer it belongs
+  to: \"index\", \"log\", \"facts\", or \"page\") \"kind\" \"path\"} — a federated
+  page, a raw file and a source are of no part. The router's live data is made of
+  it (co.fwoar.moldable.routes/current-rows): in the browser by the shell, in a
+  native port by its core."
+  [{:strs [ref kind path]}]
+  (case kind
+    ("index" "log" "facts")      {"part" kind "kind" kind "path" path}
+    ("federated" "raw" "source") {"kind" kind "path" path}
+    {"ref" ref "part" "page" "kind" "page" "path" path}))
+
 (defn fallback-presentation-type
   "The entity presentation type for a ref that is not present in the graph db:
   specials -> \"special\", wiki pages -> \"page\", otherwise the namespace name."

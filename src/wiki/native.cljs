@@ -114,6 +114,16 @@
               (binding [views/*namespaces* (active-namespaces)]
                 (js/JSON.stringify (clj->js (views/describe-ref ref))))))
 
+;; what is being shown, for the frame's :router (its live :current): a page's
+;; address is the wiki's to read — which part of the viewer a ref belongs to
+(api/shows!
+ (fn [[command page]]
+   (case command
+     "show-home"  (views/shows (views/describe-ref "index"))
+     "show-page"  (views/shows (views/describe-ref (if (seq page) page "index")))
+     "show-graph" {"part" "graph" "kind" "graph"}
+     nil)))
+
 (api/offer! "command-table"
             (fn [] (js/JSON.stringify (clj->js (ui/table {})))))
 
