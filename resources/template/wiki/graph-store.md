@@ -95,11 +95,13 @@ mention and what the annotations' notes link to did not change. In a replay an e
 links are kept by its text (`wiki.text/*kept*`), the log being appended to at nearly every
 commit. `derivation-version` is 9 for it.
 
-**Snapshot.** `bin/wiki build-graph` (in-process; `node scripts/graph.cjs snapshot` does the
-same) applies the schema, then the pipeline
-transactions, then the LLM transactions in filename order. It writes
-**`graph/db.json`**, datascript's `serializable` form of the db plus stats, which the
-server and the CLI load with `from-serializable` instead of replaying transactions. LLM
+**Snapshot.** **`graph/db.json`** is datascript's `serializable` form of the graph plus
+stats, which the server, the CLI and every portable side load with `from-serializable`. It
+is read from the graph's store, where each commit was applied once ("The graph a command
+reads", below); it is no longer built from the files. The fold that built it — the schema,
+then the pipeline transactions, then the LLM transactions in filename order — is still
+there, for a directory that can have no store, and as `bin/wiki build-graph --from-files`
+(`node scripts/graph.cjs snapshot` does the same), to compare with. LLM
 transactions are checked, not trusted. An attribute missing from the schema, or one from
 the pipeline layer, is dropped with a warning. A lookup ref to a node the pipeline didn't
 produce mints that node with `:node/exists false` (a thing the wiki discusses but has no
@@ -109,11 +111,12 @@ fatal. The JVM backend and the node CLI run the same sources
 (`wiki.graph.core/build-db` does the applying and validating for both), so the two
 can never disagree.
 
-`graph/transactions.json` and `graph/db.json` are generated and gitignored, like the search
-index. `bin/wiki build-index` rebuilds them on every run (pass `--no-graph` to skip), so does
-`scripts/init.sh` through it, and the viewer server queues a debounced background rebuild
-after each save, annotation, or filed answer. `graph/schema.json` and `graph/llm/` are
-committed source.
+`graph/db.json` is generated and gitignored, like the search index, and so are
+`graph/transactions.json` and `graph/meta.json`, which only `build-graph --from-files`
+writes now. `bin/wiki build-index` applies what is pending and writes `graph/db.json` where
+it is not the present (pass `--no-graph` to skip), so does `scripts/init.sh` through it, and
+the viewer server lays each save, annotation or filed answer over the store in a debounced
+background read. `graph/schema.json` and `graph/llm/` are committed source.
 
 ## Types are in the graph
 
@@ -384,8 +387,8 @@ attributes of the LLM layer, asserted in the transaction of the ingest that writ
 `bin/wiki build-index` (and the server's rebuild after a write) then writes **index.md** from
 them (`wiki.catalog`): a section a category, an entry a page by ref, with its summary and the
 date the page last changed — from git, where it used to be kept by hand. When the file comes
-out different the graph is built once more, since the index is itself a page whose links the
-graph records. Nothing reads index.md for facts any longer; it is there to be read — first,
+out different the graph is read once more, the new index laid over the store, since the
+index is itself a page whose links the graph records. Nothing reads index.md for facts any longer; it is there to be read — first,
 by whoever answers a query — and the viewer's sidebar is drawn from the same facts
 ([[moldable-ui]]).
 
@@ -418,12 +421,13 @@ it. The transaction asserts only `llm`-layer attributes.
   for example by the agent in-session.
 - It drops any change whose subject isn't a target and adds the tx-metadata, with the
   targets as basis.
-- It dry-runs the draft against the whole graph, in-process (`wiki.graph.draft`: it
-  applies it on top of everything and reports only its new warnings).
+- It dry-runs the draft against the whole graph, in-process (`wiki.graph.draft`: it lays it
+  over the present — the snapshot, brought up to date first — and reports its warnings).
 - With `--write` it files the draft under the next number.
 
 Listing a page in the basis marks it reviewed, so filing a transaction clears the page from
-the stale queue even when nothing changed. Then run `bin/wiki build-index`.
+the stale queue even when nothing changed. Then run `bin/wiki build-index`: the file, not yet
+committed, is laid over the store; committed, it is applied.
 
 ## Retrieval and connections
 
@@ -438,10 +442,11 @@ the stale queue even when nothing changed. Then run `bin/wiki build-index`.
 
 ## Node is optional
 
-`bin/wiki build-graph` builds and snapshots the graph on the JVM, in-process, so the
+`bin/wiki build-index` brings the graph on and snapshots it on the JVM, in-process, so the
 backend needs no node; neither does the viewer, whose graph views query the server.
 `scripts/graph.cjs` (the same store compiled to node) remains for
-anyone who wants the graph CLI without a JVM.
+anyone who wants the graph CLI without a JVM: its `query` and `check` read the snapshot, and
+its `snapshot` folds the files that `build-graph --from-files` writes.
 
 ## Implementation: Clojure / ClojureScript
 
@@ -570,9 +575,13 @@ follows the value it is handed. Only that namespace and the limits on a query
 datascript's themselves: the browser, node, the edge Worker and the native core keep it, and
 what they load is an export — `serializable` gives datascript's form whatever the engine.
 
-**Datahike behind it** is `co.fwoar.moldable.db.datahike`, used by the tests and by `wiki
-store` only: nothing else requires it, and neither the program nor the library depends on
-Datahike. A store on disk with its branches and commits is beside it
+**Datahike behind it** is `co.fwoar.moldable.db.datahike`. The library does not depend on
+Datahike; the program runs with it (`ticket:eb90c844`): it is on the classpath of `bin/wiki`
+(`deps.edn`'s `:run`), of the image (`build.clj`), of the tests (`:run-tests`) and of
+`bin/repl`, and kept out of `:deps`, which shadow-cljs builds the browser's bundles from —
+datascript there needs its own sorted set, whose place Datahike's takes on the JVM ("One
+sorted set", below). The graph's store is a Datahike database on disk; the graph a command
+reads is exported from it to datascript's form, as before. A store on disk with its branches and commits is beside it
 (`co.fwoar.moldable.db.datahike-versions`: a branch cut from a commit, a commit read as a
 value, a value as of a transaction, the garbage collected before a date), and is how the
 wiki reaches Datahike's versioning ("A store per branch", below). This knowledge
@@ -610,9 +619,8 @@ What still reads differently there is in datahike-trial.
 
 For a store that lasts, the LLM layer is not rebuilt: each file of `graph/llm/` is applied
 once, and the store records which it has (`wiki.graph.ledger`, `ticket:83c70d7e`,
-the author's instruction, the author's instruction). Nothing uses it yet but its tests: `build-index`
-still builds the graph from the files, until the page-derived layer is in the store too
-(`ticket:7d8dca8d`).
+the author's instruction, the author's instruction). It is how `build-index` applies `graph/llm/` since
+the rebuild was retired (`ticket:eb90c844`; "The graph a command reads").
 
 - **The line** is the history of `graph/llm/` along `git log --first-parent`, oldest first: an
   entry for each file a commit added, changed or deleted, read from git and never from the
@@ -653,8 +661,8 @@ only the time two files were written differs, which were written in merge commit
 In a store that lasts, what the pipeline extracts from files is not loaded again: it is
 transacted as its difference from what the store holds, in one transaction that names the
 commit it was derived at (`wiki.graph.layer`, `ticket:7d8dca8d`, the author's instruction,
-the author's instruction). Nothing uses it yet but its tests; `build-index` changes over with the
-ledger (`ticket:eb90c844`).
+the author's instruction). The replay brings a store on by it, and what is not committed is laid
+over by it (`ticket:eb90c844`).
 
 - **Facts by name.** Every entity the pipeline speaks of has an identity attribute
   (`:node/ref`, `:anchor/id`, `:log/key`, `:type/name`, `:moldable/ident`), so a fact is
@@ -667,7 +675,10 @@ ledger (`ticket:eb90c844`).
   files, can be compared without their numbers.
 - **What the pipeline owns** is what a pipeline transaction asserted. The difference adds what
   the files say and the store lacks, and retracts what the pipeline asserted and the files no
-  longer say. Nothing another layer asserted is retracted.
+  longer say. Nothing another layer asserted is retracted. What the files say that the store
+  holds only as the LLM layer minted it (a node it referred to before a page linked to it)
+  is said again in the pipeline's name, as a build of the files has it, where the pipeline
+  speaks first and nothing is minted: the node is then no longer counted as `minted`.
 - **An entity nothing speaks of is removed.** One that the LLM layer still speaks of or refers
   to is left as that layer mints a node with no page (`:node/exists false`), as a build from
   the files would have it. Types are derived again after the difference, and a type an object
@@ -789,10 +800,9 @@ are plain facts it already holds, not a rule it has to evaluate.
 
 Which store a checkout reads is decided by its branch, and what is not committed is read
 without being written (`wiki.graph.branches`, `wiki.graph.overlay`, `ticket:2f328988`,
-the author's instruction, the author's instruction). Nothing reads the graph this way yet but the tests
-and `wiki store`: the commands and the server change over now that a store is made by replay
-(`wiki store forward`, below) when the rebuild is retired (`ticket:eb90c844`), by calling
-`wiki.graph.branches/reading` where they load `graph/db.json` today.
+the author's instruction, the author's instruction). The commands and the server read the graph this way
+(`ticket:eb90c844`): `wiki.graph.present` calls `reading` and writes what it reads to
+`graph/db.json` ("The graph a command reads", below).
 
 - **One store for a clone, a branch of it for each git branch.** The store is a directory
   named by its id under `wiki-store/` in the repository's own `.git` — the one its worktrees
@@ -880,9 +890,10 @@ and `wiki store`: the commands and the server change over now that a store is ma
   as it is by the ledger: its statements stand.
 - **What a reading costs when nothing is laid over** (about 130 ms here): the store is read
   again from the disk, git says where the checkout is and what its line is, and each
-  candidate store's ledger is compared with the line. That is paid on every reading; a
-  server asked often is to keep a reading until HEAD, the working tree or the store's head
-  changes, rather than read again for each request.
+  candidate store's ledger is compared with the line. That is paid on every reading, so
+  nothing reads for each request: what is read is kept in `graph/db.json`, with what it was
+  read from, and read again only when HEAD or the working tree changes ("The graph a command
+  reads").
 - **An overlay's numbers are provisional.** An entity or transaction it makes is numbered
   after the store's last, and may be numbered otherwise once committed and applied
   (`provisional?`). What names a reading is always the store's commit under it.
@@ -897,7 +908,8 @@ that made them by the retention time, 90 days (the author's instruction, the aut
   are gone and, only when a retired branch is past its time, collects — under the lock the
   write took, so no collection runs while another process writes. With nothing due it costs
   nothing more than listing the branches. A failure of it is reported and never fails the
-  write before it (`tidy!`; `ticket:eb90c844` calls the same function from `build-index`).
+  write before it (`tidy!`; `build-index` calls the same function when it has applied
+  something, `ticket:eb90c844`).
   `wiki store sweep` and `wiki store collect` stay, to be run by hand.
 
 - **A deleted branch's store is retired, not removed.** `wiki store sweep` finds the stores
@@ -961,8 +973,10 @@ and asking whether it is current must be one small question.
   a given git commit is marked by the same transaction in every store of a line.
 - **Offline, the copy is read as it is**: nothing in it needs the server.
 - **When the server is there, the client sends its name** and is told one of three things
-  (`copy-standing`): *same*; *behind*, when its git commit is marked in the branch's history
-  by its transaction and its generation — it lacks only what was transacted since; or *fetch
+  (`copy-standing`, as of the branch's last mark, as a reading is: a head past it — a commit
+  half applied, or a step stopped — is not yet): *same*; *behind*, when its git commit is
+  marked in the branch's history by its transaction and its generation — it lacks only what
+  was transacted up to the last mark; or *fetch
   again*, with the reason `derived otherwise` where the commit and transaction are there under
   another generation, or where the copy is of a history the branch does not have (another
   branch's, one rewritten or rewound). A store brought across a change of the schema is not
@@ -1025,8 +1039,9 @@ anything is applied. (A branch is merged into main directly — main is not firs
 into the branch — and branches waiting together go in one after another, tested once:
 the author's instruction. Where several of them filed transactions saying different things of
 one page, one transaction filed after the merges settles it, as
-`0407-summaries-settled-after-merges` did for four pages' summaries.) Nothing runs the step unasked yet; it becomes part of a merge when
-the commands read the store (`ticket:eb90c844`).
+`0407-summaries-settled-after-merges` did for four pages' summaries.) It runs unasked: `build-index`, every command that reads the graph and
+the git hooks apply what is pending by `along!` (`ticket:eb90c844`; "The graph a command
+reads"), so a merge's conflict is reported by the first of them after the merge.
 
 - **A merge into main is applied in main's order.** The merge commit brings the branch's
   transaction files to main's first-parent line, the files of one commit by name, after
@@ -1121,9 +1136,8 @@ the commands read the store (`ticket:eb90c844`).
 - **One writer, one lock.** The whole step — the comparison, the rewind, each commit —
   holds the store's lock, and transacts inside `write!`. The lock is held in the process too, for the whole
   run: a reader in the same process that asks for the store's connection while a run brings
-  it on waits for the run to end. Whatever calls `forward!` inside the server (as
-  `build-index` is to, after a write) brings the store on for that long with its readers
-  waiting, and must allow for it.
+  it on waits for the run to end. So the server never calls it: it lays its writes over the
+  store and serves the snapshot it has meanwhile ("The graph a command reads").
 - **A step stopped halfway is done again, not taken for a rewritten line.** Applying a
   commit is several transactions — the ledger's entries, the files' difference, the mark —
   and Datahike commits each, so a process killed between them leaves the head past its last
@@ -1186,8 +1200,8 @@ and nothing pretends to answer from the present.
   derived after them. A commit whose transactions are not together — applied again under a
   name it was given later — is as of its last. A commit is named by seven characters or
   more.
-- **Which store**: `WIKI_GRAPH_STORE` names a directory of Datahike's file backend, read with
-  Datahike on the classpath (`clojure -M:datahike:run …`). It is a seam: the store per branch
+- **Which store**: `WIKI_GRAPH_STORE` names a directory of Datahike's file backend (Datahike
+  is on the program's classpath). It is a seam: the store per branch
   (`ticket:2f328988`) takes its place. It is only read: a name with no store behind it is
   refused, never made; a checkout's store is made and caught up by `wiki store forward`. A
   connection is opened for each read and let go at once (about a millisecond), so what
@@ -1423,10 +1437,47 @@ brought to. No store is copied from another checkout or shipped with the contain
   commit ids are its own (the author's instruction). Nothing is dated by the clock, so a store so
   made can always be brought on by the replay, which refuses one with a later date. Each
   mark also holds its generation (`:tx/generation`, "What a client holds", above).
+- **The schema first.** A replay onto a store that has the schema's entities brings it to
+  the schema before its first step (`wiki.graph.ledger/migrate!`): a step's derived data is
+  transacted before the ledger catches up, and data using an attribute the store does not
+  yet hold as a reference would keep its temporary id as a string. A migration that adds an
+  attribute leaves the store holding the facts one made under the new schema holds: what the
+  store held of it undeclared, one plain value, is retracted first where the new schema
+  makes it a reference or unique, and written again by the step's difference (the step after
+  a migration derives its commit even where the commit changed only code); and what the
+  `graph/llm` files the store applied said of it, dropped then as an unknown attribute, is
+  applied again in each file's name, date and commit, so that `said:` names it by the commit
+  that brought the file, as a store made at once does. The facts, not the numbering: the
+  migration and the re-applications are transactions of their own, so the two stores'
+  transaction numbers differ from there (the generation, which covers the schema, tells
+  them apart), and the ledger counts a file applied again as applied twice. Where the same
+  catch-up also renames commits (the line was rewritten), the re-applications, made first,
+  keep the name the commit had. And only an attribute new to the schema is *added*: one
+  moved to the `llm` layer is *changed*, and what the files said of it is not applied again.
+  A re-application is marked (its label, `wiki.graph.ledger/applied-again`): named by an
+  earlier commit, it is not of it in time, so a cut for time travel passes over it (`as of`
+  that commit is the store as it was then, without what was applied again), and what is
+  derived after it is named by the commit being brought in. A store that holds a list of an added
+  attribute as a literal (`:damaged`, below) is not migrated but made again.
+- **An empty store is told its schema in its first transaction**
+  (`wiki.graph.migrate/begin!`): one that holds none of its own is read under the schema
+  its handle was opened with, which in a process that has gone on since (a store made again
+  after the schema changed) is not the checkout's.
+- **What an undeclared attribute cannot hold is left out.** The moldable library's meta
+  transaction (from the classpath) writes its own attributes whatever `graph/schema.json`
+  says; undeclared, a list of lookup refs would be kept as a literal, which Datahike can
+  neither find again nor retract. So wherever the pipeline's transactions meet a schema —
+  the fold and a store's difference — a collection value of an undeclared attribute is left
+  out (`wiki.graph.core/holdable`), and the attribute arrives whole when the schema declares
+  it.
 - **A fast-forward is found from the marks** (`standing`): the commits the store marked must
   be how the branch's line begins, and each mark must be the replay's — with a generation,
   dated as the line dates its commit. A store brought on otherwise (by the clock, as the
-  first stores were) is retired and made again once. Then only the rest of the line is
+  first stores were) is retired and made again once; so is a damaged one (`:damaged`: a
+  reference attribute holding a value that is no entity's — a temporary id kept as a string,
+  which the replay wrote while a step transacted before the store was told the attribute is a
+  reference; or an attribute it does not declare holding a list, kept as a literal by an
+  older program, which no migration can carry over; `wiki.graph.forward/damaged`). Then only the rest of the line is
   replayed; a store at
   the commit already is left as it is, as is one further on (an older commit checked out).
 - **Where it cannot go on** — the line was rewritten, the store is of another history (a
@@ -1468,8 +1519,9 @@ brought to. No store is copied from another checkout or shipped with the contain
   not of the history. Main's store (`b/main`) is live while `origin/main` is there, though the
   container has no local main: a branch is live when `refs/heads/<name>` is, or when it is
   main and origin has it (`branches/main-ref`), so a sweep never retires it. When the volume's store and the checkout disagree, the store is
-  retired and made again as above. `init.sh` does not run it yet: the image has no Datahike,
-  and nothing reads the store until the rebuild is retired (`ticket:eb90c844`).
+  retired and made again as above. `init.sh` runs it after each merge, through `bin/wiki
+  build-index --wait` (the image has Datahike since `ticket:eb90c844`); the store is on the
+  volume with the clone's `.git`.
 - **Measured** on 2026-12-11 on this knowledge base, a store on disk: `wiki store forward`
   making main's store to the 16th commit of the line from the origin took 31 s (16 commits,
   12 entries of `graph/llm/`), and bringing it on by 10 more 15 s (1.5 s a commit, marks
@@ -1483,9 +1535,9 @@ brought to. No store is copied from another checkout or shipped with the contain
 
 A store that is lost — `.git/wiki-store` deleted, a new clone, a new container — is made again
 from git, which is the backup; no copy of a store is kept (the author's instruction,
-the author's instruction). Run `clojure -M:datahike:run store forward` in the checkout
-([[command-reference]]; the deployed container cannot yet: its image has no Datahike,
-`ticket:eb90c844`): it opens
+the author's instruction). `bin/wiki build-index` does it (or `bin/wiki store forward`, by hand;
+[[command-reference]]), the deployed container's `scripts/init.sh` among them, whose image
+has Datahike since `ticket:eb90c844`: it opens
 the clone's store under a new id, cuts the branch and replays the line, marking each commit,
 and the checkout is read from it at once. A client that holds ids from the lost store
 (the author's instruction) sees:
@@ -1503,6 +1555,228 @@ Tested in `test/wiki/graph/remake_test.clj` on a fixture history (a merge, a del
 code-only commit, a clock that went backwards): two replays in memory on either engine, and,
 under `wiki.on-datahike`, a store on disk with a retired branch, deleted whole and made again by
 `forward!`. That a store forwarded A to B is the one made at once is `forward_test`'s.
+
+## The graph a command reads
+
+The graph is no longer rebuilt from the files on every `build-index` (`ticket:eb90c844`,
+the author's instruction, the author's instruction, the author's instruction). It lives in the clone's store,
+where each commit is applied once by the replay; what a command reads is that store's value
+at the commit checked out, with the rest of the checkout laid over it, exported to
+`graph/db.json` (`wiki.graph.present`). Git stays the graph's source and its backup: a store
+is only ever made from git's history (the author's instruction).
+
+- **Apply what is pending, then read.** `build-index` brings the store of the branch checked
+  out to its head (`wiki.graph.merge/along!`: the merges still to come compared first, then
+  the replay — "Merging", "A store from git"), tidies the store when it wrote
+  (the author's instruction), and reads the present (`reading`): the store at the commit checked
+  out, with the checkout derived again and laid over it, never transacted. That value,
+  exported, is `graph/db.json`; `index.md` and the search index are written from it as
+  before.
+- **A store is made only when asked**: `build-index --make` (which `scripts/init.sh` runs)
+  or `wiki store forward` — a replay of the whole history, half an hour and some 3 GB here.
+  Without one, `build-index`, every other command and the hooks fold the graph from the files,
+  as `build-index` did before, and `graph/db.json` says why (`"no_store"`).
+- **Every command that reads the snapshot does the same first** (`graph-query`,
+  `graph-check`, `check-links`, `draft-graph-tx`, `connections`, `distance`, `ask`,
+  `render-page`, `share`, `ui`, `summaries`, `edge`: `:graph? true` in a command's spec, so a
+  plugin's command can say it too). The `store` commands work on the store itself, and the
+  searches read `search-index.json`.
+- **What git does not hold is laid over too.** The ingest queue (`.wiki-ingest/`, local
+  state the pipeline loads) and what the program derives from its own resources — the UIs
+  it ships (`wiki/ui/` on the classpath), the framework's documents, a change to the
+  deriving code, a plugin — are not in any commit the store applied. So every reading
+  derives the checkout again and lays the difference over the store's value, even where git
+  says nothing changed; where nothing differs the value is the store's own.
+- **Nothing is done where nothing changed.** `graph/db.json` begins with what it was made
+  from (`"present"`), and a command asks for the same, without opening the store, and goes
+  on with the snapshot as it is where they agree: the commit checked out; a hash of what
+  `git status` says of the files the graph is derived from, with each such file's size and
+  time (a page edited again is another state; so is `index.md`, a page the graph reads); the
+  ingest queue's files (`"local"`); the program (`"program"`: the classpath's entries under
+  `wiki/` and `co/fwoar/` — a directory's files by size and time, a jar by its own — and the
+  knowledge base's `plugins/`); and which store (`"store"`: its place and its stores' ids).
+  It records too where it was read from, the store's identity — the git commit, transaction
+  and generation a client's copy is named by — and whether it is the whole of the present.
+  `--again` derives and reads everything again.
+- **The git hooks bring the store on after the fact** — a commit, a merge, a checkout of a
+  branch, a rewrite — as a convenience: `scripts/git-rules.sh` puts one line at the head of
+  each of `post-commit`, `post-merge`, `post-checkout` and `post-rewrite`, beside git-lfs's
+  (never in its place: git-lfs's last command still decides the hook's status; git-rules.sh
+  installs git-lfs's hooks first, since `git lfs install` refuses a hook that is not only its
+  own, and after that sets its filters only). The line calls `scripts/graph-hook.sh`, which
+  starts `bin/wiki build-graph --hook` detached, git's own variables unset, its words going
+  to `.git/wiki-graph.log` (kept to its last 256 KB). It never fails a git operation and
+  makes no one wait. **It writes `graph/db.json` and nothing tracked** — not `index.md`,
+  which would dirty the tree under every session a moment after a git command; that is
+  `build-index`'s. **It never makes a store**: `git worktree add` and a first `git switch`
+  fire it too. **One runs at a time**: where another hook's run is waiting or running it does
+  nothing, and that one asks again when it is done whether the checkout moved meanwhile; a
+  run that waited for the store asks again, with its lock held, whether the snapshot is the
+  present already. It is not run where the program itself runs git (`WIKI_RUNNING`, which
+  `bin/wiki` sets: a merge's step makes temporary checkouts — and the server's own commits
+  of uploads, which the next command or hook applies), on a detached HEAD, or for a checkout
+  of files.
+- **The server never applies.** What it writes (a save, an annotation, a filed answer, an
+  upload it commits) reaches the snapshot by its debounced rebuild: the store read with the
+  rest laid over, `graph/db.json` written, and every request answered from the snapshot it
+  has until the new one is there. So no page read waits on a run that holds the store's
+  lock, however long; the commits are applied by the commands and the hooks, in their own
+  processes. A server started where `graph/db.json` is not the present reads it again at
+  once, in the background.
+- **Several sessions in one checkout.** Whatever writes the store takes its lock, a file
+  beside the stores, and reads the store again under it; the second of two processes finds
+  what the first applied ("A store per branch"). A command does not wait for another's run:
+  it tries the lock, and where another holds it, lays over what that run has not applied
+  yet — the same graph, its new numbers provisional — and marks the snapshot not whole, so
+  the next command applies it. Only the hooks and `scripts/init.sh` wait (`--wait`), in the
+  background. There is one lock, taken in one order, and the file lock goes with its
+  process: a run killed halfway leaves the store to be put back at its last mark by the
+  next ("A step stopped before its mark"), never a lock no one can take. `graph/db.json` is
+  written beside and moved over, so a reader never sees half of one, and two writers leave
+  one whole file. Git commands the program runs to read take no optional locks
+  (`--no-optional-locks`), so a `git status` of the graph's never makes another session's
+  `git add` fail on `index.lock`.
+- **Where there can be no store** — a directory that is not a git repository, or whose
+  history has no graph yet (what `wiki init` makes), or a classpath without Datahike (a test
+  alias that leaves it out) — the graph is folded from the files, `wiki.graph.core/build-db`
+  as before; `graph/db.json` says so (`"from": "files"`).
+- **A store that cannot be read is said, never taken for none.** The graph is folded from the
+  files meanwhile, but the snapshot records the error and the store's place (`"read_error"`,
+  `"store_place"`), is never the whole of the present (the next command tries again), and
+  `check-links` says "the store at … could not be read". A damaged store may never answer
+  Datahike's question whether it exists: a store is given a minute to open, and past that it
+  is one that cannot be read. One that cannot be brought on is
+  read with the rest laid over and said the same way (`"apply_error"`).
+- **What it does not undo.** A merge whose two sides' transaction files conflict is not
+  applied ("Merging"): the snapshot is the store's at the commit before, nothing laid over,
+  until a transaction file settles it, and `build-index` says so. A store that cannot be
+  brought on (main's line rewritten) is reported and read with the rest laid over; `wiki
+  store forward` after `wiki store cut --again` makes it again.
+- **What the portable sides read** (the author's instruction): the browser, the edge Worker, node
+  and the native core load `graph/db.json`, datascript's form, and ask the server for the
+  past. Of the transactions it keeps only what they are asked about
+  (`wiki.graph.present/portable`): one that asserted a fact that stands, or that one refers
+  to (`:tx/amends`), or that names the pages a judgment was made on (`:tx/basis`, which the
+  staleness check reads), with the transaction before each of them that names a commit (a
+  fact's commit is that of its transaction or the last before it: `said:` references are
+  made alike on every side) and, for a file, its own after the refs it minted. Marks,
+  superseded and derived transactions are the store's bookkeeping, and a transaction's
+  Datahike commit and generation (`:tx/store-commit`, `:tx/generation`) are left out: a
+  client names its copy by the snapshot's `identity`, the same name the store answers a copy
+  by ("What a client holds"). It still keeps more than a fold does — the commits the
+  History view and `said:` references read. The server and the browser draw the same HTML
+  from it, on both engines (`test/ui/run.sh`, which fails where the clone has a store and the
+  graph was folded).
+
+### Measured
+
+`bin/wiki build-index` on this knowledge base (2026-12-11, one machine, JVM start included;
+the search index is written each time, about 4 s of it):
+
+| | before (the fold, every time) | after (the store) | after, always laid over and trimmed |
+|---|---|---|---|
+| nothing pending, nothing changed | 11.8 s | 7.3 s | 7.7–10.2 s |
+| one page edited, not committed | 11.4 s | 19.2 s (laid over) | 18.8–21.0 s |
+| one file added to `graph/llm/`, not committed | 15.2 s | 18.7 s (laid over) | 40.4–44.1 s (the machine's load 55–91; one rebuild alone 14.6 s at load 23) |
+| a commit to apply (a merge of main's) | 11.8 s | 50.6 s, once; then 7.3 s |
+| a clone with no store | 11.8 s | 1,802 s, once (the replay of the whole line); then 8.7 s |
+
+The replay of the whole line (`store forward`, 771 commits, 450 transaction files) took
+2,021 s and makes a store of about 3 GB. What is not committed costs more than the fold
+did, being read from the store and laid over (`db-with`), and goes once it is committed;
+a snapshot read from the store held, before it kept only what a portable side reads, 164,571
+datoms (7.6 MB) against the fold's 123,695 (5.5 MB); trimmed, 132,918 (6.1 MB). On this
+knowledge base the overlay is never empty: the replay derives each commit in a checkout of
+its own, where git-lfs's files are pointers, so 24 facts of LFS-tracked files (their word
+counts, the pointer's 13; org-roam ids missing) and 3 `:embed/stale` differ from what the
+working tree says until they are laid over. The store holds what the pointers say: a replay
+that smudges its checkout would make it hold the files' (not yet done).
+
+### Random histories, the old build as the oracle
+
+`test/wiki/graph/generative_test.clj` (the author's instruction, `ticket:cbfc5a11`) checks the
+store against histories no one wrote by hand. test.check makes a history as data — a short
+vector of operations, each a commit in a temporary git repository: pages written, linked and
+deleted; judgments filed in `graph/llm/` (a type, an alias, a relation, one by an attribute
+the schema lacks yet); a commit of code only; an attribute given back to the schema that it
+was made without (`:moldable/exemplifies`, a reference the classpath's UI vocabulary
+asserts, as it came in `0fa66966`; `:moldable/address`; the LLM layer's `:rel/opposes`; a
+new one); a namespace added to `namespaces.json`; a side branch's life as one operation —
+begun from main, one or two commits on it, one on main (a schema change among them), then
+merged into main, main merged into it, or both, and maybe deleted; a commit whose files
+cannot be derived and the one that mends it; a large file's pointer and a symbolic link; a
+clock gone backwards. With it come after which operations a second store is brought on
+while the history is made, whether one of those steps is stopped before its mark, the ages
+of branches retired before a tidy (89, 90 and 91 days among them), and whether the store is
+lost and made again. Over 300 generated cases: 174 side branches, 117 merges into main and
+113 of main into a side (each with the side's store made before), 186 steps of main's store
+taken under an older schema or `namespaces.json` than the final.
+
+**The oracle is the old build**: at a commit, the pipeline over that commit's files in a
+checkout of it (as git holds them), then `wiki.graph.core/build-db` — the schema, the
+pipeline's transactions, `graph/llm/` in filename order, what is derived — under the schema
+and `namespaces.json` the store was made with (found from the mark's generation). A store
+and the fold are compared by named facts (`wiki.graph.layer/facts`), never by numbers. A
+judgment of an attribute of one value is said once per history: filename order and the
+line's order would otherwise decide between two, which is not the store's to settle.
+
+Each case is observed once and every property reads its part. Under `wiki.on-datahike`
+(stores on disk, through `forward!`): **the routes agree** — a store made at once, one
+brought on as the history is made (main's after the chosen operations, a side branch's
+after its commits, after main is merged into it and before it is deleted: so the rewind,
+the cut made again and the retirement of a deleted branch are taken; each step under the
+schema of then, which its marks' generations are checked to say) and one remade after its
+directory was deleted have the same fingerprint, entities and marks (commit, transaction,
+generation) where every step was made under the final schema and `namespaces.json`, and
+otherwise the same marks as far as the present was the same and other generations after; **the store is the fold at every
+mark** (as of the mark; a ref minted before its namespace was named keeps what it was minted
+as, as above); **a copy is told what it holds** — a copy taken at a mark of one store and
+shown to another is told `:same` or `:behind` exactly when the other's state at that commit
+and transaction is the same data; **the store always reads** at every mark; and **`tidy!`
+keeps what is needed** — every state of a live branch and of one retired within 90 days
+reads the same after it, and one retired 91 days ago or more is removed (judged by the ages
+the case gave, as `forward_test` gives retirement dates). A fold that fails fails the
+property, unless the history broke that commit's files. Under `clojure -M:test:run-tests` (datascript, no history): a replay at
+once and one in chunks are the same store, and each chunk's end is the fold of its commit.
+
+- **Run larger**: `WIKI_GEN_TRIALS=<cases per property>` (default 5 on Datahike, 15 on
+  datascript) and `WIKI_GEN_OPS=<the longest history>` (default 6).
+- **Rerun a case**: a failure prints its `:seed`, the shrunk case (the operations, as
+  vectors to read) and the case it was shrunk from; `WIKI_GEN_SEED=<seed>` runs the same
+  cases again (the default seed is fixed, so the default run is the same every time). A
+  shrink keeps the kind of problem it began with, and a problem that is a case found
+  already (`unknown`) does not count, so a new failure is shrunk to a case of its own.
+- **Written cases** (`written`) run beside the random ones every time, so the default run
+  always has a store brought on under an older schema, a namespace added on the way, a
+  merge each way with the side's store made before main is merged into it, and a schema
+  change merged into a side branch that is then deleted.
+- **What a case found stays**: `found` in the namespace holds each case a property found,
+  shrunk, with what it showed, and `the-cases-found-hold` runs them every time. The first,
+  on 2026-12-11 (main at `fe325be7`), is one operation: a store forwarded from the origin
+  under a schema without `:moldable/exemplifies` — which the classpath vocabulary asserts
+  all the same, kept as a literal list of lookup refs — across the commit that gives it to
+  the schema as a reference fails: "Lookup ref should contain 2 elements"
+  (`ticket:eb90c844` mends it). The second, the same day (`WIKI_GEN_SEED=7`,
+  `WIKI_GEN_TRIALS=25`), is three: a judgment by `:rel/opposes` filed while the schema lacks
+  it, then the schema given it; a store forwarded across that commit never has the
+  judgment, which the store made at once and the fold have — the migration does not apply
+  again what the ledger dropped. The third, the next day, a written case and on both
+  engines: a ref the LLM layer minted, then linked from a page, keeps its `finding:minted`
+  in a store replayed along the history; the fold has none. The fourth (`WIKI_GEN_SEED=4242`,
+  `WIKI_GEN_TRIALS=25`): a side branch's store cut from main's, made under a schema with
+  `:moldable/address`, and brought on under the side's schema, which lacks it, loses what
+  the pipeline says by it, which a build of the side's commit keeps. All four fail on main
+  until mended.
+- **What it costs** (2026-12-12, on the operator's laptop): about 2.7 minutes added to the
+  Datahike suite (5 random cases in 95 s — two or three stores on disk each, a fold at every
+  mark — and the written and found cases), about 2 minutes to `clojure -M:test:run-tests`
+  (15 cases and the same). Run larger, a case takes some 13 s on Datahike, and shrinking one
+  that fails three to four minutes.
+- **The stores in it are quicker than in use**: they hold a larger cache
+  (`:store-cache-size`) and do not sync each blob to the disk, through the adapter's config
+  (`quicker`). Datahike's default cache of 1000 index nodes made each commit read the index
+  from the disk again, and the syncs took 40% of a case: some 3 s a commit, against under
+  one with both — how fast and how durable, not what is stored.
 
 ## The moldable UI is in the graph
 

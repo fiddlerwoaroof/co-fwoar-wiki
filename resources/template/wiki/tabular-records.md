@@ -8,10 +8,10 @@ it like anything else (the author's instruction). The first use is the wine-cell
 ## A mapping is data
 
 `graph/records/<name>.json` says how rows become entities; `wiki.graph.records` reads every
-mapping and the pipeline (`bin/wiki build-graph`) asserts the result as its "records"
+mapping and the pipeline asserts the result as its "records"
 transaction. No judgment is involved, so this is pipeline-layer data, not the LLM's: there
 is no `graph/llm/` transaction for records, and a changed export is picked up by the next
-rebuild. A new kind of tabular data is a new mapping file, with the attributes it uses added
+`build-index`: laid over while it is not committed, applied to the store once it is. A new kind of tabular data is a new mapping file, with the attributes it uses added
 to `graph/schema.json` and its types to `graph/types.json` — no code.
 
 ```json

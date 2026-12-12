@@ -19,10 +19,23 @@ PyYAML, is in pyproject.toml).
 
 **Index, graph and lint**
 
-- `bin/wiki build-index [--no-graph]` — rebuild the graph store (unless `--no-graph`, which
-  uses the existing snapshot), then search-index.json; run after any edit to wiki/ or an
-  ingest (the server also rebuilds after its own writes and when it caches a federated
-  page). The graph is the source of document metadata: the pipeline marks the corpus
+- `bin/wiki build-index [--no-graph] [--make] [--wait] [--quiet]` — apply what is pending to the
+  graph's store and read the present from it into `graph/db.json` (unless `--no-graph`, which
+  uses the snapshot as it is), then `index.md` and search-index.json; run after any edit to
+  wiki/ or an ingest (the server also reads the graph again after its own writes and when it
+  caches a federated page). Nothing is rebuilt from the files ([[graph-store]], "The graph a
+  command reads"): the store of the branch checked out is brought to its head by the replay
+  (with `--make`, made by a replay of the whole history where the clone has none: once, about
+  half an hour here; `scripts/init.sh` passes it — without, the graph is folded from the files
+  meanwhile), every merge still to come compared first (a conflict is reported and not
+  applied); then the checkout is derived again and laid over it, never written — what is not
+  committed, the ingest queue, and what the program derives itself. Where `graph/db.json` is
+  the present already (the same commit, working tree, ingest queue, program and store) the
+  graph step does nothing. Another process bringing the store on is not waited for — what it
+  has not applied yet is laid over — unless `--wait`. Every command that reads the snapshot
+  (`graph-query`, `graph-check`, `check-links`, `draft-graph-tx`, `connections`, `distance`,
+  `ask`, `render-page`, `share`, `ui`, `summaries`, `edge`) does the graph step first, but
+  never makes a store. The graph is the source of document metadata: the pipeline marks the corpus
   (`wiki.index/corpus`, the one definition of what search covers) `:node/indexed` and records
   annotation anchors as `:anchor/*` entities, and the index takes each document's record
   (title, annotation pages/anchors/kind) from the graph, adding only token lengths and
@@ -30,23 +43,30 @@ PyYAML, is in pyproject.toml).
   named Datalog queries (`wiki.graph.derived`, queries as data in its `queries` map),
   over the graph as it is — no request waits for a rebuild ([[viewer]], "A rebuild under
   way"); share links scope the same data.
-- `bin/wiki build-graph [--no-snapshot] [--strict] [--quiet]` — the deterministic graph
-  pipeline alone: writes `graph/transactions.json`, then snapshots schema + pipeline +
-  `graph/llm/*.json` into `graph/db.json` in-process (prints LLM-tx warnings).
+- `bin/wiki build-graph [--again] [--make] [--no-apply] [--wait] [--strict] [--quiet]` —
+  `build-index`'s graph step alone: what is pending applied (not with `--no-apply`) and the
+  present written to `graph/db.json` (`--again`: derived and read again even where it is the
+  present already; `--make`: as for `build-index`). `build-graph --hook` is what the git hooks
+  run (`scripts/graph-hook.sh`): it waits for the store, never makes one, writes nothing but
+  `graph/db.json`, and does nothing where another hook's run is waiting or running.
+  `build-graph --from-files [--no-snapshot]` folds the graph from the files instead, with no
+  store, as it was built before: the deterministic pipeline writes `graph/transactions.json`
+  and `graph/meta.json`, then schema + pipeline + `graph/llm/*.json` are snapshotted into
+  `graph/db.json` in-process (prints LLM-tx warnings) — to compare with, and for
+  `node scripts/graph.cjs snapshot`.
 - `bin/wiki replay [--from REV] [--to REV] [--store DIR] [--check] [--allow-failed] [--quiet]` — make a store
   by replaying the graph's history along `--to`'s line (HEAD; the first-parent line, or on a
   branch main was merged into main's and then the branch's own) from where the
   graph began, a commit at a time (`wiki.graph.replay`, see [[graph-store]]): in memory,
   printing the store's datom count and fingerprint (two replays of one history print the
-  same), or with `--store` as a bare Datahike store with history in an empty `DIR` (run it
-  with the alias: `clojure -M:datahike:run replay --store DIR`) — for measuring and
+  same), or with `--store` as a bare Datahike store with history in an empty `DIR` — for measuring and
   comparing, not a checkout's store: it has no branches and no marks, and `wiki store` does
   not find it (that is `wiki store forward`). `--check` compares the store at
   the end with what `--to`'s files say, derived again from nothing. It exits 1 where the check
   finds a difference or a commit could not be derived (recorded in the store; `--allow-failed`
   takes that for success), and stops with an error, recording nothing of the commit, where
   git or the disk fails. A line per commit unless `--quiet`.
-- `clojure -M:datahike:run store forward [--branch NAME] [--to REV] [--check] [--quiet]` —
+- `bin/wiki store forward [--branch NAME] [--to REV] [--check] [--quiet]` —
   make or bring on the checkout's store by the replay (`wiki.graph.forward`, see
   [[graph-store]], "A store from git"): the clone's store is made where `wiki store` looks
   (`.git/wiki-store/`, or `WIKI_STORE`) if there is none; the branch's store (the one checked
@@ -89,8 +109,7 @@ PyYAML, is in pyproject.toml).
   `:node/path` — hits the caller may not read are dropped. The viewer's /graph explorer
   (on the server, `GET /api/graph`) grants it too.
   **The past** ([[graph-store]], "Time travel"; a store that keeps its history, named by
-  `WIKI_GRAPH_STORE` and read with Datahike on the classpath — `clojure -M:datahike:run
-  graph-query …`): `--as-of REV|DATE` runs the query (or `--facts`, `--neighbors`) over the
+  `WIKI_GRAPH_STORE`): `--as-of REV|DATE` runs the query (or `--facts`, `--neighbors`) over the
   graph as it was at a commit, a day (its end, UTC) or a time, saying on stderr which commit
   of the store's that came to; `--since REV|DATE` over only what was asserted after it and
   still holds (both together: a window). `--history REF…` lists what the graph has said of
@@ -155,10 +174,9 @@ PyYAML, is in pyproject.toml).
 
 **The Datahike store**
 
-- `clojure -M:datahike:run store [status] | cut [--again] | forward … | bring | conflicts REV | sweep | collect` — the clone's Datahike
-  store and its branches ([[graph-store]], "A store per branch"). The program does not
-  depend on Datahike yet, so the command runs only with the alias that names it; `bin/wiki
-  store` says so. With no arguments: the store's id and where it is, each git branch's store
+- `bin/wiki store [status] | cut [--again] | forward … | bring | conflicts REV | sweep | collect` — the clone's Datahike
+  store and its branches ([[graph-store]], "A store per branch"), which `build-index` brings
+  on by itself; these are its steps by hand. With no arguments: the store's id and where it is, each git branch's store
   with the commit it has been brought to, what is retired and until when, and what this
   checkout would read. `cut` makes the store of the branch checked out, beginning at the
   newest commit of its line that a store here has (empty where none has); `--again` retires
@@ -206,7 +224,8 @@ PyYAML, is in pyproject.toml).
   `ABOUT.md`, `CLAUDE.md`), the namespaces, the graph's vocabulary (`graph/schema.json`,
   `graph/types.json`), the UI documents and components, the tool's documentation as wiki
   pages, the facts and the log (each its first month's file: one fact, one entry), `.gitignore` and `.gitattributes`, makes
-  `raw/`, `wiki/`, `sources/`, `annotations/`, and then builds the graph and the index, so
+  `raw/`, `wiki/`, `sources/`, `annotations/`, and then builds the graph (folded from the
+  files: there is no commit yet, so no store) and the index, so
   the directory can be served and searched at once. Where the directory is not inside a git
   repository it is made one (nothing is committed). **Nothing that is there is written
   over**: run in a knowledge base, it adds only what is missing.

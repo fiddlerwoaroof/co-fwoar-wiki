@@ -106,9 +106,16 @@ new namespace or federated wiki is added there and nowhere else.**
   month its timestamp names; `[[facts#<id>]]` cites it wherever it is.
 - **Both are drawn as Markdown: a tag written in the open is put in a code span** (the
   append commands do it), or it becomes an element of the page.
-- Generated and gitignored, so never merged by hand: `search-index.json`,
-  `graph/transactions.json`, `graph/db.json`, `graph/meta.json`. Rebuilt by
-  `bin/wiki build-index`.
+- Generated and gitignored, so never merged by hand: `search-index.json`, and
+  `graph/db.json` — the present read from the graph's store, never rebuilt from the files:
+  `bin/wiki build-index` applies what is pending to the store and writes both, and any
+  command that reads it writes `graph/db.json` again first where it is not the
+  present ([[graph-store]], "The graph a command reads"). `graph/transactions.json` and
+  `graph/meta.json` are written only by `build-graph --from-files`.
+- **The graph's store is not in git**: a Datahike database per clone (`wiki-store/` in the
+  repository's `.git`, or `WIKI_STORE`), made by replaying the history of `graph/llm/` and
+  the pages along main's first-parent line (`build-index --make`); git is its source and its
+  backup.
 - Committed, though built: `embeddings/` (expensive to rebuild), `graph/summaries/` (page
   summaries are graph facts — commit them like any change), and the compiled bundles
   `scripts/graph.cjs` and `libs/wiki/resources/viewer/ui.js`, and `index.md` (on a conflict, take either side and
@@ -199,7 +206,20 @@ new namespace or federated wiki is added there and nowhere else.**
   test`; `UI_E2E_ENGINE=datahike test/ui/run.sh`).
 - **A Datahike store holds commits only, one branch of it for each git branch**
   ([[graph-store]], "A store per branch"). What is not committed is laid over a reading
-  (`wiki.graph.branches/reading`, `wiki.graph.overlay`), never transacted. **Nothing
+  (`wiki.graph.branches/reading`, `wiki.graph.overlay`), never transacted. **Commits reach a
+  store only by being applied** (`wiki.graph.present/ensure!`: `build-index`, every command
+  that reads the snapshot, the git hooks `scripts/git-rules.sh` adds beside git-lfs's; and
+  `wiki store forward` and `wiki store bring`, by hand) — the replay along the line, never a
+  rebuild from the files; **the server never applies**: it lays its writes over the store
+  and serves the snapshot it has meanwhile. **A store is made only when asked**
+  (`build-index --make`, which `scripts/init.sh` runs, or `wiki store forward`): it is a
+  replay of the whole history; the hooks and every other command fold the graph from the
+  files meanwhile. A command that reads `graph/db.json` says so (`:graph? true` in its
+  spec) and never applies by hand; the `store` commands work on the store itself. The hooks
+  write `graph/db.json` and nothing tracked, one at a time. What git does not hold (the
+  ingest queue) and what the program derives (its UIs, its code, the plugins) are laid over
+  every reading and named in the snapshot's key. Nothing waits on another process's run
+  unless asked (`--wait`): it lays over instead. **Nothing
   transacts into a store but inside `wiki.graph.branches/write!`** (the store's lock held,
   its head read again), and whatever brings a store to a git commit marks it (`mark-on!`). A branch's store is retired, never deleted (`wiki store sweep`), and removed only by `wiki store collect` after 90 days.
   **Stores are never merged, and main's is only ever added to**: after a merge the store
@@ -655,7 +675,7 @@ Full reference: [[command-reference]].
 - **Review queue**: `review` (`add`, `list`, `reply`, `resolve`)
 - **Tickets**: `ticket` (`add`, `list`, `start`, `done`, `drop`, `reopen`)
 - **Ingest queue**: `ingest-queue` (`list`, `wait`, `start`, `done`)
-- **Index, graph, lint**: `build-index`, `build-graph`, `check-links`, `graph-check`,
+- **Index, graph, lint**: `build-index`, `build-graph`, `store`, `check-links`, `graph-check`,
   `graph-query`, `draft-graph-tx`, `linkify-raw`
 - **Search**: `search`, `semantic-search`, `hybrid-search` (the default), `build-embeddings`,
   `connections`, `distance`
@@ -675,8 +695,9 @@ Full reference: [[command-reference]].
   file **one** LLM graph transaction for the new/changed pages with
   `bin/wiki draft-graph-tx`, giving each new page its category and summary (index.md is
   written from them) → append a log entry (`bin/wiki append-log`) → rebuild the
-  search index with `bin/wiki build-index` (which rebuilds the graph; fix any snapshot
-  warnings) → rebuild the embeddings with `bin/wiki build-embeddings` and commit them with
+  search index with `bin/wiki build-index` (which applies what is pending to the graph's
+  store and reads the present from it, the uncommitted work laid over; fix any snapshot
+  warnings, and settle a merge's graph conflict it reports) → rebuild the embeddings with `bin/wiki build-embeddings` and commit them with
   the change → run `bin/wiki check-links` and clear its graph errors and warnings.
 - **Ingest queue** ([[ingest-queue]]): **at the start of a session run
   `bin/wiki ingest-queue`** and ingest what is pending; then, where the session can run
@@ -716,7 +737,9 @@ Full reference: [[command-reference]].
   paths are unmerged git refuses all commits. The LLM owns conflict resolution **everywhere
   except raw/**, faithfully preserving both the operator's content (from main) and the
   agent's own additions. Don't hand-merge generated artifacts: reconcile the inputs, then
-  regenerate (`build-index`; `build-embeddings` only if content changed and the embedding
-  server is reachable). The log's and the facts' files merge themselves (`merge=union`). **Never resolve
+  apply or replay (`build-index` applies the merge to the graph's store — a conflict of two
+  sides' transaction files is settled by a transaction file committed after it — and a
+  store that cannot go on is made again by `wiki store forward`, a replay;
+  `build-embeddings` only if content changed and the embedding server is reachable). The log's and the facts' files merge themselves (`merge=union`). **Never resolve
   raw/ conflicts — the main branch always wins there** (the `raw/** merge=theirs` driver).
   After resolving, commit and push the `agent` branch and append a log entry.

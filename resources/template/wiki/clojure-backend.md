@@ -20,11 +20,20 @@ base, so that a single binary can be run in any directory laid out as one
 - **One jar.** `clojure -T:build uber` writes `target/wiki.jar` (about 47 MB with the viewer
   and the document parsers inside; built beside it and renamed into place, so a running server
   keeps the jar it started with and is not broken by a rebuild, the author's instruction), which needs
-  only a JVM: `java -jar wiki.jar build-graph` inside a knowledge base, or with
+  only a JVM: `java -jar wiki.jar build-index` inside a knowledge base, or with
   `--root DIR` from anywhere.
 - **No node at runtime.** The graph store's core is portable Clojure, so the JVM applies
   the transactions and writes the snapshot in-process instead of shelling out to
   `scripts/graph.cjs`. The file it writes is the same one the node CLI reads.
+- **The graph's store is Datahike** (`ticket:eb90c844`; [[graph-store]], "The graph a
+  command reads"): the program runs with it — on `bin/wiki`'s classpath (`deps.edn`'s `:run`
+  alias), the jar's and the image's (`build.clj` takes the `:datahike` alias's), the tests'
+  (`:run-tests`) and `bin/repl`'s. It is kept out of `:deps`, from which shadow-cljs builds
+  the browser's bundles: datascript there needs its own sorted set, whose place Datahike's
+  takes on the JVM. The libraries do not depend on it. `build-index` applies what is
+  pending to the clone's store (`wiki.graph.present`) and writes `graph/db.json` from it,
+  datascript's form, which the server loads as before; nothing rebuilds the graph from the
+  files but `build-graph --from-files` and a directory that can have no store.
 
 **The jar now carries the viewer.** `clojure -T:build uber` copies `viewer/` into the
 jar, and `serve` takes the viewer's files from `--viewer DIR`,
@@ -347,7 +356,8 @@ default Java is too old, it re-runs itself inside the flake's shell. (It is `bin
 and not `./wiki` because `wiki/` is the directory of pages.)
 
 - `./serve.sh` runs `bin/wiki serve`.
-- `scripts/init.sh` rebuilds the index with `bin/wiki build-index` when the binary can run
+- `scripts/init.sh` brings the graph's store on and rebuilds the index with `bin/wiki
+  build-index --make --wait` when the binary can run
   (`bin/wiki --available`: a JRE 17+ and the app — `$WIKI_CLASSPATH`, `$WIKI_JAR`, or the
   sources with the `clojure` CLI), and otherwise skips the rebuild with a
   warning; it no longer needs `uv`.
@@ -429,7 +439,8 @@ Phase 1:
 | `libs/wiki/src/wiki/namespaces.clj` | namespace resolution (`split-ref`, `resolve-rel`, `ref-for-path`, …) from `namespaces.json`; the knowledge-base root |
 | `libs/wiki/src/wiki/annotations.clj` | reading annotation files (frontmatter anchors, kind), quote matching |
 | `libs/wiki/src/wiki/text.clj` | text helpers with Python's exact semantics (below) |
-| `libs/wiki/src/wiki/graph/pipeline.clj` | the deterministic graph pipeline and the in-process snapshot: the `build-graph` command |
+| `libs/wiki/src/wiki/graph/pipeline.clj` | the deterministic graph pipeline and the fold of the files into a snapshot: `build-graph --from-files` |
+| `libs/wiki/src/wiki/graph/present.clj` | the graph a command reads: what is pending applied to the store, the present read from it into `graph/db.json` (`ensure!`); the `build-graph` command |
 | `build.clj` | the jar build |
 | `test/wiki/backend_test.clj` | tests for the above |
 
@@ -452,7 +463,7 @@ Phase 3:
 | `libs/wiki/src/wiki/embeddings.clj` | the `build-embeddings`, `semantic-search` and `hybrid-search` commands |
 | `libs/wiki/src/wiki/connections.clj` | the `connections` and `distance` commands (target-anchored centered similarity) |
 | `libs/wiki/src/wiki/npy.clj` | reading and writing numpy `.npy` files, and float32 arithmetic in numpy's order |
-| `libs/wiki/src/wiki/graph/store.clj` | in-process access to the graph snapshot (what `graph_store.py` shelled out to node for) |
+| `libs/wiki/src/wiki/graph/store.clj` | in-process access to the graph snapshot, `graph/db.json` (what `graph_store.py` shelled out to node for) |
 
 Phase 4:
 
