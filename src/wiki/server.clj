@@ -2060,13 +2060,17 @@
 
 (defn stop!
   "Stop a system that `start!` returned. (The nREPL server, if any, stays up: it
-  is how a REPL session reaches this process.)"
+  is how a REPL session reaches this process.) A rebuild of the graph still under
+  way is let end first (two minutes at most): a REPL reloads the code after it
+  stops the server, and a rebuild running across a reload meets two generations
+  of the same classes (\"Grammar cannot be cast to Grammar\") and fails."
   [{:keys [stop-main stop-share ^Process tunnel iroh]}]
   (when tunnel (.destroy tunnel))
   (when iroh ((:stop iroh)))
   (when stop-share (stop-share :timeout 1000))
   (when stop-main (stop-main :timeout 1000))
   (reset! summaries/on-change nil)
+  (when-let [rebuild @graph-pending] (deref rebuild 120000 nil))
   nil)
 
 (defn run
