@@ -9,6 +9,7 @@
             [clojure.java.io :as io]
             [clojure.java.shell :as shell]
             [clojure.string :as str]
+            [co.fwoar.markdown :as md]
             [wiki.annotations :as ann]
             [wiki.cli :as cli]
             [wiki.files :as files]
@@ -16,21 +17,33 @@
             [wiki.graph.ledger :as ledger]
             [wiki.graph.store :as store]
             [wiki.journal :as journal]
+            [wiki.markdown.wiki :as wmd]
             [wiki.namespaces :as nss]
             [wiki.plugin :as plugin]
             [wiki.text :as text]))
 
 (def ^:private link #"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
-(def ^:private code #"(?s)```.*?```|`[^`]*`")
-;; a fenced block, its fences each alone at the start of a line: taken out before the
-;; spans, or one stray backtick in the prose above pairs with a fence and what the
-;; block holds is read as prose (an EDN `[[:prop :object]]` as a link)
-(def ^:private fenced #"(?ms)^[ \t]*```.*?^[ \t]*```[ \t]*$")
-
 (defn- prose
-  "A page's text with its code taken out: the fenced blocks, then the spans."
+  "What a text says outside its code, as the Markdown engine reads it
+  (co.fwoar.markdown, in the wiki's dialect): its wiki links and annotation
+  markers, in order, one to a line, each written as a page writes it. What is code
+  — a span, a fenced or an indented block — is the engine's to say, and so is
+  what is no link for another reason (mathematics, raw HTML): the lint reports
+  the links a reader is drawn, and pairs no backticks of its own (ticket:c9deb5c5:
+  a code span holding a literal fence left every backtick after it paired with
+  the wrong one, and a fenced block's `[[:prop :object]]` was reported as a
+  broken link)."
   [s]
-  (-> s (str/replace fenced "") (str/replace code "")))
+  (->> (tree-seq coll? seq (md/parse (str s) wmd/dialect))
+       (keep (fn [node]
+               (when (vector? node)
+                 (let [[tag attrs] node]
+                   (case tag
+                     :wikilink  (str "[[" (:ref attrs) (when (seq (:label attrs)) (str "|" (:label attrs))) "]]")
+                     :ann-open  (str "[[<ann:" (:id attrs) "]]")
+                     :ann-close (str "[[>ann:" (:id attrs) "]]")
+                     nil)))))
+       (str/join "\n")))
 (def ^:private ann-start #"\[\[<ann:([^\]]+)\]\]")
 (def ^:private ann-end #"\[\[>ann:([^\]]+)\]\]")
 ;; A fact must be exactly one line, `<id> <iso timestamp>: prompt`: that shape is
@@ -343,7 +356,7 @@
 
 ;; ---------------------------------------------------------------- linkify-raw
 
-(def ^:private protected #"(?s)```.*?```|`[^`]*`|\[\[[^\]]*\]\]")
+(def ^:private a-link #"\[\[[^\]]*\]\]")
 (def ^:private linespec ":\\d(?:[\\d,\\s-]*\\d)?")
 (def ^:private raw-target
   (re-pattern (str "(?U)raw/([A-Za-z0-9._/-]+)(" linespec ")?|\\b(tr\\d{2}-cap\\d{2}\\.md)\\b")))
@@ -360,6 +373,66 @@
         (do (.append sb ^String (f (subs s pos (.start m))))
             (.append sb (.group m))
             (recur (.end m)))
+        (str (.append sb ^String (f (subs s pos))))))))
+
+(defn- ticks-at "How many backticks stand at i." [^String s i end]
+  (loop [j i] (if (and (< j end) (= \` (.charAt s j))) (recur (inc j)) (- j i))))
+
+(defn- span-ranges
+  "The code spans of s between `from` and `end` (one paragraph's text), as
+  CommonMark pairs them: a run of backticks opens a span that the next run of the
+  same length closes, a run nothing closes is text, and a backslash takes a
+  backtick out of it. -> [[start end] ...]"
+  [^String s from end]
+  (loop [i from, out []]
+    (cond
+      (>= i end) out
+      (and (= \\ (.charAt s i)) (< (inc i) end) (= \` (.charAt s (inc i)))) (recur (+ i 2) out)
+      (= \` (.charAt s i))
+      (let [k     (ticks-at s i end)
+            close (loop [j (+ i k)]
+                    (cond (>= j end) nil
+                          (= \` (.charAt s j)) (let [m (ticks-at s j end)] (if (= m k) j (recur (+ j m))))
+                          :else (recur (inc j))))]
+        (if close (recur (+ close k) (conj out [i (+ close k)])) (recur (+ i k) out)))
+      :else (recur (inc i) out))))
+
+(defn- code-ranges
+  "Where the code of a Markdown text is, by position: its fenced blocks — a line
+  the engine reads as opening a fence (co.fwoar.markdown/fence-open; indented in a
+  list or not), to the line that closes it (`fence-close?`) or the end — and,
+  paragraph by paragraph outside them, its code spans. The fences are found
+  first, as the engine finds them: a backtick in the prose never pairs with one.
+  -> [[start end] ...], in order. (linkify-raw changes a text in place, so it
+  needs positions, which the engine's tree does not keep; check-links reads the
+  tree itself.)"
+  [^String s]
+  (let [n (count s)]
+    (loop [at 0, fence nil, para nil, out []]
+      (let [flush (fn [upto] (if para (into out (span-ranges s para upto)) out))]
+        (if (>= at n)
+          (if fence (conj out [(:start fence) n]) (flush n))
+          (let [nl   (.indexOf s "\n" (int at))
+                stop (if (neg? nl) n nl)
+                next (if (neg? nl) n (inc nl))
+                line (str/triml (subs s at stop))]
+            (cond
+              fence (if (md/fence-close? line fence)
+                      (recur next nil nil (conj out [(:start fence) stop]))
+                      (recur next fence nil out))
+              (md/fence-open line) (recur next (assoc (md/fence-open line) :start at) nil (flush at))
+              (md/blank? line) (recur next nil nil (flush at))
+              :else (recur next nil (or para at) out))))))))
+
+(defn- outside-code
+  "Apply f to the parts of s that are not code (`code-ranges`); the code passes through."
+  [f ^String s]
+  (let [sb (StringBuilder.)]
+    (loop [pos 0, ranges (code-ranges s)]
+      (if-let [[start end] (first ranges)]
+        (do (.append sb ^String (f (subs s pos start)))
+            (.append sb (subs s start end))
+            (recur (long end) (rest ranges)))
         (str (.append sb ^String (f (subs s pos))))))))
 
 (defn linkify
@@ -386,8 +459,9 @@
                                        (or (= p "") (not (.exists (nss/file "raw" p)))) whole
                                        spec  (note! whole (str "[[raw:" p "|" p spec "]]"))
                                        :else (note! whole (str "[[raw:" p "]]" (str/replace tail #"^/+" "")))))))))
-        s (outside code migrate s)
-        s (outside protected convert s)]
+        s (outside-code migrate s)
+        ;; nor is a path inside a link changed
+        s (outside-code #(outside a-link convert %) s)]
     [s @changes]))
 
 (def linkify-spec

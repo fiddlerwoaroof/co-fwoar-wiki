@@ -1068,8 +1068,7 @@
                                  "models"  (mapv (fn [[id label role]]
                                                    {"id" id "label" label "role" role "available" true})
                                                  rows)}
-                     attr-val   #?(:clj  (esc (json/write-str payload :escape-unicode false :escape-slash false))
-                                   :cljs (attr-json payload))]
+                     attr-val   (attr-json payload)]
                  (str "<span data-behaviour=\"model-registry\" data-models=\"" attr-val "\" hidden></span>"))
                ""))})
 
