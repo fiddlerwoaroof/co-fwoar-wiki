@@ -776,6 +776,19 @@ triggers a graph rebuild) the author's instruction:
   first and lets the operator `approve` / `edit` (an edit pins the row so Gemma never clobbers
   it) / `regen`; git is the backup. A page edit (content-hash change) re-seeds an un-edited
   row; until then the graph marks it `:summary/stale`.
+- **The lazy summaries stand beside the rule that no model is asked unshown**: the
+  operator's decision (the author's instruction: "the lazy summaries feature stays as-is"), made
+  when `ticket:44aab663` found that this seeding was what rewrote
+  `graph/summaries/<ref>.json` with the local model's text during a browser test run.
+  What changed is narrower: **a server started for a test starts no summary**. With
+  `WIKI_SUMMARIES=off` in its environment (read through `wiki.env` when a page is served;
+  `wiki.summaries/lazy?`) the seeding does nothing; `test/ui/run.sh` and `test/edge/run.sh`
+  set it for the servers they start. Unset — the default — nothing differs.
+- **On request** (the author's instruction): `bin/wiki summaries stale` lists the pages whose
+  summary is missing, or was written from another version of the page and is not pinned by
+  an edit (it asks no model); `bin/wiki summaries regen --stale` writes all of those, and
+  `regen` takes `--model ID` (a `models.json` id; without it `$SUMMARY_MODEL`, else the
+  registry's default).
 - `bin/wiki serve` injects the tags into the shell's `<!-- og:start -->…<!-- og:end -->` block and,
   for wiki pages, the SSR-lite article (above).
 

@@ -504,7 +504,8 @@ a graph attribute they query.
   every query silently returns nils). The wiki's native core (`libs/wiki/src/wiki/native.cljs`
   over the same portable code and `libs/moldable-native`'s API) is `scripts/build-native.sh`
   (WikiKit's `wiki-core.js`): rebuild it whenever `build-ui.sh` is due, and write WikiKit's
-  offline fixture again (`clojure -M:test -m wiki.native-fixtures`) when a page's pane tree
+  offline fixture again (`clojure -M:test -m wiki.native-fixtures`; `--check` says whether
+  it is due) when a page's pane tree, the schema, the types or the set of Meta pages
   changes. Editing `shadow-cljs.edn` or `deps.edn` stales all three. `check-links` reports a stale bundle. The builds are host-only
   and run themselves under `nix develop`.
 - **A new JavaScript library for the browser is an npm dependency (`pnpm add`) required from
@@ -581,7 +582,11 @@ a graph attribute they query.
   page asks a model shows the picker first, the default chosen (the framework's is Anthropic's
   Haiku), and sends the model chosen; a route that asks a model takes its name from the
   request, and the framework's refuse one that names none (`models/asker`). Nothing asks on
-  arrival, on load or on a first click. A new backend is a new plugin
+  arrival, on load or on a first click — but a page's summary is written lazily when the
+  page is served (the operator's decision, [[facts#b6278581]]; [[viewer]]), except by a
+  server started for a test, which is given `WIKI_SUMMARIES=off`: a script that starts a
+  wiki server for tests sets it. A command that would ask a model asks only one it was
+  given by name (`draft-graph-tx` without `--model` lists its targets). A new backend is a new plugin
   registering `co.fwoar.moldable.models/provider!`, never a branch in the Ask engine.
 - **A plugin is `plugins/<name>.clj` (server), `.cljs` (browser) or `.cljc` (both)**, loaded at
   run time ([[plugins]]). **A browser plugin is its own bundle**

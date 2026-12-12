@@ -104,13 +104,17 @@ PyYAML, is in pyproject.toml).
   report (see [[graph-store]]).
 - `bin/wiki draft-graph-tx [REF…] [--stale] [--untyped] [--notes] [--max N] [--model ID |
   --response FILE|-] [--write] [--label T] [--slug S] [--cite facts#ID] [--chars N]` — draft, validate
-  and file an LLM graph transaction. A model from models.json proposes changes (entity maps
+  and file an LLM graph transaction. The model named with `--model` (a models.json id)
+  proposes changes (entity maps
   plus `[":db/retract", …]`) given the target pages/notes, their current facts, the
   vocabulary and the valid refs; or `--response` supplies a transaction drafted elsewhere
   (e.g. by the agent in-session; an empty `[]` marks the targets reviewed). It is dry-run
   in-process and, with `--write`, filed under the next number with the targets as
   `:tx/basis`, which marks them reviewed and clears them from the stale queue. `--max`
-  (default 12) caps the targets — raise it for a large ingest.
+  (default 12) caps the targets — raise it for a large ingest. **With neither `--model`
+  nor `--response` no model is asked**: the targets are printed, one a line, and nothing
+  is drafted (exit 0 where a selector asked for the listing, 2 where only refs were
+  given) — `ticket:44aab663`, the author's instruction.
 
 **Moldable UIs**
 
@@ -227,8 +231,8 @@ PyYAML, is in pyproject.toml).
     (less the facts it cites). So does the invented entry of the log that the views of a log
     entry name (`ticket:cf14e603`, the author's instruction): it comes as it was written, in the
     file of its month, if it mentions template pages alone, and a new knowledge base's own
-    first entry follows it; an invented fact a view named would come the same way, beside
-    the one fact, and a page's citation of it would stay. (Run in a knowledge base that is
+    first entry follows it. The invented fact the views of a fact name (`ticket:a7ccd43a`)
+    comes the same way, beside the one fact, and the example page's citation of it stays. (Run in a knowledge base that is
     one already, `init` writes no month of either journal.) The views' `:example`s name these, so a view
     has something to show in a new knowledge base. What is this knowledge base's own (the
     cellar's UI and views, plugins, record mappings, `models.json`) is not in the template.
@@ -568,7 +572,13 @@ PyYAML, is in pyproject.toml).
   server-rendered article. Summaries are **committed graph facts**: one entity map per page
   in `graph/summaries/<ref>.json` (`:summary/text`, `:summary/hash`, `:summary/reviewed`,
   …), written by `wiki.summaries` (the server generates them lazily, and every write
-  triggers a graph rebuild) and loaded by the pipeline. Commit them like any other change;
+  triggers a graph rebuild) and loaded by the pipeline. `summaries regen REF [--model ID]`
+  asks a model for one page's, `summaries stale` lists
+  the pages whose summary is missing or older than the page (asking nothing), and
+  `summaries regen --stale` writes all of those (`ticket:44aab663`, the author's instruction).
+  **`WIKI_SUMMARIES=off` in a server's environment turns the lazy generation off**: the
+  test harnesses (`test/ui/run.sh`, `test/edge/run.sh`) set it, so a test run asks no
+  model; unset, summaries are lazy as ever (the author's instruction; [[viewer]]). Commit them like any other change;
   git is their history and backup. `summaries import FILE` loads the old store's JSON export.
 
 **Building**
@@ -628,7 +638,9 @@ PyYAML, is in pyproject.toml).
   Its conformance test is `wiki.native-test` (in `clojure -M:test:run-tests`: node runs the
   bundle against the server's trees); WikiKit's offline fixture is written by
   `clojure -M:test -m wiki.native-fixtures`, the same bytes at every run over the same
-  checkout ([[moldable-native]]).
+  checkout; with `--check` it writes nothing and says whether the committed fixtures are
+  what the checkout gives, exit 1 if not (`ticket:c03dc109`, the author's instruction;
+  [[moldable-native]]).
 - `scripts/tlc.sh [-v] [MODEL.cfg ...]` — check the TLA+ specifications under `spec/` with TLC
   ([[sync-spec]]): every `spec/**/*.cfg`, or the ones named. A model's first line says what
   TLC must find (`\* expect: ok`, `violation of invariant NAME`, or `violation of property
@@ -643,7 +655,12 @@ PyYAML, is in pyproject.toml).
   `shadow-cljs.edn` is an input of the graph bundle's stamp, so editing it means rebuilding
   `scripts/graph.cjs` too. `test/edge/run.sh` is the end-to-end test: a throwaway knowledge
   base, the real server with a share listener, and the compiled Worker in node
-  (`test/edge/worker-host.mjs`, in-memory R2 and Durable Objects).
+  (`test/edge/worker-host.mjs`, in-memory R2 and Durable Objects). **Its ports come from
+  the environment**, as `test/ui/run.sh` takes `UI_E2E_PORT`: `EDGE_E2E_PORT` is the
+  server's (default 18788) and the share listener's and the Worker's follow it (+1, +2;
+  `EDGE_E2E_SHARE_PORT`, `EDGE_E2E_WORKER_PORT` name one alone), so two checkouts run it at
+  once — `EDGE_E2E_PORT=18840 scripts/build-edge.sh --test` — and it refuses to start on a
+  port something already listens on (`ticket:7c118ec0`, the author's instruction).
 - `test/ui/run.sh` (`UI_E2E_ENGINE=datahike`: with Datahike behind the graph, [[graph-store]]) — the [[moldable-ui]] end-to-end test: this knowledge base's server on
   a spare port and headless Chrome driven over the DevTools protocol (`test/ui/e2e.mjs`,
   no dependencies) through the UIs — presentations, translators, state, accepting an

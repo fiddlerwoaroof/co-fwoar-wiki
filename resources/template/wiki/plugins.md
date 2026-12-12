@@ -58,7 +58,7 @@ injected into the main bundle through a well-defined interface" (the author's in
   the page's compiled code. The two meet at `window.moldable`
   (`co.fwoar.moldable.plugins`), made of plain JavaScript values: `effect(name, f)`,
   `onDraw(f)`, `onAttach(f)`, `runCommand(command)`, `publish(source, rows)`, `state()`,
-  `api(…)`, `fetchJson(url, opts)`, `navigate(href)`, `mount()`, and `version`. So a plugin may
+  `api(…)`, `fetchJson(url, opts)` (fetch's own options: `opts.signal` aborts it), `navigate(href)`, `mount()`, `drawn()`, and `version`. So a plugin may
   be written in anything that makes a script; for ClojureScript,
   `co.fwoar.moldable.plugin.api` wraps the interface in functions of Clojure data
   (`effect!`, `on-draw!`, `on-attach!`, `run-command!`, `publish!`, `state`, `fetch-json` …),

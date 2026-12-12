@@ -270,7 +270,7 @@ the fetch handler and the `ShareSync` Durable Object class (Cloudflare wants a J
 and calls into the compiled code; `edge/wrangler.toml` binds R2 (`BUCKET`), the objects
 (`SHARES`, SQLite-backed) and `ORIGIN`, with one secret, `SYNC_BASE`.
 
-**Test:** `test/edge/run.sh` (58 checks, and `test/edge/browser.mjs`: the share read in
+**Test:** `test/edge/run.sh` (its three ports from the environment — `EDGE_E2E_PORT` and the two after it, default 18788–18790, `ticket:7c118ec0`, the author's instruction, [[command-reference]]; 58 checks, and `test/edge/browser.mjs`: the share read in
 headless Chrome from the laptop and, with the laptop stopped, from the mirror — a page shown
 by its view as it arrived, a link followed asking only for the next page's address, back, the
 index, the share's home, and *Similar pages* drawn from `neighbours.json` naming only what the share covers; skipped where there is no Chrome) runs a throwaway knowledge base (its vectors written by hand, `test/edge/embeddings.mjs`: nothing is embedded) and the real server with a share

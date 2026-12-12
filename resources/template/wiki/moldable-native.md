@@ -1070,7 +1070,19 @@ order:
     the new knowledge base starts with is the shipped template's, where it used to be made
     at each run under another id, and nothing is taken from the clock, neither the time
     the snapshot was built nor the time its uncommitted transaction file was written
-    (`ticket:f79999f5`, the author's instruction). It was this knowledge base's graph until its
+    (`ticket:f79999f5`, the author's instruction). **What they are made from is the checkout,
+    not only the panes** (`ticket:c03dc109`, the author's instruction): the template is taken
+    from the checkout as it stands — its Meta pages, the schema, the types — and every
+    entity's number is in the copy, so an attribute or a type added, or a Meta page
+    added or linked otherwise, changes the fixtures though no pane changed, and they are
+    written again then too. The report that two runs differed "with nothing changed" was
+    made on a branch from before `ticket:f79999f5`; since it, three runs over one
+    checkout — one under another time zone and temporary directory — gave the same four
+    files, and what a run still shows modified is fixtures an earlier commit left stale
+    (the schema's commit for the issues' records had).
+    `clojure -M:test -m wiki.native-fixtures --check` writes nothing and says whether the
+    committed fixtures are what the checkout gives (exit 1 if not), which tells the two
+    apart. It was this knowledge base's graph until its
     log and transaction labels, carried into the library, stopped `publish-libs.sh`
     (the author's instruction)), every request
     failing as an unreachable server's does.

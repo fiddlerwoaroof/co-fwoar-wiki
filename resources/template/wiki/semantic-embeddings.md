@@ -148,6 +148,25 @@ fresh embedding of the same text.
   search mode, run on the server (`GET /api/search`, `wiki.web/search`) the author's instruction. It needs
   no score normalization and no extra model; a cross-encoder reranker would score
   higher on precision but requires a second model and a forward pass per candidate.
+  **One index and one query vector give one ranking** (`ticket:be444483`,
+  the author's instruction): BM25 scores each term's documents in path order and keeps ties
+  in the order documents were first scored, the cosine sort is stable (ties by chunk
+  number), and the fusion keeps ties in the order the rankings first named them, the
+  lexical ranking first — nothing in it reads a map or a set in the order it happens
+  to come, runs in parallel, or is cached beyond the index files themselves. The
+  report that two hybrid searches over one index ordered their hits differently was
+  checked against this knowledge base's index with query vectors given (rows of
+  `chunks.npy`, so nothing was embedded): repeated, from many threads at once, and in
+  separate processes, the hits and scores were the same, for the viewer's search
+  (`wiki.web/search`) and for what Ask retrieves (`wiki.ask/retrieve`).
+  `a-hybrid-search-ranks-one-way` (`test/wiki/embeddings_test.clj`) holds it to that
+  over an index made of ties, its maps in several orders. What does differ between
+  two searches is outside the fusion: every search embeds its query again, so the
+  vector is whatever the shared embedding server answers that time, and fusion by
+  rank turns a small difference in a cosine into a different place in the list;
+  and when the server does not answer, hybrid is the lexical ranking alone (it says
+  so in `lexical_only`). Whether the server answers one query with different vectors
+  has not been measured.
 - **Query operation (read-only)** — `bin/wiki ask "question"`
   implements the wiki's Query workflow on top of this layer: the conventions and the
   catalog (index.md) are fed first as a cacheable prefix; hybrid retrieval **seeds a ranked

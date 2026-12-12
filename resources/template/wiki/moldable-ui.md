@@ -2459,6 +2459,87 @@ moved), the browser's tree was the second asked for and the server's the first, 
 they differed. A node's pane is now kept under its own name (`<uid>#pane`);
 `a-pane-kept-is-not-answered-with-the-nodes-html` holds it in the framework's tests.
 
+**A drawing says when it is done** (`ticket:3d310ca7`, the author's instruction). The tests'
+waits on conditions are safe but ask the same question over and over, and say nothing of
+what the page is doing. The client now says it itself: `client/when-drawn` — to a
+plugin and a test `window.moldable.drawn()` — is a promise of the drawing in flight
+having been applied. What the page does on its own account is counted from when it
+begins to when it ends (`client/busy!`): a command from the moment it is issued to
+the end of its effects and of the drawing they asked for (`run-command!`), a drawing
+asked of the store (`redraw!`, a UI shown at its address), what a drawing asks for
+once it is on the page (which of its commands apply — `load-applicable!` — and the
+view a panel shows, `draw-panel!`), the rest a field typed in waits for before its
+command, and — counted by the application with the same function — the wiki's page,
+search and similar-pages requests (`wiki.ui.shell`). The promise is of the moment
+nothing is counted, taken once the tasks already queued have run (a deferred, the
+pattern of `Promise.withResolvers`, made when it is first asked for and resolved
+once); with nothing in flight it is resolved already. **A command that has stopped to
+ask the person for something is not in flight while it waits** — an object to point
+at, a sheet to fill in, a confirmation: the page is then as done as it will be until
+the person acts, and the promise resolves with the question on the page. (A sheet an
+application's own effect asks and waits on — `client/ask!` — keeps its command in
+flight until it is answered: there a test waits for the sheet, a condition.)
+
+The promise resolves; it does not reject. Its value is `{superseded: n}`: how many
+drawings were asked for meanwhile and not drawn because a later one was. The
+ticket proposed that a superseded drawing's promise reject, so that a test learns of
+it and does not time out; what a test waits for is the drawing that took its place, so
+the one promise follows through to that and says the count — it cannot time out for a
+supersession, and a check that cares reads the number.
+
+In the tests the promise is `drawn()` (`libs/moldable/test/cdp.mjs`), awaited over the
+DevTools protocol like every page expression (`awaitPromise`), bounded like every wait
+and saying so if it runs out. The framework's test has no time left in it: its ten
+`wait(N)` are `drawn()`. In the wiki's, `tap` and `changed` (a click or a change whose
+command has run — some sixty uses) await it in place of 60 ms, and so do the waits
+that followed a command's own condition; 84 `wait(N)` remain of 112, and they are of
+three kinds, none of them a guess at the server: what the page does in a time of its
+own (a long press, a hover's delay, an animation, a scroll), what `app.js` and the
+annotation code do outside the command loop, and the designer's settling in try mode
+(a graph laid out, a preview drawn), which nobody in the page owns as one event.
+
+**A request that is superseded is aborted** (`ticket:078c3b07`, the author's instruction).
+The guards above drop an answer nobody wants when it arrives; the request still ran,
+on the server and on the wire. The framework's fetch helpers now take fetch's own
+options (`dom/fetch-json`, and `dom/post-json` with a third argument), `:signal` among
+them, and `dom/supersede!` gives the signal for a request while aborting the last one
+made on the same line — an atom for one line of requests, a WeakMap and an element for
+a line each. A request aborted rejects with the abort (`dom/aborted?`), which every
+handler here passes over in silence: it is not an error to show. (`fetch-json` used
+to turn any failure to read an answer into an empty answer; an abort while the answer
+is being read is now an abort.) The lines:
+
+- **a UI's drawings** (`redraw!`): a drawing asked for while another is on its way
+  aborts that one's request; showing another UI at its address ends it too;
+- **what applies** (`load-applicable!`): asked again — the page was drawn again — the
+  earlier request is aborted. Its answer had no guard: the later to arrive won, which
+  could be the earlier asked;
+- **a panel's view** (`draw-panel!`, a line for each panel): a tab's view asked for
+  again before it came — the UI drawn again meanwhile — aborts the first request; the
+  signal reaches the host's `:view-html` in what it is asked with (`:signal`), so the
+  request for a view's data (`co.fwoar.moldable.local`) ends as well;
+- **a completing field** (the effect `complete`, a line for each field): typed in again
+  before the answer, the request for the text before is aborted;
+- **the sheet that follows its fields** (`follow-sheet!`): made again before it was
+  drawn, the earlier request is aborted;
+- **what the wiki's article shows** (`wiki.ui.shell`: `show-page`, `show-search`,
+  `show-similar`, one line for the three): a page, a search as it is typed or the
+  pages like one asked for while another of them is on its way aborts that one.
+
+The arrival guards all stay: an abort can come too late to stop an answer already
+read. Each line but the sheet's has a browser check that counts the aborted requests
+(the tests' fetch counter now lists them, `__e2eNet().aborted`). A plugin's
+`fetchJson(url, opts)` passes `opts.signal` through.
+
+Not done, and why: **a link's card** keeps the promise of its drawing for the next
+hover of the same link (`link-preview`), so an answer that comes after the pointer has
+left is not unwanted; **`app.js`** fetches without a signal and nothing is added to it;
+**`wiki.ui.local`** (a share's own drawing) reads files it keeps for good, with nothing
+to supersede; and **the server does not stop work it has begun** — http-kit's
+synchronous handlers are not told that the browser went away, so stopping would need
+each handler to poll the channel, which is not cheap; an aborted request frees the
+connection and the browser's attention, not the server's thread.
+
 ## From the Glamorous Toolkit
 
 The GTInspector and GT-Examples chapters of
@@ -4347,7 +4428,8 @@ governs, in the flow); a UI document's commands may go in it, a view's own may n
   command says it takes a place in a toolbar as it already did for a native port:
   `:toolbar` (the group it is in), `:label`, `:short-label` (what a bar short of room
   says), `:symbol` (an icon's name), `:order`. `co.fwoar.moldable.toolbar/rows` reads a
-  table and answers the rows — `[command group label title symbol gated]` — of every
+  table and answers the rows — `[command group label title symbol gated key other-key]`
+  (the last two since `ticket:2fd723d8`, below) — of every
   command that names a group and is not a view's own (`interact/of-view?`, the test
   the palette leaves a view's command out by; `ui --check` already refuses `:toolbar`
   on a view's command). They are ordered by group — by name, the frame's own group
@@ -4446,7 +4528,65 @@ governs, in the flow); a UI document's commands may go in it, a view's own may n
   commands of its mode shown by the toolbar's followers, and groups are set apart — see
   *The designer in the one command loop*). An item is not drawn with its key. The server
   still draws a gated item hidden rather than shown where it already knows the session's
-  operations (the frame is drawn once for everyone).
+  operations (the frame is drawn once for everyone). (Both since built: the next section.)
+
+### An item's key, and a frame drawn for the session
+
+Two things the toolbar's sections above list as not built (`ticket:2fd723d8`,
+`ticket:1951dea3`; the author's instruction).
+
+- **An item is drawn with its command's key.** The server does not know the reader's
+  keyboard, and what the browser draws must be what the server drew; so the key is not
+  text in the item. `toolbar/rows` ends each row with the command's binding as Apple's
+  machines write it and as the others do (`key`, `other-key`: `interact/key-label`, each
+  `""` where the command has none — after `gated`, so a port reading a row by position
+  reads what it did), and `items-html` puts both on the item, before its `title`:
+  `data-chord-apple="⌘E" data-chord="Ctrl+E"`. The stylesheet draws one of them after
+  the label, small and in the soft ink (`.ui-toolbar-item::after`, `content: attr(…)`,
+  with an empty alternative text so the key is not read out twice: the tooltip already
+  says it), chosen by a mark on the document's root — `data-keys="apple"` or `"other"`
+  — that the framework's client sets when it installs the listener that hears keys.
+  Until then no key is drawn: none would be heard. Under `pointer: coarse` none is
+  drawn either. On a wiki page the bar reads *Edit ⌘E · Share · Refine | Commands ⇧⌘P*
+  on a Mac. The designer's bar is drawn by the same function and shows its commands'
+  keys the same way. A native port draws no bar and reads a command's key from the
+  table, as before (`TableCommand.toolbarShortcut`).
+- **The frame is drawn for the session's operations.** `wiki.server` drew the shell
+  once, with `*operations*` bound to nil, and kept that one drawing for every session
+  (only the table's `"ops"` was written for each). It now keeps the shell's parts **for
+  each set of operations asked for** (`shell-parts-of`: over one snapshot and model
+  registry, a map from the sorted operations to the parts) and draws them with
+  `*operations*` bound to the session's, so a gadget of the frame whose command needs
+  an operation the session lacks arrives disabled, by `disabled-html` as in any
+  drawing.
+- **What is there for a command's sake alone arrives shown or hidden.** A drawing made
+  for a session that is known (`*operations*` said) passes what each node drew through
+  `co.fwoar.moldable.ui/shown-html`: an element that says `data-when-command` is given
+  `hidden`, or has it taken away, as its command stands among the document's disabled
+  commands — the rule `enablement!` applies in the browser. So a gated item of a
+  document's bar that the session may use is there in the first paint, and the search
+  box's Ask hint is too for a session that may ask. Where nobody says what the session
+  may do (a drawing at the command line, the core offline) such an element stays as its
+  component drew it — a gated item hidden — and whether the session is known is part
+  of a node's cache key.
+- **The frame's bar is settled for the page shown.** Most of the frame's items ask
+  about the page (*edit*, *share*, *refine*: a `:when` over the `page` slot), which the
+  shell's own document does not hold; the table in force in the browser is the shown
+  document's over the frame's. So where the server draws a page into the frame
+  (`page-view`) it passes the frame's drawing through `shown-html` once more
+  (`frame-for-page`), asking the page's table, with the session's operations, and the
+  page's answers (`interact/disabled`): a command the page's table holds is shown or
+  hidden by that, any other stays as the frame drew it. A session that may edit is sent
+  a wiki page with *Edit* already in the bar; a reader is sent it hidden, as before.
+- **Not built.** The edge mirror and a share are unchanged (a share reads, and nothing
+  else). An item of a *mode's* commands (the designer's) is drawn in the browser only.
+  A gadget whose command's `:when` asks about the object it is given is still marked
+  only by the browser (see the report of these tickets: it needs the answers for each
+  object while a node is drawn, in its cache key, and in the pane tree).
+- **Tested**: `co.fwoar.moldable-test` (the rows' keys, the item's two attributes,
+  `shown-html`, a bar drawn for a session with and without the operation);
+  `wiki.backend-test` (the frame for no session, a reader and an editor; a wiki page
+  and a source folder); `co.fwoar.moldable-native.loop-test` (the rows a port is given).
 
 ### The list of UIs is a document
 
@@ -4610,10 +4750,12 @@ A fact and an entry of the log are objects with views found by their type
   invented pages*, which mentions [[example-author]], [[example-work]] and
   [[example-concept]] — kept in this knowledge base's log as the example pages are kept
   in the wiki, and `wiki init` gives it to a new knowledge base ([[command-reference]]).
-  **The fact's views have no `:example` yet**: an example must be an invented fact, and a
-  fact is recorded only as what the operator said. The template is ready for one (a fact
-  a shipped view's example names comes with it, and a page's citation of it stays); when
-  one is recorded, the two views name it.
+  **The fact's views name an invented fact** (`ticket:a7ccd43a`, the author's instruction; the
+  operator allowed one among the facts, the author's instruction): `facts#5ecd938e`, which says
+  of itself that nobody said it — that [[example-author]] wrote [[example-work]] in 1950 —
+  and which [[example-author]] cites, so that the card's list of citing pages has a row.
+  It comes with the template because the two views name it (a fact a shipped view's
+  example names comes, and a page's citation of it stays).
 - **What a reader sees that was not there.** In the inspector, a fact and a log entry
   have these views as tabs, the card first, before the general ones. Wherever a query
   lists log entries — *The log in the latest month* at `/ui/activity`, the graph
@@ -4883,7 +5025,8 @@ other gadget's are run by**.
   (the frame is drawn once for everyone, with no session's operations: `wiki.server`
   binds `*operations*` nil for it); *refine* where no model is registered waits on the
   operator (a command's `:when` cannot see the registry); an item is not drawn with its
-  key.
+  key. (The first and the last since built — `ticket:1951dea3`, `ticket:2fd723d8`: *An
+  item's key, and a frame drawn for the session*.)
 - **Tested**: `co.fwoar.moldable-test` — a bar's parts (`kept` with `only`), the groups'
   boxes, a bar whose items keep their places, the working copy's relations and the two
   drawings; `wiki.backend-test` — a save's count of warnings, for a document and a view;

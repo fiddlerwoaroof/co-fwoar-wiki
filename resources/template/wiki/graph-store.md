@@ -407,7 +407,11 @@ it. The transaction asserts only `llm`-layer attributes.
 `bin/wiki draft-graph-tx` does the work:
 
 - Its targets are refs given explicitly, `--stale`, `--untyped` or `--notes`.
-- It asks a model from models.json (via the Ask engine's chat backend) for the changes. The model
+- It asks the model named with `--model ID` (a models.json id, via the Ask engine's chat
+  backend) for the changes. **With neither `--model` nor `--response` it asks nothing**
+  and lists its targets, one a line — so `draft-graph-tx --stale` alone is the listing of
+  stale pages (`ticket:44aab663`, the author's instruction: it once sent the default model a
+  request at once). The model
   is given the target pages (or notes with their anchored quotes), their current facts
   (`--facts`), the llm vocabulary, and the valid refs.
 - With `--response FILE` it skips the model and validates a transaction drafted elsewhere,
@@ -1303,7 +1307,20 @@ health checks), derived once. `replay!` brings a store along a range of the line
   journal kept in one file (`facts.md`, `log.md`, as here until 2026-12-09) is read as one, so
   the facts are in the history from the beginning.
 - **A commit that changes only code** (`libs/`, `scripts/`, `test/` and the like) changes
-  nothing derived, and is passed over: of 699 commits, 86.
+  nothing derived, and is passed over: of 699 commits, 86. **A merge is such a commit only
+  if the commits it brings to the line are too** (`ticket:d220094e`, the author's instruction):
+  a merge may leave every file as the commit before it on the line had it — both sides
+  wrote a page and the line's text was kept; or main, merged into a branch, won — and still
+  bring a commit that changed the page, which is in git's history of the file from the merge
+  on. A page's dates and its count of commits (`:node/created`, `:node/commits`) are read
+  from that history, so the merge is derived. Passed over, as it was, the store kept one
+  commit too few and a later date of creation until the next commit derived; the generative
+  suite found it on a side branch main was merged into, and the same held on main
+  (`a-merge-that-changes-no-file-brings-its-commits`). None of this knowledge base's 52
+  merges on main's line was one of these, so its stores hold what they held; the derivation
+  version rose all the same (17), since another history derives otherwise. Two commits
+  with the same files, one after the other, also stopped `--check` (git lists nothing
+  between them, and the nothing was read as a file): mended with it.
 - **A commit whose graph cannot be derived** by today's code is recorded — a transaction with
   `:tx/error` under its commit, the message saying nothing of where the files were on the
   machine — and passed over: the store keeps what it had, and the next commit's difference
