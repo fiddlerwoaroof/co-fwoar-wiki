@@ -49,6 +49,7 @@
             [wiki.graph.core :as g]
             [wiki.graph.layer :as layer]
             [wiki.graph.ledger :as ledger]
+            [wiki.graph.migrate :as migrate]
             [wiki.graph.overlay :as overlay]
             [wiki.graph.pipeline :as pipeline]
             [wiki.namespaces :as nss])
@@ -522,6 +523,25 @@
   [store f]
   (with-lock store (f)))
 
+(defn try-locked
+  "As `locked`, but only where no other process holds the store's lock: what `f` answers,
+  or :busy. For a command that would rather read what is there, with the rest laid over,
+  than wait for another's run (a store made by a replay from the beginning holds it for
+  half an hour: wiki.graph.present)."
+  [store f]
+  (if *held*
+    (f)
+    (locking writing
+      (let [place ^File (:place store)]
+        (.mkdirs place)
+        (with-open [file (RandomAccessFile. (io/file place "lock") "rw")]
+          (if-let [held (try (.tryLock (.getChannel file))
+                             ;; (held through another channel of this process)
+                             (catch java.nio.channels.OverlappingFileLockException _ nil))]
+            (try (binding [*held* true] (dv/refresh! store) (f))
+                 (finally (.release held)))
+            :busy))))))
+
 ;; ---------------------------------------------------------------------------- reading
 
 (defn identity
@@ -551,7 +571,10 @@
   "The graph as this checkout has it, without writing: the store's value at the newest commit
   of the checkout's line that a store has marked, with the rest of the checkout laid over it
   where there is any (`overlay?` false: never; the pipeline's transactions of the working
-  tree are `txs`, derived here if not given).
+  tree are `txs`, derived here if not given). With `always?` the working tree is derived and
+  laid over even where git says nothing differs from the commit: what the graph is derived
+  from that git does not hold (the ingest queue) and what the program itself derives (the
+  moldable UI, a change to the deriving code) are not the store's commits.
   -> {:db
       :base    {:name (whose store) :git commit :how :head | :commit | :as-of}
       :identity (of the base: `identity`)
@@ -563,7 +586,7 @@
                which is where `wiki store bring` leaves it too.}
   nil where no store reaches the checkout (one is to be made by a replay)."
   ([store] (reading store {}))
-  ([store {:keys [overlay? txs schema namespaces] :or {overlay? true}}]
+  ([store {:keys [overlay? always? txs schema namespaces] :or {overlay? true}}]
    (refresh! store)
    (let [head    (git "rev-parse" "HEAD")
          basics  (delay {:schema     (or schema (read-json "graph" "schema.json"))
@@ -583,7 +606,7 @@
            stop
            {:db db :base base :identity (identity store db) :overlay nil :stopped-at stop}
 
-           (not (and overlay? (or (not= commit head) (overlay/dirty?))))
+           (not (and overlay? (or (not= commit head) (and always? (not= :as-of how)) (overlay/dirty?))))
            {:db db :base base :identity (when (not= :as-of how) (identity store db)) :overlay nil}
 
            (= :as-of how)
@@ -619,7 +642,12 @@
                                           rewind (or a deleted branch) left behind, :why is
                                           \"left behind\" and :kept-until the last day it is kept
   The copy itself stays good to read whatever the answer, and none is needed to read it: a
-  rewound state is never called current, and never brought along."
+  rewound state is never called current, and never brought along.
+
+  It answers as of the last mark, as `reading` reads: a head past it (a commit being
+  applied, each of its transactions committed as it goes, or a step that was stopped) is
+  not yet, so a copy is never sent toward a transaction no mark has — a difference from
+  there would hold half a commit. A copy of the last mark is then :same."
   [store conn held]
   (let [db     @conn
         c      (some-> (:git held) str)
@@ -628,16 +656,18 @@
         all    (marks db)
         triple (fn [ms] (set (map (juxt :commit :tx :generation) ms)))
         {:keys [commit tx exact?]} (at db)
-        head   (peek all)]
+        head   (peek all)
+        ;; (the last mark: the head where it is marked, else what was marked last)
+        [commit tx to] (if exact? [commit tx (:max-tx db)] [(:commit head) (:tx head) (:tx head)])]
     (cond
       (not (and c (integer? t) g))
       {:state :refetch :why "no commit, transaction and generation named"}
 
-      (and exact? (= [c t g] [commit tx (:generation head)]))
+      (and head (= [c t g] [commit tx (:generation head)]))
       {:state :same}
 
       ((triple all) [c t g])
-      {:state :behind :from {:git c :tx t :generation g} :to {:git commit :tx (:max-tx db) :generation (:generation head)}}
+      {:state :behind :from {:git c :tx t :generation g} :to {:git commit :tx to :generation (:generation head)}}
 
       (some #(and (= c (:commit %)) (= t (:tx %))) all)
       {:state :refetch :why "derived otherwise"}
@@ -670,11 +700,10 @@
   checkout of it under `dir`), and the mark. -> {:applied :asserted :retracted :removed}"
   [conn commit {:keys [schema namespaces dir]}]
   (let [schema     (or schema (read-json "graph" "schema.json"))
-        namespaces (or namespaces (read-json "namespaces.json"))
-        vocab      (g/vocabulary schema)]
+        namespaces (or namespaces (read-json "namespaces.json"))]
     (when (empty? (d/datoms @conn :aevt :attr/ident))
-      (g/load-base! conn vocab {:schema schema :base []}))
-    (let [done (ledger/catch-up! conn {:schema schema :namespaces namespaces :line (ledger/line commit)})
+      (migrate/begin! conn schema))
+    (let [done (ledger/catch-up! conn {:schema schema :namespaces namespaces :line (ledger/line commit) :commit commit})
           diff (layer/advance! conn {:schema schema :namespaces namespaces :txs (layer/derive-at commit dir) :commit commit})]
       (mark-on! conn commit)
       (merge {:applied (:applied done)} (select-keys diff [:asserted :retracted :removed])))))

@@ -12,8 +12,10 @@
 
   The judgment-requiring layer (entity types, authorship, typed relations) is not
   extracted here: the LLM writes one transaction per ingest to graph/llm/*.json.
-  `snapshot!` then applies schema + pipeline + LLM transactions in-process
-  (wiki.graph.core/build-db) and writes the queryable cache graph/db.json.
+  The graph a command reads is the store's (wiki.graph.present), into which these
+  transactions go as a difference per commit (wiki.graph.layer). `snapshot!` folds the
+  graph from the files instead — schema + pipeline + LLM transactions in-process
+  (wiki.graph.core/build-db) — for `wiki build-graph --from-files`, to compare with.
 
   Port of scripts/build_graph.py; its transactions.json is byte-identical. Entities
   are array-maps with string keys, in the order the keys are written to JSON."
@@ -827,7 +829,8 @@
              {:long "--quiet" :doc "suppress warnings on stderr"}]})
 
 (defn run
-  "The build-graph command. -> exit code."
+  "`wiki build-graph --from-files` (wiki.graph.present/run): the graph folded from the
+  files, with no store. -> exit code."
   [args]
   (cli/handle!
    "build-graph" cli-spec args

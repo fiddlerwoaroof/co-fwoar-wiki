@@ -55,6 +55,26 @@
 
 ;; --------------------------------------------------------------------- where it is
 
+(defn damaged
+  "The attributes of the store value `db` that hold what it cannot read or carry over: a
+  reference attribute holding a value no entity is (what a transaction wrote before the
+  store was told the attribute is a reference: a temporary id kept as a string), and an
+  attribute it does not declare holding a collection (a list of lookup refs kept as a
+  literal, which an older program wrote: wiki.graph.core/holdable leaves them out now; Datahike
+  can neither find nor retract one, so no migration can declare the attribute). Such a
+  store is `standing`'s :off, :damaged, and is put back or made again."
+  [db]
+  (let [schema (:schema db)]
+    (vec (concat
+          (for [[a spec] (sort-by (comp str key) schema)
+                :when (= :db.type/ref (:db/valueType spec))
+                :when (some #(not (integer? (:v %))) (d/datoms db :aevt a))]
+            a)
+          (sort-by str (set (for [dt (d/datoms db :eavt)
+                                  :let [a (:a dt)]
+                                  :when (and (keyword? a) (not (contains? schema a)) (coll? (:v dt)))]
+                              a)))))))
+
 (defn standing
   "Where the store value `db` is on `line` (wiki.graph.replay/line-of):
   {:state :empty}        nothing of the line is in it
@@ -66,13 +86,16 @@
                          line begins (:kind :rewritten, :other-history), or a mark was not
                          written by the replay — without a generation, or dated otherwise
                          than the line dates its commit (:kind :not-replayed: a store
-                         brought along by the clock)"
+                         brought along by the clock), or it holds a reference that is
+                         none (:kind :damaged: `damaged`)"
   [db line]
   (let [ms      (branches/marks db)
         marks   (mapv :commit ms)
         commits (mapv :commit line)
         dates   (into {} (map (juxt :commit :date)) line)
-        n       (min (count marks) (count commits))]
+        n       (min (count marks) (count commits))
+        ;; (a scan of the whole store: made only where it is asked)
+        hurt    (delay (damaged db))]
     (cond
       (and (empty? marks) (empty? (d/q '[:find ?t :where [?t :tx/source]] db))) {:state :empty}
       (not (:exact? (branches/at db)))                                           {:state :unfinished}
@@ -83,6 +106,10 @@
         {:state :off :kind :other-history :why "it was brought along another history"})
       (some #(or (nil? (:generation %)) (and (:date %) (not= (:date %) (dates (:commit %))))) (take n ms))
       {:state :off :kind :not-replayed :why "it was brought along otherwise than by the replay"}
+      (seq @hurt)
+      {:state :off :kind :damaged
+       :why (str "it holds values of " (str/join ", " @hurt) " that it cannot read or carry over "
+                 "(transacted before the store was told they are references, or lists held as literals)")}
       (= (count marks) (count commits)) {:state :same}
       (> (count marks) (count commits)) {:state :ahead}
       :else {:state :behind :at (peek marks) :next (commits (count marks))})))

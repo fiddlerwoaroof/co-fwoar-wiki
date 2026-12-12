@@ -29,8 +29,8 @@
                    --cite facts#ID   add to :tx/cites (repeatable)
                    --chars N      page characters sent per target (default 12000)
 
-  Port of scripts/draft_graph_tx.py. Its dry run was a node subprocess; here it is
-  the same check (wiki.graph.core/build-db) in-process."
+  Port of scripts/draft_graph_tx.py. Its dry run lays the draft over the graph as it is
+  (the present, read from the store: wiki.graph.present), in-process, writing nothing."
   (:require [clj-yaml.core :as yaml]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
@@ -42,7 +42,7 @@
             [wiki.graph.checks :as checks]
             [wiki.graph.core :as g]
             [wiki.graph.derived :as derived]
-            [wiki.graph.pipeline :as pipeline]
+            [wiki.graph.overlay :as overlay]
             [wiki.graph.store :as store]
             [wiki.models :as models]
             [wiki.namespaces :as nss]
@@ -83,7 +83,7 @@
         found (when (seq only)
                 (if-let [db (store/load-db)]
                   (mapcat #(map :ref (:items %)) (checks/run db {:only only}))
-                  (fail "graph/db.json missing — run: wiki build-graph")))]
+                  (fail "graph/db.json missing — run: wiki build-index")))]
     (vec (take max-n (distinct (concat refs found))))))
 
 (defn- target-context
@@ -130,7 +130,7 @@
 (defn- current-facts
   "{ref {\":attr\" [values]}} — what the graph already says about the targets."
   [targets]
-  (let [db    (or (store/load-db) (fail "graph/db.json missing — run: wiki build-graph"))
+  (let [db    (or (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
         vocab (g/vocabulary (json/read-str (slurp (nss/file "graph" "schema.json"))))
         facts (g/llm-facts db vocab targets)]
     (apply array-map
@@ -192,24 +192,20 @@
     (if (= slug "") "review" slug)))
 
 (defn- dry-run
-  "Apply a candidate transaction on top of everything -> [ok? report-lines]: its
-  own warnings and its datom count, writing nothing."
+  "Lay a candidate transaction over the graph as it is (graph/db.json, the present: wiki
+  draft-graph-tx reads the graph, so what is pending was applied first) -> [ok?
+  report-lines]: its own warnings and its datom count, writing nothing."
   [rel tx]
-  (let [times   (into {} (pipeline/llm-times))
-        inputs  {:schema     (json/read-str (slurp (nss/file "graph" "schema.json")))
-                 :namespaces (json/read-str (slurp (nss/file "namespaces.json")))
-                 :pipeline   (json/read-str (slurp (nss/file "graph" "transactions.json")))
-                 :llm-files  (vec (for [f (pipeline/llm-files)]
-                                    {:file f :data (json/read-str (slurp (nss/file f))) :committed (times f)}))}
-        base    (g/build-db inputs)
-        cand    (g/build-db (update inputs :llm-files conj
-                                    {:file rel :data tx :committed (str (java.time.Instant/now))}))
-        fresh   (remove (set (:warnings base)) (:warnings cand))
-        report  (first (filter #(= rel (:file %)) (:llm-report cand)))]
-    [(boolean (and report (empty? fresh)))
-     (conj (mapv #(str "warning: " %) fresh)
+  (let [db       (or (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
+        schema   (json/read-str (slurp (nss/file "graph" "schema.json")))
+        conn     (overlay/laid db)
+        {:keys [warnings report]} (g/apply-llm! conn (g/vocabulary schema)
+                                                (json/read-str (slurp (nss/file "namespaces.json")))
+                                                {:file rel :data tx :committed (str (java.time.Instant/now))})]
+    [(boolean (and report (empty? warnings)))
+     (conj (mapv #(str "warning: " %) warnings)
            (if report
-             (str rel ": " (:datoms report) " datoms, " (:minted report) " minted, " (count fresh) " warning(s)")
+             (str rel ": " (:datoms report) " datoms, " (:minted report) " minted, " (count warnings) " warning(s)")
              (str rel ": not applied")))]))
 
 (defn run

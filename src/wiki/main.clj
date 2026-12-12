@@ -31,7 +31,7 @@
             [wiki.journal :as journal]
             [wiki.lint :as lint]
             [wiki.markdown-check :as markdown-check]
-            [wiki.graph.pipeline :as pipeline]
+            [wiki.graph.present :as present]
             [wiki.graph.replay :as replay]
             [wiki.graph.store :as store]
             [wiki.index :as index]
@@ -52,24 +52,27 @@
   (:gen-class))
 
 (defn- build-index
-  "Rebuild the graph store, then the search index, whose document records come
-  from it (catalog.json and backlinks.json are queries over the graph). With
-  --no-graph the existing snapshot is used."
+  "Apply what is pending to the graph's store and read the present from it into
+  graph/db.json (wiki.graph.present), then write index.md and the search index, whose
+  document records come from the graph (catalog.json and backlinks.json are queries over
+  it). Nothing is rebuilt from the files. With --no-graph the existing snapshot is used."
   [args]
-  (let [code (if (some #{"--no-graph"} args) 0 (pipeline/run []))]
-    (if-not (zero? code)
-      code
-      (if-let [db (let [db (store/load-db)]
-                    ;; index.md is written from the graph; when that changes it, the graph
-                    ;; is built once more, since it reads the index as a page
-                    (if (and db (catalog/sync! db) (zero? (pipeline/run ["--quiet"])))
-                      (store/load-db)
-                      db))]
-        (let [n (index/build! db)]
-          (println (str "indexed " n " doc(s) -> search-index.json"))
-          0)
-        (do (binding [*out* *err*] (println "wiki build-index: no graph snapshot — run without --no-graph"))
-            1)))))
+  (let [opts  (set args)
+        quiet (opts "--quiet")]
+    (when-not (opts "--no-graph")
+      (let [r (present/ensure! {:wait? (opts "--wait") :quiet? quiet :make? (boolean (opts "--make"))})]
+        (when-not quiet (present/report r))))
+    (if-let [db (let [db (store/load-db)]
+                  ;; index.md is written from the graph; when that changes it, the graph
+                  ;; is read once more, since it reads the index as a page (laid over)
+                  (if (and db (catalog/sync! db) (not (opts "--no-graph")))
+                    (do (present/ensure! {:apply? false :quiet? true}) (store/load-db))
+                    db))]
+      (let [n (index/build! db)]
+        (when-not quiet (println (str "indexed " n " doc(s) -> search-index.json")))
+        0)
+      (do (binding [*out* *err*] (println "wiki build-index: no graph snapshot — run without --no-graph"))
+          1))))
 
 (defn- init-command
   "wiki init: make the directory a knowledge base (wiki.init), then build its
@@ -87,47 +90,50 @@
   {"init"             (assoc init/cli-spec :run init-command)
    "build-index"      {:run  build-index
                        :positionals []
-                       :options [{:long "--no-graph" :doc "reuse existing graph snapshot instead of rebuilding"}]
-                       :doc  "rebuild the graph store (which answers catalog.json and backlinks.json), then search-index.json"}
+                       :options [{:long "--no-graph" :doc "reuse the graph snapshot as it is"}
+                                 {:long "--wait" :doc "wait for another process that is bringing the graph's store on, rather than laying over what it has not applied"}
+                                 {:long "--make" :doc "make the clone's store where it has none: a replay of the graph's whole history (half an hour on a large one; scripts/init.sh). Without, the graph is folded from the files meanwhile"}
+                                 {:long "--quiet" :doc "say only what went wrong"}]
+                       :doc  "apply what is pending to the graph's store (with --make, made by a replay where there is none) and read the present from it into graph/db.json (which answers catalog.json and backlinks.json), then index.md and search-index.json"}
    "search"           (assoc search/cli-spec :run search/run)
    "build-embeddings" (assoc embeddings/build-spec :run embeddings/build!)
    "semantic-search"  (assoc embeddings/semantic-spec :run embeddings/semantic-search)
    "hybrid-search"    (assoc embeddings/hybrid-spec :run embeddings/hybrid-search)
-   "connections"      (assoc connections/cli-spec :run connections/run)
-   "distance"         (assoc connections/distance-spec :run connections/distance)
-   "check-links"      (assoc lint/check-spec :run lint/check-command)
+   "connections"      (assoc connections/cli-spec :run connections/run :graph? true)
+   "distance"         (assoc connections/distance-spec :run connections/distance :graph? true)
+   "check-links"      (assoc lint/check-spec :run lint/check-command :graph? true)
    "linkify-raw"      (assoc lint/linkify-spec :run lint/linkify-command)
    "append-fact"      (assoc journal/fact-spec :run journal/fact-command)
    "append-log"       (assoc journal/log-spec :run journal/log-command)
    "split-journals"   (assoc journal/split-spec :run journal/split-command)
-   "graph-query"      (assoc graph/query-spec :run graph/query)
-   "draft-graph-tx"   (assoc draft/cli-spec :run draft/run)
-   "graph-check"      (assoc graph/check-spec :run graph/check)
-   "ask"              (assoc ask/cli-spec :run ask/run)
+   "graph-query"      (assoc graph/query-spec :run graph/query :graph? true)
+   "draft-graph-tx"   (assoc draft/cli-spec :run draft/run :graph? true)
+   "graph-check"      (assoc graph/check-spec :run graph/check :graph? true)
+   "ask"              (assoc ask/cli-spec :run ask/run :graph? true)
    "serve"            (assoc server/serve-spec :run server/run)
    "iroh-proxy"       (assoc iroh-proxy/cli-spec :run iroh-proxy/run)
    "cap"              (assoc cap/cli-spec :run cap/run)
    "pair"             (assoc devices/pair-spec :run devices/pair-command)
    "device"           (assoc devices/cli-spec :run devices/run)
-   "summaries"        (assoc summaries/cli-spec :run summaries/run)
+   "summaries"        (assoc summaries/cli-spec :run summaries/run :graph? true)
    "review"           (assoc review/cli-spec :run review/command)
    "ticket"           (assoc tickets/cli-spec :run tickets/command)
    "store"            (assoc store-command/cli-spec :run store-command/command)
    "ingest-queue"     (assoc ingest/cli-spec :run ingest/command)
    "markdown-check"   (assoc markdown-check/cli-spec :run markdown-check/run)
-   "render-page"      (assoc render/cli-spec :run render/run)
-   "ui"               (assoc ui-store/cli-spec :run ui-store/run)
+   "render-page"      (assoc render/cli-spec :run render/run :graph? true)
+   "ui"               (assoc ui-store/cli-spec :run ui-store/run :graph? true)
    "bulk-highlight"   (assoc bulk-highlight/cli-spec :run bulk-highlight/run)
    "extract"          (assoc extract/extract-spec :run extract/run)
    "pdf-render"       (assoc extract/render-spec :run extract/render)
-   "share"            (assoc share/cli-spec :run share/run)
-   "edge"             (assoc edge/cli-spec :run edge/run)
+   "share"            (assoc share/cli-spec :run share/run :graph? true)
+   "edge"             (assoc edge/cli-spec :run edge/run :graph? true)
    "fetch-wiki"       (assoc fetch/cli-spec :run fetch/run)
    "plugins"          {:run  plugin/run
                        :positionals []
                        :options []
                        :doc  "the knowledge base's plugins (plugins/*.clj) with the commands and model providers each adds"}
-   "build-graph"      (assoc pipeline/cli-spec :run pipeline/run)
+   "build-graph"      (assoc present/cli-spec :run present/run)
    "replay"           (assoc replay/cli-spec :run replay/run)})
 
 (doseq [[name spec] core-commands] (plugin/command! name spec))
@@ -193,6 +199,17 @@
             (try
               (when (cli/structured? spec)
                 (cli/parse cmd spec more))
+              ;; a command that reads the graph reads the present: what is pending applied
+              ;; first, and the snapshot made again where it is not what the checkout has
+              ;; (a clone with no store is not given one here: that is a replay of the whole
+              ;; history, build-index's to begin)
+              (when (:graph? spec)
+                (try (present/ensure! {:quiet? true :make? false})
+                     (catch Exception e
+                       (binding [*out* *err*]
+                         (println (str "wiki " cmd ": the graph could not be brought up to date (the store at "
+                                       (present/store-place) ": " (or (ex-message e) (str e))
+                                       "): the snapshot is read as it is"))))))
               ((:run spec) more)
               (catch clojure.lang.ExceptionInfo e
                 ;; an expected failure (CLI parse error, missing index, embedding server down)

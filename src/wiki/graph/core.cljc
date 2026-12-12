@@ -149,6 +149,23 @@
 
 (declare derive!)
 
+(defn holdable
+  "The pipeline's transactions (JSON-shaped) with what no store could hold of an attribute
+  `vocab` does not declare left out: a value that is a collection (the moldable library's
+  meta transaction writes its own attributes, a list of lookup refs among them, whatever
+  graph/schema.json says). Undeclared, an attribute holds one plain value; a collection
+  would be kept as a literal, which Datahike can neither find again nor retract, so that a
+  schema that later declares the attribute could not be migrated to. Every way the graph is
+  built from the pipeline reads them through this: the fold (`build-db`) and a store's
+  difference (wiki.graph.layer/wanted)."
+  [vocab txs]
+  (let [ds    (:ds vocab)
+        fits? (fn [[k v]] (not (and (coll? v) (string? k) (not= ":db/id" k) (not (contains? ds (kw k))))))]
+    (mapv (fn [tx]
+            (mapv (fn [m] (if (and (map? m) (not-every? fits? m)) (into (array-map) (filter fits?) m) m))
+                  tx))
+          txs)))
+
 (defn build-db
   "Apply the schema, the pipeline transactions, then the LLM files in order, and
   last derive what follows from them (each node's types, and the health checks'
@@ -162,7 +179,7 @@
   (let [vocab   (vocabulary schema)
         opts    (store-opts namespaces)
         conn    (d/create-conn (:ds vocab))
-        _       (mg/load-base! conn vocab {:schema schema :base pipeline})
+        _       (mg/load-base! conn vocab {:schema schema :base (holdable vocab pipeline)})
         applied (mapv #(mg/apply-tx! conn vocab opts (update % :data (fn [data] (cond->> data (sequential? data) (renamed vocab)))))
                       llm-files)
         derived (derive! conn vocab namespaces)]

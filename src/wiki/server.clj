@@ -139,7 +139,7 @@
             [wiki.fetch :as fetch]
             [wiki.graph.commands :as graph]
             [wiki.graph.derived :as derived]
-            [wiki.graph.pipeline :as pipeline]
+            [wiki.graph.present :as present]
             [wiki.graph.temporal :as temporal]
             [wiki.index :as index]
             [wiki.ingest :as ingest]
@@ -672,10 +672,16 @@
 (def ^:private graph-asked (atom nil))   ; when the latest rebuild was asked for (ms)
 
 (defn reindex!
-  "Rebuild the graph store and then the search index (its document records come
+  "Read the graph again and then rebuild the search index (its document records come
   from the graph) in the background, coalescing bursts into one pending rebuild.
   Nothing waits for it (`rebuilding?`): what is drawn meanwhile is drawn over the
-  graph as it was, and a browser told so draws again when the rebuild has ended."
+  graph as it was, and a browser told so draws again when the rebuild has ended.
+
+  The server never brings the graph's store on: what it writes is not committed, and is
+  laid over the store's value (wiki.graph.present/rebuild!, wiki.graph.overlay), so no
+  page read waits on a run that holds the store — a read is answered from the snapshot it
+  has until the new one is written. Commits are applied by the commands and the git hooks
+  (wiki.graph.present/ensure!)."
   []
   (let [mine (Object.)]
     (reset! graph-asked (System/currentTimeMillis))
@@ -684,7 +690,7 @@
      (future
       (locking graph-rebuild
         (when (identical? mine @graph-rebuild) ; a later edit will rebuild instead
-          (try (let [build (fn [] (let [txs (pipeline/build)] (:db (pipeline/snapshot! txs (pipeline/write! txs)))))
+          (try (let [build (fn [] (:db (present/rebuild!)))
                      db    (build)
                      ;; index.md is written from the graph; if that changed it, once more
                      db    (if (catalog/sync! db) (build) db)]
@@ -2111,6 +2117,9 @@
     (println (str "nREPL server on 127.0.0.1:" (start-nrepl! nrepl-port) " (port in .nrepl-port)")))
   ;; a summary written or reviewed is a graph fact: rebuild, as after any write
   (reset! summaries/on-change (fn [_] (reindex!)))
+  ;; the snapshot made again where it is not what the checkout has (a commit since it was
+  ;; written, or none yet): in the background, read from the store and laid over
+  (when-not (present/current?) (reindex!))
   ;; a notification to the share edge mirror says which generation the share is at
   (reset! edge/generation-of share-generation)
   (reset! edge-notify (boolean edge-notify?))

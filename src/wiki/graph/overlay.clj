@@ -56,18 +56,20 @@
 (defn laid "A connection over `db` that writes nothing." [db] (Laid. (atom db)))
 
 (defn- git [& args]
-  (let [{:keys [exit out err]} (apply sh/sh "git" "-c" "core.quotepath=false" (concat args [:dir (str nss/*root*)]))]
+  ;; (no optional locks: a `git status` that refreshes the index would make another
+  ;; session's `git add` in the same checkout fail on index.lock)
+  (let [{:keys [exit out err]} (apply sh/sh "git" "--no-optional-locks" "-c" "core.quotepath=false" (concat args [:dir (str nss/*root*)]))]
     (when-not (zero? exit) (throw (ex-info (str "git " (first args) ": " (str/trim err)) {:wiki/error true})))
     out))
 
 (defn derived-from
   "Where the files are that the graph is derived from (wiki.graph.pipeline, the ledger):
   every namespace's directory as namespaces.json has them — the wiki, the sources, the
-  federated caches … — and what has no namespace of its own."
+  federated caches … — and what has no namespace of its own (index.md is a page too)."
   []
   (vec (distinct (concat (keep :directory (nss/all))
                          ["wiki" "sources" "raw" "annotations" "facts" "log" "embeddings" "graph" "ui"
-                          "namespaces.json"]))))
+                          "namespaces.json" "index.md"]))))
 
 (defn dirty?
   "Does the working tree differ from HEAD in what the graph is derived from (a file changed,

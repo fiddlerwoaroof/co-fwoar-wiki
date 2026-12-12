@@ -46,7 +46,7 @@
 
 (defn- snapshot []
   (or (store/load-db)
-      (fail 1 "graph/db.json missing — run: wiki build-graph")))
+      (fail 1 "graph/db.json missing — run: wiki build-index")))
 
 (defn- vocab []
   (g/vocabulary (json/read-str (slurp (nss/file "graph" "schema.json")))))

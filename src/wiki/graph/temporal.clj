@@ -26,6 +26,7 @@
             [co.fwoar.moldable.db :as d]
             [wiki.env :as env]
             [wiki.graph.core :as g]
+            [wiki.graph.ledger :as ledger]
             [wiki.graph.said :as said]
             [wiki.namespaces :as nss]))
 
@@ -107,9 +108,13 @@
   "The transaction the store is as of `commit` after: {:tx :commit (the store's commit it
   stands at) :exact (that commit is the one asked)}, or nil where the store has nothing
   of the commit's history. A commit whose transactions are not together (applied again
-  under a name it was given later) is as of its last."
+  under a name it was given later) is as of its last. What a migration applied again of a
+  file (wiki.graph.ledger/applied-again, and the refs it minted) is named by the commit that
+  brought the file but is not of it in time: a cut passes over it, and it is of the step it
+  was made in, as in a store made at once the file's statements are of their commit."
   [db commit]
-  (let [cs     (said/commits db)
+  (let [again  (set (d/q '[:find [?t ...] :in $ ?l :where [?t :tx/label ?l]] db ledger/applied-again))
+        cs     (vec (remove (fn [[t _]] (or (again t) (again (inc t)))) (said/commits db)))
         ;; each commit's transactions end before the next commit's first
         spans  (map (fn [[_ c] [next-t _]] [c (dec next-t)]) cs (conj (vec (rest cs)) [(inc (:max-tx db)) nil]))
         exact  (some (fn [[_ c]] (when (= c commit) c)) cs)

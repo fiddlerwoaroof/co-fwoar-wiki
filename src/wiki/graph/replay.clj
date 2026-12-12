@@ -46,6 +46,7 @@
             [wiki.graph.core :as g]
             [wiki.graph.layer :as layer]
             [wiki.graph.ledger :as ledger]
+            [wiki.graph.migrate :as migrate]
             [wiki.graph.pipeline :as pipeline]
             [wiki.namespaces :as nss]
             [wiki.text :as text])
@@ -332,12 +333,14 @@
   "Bring in one commit: the page-derived layer's difference, then the LLM layer's entries
   of the commit, then what follows from both (once). -> {:commit :derived? :error
   :asserted :retracted :removed :applied :warnings :ms}."
-  [conn {:keys [schema namespaces line position checkout files-at kept logged before]} {:keys [commit paths first? origin?]}]
+  [conn {:keys [schema namespaces line position checkout files-at kept logged before]} {:keys [commit paths first? origin? migrated?]}]
   (let [start   (System/nanoTime)
         ;; (as a whole run decides, wherever the run begins: only the origin is derived for
         ;; itself; a run that begins later begins with nothing kept, and derives a commit only
         ;; when it changed something not code)
-        derive? (or origin? (some (complement code?) paths))
+        ;; (and after a migration, whatever the commit changed: it retracted what the next
+        ;; difference is to write again as the new schema says)
+        derive? (or origin? migrated? (some (complement code?) paths))
         ;; what the deriving code kept of a file is forgotten when the file changed (all of
         ;; it where git had to quote a name, or where namespaces.json changed what a link is)
         _       (if (or first? (some #(or (str/starts-with? % "\"") (= "namespaces.json" %)) paths))
@@ -433,8 +436,20 @@
   17: a merge is derived when a commit it brings to the line changed something not code,
   though its own files be those of the commit before it: the page's dates and count of
   commits follow git's history from the merge on, as a build of the commit says, where
-  before they waited for the next commit derived — ticket d220094e."
-  17)
+  before they waited for the next commit derived — ticket d220094e.
+  18: what an attribute graph/schema.json does not declare cannot hold — a collection: the
+  meta vocabulary's lists where the file lacks them — is left out (wiki.graph.core/holdable);
+  a store is brought to the schema before a replay's first step, and a migration that adds
+  an attribute carries over what the store held of it and what the graph/llm files applied
+  said of it (wiki.graph.ledger/migrate!).
+  19: what the files say that a store holds only as the LLM layer minted it is said again in
+  the pipeline's name (wiki.graph.layer/difference), as a build of the files has it — ticket
+  d74f7dff.
+  20: what a migration applies again of the graph/llm files is named by the commit that
+  brought each file (wiki.graph.ledger/migrate!); the step after a migration derives its
+  commit, though it changed only code; and an empty store is told its schema in its first
+  transaction (wiki.graph.migrate/begin!)."
+  20)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
@@ -470,10 +485,16 @@
   (some->> (d/q '[:find ?t ?g :where [?t :tx/generation ?g]] db) (sort-by first) last second))
 
 (defn- vocabulary!
-  "An empty store's first transaction: the schema's own entities."
-  [conn schema]
-  (when-not (seq (d/datoms @conn :aevt :attr/ident))
-    (g/load-base! conn (g/vocabulary schema) {:schema schema :base []})))
+  "An empty store's first transaction: the schema's own entities. A store that has them is
+  brought to `schema` (wiki.graph.migrate) before the first step: a step's derived data
+  (the moldable UI's, from the classpath, among them) is transacted before the ledger's
+  catch-up, and an attribute the store does not hold yet as a reference would keep a
+  reference's temporary id as a string. -> {:empty? (the store was) :migrated? (a
+  migration changed it: the first step then derives, whatever it changed)}."
+  [conn schema namespaces]
+  (if-not (seq (d/datoms @conn :aevt :attr/ident))
+    (do (migrate/begin! conn schema) {:empty? true})
+    {:migrated? (boolean (:migrated (ledger/migrate! conn {:schema schema :namespaces namespaces})))}))
 
 (def ^:dynamic *scratch*
   "Where a replay makes its scratch directory: the system's temporary directory when nil. A
@@ -530,10 +551,11 @@
                     :checkout checkout :files-at (atom nil) :kept (atom {}) :logged (atom {:at nil :raw {}}) :before (atom nil)}
         start      (System/nanoTime)]
     (try
-      (vocabulary! dated schema)
-      (let [reports (reduce (fn [out [i c]]
+      (let [{:keys [migrated?]} (vocabulary! dated schema namespaces)
+            reports (reduce (fn [out [i c]]
                               (reset! (.-at dated) c)
-                              (let [r   (step! dated env (assoc c :first? (zero? i) :origin? (= origin (:commit c))))
+                              (let [r   (step! dated env (assoc c :first? (zero? i) :origin? (= origin (:commit c))
+                                                                :migrated? (and migrated? (zero? i))))
                                     gen (generation @made (:commit c) schema-hash)]
                                 (reset! made gen)
                                 (when after (after dated (:commit c) gen))

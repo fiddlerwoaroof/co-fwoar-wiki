@@ -29,6 +29,7 @@
             [wiki.env :as env]
             [wiki.graph.core :as g]
             [wiki.graph.migrate :as migrate]
+            [wiki.graph.types :as types]
             [wiki.namespaces :as nss])
   (:import (java.io ByteArrayOutputStream)
            (java.time OffsetDateTime ZoneOffset)
@@ -289,14 +290,100 @@
       :else
       [held (refuse! conn entry "what it states was changed after it was applied; correct it with another transaction")])))
 
+;; ------------------------------------------------------------------ a schema that grew
+
+(defn- of-attributes
+  "What `data` (a file's tx-data) states with one of the attributes `added` (keywords): each
+  entity map cut down to its identity and those, each list form that uses one; nothing of
+  its own transaction."
+  [data added]
+  (let [added? (fn [k] (and (string? k) (contains? added (g/kw k))))]
+    (vec (for [item (statements data)
+               :let [cut (cond
+                           (map? item) (let [said (into {} (filter (comp added? key)) item)]
+                                         (when (seq said)
+                                           (merge (select-keys item [":node/ref" ":db/id"]) said)))
+                           (sequential? item) (when (added? (nth item 2 nil)) item))]
+               :when cut]
+           cut))))
+
+(def applied-again
+  "The label of a transaction that applies again what a file said with attributes a migration
+  added (`again!`): named by the commit that brought the file, it is not that commit's in
+  time, and a cut of the store (wiki.graph.temporal/cut) passes over it."
+  "applied again: the schema has its attributes now")
+
+(deftype ^:private Named [conn commit]
+  clojure.lang.IDeref
+  (deref [_] @conn)
+  d/Connection
+  (-transact! [_ tx-data]
+    (d/transact! conn (if (some #(and (map? %) (= "datomic.tx" (:db/id %)) (contains? % :tx/commit)) tx-data)
+                        tx-data
+                        (let [[metas others] ((juxt filter remove) #(and (map? %) (= "datomic.tx" (:db/id %))) tx-data)]
+                          (conj (vec others) (apply merge {:db/id "datomic.tx" :tx/commit commit} metas)))))))
+
+(defn- again!
+  "Apply again, of every file the store has applied, what it states with the attributes
+  `added`: dropped when it was applied, for the schema then lacked them, and what a store
+  made under the new schema holds. The text is the last the store applied without an error;
+  the name, date and commit are those of the first such entry (an amendment's transaction
+  has no date of its own, as `catch-up!`'s `have` reads them), so that the fact is named by
+  the commit that brought its file (wiki.graph.said), as in a store made at once. -> [warnings]."
+  [conn vocab namespaces added texts commit]
+  (let [done  (remove :error (applied @conn))
+        first (reduce (fn [m {:keys [file] :as e}] (if (contains? m file) m (assoc m file e))) {} done)
+        last  (reduce (fn [m {:keys [file] :as e}] (assoc m file e)) {} done)
+        order (distinct (map :file done))
+        texts (merge (blobs (remove (set (keys texts)) (map :hash (vals last)))) texts)
+        said  (fn [file] (some-> (texts (:hash (last file))) parsed (of-attributes added)))
+        warnings (vec (mapcat (fn [file]
+                                (let [{:keys [tx commit]} (first file)
+                                      data (said file)]
+                                  (when (seq data)
+                                    (:warnings (g/apply-llm! conn vocab namespaces
+                                                             {:file file
+                                                              :data (conj data {":db/id" "datomic.tx" ":tx/commit" commit
+                                                                                ":tx/label" applied-again})
+                                                              :committed (:tx/committed (d/entity @conn tx))})))))
+                              order))]
+    (if (some (comp seq said) order)
+      ;; (what follows is the step's: named by its commit where the caller knows it — a
+      ;; replay's connection names it of itself)
+      (let [conn    (if commit (Named. conn commit) conn)
+            derived (g/derive! conn vocab (or namespaces []))]
+        (types/retype! conn)
+        (into warnings derived))
+      warnings)))
+
+(defn migrate!
+  "Bring the store to graph/schema.json as read (wiki.graph.migrate/migrate!), and where that
+  adds attributes, apply again what the graph/llm files the store has applied state with them
+  (`again!`): the store then holds the facts one made under the new schema from the same
+  files holds, each named by the same commit. Not more: its transactions are numbered
+  otherwise (the migration's and the re-applications' are its own — the generation, which
+  covers the schema, tells the two apart) and the files are counted as applied twice where
+  they are applied again. And only an attribute the schema did not have is added: one that
+  moves to the llm layer is changed, and what the files said of it is not applied again.
+  `texts` ({hash text}): as for `catch-up!`; `step`: the commit being brought in (where not
+  `commit`, the one whose schema it is), which names what follows the re-applications.
+  -> migrate/migrate!'s report, its :warnings with the files'."
+  [conn {:keys [schema namespaces texts commit step] :as opts}]
+  (let [r (migrate/migrate! conn (select-keys opts [:schema :namespaces :commit]))
+        added (set (map g/kw (:added r)))]
+    (if (and (:migrated r) (seq added))
+      (update r :warnings into (again! conn (g/vocabulary schema) namespaces added (or texts {}) (or step commit)))
+      r)))
+
 (defn catch-up!
   "Bring a store along the line: apply what it lacks of it, each entry once. `schema` and
   `namespaces` are graph/schema.json and namespaces.json as read, `line` the line to follow.
   -> {:state (as it was found) :applied n :warnings [strings]}. A store that has diverged is
   an error, and is left as it was. The store is first brought to `schema`, where it has
   another (wiki.graph.migrate). `texts` ({hash text}) is what entries not in git say (the
-  working tree's: wiki.graph.overlay)."
-  [conn {:keys [schema namespaces line texts]}]
+  working tree's: wiki.graph.overlay); `commit`, where given, the commit being brought in,
+  which names what a migration derives (see `migrate!`)."
+  [conn {:keys [schema namespaces line texts commit]}]
   (let [done (applied @conn)
         {:keys [state at pending renamed]} (standing done line)]
     (when (= :diverged state)
@@ -305,7 +392,7 @@
     (when (and (seq pending) (= "true" (str/trim (git "rev-parse" "--is-shallow-repository"))))
       (fail "this is a shallow clone: the history a store is made from is not all here (git fetch --unshallow)"))
     ;; (the schema as read, which is not said to be any commit's)
-    (migrate/migrate! conn {:schema schema :namespaces namespaces})
+    (migrate! conn {:schema schema :namespaces namespaces :texts texts :step commit})
     (when (seq renamed)
       (d/transact! conn (conj (mapv (fn [[tx commit]] {:db/id tx :tx/commit commit}) renamed)
                               {:db/id "datomic.tx" :tx/source "ledger" :tx/label "commits renamed"})))

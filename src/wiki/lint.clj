@@ -15,6 +15,7 @@
             [wiki.files :as files]
             [wiki.graph.checks :as checks]
             [wiki.graph.ledger :as ledger]
+            [wiki.graph.present :as present]
             [wiki.graph.store :as store]
             [wiki.journal :as journal]
             [wiki.markdown.wiki :as wmd]
@@ -84,6 +85,41 @@
 
 (defn- exists? [rel] (boolean (and rel (.exists (nss/file rel)))))
 
+(defn snapshot-lines
+  "What the snapshot says it lacks of the present (wiki.graph.present): a merge whose graph
+  conflicts and is not applied, a store that could not be brought on or was being brought on
+  by another process, a clone with no store yet. check-links read the graph, so what was
+  pending has been applied where it could be. -> lint lines (not counted as problems: the
+  graph's report follows)."
+  []
+  (let [{:strs [from complete why no_store stopped_at overlay read_error store_place apply_error] :as had} (present/recorded)]
+    (cond
+      (nil? had)
+      ["graph: graph/db.json says nothing of what it was read from (an older program wrote it): run build-index"]
+
+      read_error
+      [(str "graph warn: the store at " store_place " could not be read: " read_error
+            " — the graph is folded from the files meanwhile (wiki store says more; make it again: wiki store forward)")]
+
+      apply_error
+      [(str "graph warn: the store could not be brought on: " apply_error " — what it lacks is laid over")]
+
+      stopped_at
+      [(str "graph warn: the merge " (subs stopped_at 0 8) " conflicts in the graph and is not applied: "
+            "a transaction file committed after it settles it (wiki store bring says what)")]
+
+      no_store
+      [(str "graph: folded from the files (" why "): bin/wiki build-index --make makes the clone's store")]
+
+      (not complete)
+      [(str "graph: the snapshot is not the whole of the present (the store is being brought on by another "
+            "process, or could not be: build-index says why)" (when overlay ": what it lacks is laid over"))]
+
+      (= "files" from)
+      [(str "graph: folded from the files (" why ")")]
+
+      :else [])))
+
 (defn graph-report
   "The graph store's errors and warnings as lint lines. -> [lines error-count]."
   []
@@ -96,7 +132,7 @@
                          (when (seq (:detail it)) (str " — " (:detail it)))))
           info    (reduce + (for [r results :when (= "info" (:level r))] (count (:items r))))
           errors  (reduce + (for [r results :when (= "error" (:level r))] (count (:items r))))]
-      [(cond-> (vec lines)
+      [(cond-> (into (snapshot-lines) lines)
          (pos? info) (conj (str "graph: " info " informational finding(s) — wiki graph-check")))
        errors])
     [["graph: skipped (needs graph/db.json — run build-index)"] 0]))
@@ -341,7 +377,7 @@
                 (problem! "anchor quote not found in " target " (" rel ")")))))
         (let [doc (get index-docs rel)]
           (cond
-            (empty? doc) (problem! "unindexed annotation (run build_index.py): " rel)
+            (empty? doc) (problem! "unindexed annotation (run bin/wiki build-index): " rel)
             (empty? (get doc "pages")) (problem! "unprocessed annotation (missing index page anchor): " rel)))))
 
     ;; ---- every page is linked from somewhere and cites ground truth

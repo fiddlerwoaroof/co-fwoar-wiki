@@ -10,7 +10,11 @@
 
   **What it changes**, by the difference between the schema the store holds and the file:
 
-  - an attribute new: the store is told of it; nothing else.
+  - an attribute new: the store is told of it. What the store held of it before it was
+    declared (one plain value: wiki.graph.core/holdable) is retracted first where the new
+    schema makes it a reference or unique, and the next difference of the files writes it
+    again as the schema says (wiki.graph.layer); what the graph/llm files said of it,
+    dropped then, is applied again by wiki.graph.ledger/migrate!.
   - an attribute gone: what the store holds of it is retracted, as a store made under the new
     schema would never have had it.
   - an attribute renamed (it says what it was called, :graph/was): what the store holds under
@@ -152,6 +156,21 @@
                           (fail "graph/schema.json makes " to " unique, and the store holds a value of it that more "
                                 "than one entity has (" (pr-str v) ")"))))))
         _       (run! check! targets)
+        ;; (a collection held of an attribute new to the schema: written as a literal before
+        ;; wiki.graph.core/holdable left such values out, and not to be found or retracted)
+        _       (doseq [a added
+                        :let [held (filter #(coll? (:v %)) (held-of db a))]
+                        :when (seq held)]
+                  (fail "graph/schema.json declares " a ", of which the store holds " (count held)
+                        " value(s) as a literal list: the store cannot carry it over; make it again from the history"))
+        ;; (held undeclared — one plain value, wiki.graph.core/holdable — where the new
+        ;; schema makes the attribute a reference or unique: retracted before the schema
+        ;; changes, and written again as it says by the next difference of the files)
+        recast  (vec (for [a added
+                           :let [spec (now-ds a)]
+                           :when (or (= :db.type/ref (:db/valueType spec)) (:db/unique spec))
+                           {:keys [e v]} (held-of db a)]
+                       [:db/retract e a v]))
         retract (vec (concat
                       (for [a removed, {:keys [e v]} (held-of db a)] [:db/retract e a v])
                       (for [o (sort (keys renamed)), {:keys [e v]} (held-of db o)] [:db/retract e o v])
@@ -160,7 +179,7 @@
                       (for [[o n] (sort renamed), {:keys [e v]} (held-of db o)] [:db/add e n v])
                       (for [a (sort rewrite), {:keys [e v]} (held-of db a)] [:db/add e a v])))]
     {:renamed renamed :added (vec added) :removed (vec removed) :changed (vec (sort changed))
-     :retract retract :assert assert :schema now-ds :vocab vocab}))
+     :recast recast :retract retract :assert assert :schema now-ds :vocab vocab}))
 
 (defn- outside-values
   "Warnings: what the store holds of an attribute with :graph/values that is not one of them."
@@ -176,6 +195,26 @@
 
 ;; -------------------------------------------------------------------------- doing it
 
+(deftype ^:private Under [conn schema first?]
+  clojure.lang.IDeref
+  (deref [_] @conn)
+  d/Connection
+  (-transact! [_ tx-data]
+    (if (compare-and-set! first? true false)
+      (schema/transact! conn schema tx-data)
+      (d/transact! conn tx-data))))
+
+(defn begin!
+  "An empty store's first transaction: the schema's own entities (wiki.graph.core/load-base!),
+  under `schema-json`'s schema. A store that holds no schema of its own is read under the one
+  its handle was opened with, which need not be this checkout's (a store made again in a
+  process that has gone on since: wiki.graph.forward); the engine is told the schema in the
+  same transaction, as a store made under it is (it takes no transaction of its own)."
+  [conn schema-json]
+  (let [vocab (g/vocabulary schema-json)
+        conn  (if (schema/same? (:ds vocab) (:schema @conn)) conn (Under. conn (:ds vocab) (atom true)))]
+    (g/load-base! conn vocab {:schema schema-json :base []})))
+
 (defn migrate!
   "Bring the store behind `conn` to graph/schema.json as read (`schema`), recording it, at
   `commit` (the commit whose schema it is, or nil). Nothing is done where the store is at
@@ -188,7 +227,11 @@
     (if (= h (at @conn))
       {:migrated false :warnings []}
       (let [db    @conn
-            {:keys [retract assert vocab] :as p} (plan db schema)
+            {:keys [recast retract assert vocab] :as p} (plan db schema)
+            _     (when (seq recast)
+                    (d/transact! conn (conj recast {:db/id "datomic.tx" :tx/source "schema"
+                                                    :tx/label "held undeclared, retracted before the migration"})))
+            db    (if (seq recast) @conn db)
             ds    (:schema p)
             want  (wanted-attrs schema vocab)
             ks    (into #{:node/ref :entity/type} (concat (attr-keys ds) (attr-keys (:schema db))))

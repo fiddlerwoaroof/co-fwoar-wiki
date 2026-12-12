@@ -49,4 +49,9 @@
         ;; the parsers log through slf4j and log4j; nothing here wants their output
         org.slf4j/slf4j-nop {:mvn/version "2.0.16"}
         org.apache.logging.log4j/log4j-to-slf4j {:mvn/version "2.24.3"}}
- :aliases {:run {:main-opts ["-m" "wiki.main"]}}}
+ ;; the program runs with its graph's store, Datahike (wiki.graph.present): under :run, not
+ ;; :deps, for a build of the browser's code takes :deps, and datascript there needs its
+ ;; own sorted set, which Datahike's takes the place of on the JVM
+ :aliases {:run {:extra-deps {io.replikativ/datahike {:mvn/version "0.7.1624"}
+                              datascript/datascript {:mvn/version "1.8.1" :exclusions [persistent-sorted-set/persistent-sorted-set]}}
+                 :main-opts ["-m" "wiki.main"]}}}

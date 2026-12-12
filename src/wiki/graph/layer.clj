@@ -26,7 +26,7 @@
             [co.fwoar.moldable.db :as d]
             [co.fwoar.moldable.graph :as mg]
             [wiki.graph.core :as g]
-            [wiki.graph.migrate :as migrate]
+            [wiki.graph.ledger :as ledger]
             [wiki.graph.pipeline :as pipeline]
             [wiki.graph.types :as types]
             [wiki.namespaces :as nss]))
@@ -59,7 +59,8 @@
   record of that name), the last is what they say, as when the transactions are applied in
   order."
   [{:keys [vocab identities ref? many?]} txs]
-  (let [id?   (set identities)
+  (let [txs   (g/holdable vocab txs)
+        id?   (set identities)
         maps  (for [tx txs, m (mg/tx->edn (:refs vocab) (vec (remove #(= "datomic.tx" (get % ":db/id")) tx)))] m)
         ids   (fn [m] (keep (fn [a] (when (contains? m a) [a (get m a)])) identities))
         alias (into {} (for [m maps, :let [[n & more] (ids m)], other more] [other n]))
@@ -95,6 +96,11 @@
 (defn- pipeline-txs [db]
   (set (map first (d/q '[:find ?t :where [?t :tx/source "pipeline"]] db))))
 
+(defn- mint-txs
+  "The LLM layer's minting transactions: a node it refers to that nothing else had made."
+  [db]
+  (set (map first (d/q '[:find ?t :where [?t :tx/source "llm"] [?t :tx/label "minted refs"]] db))))
+
 (defn- namer
   "eid -> its identity [attribute value], or nil: the first, in the order `terms` has them,
   that a layer of files gave it, as `wanted` names it (the derived layer gives a type a
@@ -109,11 +115,13 @@
 (defn held
   "What the store holds of the pipeline's attributes, and of `also` (others the files speak
   of: the UIs give their parts an :entity/type), by name: {:facts #{fact} :owned #{fact the
-  pipeline asserted}}. With `only` (identities), of those entities alone."
+  pipeline asserted} :minted #{fact the LLM layer's minting asserted}}. With `only`
+  (identities), of those entities alone."
   ([db t also] (held db t also nil))
   ([db {:keys [identities pipeline? ref?]} also only]
    (let [pipeline? (into pipeline? also)
          mine  (pipeline-txs db)
+         mints (mint-txs db)
          named (namer db identities)]
      (reduce (fn [acc {:keys [e a v tx]}]
                (if (pipeline? a)
@@ -122,9 +130,10 @@
                    (if (or (nil? n) (= a (first n)))
                      acc
                      (cond-> (update acc :facts conj f)
-                       (mine tx) (update :owned conj f))))
+                       (mine tx) (update :owned conj f)
+                       (mints tx) (update :minted conj f))))
                  acc))
-             {:facts #{} :owned #{}}
+             {:facts #{} :owned #{} :minted #{}}
              (if only
                (mapcat #(when-let [e (d/entid db (vec %))] (d/datoms db :eavt e)) only)
                (d/datoms db :eavt))))))
@@ -172,12 +181,17 @@
         only   (when before (touched before now))
         {entities :entities unfit :unfit} now
         want   (if only (set (filter #(only (first %)) (:facts now))) (:facts now))
-        {have :facts owned :owned} (held db t (set (map second (:facts now))) only)
+        {have :facts owned :owned minted-held :minted} (held db t (set (map second (:facts now))) only)
         mine   (pipeline-txs db)
         stamps (set (map first (d/q '[:find ?t :where [?t :tx/source "derived"]] db)))
         named  (namer db identities)
         lookup (fn [[a v]] [a v])
         adds   (sort-by str (remove have want))
+        ;; (what the files say that the store holds only as the LLM layer minted it — a node
+        ;; it referred to before a page linked to it — is the pipeline's from now on, as in a
+        ;; build of the files, where the pipeline speaks first and nothing is minted: said
+        ;; again, in the pipeline's name)
+        claimed (sort-by str (filter #(and (minted-held %) (not (owned %))) want))
         gone   (set (remove want owned))
         ;; what nothing in the files speaks of any more, of what the pipeline gave
         dropped (sort-by str (set (for [[n] gone :when (not (entities n))] n)))
@@ -191,6 +205,7 @@
                  (for [[n a v] (sort-by str gone) :when (not (removed? n))]
                    [:db/retract (lookup n) a (if (ref? a) (lookup v) v)])
                  (for [n removed] [:db.fn/retractEntity (lookup n)])
+                 (for [[n a v] claimed, op [:db/retract :db/add]] [op (lookup n) a (if (ref? a) (lookup v) v)])
                  (for [[a v :as n] mentioned] {:db/id (tempid n) a v})
                  (for [[n a v] adds] [:db/add (tempid n) a (if (ref? a) (tempid v) v)])))
         minted (vec (for [[a v] orphans
@@ -230,7 +245,7 @@
   `commit`) say, then what follows from it; the store is first brought to `schema`, where
   it has another (wiki.graph.migrate). -> {:asserted :retracted :removed :warnings}."
   [conn {:keys [schema namespaces txs commit]}]
-  (migrate/migrate! conn {:schema schema :namespaces namespaces :commit commit})
+  (ledger/migrate! conn {:schema schema :namespaces namespaces :commit commit})
   (let [{:keys [tx minted] :as diff} (difference @conn schema namespaces txs commit)]
     (when tx (d/transact! conn tx))
     (when minted (d/transact! conn minted))
