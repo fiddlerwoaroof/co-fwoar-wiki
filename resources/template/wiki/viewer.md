@@ -555,7 +555,9 @@ down to the shared pages. See [[graph-store]] for the data model and query notes
 
 ## Moldable UIs
 
-`/ui` lists the [[moldable-ui]] documents in `ui/` and the components they may use;
+`/ui` lists the [[moldable-ui]] documents in `ui/` and the components they may use (the
+list is itself one of them, the framework's `uis`, read from the graph: `ticket:2a221e57`,
+the author's instruction);
 `/ui/<name>` shows one (`libs/wiki/resources/viewer/ui.js` + `ui.css`, linked from the top links). The server
 draws the whole UI (`GET /api/ui/<name>`); the viewer places the HTML and hydrates its
 tables and graphs with the same code as a page's `datalog` blocks, since each view is

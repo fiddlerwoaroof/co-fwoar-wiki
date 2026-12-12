@@ -899,7 +899,9 @@ and asking whether it is current must be one small question.
   commit. Nothing but a test holds the version to its rule: `wiki.graph.forward-test` pins
   the fingerprint of a small history, over a schema and `namespaces.json` kept with the test,
   and fails when what it derives to changes, until the version is raised and the pin written
-  again. Commit and transaction alone are
+  again. (It is 2 since the UI as the graph has it came to say more — what a document is an
+  example of, where it is shown, the props a component must be given: `ticket:2a221e57`,
+  the author's instruction, [[moldable-ui]].) Commit and transaction alone are
   not enough: a store brought across a change of the schema, or derived by other code, may
   give the same commit the same transaction and its pages other entity numbers. Two stores
   agree on a mark's generation exactly when they derived the same history the same way. The store's id and Datahike's commit are given too, but name the copy in this

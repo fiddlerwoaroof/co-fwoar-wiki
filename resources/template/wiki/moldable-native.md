@@ -360,7 +360,7 @@ What the SwiftUI frame manager resolves each abstract pane to:
 |---|---|
 | `:stack` `:row` `:section` | `VStack`; `RatioRow`, side by side by `:ratio` (and `:align`) where the width given leaves each child 220 pt, else one under another — decided by the width given, never by what the children would like (the author's instruction); `GroupBox` |
 | `:heading` `:text` `:label` `:stat` `:value` | `Text` with dynamic type (a paragraph per string for `:text`; small and secondary for `:label`); a ✕ button for `:value` |
-| `:table` | SwiftUI `Table` (sortable) on macOS and wide iPad, a list of rows on a phone; long results paged with the `offset` that `render` already takes |
+| `:table` | SwiftUI `Table` (sortable) on macOS and wide iPad, a list of rows on a phone; long results paged with the `offset` that `render` already takes (as built: AppKit's table on the Mac, a grid or cards elsewhere; sorted by the document where it holds the order — "What is built", `ticket:2240f78f`) |
 | `:list` `:choose` | `List`, `Picker` / `Menu` |
 | `:timeline` | Swift Charts |
 | `:tree` | `OutlineGroup` |
@@ -368,6 +368,7 @@ What the SwiftUI frame manager resolves each abstract pane to:
 | `:inspector` | a tab per view (`TabView` / segmented control) |
 | `:columns` | `NavigationSplitView` on Mac and iPad; a `NavigationStack` push on a phone |
 | `:input` `:field` `:button` `:reply` `:menu` | `TextField`, `Button`, `TextEditor`, `Menu` |
+| `:grid` `:import` | rows of fields with a button to add and to take out a row; the platform's file picker, then a form (`ticket:2240f78f`) |
 | `:dialog`, and any argument a command lacks | a sheet, as on the web: never a hand-wired alert |
 | anything else | the HTML island |
 
@@ -472,7 +473,8 @@ order:
    running anything, and scrolls again when followed again; only the latest redraw's answer
    is shown; the shell is the session's to load (`loadFrame`: kept for offline, drawn from
    the copy when the server is down, tried again on the next link); the sidebar's chosen row
-   is the one whose address is shown. Settings' token reconnects the window, and
+   is the one whose address is shown (since `ticket:50b2307d`, the one the router's live
+   data names by its key: "What is built", below). Settings' token reconnects the window, and
    `WIKI_TOKEN` is only for the wiki the app was started with.
 2. **The page's rail and panels natively** — *done* for contents (following the reading),
    backlinks, margin notes and the note index, and the kicker; the page's actions (refine,
@@ -559,7 +561,8 @@ order:
     catalog's rows are no longer a lazy stack, whose rows a scroll view that is not lazy
     can hit apart from where they are drawn), and `fingerSized` gives a whole box to a
     pointer too. `/ui` shows the gallery of the wiki's UIs natively (`Session.present`, a
-    tree the application makes); `/graph` was opened in the browser at first, and is
+    tree the application makes — still, though the browser's list is now the document
+    `uis`: [[moldable-ui]], `ticket:2a221e57`); `/graph` was opened in the browser at first, and is
     now the app's own explorer (step 5, below). A tree the application makes has no commands of its own; once
     shown, it left every address unfollowable ("no command show-ui"; the author's instruction),
     because the shown tree's table was the only one looked in. **Command tables
@@ -1809,10 +1812,174 @@ order:
       publishers' panes (a behaviour's pane drops its `:as`), and what is current — a
       page's ref, `route:<part>` — is published by the application in the browser
       (`markActive`), so doing it rightly changes the frame's panes, their fixtures and
-      WikiKit's sidebar together.
+      WikiKit's sidebar together. (Done since: `ticket:50b2307d`, below.)
     - *`:grid` and `:import` as native panes, and molding a view in place*: both are
       still HTML islands (`:kind :island`); the second waits on the browser's own
       in-place molding (`ticket:6ecd8188`).
+  - **Live data: what provides it says its name, the core says what is being shown, and
+    what follows it asks the session** (`ticket:50b2307d`, the author's instruction;
+    `MoldableCore/Session+Live.swift`, `co.fwoar.moldable-native.loop/current`,
+    `co.fwoar.moldable.routes/current-rows`, `wiki.views/shows`). A component may provide
+    a relation whose rows are made where the UI is shown ([[moldable-ui]], "Live data"):
+    in the browser a script publishes them and marks, or draws again, what follows. A
+    port has no script, and until now read the session for the two cases it knew and
+    matched addresses by rules written in Swift (`/` for `/index`, `/ui/` for `/ui`).
+    - *The panes say the names.* What provides live data states the name its rows go by,
+      `"live"`: the `:router` (`route/current`), the `:commands` (`commands/toolbar`) and
+      the `:scroll-observer` (`scroll/reading`, with `"ids"`, the ids it watches). The
+      last two were HTML islands holding the browser's mark; they are panes now, and
+      none of the three carries HTML. What follows says `"follows"`, as before — and
+      the `:toolbar`, which is *drawn* from the rows it follows and not marked by them,
+      says so as the browser's hook does (`"rows": "toolbar"`, the kind beside the
+      source). It still has nothing to draw in its place: the platform's toolbar is made
+      of the same commands.
+    - *What is being shown is the core's to say.* `loop/current` takes the command
+      table, the frame's routes and a path, and answers the rows the browser's router
+      publishes for that address, the most particular first: one keyed by the page's
+      ref, one `ui:<name>` where a UI is shown, one `route:<part>`. The rows are made by
+      one function on both sides (`routes/current-rows`, which the browser's
+      `route/current!` now calls). The framework knows what its own command shows
+      (`show-ui`: a UI); anything else is the application's, which its core registers
+      (`api/shows!`). The wiki's says a page's ref and the part it belongs to (index,
+      log, facts, page, graph) by `wiki.views/shows`, which the browser's shell reads
+      too, so the two cannot drift apart.
+    - *The session answers for a source; nothing is published by hand.* `Session.rows(of:)`
+      gives a live source's rows as they are now: it finds the pane that says the name
+      (`publisher(of:)`, in what is shown, then in the frame) and asks what answers for
+      that component — the router (`currentRows`: the core, of the address shown), the
+      scroll observer (the heading being read, if it is one it watches), the commands
+      (`Core.toolbar`, of the table in force). Nothing is stored: the rows are worked
+      out from the address, the scroll and the table when they are read, and a view that
+      reads them is drawn again when those change (the session is observed). An
+      application answers for a component of its own with `provide(live:)`, or says rows
+      outright with `publish(_:_:)` — which outranks what the port works out, and is taken
+      back with nil. `followed(_:)` is a source's keys, in the rows' order;
+      `follows(_:_:)` whether one is among them.
+    - *Followers follow by key.* A heading index marks the heading its `"follows"` names
+      (WikiKit's `ContentsPane`); the catalog marks the page (`CatalogDrawers`); a row of
+      links and the native sidebar mark one entry by `Session.marked(among:)` — the
+      entry the followed source names, the first of the source's rows (the most
+      particular) that one of them is called by. No address is compared: an entry
+      that follows nothing is not marked. `SidebarItem` carries `key` and `follows`
+      in place of `alternates` and `prefixes`, and `LinksPane.activeAddress` no
+      longer names `/index` or `/ui/`.
+    - *A route at a fixed address publishes its own key* (the author's instruction: the
+      Ingest and Tickets links "are in the router component, I think"). The wiki's
+      links to a UI at an address of its own (`/m/ingest`, `/m/tickets`) are keyed
+      `route:ingest` and `route:tickets`, which nothing published: the browser marked
+      *UIs* there, and the port first kept a rule of its own (the entry at the very
+      address shown). Now a route whose pattern catches nothing (no `{…}` part) is
+      called by its last segment — `route:ingest` for `/m/ingest` — and that row comes
+      first (`co.fwoar.moldable.routes/own`, `current-rows`' `"route"`), each
+      key once: `/m/ingest` gives `route:ingest`, `ui:ingest`, `route:ui`; `/ui` gives
+      `route:ui`, `ui:`; `/graph` gives `route:graph`; `/ui/ingest` gives `ui:ingest`,
+      `route:ui`, and still marks *UIs*. The root, `/`, has no segment to be called by
+      and publishes no row of its own: what is at it is the application's to say
+      (`route:index`, for the wiki). The same rows are published in the browser, where
+      a follower with several rows the source names now marks only the first
+      ([[moldable-ui]]), so both mark *Ingest* at `/m/ingest`, one link.
+    - *The two kinds of follower.* One has rows of its own and marks those the source
+      names (`followed`, `follows`); the other is drawn from the rows (`rows(of:)`). The
+      toolbar is the only one of the second kind, and nothing reads its rows to draw a
+      bar: `TableCommand.toolbarGroups` still makes the platform's from the table, and a
+      test holds the two to the same commands in the same order.
+
+    Tested: `loop_test` (`what-is-being-shown-is-the-routers-live-data`),
+    `conformance_test` (`what-provides-live-data-says-its-name-and-what-follows-it-says-whose`;
+    the core's tree for the new `live` document equals the server's); in Swift,
+    `LiveTests` (the sidebar and a row of links marked by key, the scroll observer's
+    and the commands' rows, `publish` and `provide(live:)`) and WikiKit's
+    `ShellBarTests` (the shipped shell: a page, home, `/ui`, `/m/ingest`, a source);
+    in the browser, a check that `/m/ingest` and `/m/tickets` mark their own link and
+    not *UIs*. **Not looked at
+    in a running app or on a device.** Not done: a sheet's gadget values
+    (`Session.live`, `form:<id>/<field>`) are live relations too and are still kept
+    apart; the search box's `:mode` has no native follower (the sidebar's search is the
+    platform's).
+
+    (The first and the third of these are the next item, `ticket:2240f78f`; the second
+    is `ticket:50b2307d`.)
+  - **A table that follows its document's order, rows edited in place, a file imported,
+    and a view molded where it is** (`ticket:2240f78f`, the author's instruction; the
+    framework's side is in [[moldable-ui]]). With it none of the framework's own
+    components is an HTML island: what is left `:kind :island` is the wiki's `:ask` and
+    `:ask-actions`.
+    - *Sort.* A table whose document holds its order in a slot (`:views` with `:sort`,
+      `ticket:578d5b82`) comes with its rows in that order, no more of them than the
+      web shows, and with `"order"` in its pane: the column, the direction, how many
+      rows of how many, a gadget for each heading and one for **more**.
+      `TableOrder` (`MoldableSwiftUI/TableOrder.swift`) reads it. Such a table is
+      sorted by nothing in the port: a heading pressed runs its gadget (`set-slot`),
+      the document is drawn again — by the server, or by the core offline — and the
+      rows come back in the new order. On the Mac the table has no sort descriptors
+      then (`MacTable`: `didClick` on a heading, the indicator set on the column the
+      pane names); elsewhere the grid's headings are buttons, and the cards a phone
+      shows have a **Sort** menu of the columns, since cards have no headings to
+      press. Under a table that does not show every row is the web's line —
+      "showing 100 of 240 rows" — and the **more** button. **A table with no order
+      of its document's sorts what it has**, as before on the Mac, and now on iOS
+      and iPadOS too, by the same headings and menu (`TableOrder.sorted`: by what
+      each cell says, as the Finder sorts names). The `sort` effect — the browser's
+      way of asking its server to draw a table again — is nothing for a session to
+      do, and is no longer said to be "not done here yet". *Of `ticket:856be89e`
+      this is its second item whole* (the pane carries the order, the heading and
+      "more" gadgets, and only the rows shown); its first (views for plain-value
+      columns) and third (`ui --check` warning of `:views` without `:sort`) are not
+      touched.
+    - *`:grid`.* A gadget of class `grid`: a field in every cell (never corrected:
+      what a cell holds is a pattern, a command or data), a button that takes a row
+      out and one that adds one (`GridGadget`, `GridRows` in
+      `MoldableSwiftUI/GridGadget.swift`). The port keeps each cell's text; what the
+      grid *holds* — its rows as written, under its live name in `Session.live` —
+      is made by the core on every change (`moldableCore.gridValue`,
+      `Session.gridValue`, `co.fwoar.moldable.ui/grid-value`), so how a cell of data
+      is read is not decided in Swift. So the view that edits a route table
+      (`routes-editor`) is now drawn in a port's sheet where an argument says that
+      kind, and `edit-panes` answers for it.
+    - *`:import`.* `ImportPane` draws the pane's gadgets: the one that takes a file
+      (class `file-chooser`, `FileGadget`: the platform's file picker; the file is
+      sent as it is to `POST /api/import-file?name=…` through `Transport.upload` and
+      the gadget's command run with the name it was kept under — `Session.keep`),
+      and for the file held the mapping as a form — what a row is, named and called
+      by, then a box for each column of the file with its five fields (a table of
+      seven columns fits no phone) — sent by one button as any form is
+      (`Gadget.sending`). The `import-data` effect posts what the browser posts
+      (`/api/import {file, form}`), puts what the server says in the slot `imported`
+      and draws the UI again; a document with no such slot is told it as a notice.
+      The core on a device reads no files: there the pane says `"unsupported"` and
+      the port says "data is not imported this way here".
+    - *Molding in place.* An inspector's view that can be molded has a pencil button
+      beside its tabs (its pane's `"design"` gadget, command `design-view`; not drawn
+      for a session whose token lacks `design`). The effect `design` sets
+      `Session.molding` (`MoldedView`: the view, the object, and the designer's
+      address, `/ui/view:<tag>?design=1&object=<ref>` — the web link's own), and the
+      port shows **the server's designer** in a sheet over what is shown (`Molding`,
+      attached by `.inputContext`; the web view of *The HTML version*, so it travels
+      over the app's connection and under its token). What is shown is not left:
+      its state, its address and the history stay. When the sheet closes,
+      `Session.molded()` gives the core the components as they now are (and keeps
+      them, where there is a copy) and draws what is shown again — the view as it
+      was just saved, in the place it was. Offline it is said that the designer is
+      the server's. **It is not a native designer**: the canvas, the outline and
+      the property editors are the web's, in a web view.
+
+    Tested: the framework's `a-grid-and-a-file-to-import-are-gadgets`, the order in
+    `a-tables-columns-are-shown-by-views-of-their-type`, the design gadget in
+    `an-inspectors-hidden-views-are-not-worked-out`; the conformance test (the own
+    document now has a grid, an import and a table with a slot: the core's panes equal
+    the server's); in Swift `TableGridImportTests` (a heading's gadget run through
+    the session and the rows come back in the other order; the line and "more";
+    the local sort; a grid's rows made by the core as cells change; a file kept and
+    a mapping imported, a refusal said; the molding effect, its address and the
+    redraw when it closes; each pane drawn to an image). **None of it has been
+    looked at in a running app or on a device**, and three things could only be
+    tried there: the file picker (`fileImporter`), a click on an AppKit table's
+    heading, and the designer's own script inside the web view.
+
+    **Not done:** a native designer; the web's `+ view` link (a new view of a type)
+    in a port; a `"more"` that loads on scroll instead of a button (the web has a
+    button too); and a table with `:views` and no `:sort` still gets every row with
+    a view's pane each, where the web draws a hundred.
 
 ## Open questions
 

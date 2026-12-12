@@ -11,7 +11,8 @@ one of them is an edit to the same document.
 
 ## The document
 
-`<name>.edn`, shown at `/ui/<name>` (`/ui` lists the documents and the components):
+`<name>.edn`, shown at `/ui/<name>` (`/ui` lists the documents and the components: itself a
+document, `uis` — "The list of UIs is a document", below):
 
 ```clojure
 {:ui/title   "Works by author"
@@ -299,8 +300,8 @@ A document may say what it is for and which components it exemplifies:
 :ui/exemplifies [:choose :inspector :recipe-card :table :list :stat]
 ```
 
-`/ui` lists each document with its purpose and, under each component, the documents
-that are examples of it. `bin/wiki ui --check` *draws* every well-formed document over
+`/ui` lists each document with its purpose and, beside each component, the documents
+that are examples of it (read from the graph: `:moldable/exemplifies`). `bin/wiki ui --check` *draws* every well-formed document over
 the graph and reports a failing query or a subject that is no component — an example
 is run, not only read. The collection over this wiki's data: `catalog` (counts, lives,
 recent pages), `authors` (choose an author; their works and circle), `inspect` (the
@@ -311,9 +312,9 @@ annotations by page), `sources` (what is cited most, and what rests on a source)
 type for everything of it), `cellar` (the wine-cellar: [[tabular-records|records]],
 things with no page, whose card is what a click opens).
 
-`wiki.ui/vocabulary` lists both kinds with their props as plain data. It is what `/ui`
-shows, and what the designer's palette and inspector, and a model drafting a UI, are
-given as the vocabulary.
+`wiki.ui/vocabulary` lists both kinds with their props as plain data. It is what the
+designer's palette and inspector, and a model drafting a UI, are given as the vocabulary
+(`/ui` showed it too, until the list became a document over the graph).
 
 ## How it is drawn
 
@@ -374,7 +375,9 @@ sources and state as `render`; only the last step differs.
   presentation type is `{"object" "type" "value" true "text"}`.
 - **A component with no `:pane` is an HTML island.** Its pane carries `html`, exactly what
   `draw` draws for that node, so every document has a pane tree from the start and a port
-  draws natively only what it knows. The panes so far: `:stack`, `:row`, `:section`,
+  draws natively only what it knows. (None of the framework's own components is one any
+  longer, its behaviours' marks apart: `:grid` and `:import`, the last two, are gadgets
+  since `ticket:2240f78f` — below.) The panes so far: `:stack`, `:row`, `:section`,
   `:heading`, `:text`, `:table`, `:list`, `:stat`, `:value`, `:button`, and then
   `:region` (its children; the frame lists the regions' names), `:input`, `:choose`,
   `:inspector` and `:columns`; then (the author's instruction) the frame's parts and `:links` (their props say
@@ -393,7 +396,12 @@ sources and state as `render`; only the last step differs.
   them, `none` for "—", and the `value` chosen) has `value-changed`
   (`data-value-command`): it is run with the new value last, marked as a plain value where
   `plain` says so (`data-value-plain`). A port draws each class once with its own control
-  ([[moldable-native]]).
+  ([[moldable-native]]). Two classes hold what no other does (`ticket:2240f78f`,
+  the author's instruction): a `grid` (`:grid`: its `columns` — `{"name"}`, with `"edn"` where
+  the cells hold data — each row's cells as the text in their boxes, `rows`, and the rows
+  as written, `value`, under its `live` name) and a `file-chooser` (`:import`'s: `file`
+  is the command run with the name the store kept the file under last —
+  `data-file-command`).
   The designer's links stay in the HTML: they lead to the web's designer. When the first
   ten were done, two thirds of the panes over this knowledge base's 29 documents (186 of
   278) were native, and the islands were mostly `:region`, then `:choose`, `:graph`,
@@ -732,7 +740,8 @@ the same table, which are checked, shown, and undone like any others.
 
 ## The designer
 
-`/ui/<name>?design=1` (the **✎ design** link on a UI, or "Design a new UI" on `/ui`)
+`/ui/<name>?design=1` (the **✎ design** link on a UI, or *Design a new UI…* on `/ui` — the
+command `design-ui`, which asks for the name and is in the palette too)
 edits a working copy of a document that is written nowhere until **Save**.
 
 - **Every change is a command.** The designer never rewrites the document: a palette
@@ -852,7 +861,8 @@ pane (`clear-slot` on the first), so closing needed no new command (the author's
 
 Three ways from a thing one wants to a view of it (the author's instruction).
 
-**Prompt first.** `/ui` has an **Ask** field — "the wines I should drink this year, by
+**Prompt first.** `/ui` has **Ask for a UI…** (the command `ask-for-ui`, which asks for
+the request in a sheet; it was a field of the page) — "the wines I should drink this year, by
 country" — which names a new UI from the request's words and opens the designer *prompt
 first* (`/ui/<name>?design=1&first=prompt&ask=…`): only the prompt and the result, the
 request put to the model at once and its answer simply taken (it started from nothing; it
@@ -1220,7 +1230,16 @@ The client and the designer were first written as plain JavaScript and then port
       `ui/import.edn` takes its place), made of one component, `:import`: a gadget that takes
       a file and, for the file its slot holds, the suggested mapping to correct — what a row
       is, which column names it, which is its title, and for each column whether to keep it,
-      its attribute and how to read it — and a button that imports. Two kinds of gadget were
+      its attribute and how to read it — and a button that imports. (**For a port it is
+      data, not HTML** — `ticket:2240f78f`, the author's instruction: the component is made of one
+      model, `:prepare`, which its HTML and its pane are both drawn from. The pane has
+      `"choose"`, a gadget of class `file-chooser`; for a file held, `"file"`, `"count"`,
+      `"head"` — the three fields saying what a row is, named by and called by — `"columns"`,
+      one `{"column" "sample" "fields"}` for each column of the file with its five fields,
+      and `"send"`, the button of a form (`co.fwoar.moldable.ui/form`, the fields under the
+      live names `form:import/<field>`); `"missing"` for a file that is not there, and
+      `"unsupported"` where nothing reads files — the core on a device. The HTML is what it
+      was, byte for byte.) Two kinds of gadget were
       added for it, both in the one listener: one that **takes a file** (`data-file-command`:
       the file is given to the store, `POST <api>/import-file`, and its command is issued with
       the name it was kept under) and one that **sends a form** (`data-form-command`: its
@@ -1452,7 +1471,8 @@ The client and the designer were first written as plain JavaScript and then port
     `/title`, `/doc`, `/component-kind`, `/presents` (the type a view shows), `/when`, `/builtin`,
     the nested `:moldable/prop`, `:moldable/provides`, `:moldable/slot`, `:moldable/source`,
     `:moldable/arg`, `:moldable/effect`, `:moldable/translator` entities, and
-    `:moldable/uses` / `:moldable/needs`. Schema attributes (`attr:<ns>/<name>`, type `attribute-def`),
+    `:moldable/uses` / `:moldable/needs` (and, for the list of UIs, `:moldable/exemplifies`,
+    `:moldable/address` and `:moldable/required`: `ticket:2a221e57`). Schema attributes (`attr:<ns>/<name>`, type `attribute-def`),
     declared types (`type:<name>`, type `type-def`), transactions (`tx:<eid>`, type `transaction`),
     and UI entities (`ui-document`, `ui-view`, `ui-component`, `ui-command`, `ui-capability` under
     `moldable` -> `entity`) carry first-class presentation identity (`co.fwoar.moldable.graph/build-db`,
@@ -1616,7 +1636,10 @@ The client and the designer were first written as plain JavaScript and then port
     row out, a button to add one; a column is a name, or `[name :edn]` where its cells hold
     data. Its rows are its own data (`:value`, as written), kept by `wiki.ui.grid` in the box
     that carries them, which says it changed — so a sheet or the designer reads a grid as it
-    reads a field.
+    reads a field. For a port it is a gadget of class `grid` (`ticket:2240f78f`): what it
+    holds when a cell changes is made by `co.fwoar.moldable.ui/grid-value` — columns and
+    each row's cells as text in, the rows as written out, a cell of a column of data read
+    as the browser's script reads it — which the native core offers (`gridValue`).
   - `GET /api/ui-editor?kind=&value=` draws the view for a kind with a value
     (`wiki.ui/editing`, `edit-view`, `wiki.ui-store/editor`); the designer puts it in the
     property's place and, when it changes, issues `set-prop` with what it holds.
@@ -1660,7 +1683,28 @@ The client and the designer were first written as plain JavaScript and then port
     (`route/current`): a row keyed by the page's ref and one keyed `route:<part>` (index, log,
     graph, ui), with the kind and the file. Whatever follows it marks its own entry with no
     script of its own: the catalog's drawers (`:follows`) and the top links. This replaced
-    `markActive`, which reached into both by class.
+    `markActive`, which reached into both by class. The rows are made by a portable
+    function, `co.fwoar.moldable.routes/current-rows` (the ref, `ui:<name>`,
+    `route:<part>`, the most particular first), and which part a ref belongs to by
+    `wiki.views/shows`: a native port's core answers the same rows for an address
+    (`ticket:50b2307d`, the author's instruction; [[moldable-native]]).
+  - **A route at a fixed address is in what is shown** (the author's instruction). A row of
+    the table whose pattern catches nothing (`/m/ingest`, `/graph`, `/ui`) is called by
+    its last segment, `route:<segment>`, and that row is published first, each key
+    once (`routes/own`). So the top links keyed `route:ingest` and
+    `route:tickets` are marked at `/m/ingest` and `/m/tickets`, where *UIs* was marked
+    before; `/ui/ingest`, the same UI at the address every UI has, still marks *UIs*.
+    The root (`/`) has no segment and publishes no row of its own. The route's row is
+    of the address: it is left out where nothing of the application's is shown (a
+    search's results over whatever address was there), and said again when a command's
+    address follows it (`route/executed!`).
+  - **A follower marks the most particular row it has.** The rows come the most
+    particular first, and of a follower's rows the source names, those called by the
+    first such key are marked `active` and no other (`live/publish!`) — at `/m/ingest`
+    the rows are `route:ingest`, `ui:ingest`, `route:ui`, and the links mark *Ingest*,
+    not *UIs* too. For that, `:links` draws `data-follows` on its `nav` (the follower)
+    and `data-key` on each link (its rows), as a catalog's drawer and a heading index
+    do.
   - **Code.** `wiki.ui.route` (ClojureScript): the pattern compiler, `match`, `path-for`,
     `dispatch!` (`window.route`), `executed!` (called by the command loop after a command
     runs), `current!`, and the one listener for links and for back. The routed commands
@@ -1836,6 +1880,12 @@ The client and the designer were first written as plain JavaScript and then port
     rows whose key is in them. No script names a component's class, and the heading index
     knows nothing of scrolling.
   - The other direction is a command: a row of the index issues `scroll-to` with its id.
+  - **In a pane tree the names are data** (`ticket:50b2307d`, the author's instruction): what
+    provides live data says the name its rows go by (`"live"` — the `:router`, the
+    `:commands` and the `:scroll-observer`, which also says the `"ids"` it watches), what
+    follows says `"follows"`, and a follower drawn from the rows says the kind (`"rows"`,
+    as `data-rows` does). A port with no script asks its session for a source's rows
+    ([[moldable-native]]).
 - **The page's behaviour, ported** (the author's instruction: "We should be trying to get rid of
   app.js so port them to the components used here"). What the hand-written viewer's script
   did for a page is now `libs/wiki/src/wiki/ui/page.cljs`, attached to what the components drew:
@@ -2392,7 +2442,7 @@ place of a list that grew a component at a time; the author's instruction).
 | `:tabs` | children one at a time, a tab for each (`:titles`); which is shown is in a `:slot`, so it is in the address |
 | `:section` | a titled group, in the flow of the page |
 | `:panel` | a titled group framed as a view is — the same heading height, a body that scrolls — so it lines up with views beside it |
-| `:details` | children folded away under a `:summary` line; `:open` to begin with |
+| `:details` | children folded away under a `:summary` line; `:open` to begin with; a `:source`'s first value follows the summary in brackets (how many are folded away) |
 | `:measure` | children no wider than a width the document gives |
 | `:region` | children drawn for a named place of the frame |
 | `:dialog` | children in a sheet over the UI, while a slot holds something |
@@ -2400,7 +2450,8 @@ place of a list that grew a component at a time; the author's instruction).
 
 **Text and marks**: `:heading`, `:text`, `:label` (each written, or read from a
 source), `:markdown`, `:divider` (a rule), `:link` (one link, followed through the
-routes) and `:links` (a navigation).
+routes: written, or one for each row of a `:source` — an address, then what it says)
+and `:links` (a navigation).
 
 **Views of a source**: `:table`, `:list`, `:stat`, `:tree`, `:timeline`, `:graph`.
 
@@ -2498,13 +2549,26 @@ browser's own sort and its fetching of rows on scroll look for.
   component hands it how to draw an entity's cell (`:cell`), how many rows (`:limit`)
   and what the headings and the line under it are (`:order`). The graph API passes
   none of them.
-- **In a pane** every row is there, as before (a port sorts what it has: the Mac's
-  table by its own headings), and a cell shown by a view is still the object's
-  presentation — what is pointed at and sorted by — with `"view"` and the view's
-  `"pane"` beside it. The SwiftUI port's `Cell` draws the pane where there is one.
+- **In a pane** a cell shown by a view is still the object's presentation — what is
+  pointed at and sorted by — with `"view"` and the view's `"pane"` beside it. The
+  SwiftUI port's `Cell` draws the pane where there is one.
+- **A pane says how the table stands where a slot holds it** (`ticket:2240f78f`,
+  the author's instruction; the second item of `ticket:856be89e`). With `:views` and `:sort`
+  the pane's rows are the rows the HTML shows — sorted as the slot says, and no more of
+  them than it shows (a hundred, then what "more" asked for) — and it carries
+  `"order" {"column" "desc" "shown" "total" "heads" "more"}`: the column sorted by, the
+  direction, how many rows of how many, a gadget for each heading (a `push-button`
+  whose command is the `set-slot` the HTML's heading has) and, where there are more
+  rows, the gadget of the **more** button. The rows are put in order by the same
+  function as the HTML's (`co.fwoar.moldable.views`' `ordered`, through
+  `data-cells`' `order` argument), so an address with an order shows the same rows
+  in a port as in the browser, and a port sorts nothing itself: it marks the heading
+  and runs the gadgets ([[moldable-native]]). **Without a slot** the pane is as it
+  was — every row, in the query's order, no `"order"` — and a port sorts what it has
+  by its own headings. (The HTML of such a table shows its first hundred rows by its
+  last column; a port's shows them all. That difference is left.)
 - Not done: a view for a column's *plain values* (a view that presents a value type);
-  such a cell is drawn as `:presents` says. The pane does not carry the order the
-  slot holds: a port's table begins unsorted.
+  such a cell is drawn as `:presents` says.
 
 **Plain values are inspected too.** The `:inspect` capability takes a marked value
 (`"=egg"`) with a presentation type, and finds the views that present that type —
@@ -2774,9 +2838,11 @@ asked for under the rules every value is: when the command lacks it, or always a
   it reads any component that provides data: a source `{:from :mine :relation
   :value}`. `edit-view` takes the name and answers the live name under it.
 - **For a native port** the sheet is the same tree as panes (`accept-panes`), with
-  one difference: a view made of an HTML island (`:grid`, so `routes-editor`) has no
-  gadget a port could read the value from, so there the argument stays a plain field
-  (`drawn-natively?`). The loop's `"asking"` says each argument's kind (`"is"`), the
+  one difference: a view made of an HTML island has no gadget a port could read the
+  value from, so there the argument stays a plain field (`drawn-natively?`). (`:grid`
+  was one, and with it `routes-editor`; since `ticket:2240f78f` it is a gadget, so a
+  route table is edited in a port's sheet as rows. An application's own island
+  components still leave a plain field.) The loop's `"asking"` says each argument's kind (`"is"`), the
   Swift core sends it in the signature (`Core.specs(of:)`), and nothing else in the
   port changed: the view's gadgets hold their values in `Session.live` as any
   sheet's do. `edit-panes` (the core's `editPanes`, `Core.editPanes(kind:value:)`,
@@ -2790,8 +2856,8 @@ asked for under the rules every value is: when the command lacks it, or always a
   and read, but nothing yet issues a command from it outside a sheet, and no native
   port watches a live value); the kind of the `change` command's new value, which
   depends on the attribute named by another argument, so it is still asked for in a
-  plain field; a native drawing of `:grid`; and, from `ticket:82fc578a`, `:columns`
-  drawing every view of every pane.
+  plain field; and, from `ticket:82fc578a`, `:columns` drawing every view of every
+  pane. (A native drawing of `:grid` was on this list: `ticket:2240f78f` did it.)
 
 **Keys are read one way by every port** (`interact/keyed-command`). A command is bound
 by `:key` (one character, no modifier, while nothing is being typed into) or `:keys` (a
@@ -3110,6 +3176,17 @@ commands may have changed. The browser test opens a view from `/ui/inspect?query
 changes and saves it, and checks that the same pane element is there afterwards with the
 query, the path and the changed view.
 
+**The same from a command, for a port** (`ticket:2240f78f`, the author's instruction). What
+"✎ design this view" does is now also a command of the framework's table: `design-view`
+(view, object; `:ops ["design"]`, so only a session that may design; unlisted), whose
+effect `design` opens the designer on the view with the object in hand. In the browser
+the effect goes to the address the link has — so it opens over the UI showing, as the
+link does, and the link itself is unchanged. An inspector's pane says it for each view
+it shows: `"design"`, a `push-button` gadget whose command is `["design-view" "=<tag>"
+"=<ref>"]`. A native port has no designer of its own: it shows the server's, over what
+is shown, and draws what is shown again when it closes ([[moldable-native]]). The link
+to a *new* view (`+ view`) is still only the web's.
+
 **Leaving with unsaved changes is asked in a sheet** (`client/ask!`: the sheet every
 command's question is asked in, its buttons the gadgets `sheet-accept` and
 `sheet-cancel`), not by the browser's `confirm()`.
@@ -3346,6 +3423,90 @@ governs, in the flow); a UI document's commands may go in it, a view's own may n
   buttons). A bar's groups are not separated by a rule or a gap. An item is not drawn
   with its key. The server still draws a gated item hidden rather than shown where it
   already knows the session's operations (the frame is drawn once for everyone).
+
+### The list of UIs is a document
+
+`/ui` — the address of no UI in particular — was the last screen the framework's script
+drew by hand: `client/show-list` asked `GET /api/ui` for the listing and wrote a heading,
+a list, two forms and a table as markup. It is now a document, **`uis`**, one of the
+screens the framework comes with (`libs/moldable/resources/co/fwoar/moldable/app/ui/uis.edn`,
+in `co.fwoar.moldable.builtin`), read from the UI as the graph has it and shown as any
+document is (`ticket:2a221e57`, left from `ticket:6ecd8188`; the author's instruction). It is
+the framework's and not the wiki's because the list was: any application has UIs to
+list, the framework's own application showed the same one, and it is written with
+nothing but `:moldable/*` and the type `moldable`.
+
+- **What the graph had to say first.** `co.fwoar.moldable.meta` asserts three more
+  attributes (in `graph/schema.json` here, layer `pipeline`; the framework's application
+  adds them itself): **`:moldable/exemplifies`** — a document to each component and view
+  its `:ui/exemplifies` names, a reference as `:moldable/uses` is; **`:moldable/address`**
+  — where a document is shown, which is what the frame's route table says of `show-ui`
+  with its name (`co.fwoar.moldable.routes/path-for`: `/ui/browse`), so no view writes an
+  address out of a name; and **`:moldable/required`** — the props a component or a view
+  must be given.
+- **Small views, then the list.** Three views of a part of the UI (`:presents :moldable`,
+  each with its `:when`), useful alone as tabs of the inspector: **`document-brief`** (a
+  link to where the document is shown, called by its title; its file; what it is for),
+  **`component-props`** (the props in a line, those required marked `*`) and
+  **`component-examples`** (a link to each document that is an example of it). The
+  document is made of them: a `:list` of the documents by `document-brief`; the internal
+  ones (`:ui/internal`) the same way inside a `:details` headed *Templates & views (n)*;
+  two `:button`s; and two `:table`s — the code components, and the views — whose last two
+  columns are each row's own object shown by `component-props` and `component-examples`
+  (`:views`).
+- **Two components took a source.** `:link` had only an address written in the layout:
+  with `:source` it draws a link for each row — the address, then what it says (several
+  are set apart by commas; none where there is no row). `:details` takes a `:source`
+  whose first value follows its summary in brackets: how many are folded away. A pane
+  carries a link as before (`"address"`, `"label"`); more than one are in `"links"`.
+- **The ways to a new UI are commands.** `design-ui` (a name) opens the designer on the
+  UI of that name — one there is, or a new one; a name no file could have is refused in
+  the status line — and `ask-for-ui` (a request) names a new UI from the request's words
+  and opens the designer prompt first, as the Ask field did. Each says the operations it
+  needs (`:ops ["design"]`, and `"ask"` for the second), so a session that may not design
+  is not offered them; each asks for what it lacks in a sheet, as any command does, and
+  both are in the palette, so the designer is opened by name from anywhere. The effects
+  are the browser's (`co.fwoar.moldable.client`): a native port has no designer.
+- **Shown as any document.** `show-ui` with no name shows the document `uis`
+  (`client/list-document`), as `inspect` shows the document `inspect`: the route table is
+  as it was (`["/ui" "show-ui" {:name ""}]`), the address stays `/ui`, and the top link's
+  key is still `ui:`. So the list has what every shown document has — **✎ design** beside
+  its heading and its source under a disclosure — and can be molded or replaced by a
+  `ui/uis.edn` of a knowledge base's own. A part of the UI has no page, so in this
+  document a click on a component or a view opens it in the inspector (the document's
+  translator, from `moldable`), where its card is.
+- **The graph is what is listed.** The hand-drawn list read the files each time; the
+  document reads the graph, which is built from them. The framework's own application
+  builds its graph again when a file under `ui/` changes; the wiki's server now asks for
+  a rebuild when a UI is saved (`POST /api/ui-save`), with nothing waiting on it — a UI
+  just saved is in the list a few seconds later, where it was there at once. A file
+  written by hand is listed after `bin/wiki build-index`, as a page is.
+- **What a reader sees differently** (the ticket left the markup to the operator, and
+  existing components could not reproduce it): the document lists itself; the heading
+  has **✎ design** and the page ends with its source; the documents are links drawn as
+  `:link`s (`ui-link`) with the file beside them in the label's face, each list in a
+  view's figure with its query under a disclosure; the introduction no longer links to
+  the wiki page [[moldable-ui]] (a page of the wiki's, which the library cannot name);
+  the two forms are two buttons, *Ask for a UI…* and *Design a new UI…*, each asking in
+  a sheet; and the one table of components is two — **Components** (kind, what it is,
+  props, examples) and **Views** (tag, the type presented, what it is, props, examples)
+  — whose first column is the object, a link that opens the inspector, where it was the
+  tag in a code span. A component's own props are listed, without the two every
+  component takes (`id`, `class`). Each table is sorted by a click on a heading, the
+  order kept in the address (`/ui?components==1 asc`).
+- **Not done.** The native app still shows `/ui` with a pane of its own (`ui-gallery`,
+  `WikiKit`): the document's pane tree is complete (a test reads it), but the SwiftUI
+  port draws only the first of a `:link`'s several links and has no designer for the two
+  buttons to open, so replacing the gallery is its own piece of work.
+- **Tested**: `co.fwoar.moldable-app-test` (the three attributes in the graph; the
+  document drawn over an application's graph — the briefs, the fold and its count, the
+  buttons and their commands' operations, a table row with its props and examples, the
+  translator, the pane tree); `co.fwoar.moldable-test` (a link read from a source, one
+  for each row, none for no row; a fold's count); `test/ui/e2e.mjs` (the list at `/ui`
+  as a document, drawn alike by the server and the browser's renderer; a brief's link
+  followed and back; a component clicked for the inspector; *Design a new UI…* asking
+  for a name in a sheet and refusing one that is none; *Ask for a UI…* opening the
+  designer prompt first).
 
 ## Sources
 
