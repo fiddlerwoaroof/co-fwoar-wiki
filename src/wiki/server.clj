@@ -1762,8 +1762,8 @@
             (respond-json 200 out)))
         ;; a ticket started, done or dropped, a review item resolved: the object is the
         ;; request's `object`, and the token is asked narrowed to it (a scope header,
-        ;; where one is sent, must name the same object); the graph is waited for,
-        ;; since the board is drawn again at once
+        ;; where one is sent, must name the same object); nothing waits for the graph
+        ;; (`rebuilding?`): the board is drawn again when the rebuild lands
         (moves path)
         (let [[kind move!] (moves path)
               object (str/trim (str (get req "object" "")))
@@ -1775,7 +1775,6 @@
           (authorize-change! request object)
           (let [e (move! object (str (get req "text" "")))]
             (reindex!)
-            (await-rebuild!)
             (respond-json 200 {"ref" (get e ":node/ref")
                                "status" (get e (str ":" kind "/status"))})))
         (write-endpoints path) (respond-json 200 (write-endpoint path req))

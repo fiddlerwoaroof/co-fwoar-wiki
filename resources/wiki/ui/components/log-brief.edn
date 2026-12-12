@@ -1,0 +1,21 @@
+;; A log entry in brief: the day, the operation, what was done, and the pages it
+;; mentions. Useful on its own (a tab of the inspector) and as the head of log-card.
+;;
+;; Its example is an invented entry, kept in the log as the example pages are kept in
+;; the wiki: `wiki init` gives a new knowledge base the entry with the pages it mentions.
+{:doc      "a log entry in brief: its day and operation, what was done, and the pages it mentions"
+ :presents :log
+ :title    "Log entry"
+ :order    20
+ :props    {:object {:type :object :required true :doc "the log entry"}}
+ :example  {:object "log:2026-12#2026-12-11-ingest-an-example-entry-three-invented-pages"}
+ :sources  {:day      {:query [:find ?d . :in $ ?l :where [?l :log/date ?d]] :inputs [[:prop :object]]}
+            :op       {:query [:find ?o . :in $ ?l :where [?l :log/op ?o]] :inputs [[:prop :object]]}
+            :done     {:query [:find ?t :in $ ?l :where [?l :log/title ?t]] :inputs [[:prop :object]]}
+            :mentions {:query [:find ?p :in $ ?l :where [?l :log/mentions ?p]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row
+             [:stat {:source :day :label "day"}]
+             [:stat {:source :op :label "operation"}]]
+            [:list {:source :done :title "What was done"}]
+            [:list {:source :mentions :title "Mentions"}]]}

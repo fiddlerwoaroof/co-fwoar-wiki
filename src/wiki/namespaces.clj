@@ -161,7 +161,9 @@
 
       :else
       (let [[ns rest] (split-ref ref)]
-        (rel-path ns rest)))))
+        ;; a place on a month of a journal (log:2026-12#<an entry's heading>) is in
+        ;; that month's file
+        (rel-path ns (if (contains? journals (:name ns)) (first (str/split rest #"#" 2)) rest))))))
 
 (defn readable-file
   "The file a ref designates, for a read by a ref from outside (MCP read_page, the

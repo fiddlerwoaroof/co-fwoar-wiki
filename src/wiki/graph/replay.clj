@@ -385,8 +385,11 @@
   resolve), which are entities of the graph, and the wiki's table four more effects —
   ticket 70d62a9f.
   6: two commands more in every table, so in the UI as the graph has it — `palette-move`
-  (ticket c033c876) and `complete-field` (ticket c425d2f6)."
-  6)
+  (ticket c033c876) and `complete-field` (ticket c425d2f6).
+  7: an entry of the log is a node (:node/ref log:<month>#<its heading's id>, type log, its
+  text in :log/text) and no longer an entity named by :log/key; the views of a fact and of
+  a log entry are parts of the UI — ticket cf14e603."
+  7)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

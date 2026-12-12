@@ -1,0 +1,20 @@
+;; A fact in brief: when it was recorded and what was said. Useful on its own (a tab of
+;; the inspector) and as the head of fact-card.
+;;
+;; It has no :example yet: an example must be an invented fact that `wiki init` ships,
+;; and none is recorded (the facts hold what the operator said). When one is, name it
+;; here and in fact-card — the template takes a fact a view's example names (wiki.init).
+{:doc      "a fact in brief: when it was recorded, and what the operator said, drawn as it is on the facts' page"
+ :presents :fact
+ :title    "Fact"
+ :order    20
+ :props    {:object {:type :object :required true :doc "the fact"}}
+ :sources  {:when  {:query [:find ?t . :in $ ?f :where [?f :fact/time ?t]] :inputs [[:prop :object]]}
+            :cited {:query [:find (count ?p) . :in $ ?f :where [?p :node/cites ?f]] :inputs [[:prop :object]]}
+            :said  {:query [:find ?x :in $ ?f :where [?f :fact/text ?x]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row
+             [:stat {:source :when :label "recorded"}]
+             [:stat {:source :cited :label "cited by"}]]
+            [:section {:title "What was said"}
+             [:markdown {:source :said}]]]}

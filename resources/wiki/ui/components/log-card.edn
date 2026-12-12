@@ -1,0 +1,17 @@
+;; A log entry in full: the brief (log-brief), what the entry says, drawn as the log's
+;; page draws it, and the other entries of the same day.
+{:doc      "a log entry in full: its day, operation and the pages it mentions, then what it says, as the log's page draws it, and the day's other entries"
+ :presents :log
+ :title    "Log entry in full"
+ :order    1
+ :props    {:object {:type :object :required true :doc "the log entry"}}
+ :example  {:object "log:2026-12#2026-12-11-ingest-an-example-entry-three-invented-pages"}
+ :sources  {:said {:query [:find ?x :in $ ?l :where [?l :log/text ?x]] :inputs [[:prop :object]]}
+            :day  {:query [:find ?o ?op :in $ ?l
+                           :where [?l :log/date ?d] [?o :log/date ?d] [(not= ?o ?l)] [?o :log/op ?op]]
+                   :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:log-brief {:object [:prop :object]}]
+            [:section {:title "What it says"}
+             [:markdown {:source :said}]]
+            [:table {:source :day :title "The same day" :columns ["entry" "operation"]}]]}

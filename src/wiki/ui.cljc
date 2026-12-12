@@ -1371,6 +1371,34 @@
         (str/join "\n\n" out)
         (recur more (conj out b) (+ used (count b)))))))
 
+(defn section-under
+  "The part of a Markdown text under the heading that has `id` (`headings`: the text's own,
+  in order, as wiki.markdown.wiki/headings lists them) — down to the next heading of its
+  level or above — or nil: where no heading has the id, or the text's headings are not all
+  lines that begin with `#` outside a fenced block (so that they cannot be counted off)."
+  [src headings id]
+  (let [headings (vec (remove #(= "footnote-label" (:id %)) headings))
+        lines    (str/split (str src) #"\n")
+        marks    (loop [i 0 fence nil out []]
+                   (if (>= i (count lines))
+                     out
+                     (let [line  (nth lines i)
+                           t     (str/triml line)
+                           tick  (cond (str/starts-with? t "```") "```" (str/starts-with? t "~~~") "~~~")
+                           level (count (take-while #(= \# %) t))]
+                       (cond
+                         (and fence tick (= fence tick)) (recur (inc i) nil out)
+                         fence (recur (inc i) fence out)
+                         tick  (recur (inc i) tick out)
+                         (and (<= 1 level 6) (or (= level (count t)) (= \space (nth t level))))
+                         (recur (inc i) nil (conj out [i level]))
+                         :else (recur (inc i) nil out)))))
+        at       (first (keep-indexed (fn [k h] (when (= id (:id h)) k)) headings))]
+    (when (and at (= (count marks) (count headings)))
+      (let [[line level] (nth marks at)
+            end (or (some (fn [[l lv]] (when (and (> l line) (<= lv level)) l)) marks) (count lines))]
+        (str/join "\n" (subvec (vec lines) (inc line) end))))))
+
 (register! :link-preview
   {:kind :view
    :doc "what a link to a page shows before it is followed (the viewer's link card): its kind, category and date, its title, its summary in the catalog, and its opening paragraphs. One page: the first row of the source, [page summary category date type]"
@@ -1379,7 +1407,15 @@
    :needs #{:page :markdown :markdown-doc}
    :prepare (fn [{:keys [page markdown-doc]} {:keys [object source]} _]
               (let [[{:keys [title]} summary category date type] (first (rows-of source))
-                    src (:source (page (str object)))
+                    held (page (str object))
+                    src (:source held)
+                    ;; an entry of the log is a place on its month's page
+                    ;; (log:2026-12#<its heading's id>): what is under that heading, not
+                    ;; the month's opening
+                    [month anchor] (str/split (str object) #"#" 2)
+                    src (or (when (and anchor (str/starts-with? month "log:") (not (blank? src)))
+                              (section-under src (:headings held) anchor))
+                            src)
                     ex  (when-not (blank? src) (excerpt src))]
                 (cond-> {"title"  (str (if (blank? title) object title))
                          "href"   (views/href (str object))

@@ -32,6 +32,7 @@
             [wiki.pyjson :as pyjson]
             [wiki.graph.records :as records]
             [wiki.ingest :as ingest]
+            [wiki.markdown.wiki :as markdown]
             [wiki.review :as review]
             [wiki.tickets :as tickets]
             [wiki.summaries :as summaries]
@@ -93,6 +94,41 @@
               (str (:prefix ns) rest))))))))
 
 (defn- fact-ref? [ref] (str/starts-with? ref "facts#"))
+
+(defn- log-entry-ref?
+  "Is this the ref of one entry of the log (log:2026-12#<its heading's id>), not of a month?"
+  [ref]
+  (boolean (re-matches #"log:\d{4}-\d{2}#.+" ref)))
+
+(defn log-entries
+  "A log's lines, its months read as one -> its entries, [date op title body-lines] each: an
+  entry is headed `## [YYYY-MM-DD] <op> | <title>` and holds the lines down to the next."
+  [lines]
+  (loop [lines lines, out []]
+    (if-let [line (first lines)]
+      (if-let [[_ date op title] (re-find log-head line)]
+        (recur (rest lines) (conj out [date op (text/strip title) []]))
+        (recur (rest lines)
+               (if (seq out) (update-in out [(dec (count out)) 3] conj line) out)))
+      out)))
+
+(defn log-entry-refs
+  "The refs of a log's entries, in order ([date op title] each): the month of the entry's
+  date and the id its heading has on that month's page (wiki.markdown.wiki/headings: the
+  slug of the heading as written, numbered -2, -3 … where an earlier entry of the month
+  has it) — so the ref is the entry's address in the viewer. The log is append-only, so
+  an entry's ref never changes."
+  [entries]
+  (first
+   (reduce (fn [[out used] [date op title]]
+             (let [month (subs date 0 7)
+                   base  (markdown/slug (str "[" date "] " op " | " title))
+                   base  (if (= "" base) "section" base)
+                   taken (get used month #{})
+                   id    (first (remove taken (cons base (map #(str base "-" %) (iterate inc 2)))))]
+               [(conj out (str "log:" month "#" id)) (update used month (fnil conj #{}) id)]))
+           [[] {}]
+           entries)))
 
 (defn- ns-of [ref]
   (cond
@@ -295,10 +331,11 @@
   (let [nodes (volatile! {})
         node! (fn [ref & kvs]
                 (when-not (contains? @nodes ref)
-                  (let [rel (when-not (fact-ref? ref) (nss/resolve-rel ref))
+                  (let [rel (when-not (or (fact-ref? ref) (log-entry-ref? ref)) (nss/resolve-rel ref))
                         n   (array-map ":node/ref" ref ":node/ns" (ns-of ref))
                         n   (cond
                               (fact-ref? ref) (assoc n ":node/exists" true) ; verified below
+                              (log-entry-ref? ref) (assoc n ":node/exists" true) ; made from the entry itself
                               (nil? rel)      (assoc n ":node/exists" false)
                               (.exists (nss/file rel))
                               (assoc n ":node/exists" true ":node/path" rel)
@@ -459,29 +496,23 @@
 
         ;; ---- the log (a file a month under log/, oldest first, read as one)
         entries
-        (loop [lines (mapcat #(text/splitlines (text/read-text (nss/file %))) (journal "log")), out []]
-          (if-let [line (first lines)]
-            (if-let [[_ date op title] (re-find log-head line)]
-              (recur (rest lines) (conj out [date op (text/strip title) []]))
-              (recur (rest lines)
-                     (if (seq out) (update-in out [(dec (count out)) 3] conj line) out)))
-            out))
+        (log-entries (mapcat #(text/splitlines (text/read-text (nss/file %))) (journal "log")))
+        ;; an entry is a node of its own, named by where it is read: the month's page and
+        ;; its heading's id there (`log-entry-refs`)
         log-tx
-        (first
-         (reduce
-          (fn [[out seen] [i [date op title body]]]
-            (let [k    (str date "|" op "|" title)
-                  n    (inc (get seen k 0))
-                  key  (if (> n 1) (str k "|" n) k)
+        (vec
+         (map-indexed
+          (fn [i [[date op title body] ref]]
+            (let [said     (text/strip (str/join "\n" body))
                   mentions (->> (links-in (str title "\n" (str/join "\n" body)))
                                 (filter #(truthy (get-in @nodes [% ":node/exists"])))
                                 set sort vec)]
-              [(conj out (cond-> (array-map ":log/key" key ":log/date" date ":log/op" op
-                                            ":log/title" title ":log/seq" (inc i))
-                           (seq mentions) (assoc ":log/mentions" (mapv lookup mentions))))
-               (assoc seen k n)]))
-          [[] {}]
-          (map-indexed vector entries)))
+              (node! ref ":node/title" (str date " " title))
+              (cond-> (array-map ":node/ref" ref ":log/date" date ":log/op" op
+                                 ":log/title" title ":log/seq" (inc i))
+                (not= "" said) (assoc ":log/text" said)
+                (seq mentions) (assoc ":log/mentions" (mapv lookup mentions)))))
+          (map vector entries (log-entry-refs entries))))
 
         ;; ---- the corpus search covers (wiki.index/corpus, the one definition)
         _ (doseq [{:keys [rel]} (index/corpus)

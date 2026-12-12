@@ -21,7 +21,9 @@
   and cite sources that a new knowledge base does not have, so they are taken
   with what they need and without what they cannot have: the facts are not
   shipped (a new knowledge base starts with one fact, saying where its
-  documentation came from, and the pages cite that), a link to a page outside the
+  documentation came from, and the pages cite that — and with the invented fact and
+  the invented entry of the log that a view's :example names, so that the views of a
+  fact and of a log entry have something to show), a link to a page outside the
   template becomes its text, and a citation of a source, a raw file, a note or
   a federated page becomes the plain reference.
 
@@ -36,6 +38,7 @@
             [clojure.string :as str]
             [wiki.cli :as cli]
             [wiki.env :as env]
+            [wiki.graph.pipeline :as pipeline]
             [wiki.journal :as journal]
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson]
@@ -96,9 +99,11 @@
   the one fact a new knowledge base starts with (`shipped`: its id), which says
   where this documentation came from; an annotation's markers go; a link to any other page becomes its label (or
   the page's name), and a citation of a source, a raw file, a note or a
-  federated page the plain reference."
-  [text kept prefixes shipped]
-  (let [;; the Sources section: its entries (a line starting "- ", with the lines under it)
+  federated page the plain reference. (`examples`: the refs of the invented facts a
+  view's example names, which do come with the template — a citation of one stays.)"
+  [text kept prefixes shipped & [examples]]
+  (let [examples (set examples)
+        ;; the Sources section: its entries (a line starting "- ", with the lines under it)
         at      (str/last-index-of text "\n## Sources")
         [body sources] (if at [(subs text 0 at) (subs text at)] [text "\n## Sources\n"])
         entries (reduce (fn [acc line]
@@ -110,7 +115,8 @@
                       (let [t     (str/join "\n" entry)
                             links (map second (re-seq #"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]" t))]
                         (and (seq links)
-                             (every? #(str/starts-with? (str/trim %) "facts#") links))))
+                             (every? #(str/starts-with? (str/trim %) "facts#") links)
+                             (not-any? #(contains? examples (str/trim %)) links))))
         text    (str body "\n## Sources\n\n"
                      (str/join "\n" (mapcat identity (remove #(or (only-facts? %) (every? str/blank? %)) entries)))
                      (when (some #(not (or (only-facts? %) (every? str/blank? %))) entries) "\n")
@@ -120,7 +126,9 @@
                       base   (first (str/split target #"#" 2))]
                   (cond
                     (re-matches #"[<>]ann:.*" target) ""
-                    (= "facts" base) (if (= target (str "facts#" shipped)) whole "the author's instruction")
+                    (= "facts" base) (if (or (= target (str "facts#" shipped)) (contains? examples target))
+                                       whole
+                                       "the author's instruction")
                     (contains? #{"index" "log"} base) whole
                     (some #(str/starts-with? target %) prefixes) (or (not-empty (some-> label str/trim)) target)
                     (contains? kept base) whole
@@ -173,8 +181,31 @@
         kept     (set (map :ref pages))
         ;; the one fact a new knowledge base starts with: where its documentation came from
         fact     (shipped-fact prior (get cfg "shipped_fact"))
+        ;; what the views the program comes with name as their examples
+        examples (set (for [n (get (json/read-str (slurp (io/resource "wiki/ui/manifest.json"))) "components")
+                            [_ object] (re-seq #":example[ \t]+\{[ \t]*:object[ \t]+\"([^\"]*)\""
+                                               (or (some-> (io/resource (str "wiki/ui/components/" n ".edn")) slurp) ""))]
+                        object))
+        ;; an invented fact a view's example names (the views of a fact): it comes too, as
+        ;; the line it is, in the file of its month — and nothing else the operator said
+        example-facts (for [{:keys [id stamp line]} (facts-in root)
+                            :when (and (examples (str "facts#" id)) (not= id (:id fact)))]
+                        {:id id :line (str line "\n") :file (nss/journal-file "facts" (subs stamp 0 7))})
         made     (for [{:keys [ref]} pages :let [t (text (str "wiki/" ref ".md"))] :when t]
-                   [ref (portable-page t kept prefixes (:id fact))])
+                   [ref (portable-page t kept prefixes (:id fact) (map #(str "facts#" (:id %)) example-facts))])
+        ;; an invented entry of the log a view's example names (the views of a log entry),
+        ;; if it mentions these pages alone: it comes as it was written, in the file of its
+        ;; month — and nothing else of what was done here
+        example-log (let [lines   (mapcat #(str/split-lines (slurp % :encoding "UTF-8"))
+                                          (sort (filter #(re-matches #"\d{4}-\d{2}\.md" (.getName ^File %))
+                                                        (or (seq (.listFiles (io/file root "log"))) []))))
+                          entries (pipeline/log-entries lines)]
+                      (for [[[date op title body] ref] (map vector entries (pipeline/log-entry-refs entries))
+                            :let [said (str/trim (str/join "\n" body))]
+                            :when (and (examples ref)
+                                       (every? #(contains? kept %) (pipeline/links-in (str title "\n" said))))]
+                        {:file (nss/journal-file "log" (subs date 0 7))
+                         :text (str "## [" date "] " op " | " title (when (seq said) (str "\n\n" said)) "\n")}))
         ;; what the graph's LLM layer says of each page — what kind of thing it is
         ;; about, how it relates to the others — as its transactions leave it: a later
         ;; one's value for an attribute stands, the values of a list are gathered. A
@@ -204,10 +235,6 @@
         ;; (graph/tickets/) — not the rest of the work, which is this knowledge base's —
         ;; without the facts it cites or is noted in: what the operator said is not the
         ;; template's to give
-        examples (set (for [n (get (json/read-str (slurp (io/resource "wiki/ui/manifest.json"))) "components")
-                            [_ object] (re-seq #":example[ \t]+\{[ \t]*:object[ \t]+\"([^\"]*)\""
-                                               (or (some-> (io/resource (str "wiki/ui/components/" n ".edn")) slurp) ""))]
-                        object))
         ;; the questions put to the operator about these pages alone (graph/review/),
         ;; when a shipped view's example names them: they come too, as records
         reviews  (for [^File f (sort (or (seq (.listFiles (io/file root "graph" "review"))) []))
@@ -238,9 +265,13 @@
            ;; base's ui/ holds only what it makes or changes of them (wiki.ui-store)
            (for [[rel t _] (concat reviews tickets)] [rel t])
            (for [[ref {:keys [text]}] made] [(str "wiki/" ref ".md") text])
-           ;; the facts hold that one fact and nothing of the knowledge base the template
+           ;; the example entries of the log, a file a month, an empty line between two
+           (for [[file entries] (group-by :file example-log)] [file (str/join "\n" (map :text entries))])
+           ;; the facts hold that one fact (first in its month's file), the invented ones
+           ;; the views' examples name, and nothing else of the knowledge base the template
            ;; was made in: what its operator said is not the tool's to give away
-           [[(:file fact) (:line fact)]
+           (for [[file facts] (group-by :file (cons fact example-facts))] [file (apply str (map :line facts))])
+           [
             ;; each page's place in the index: what the graph is told of it, so that
             ;; index.md is written with them (wiki.catalog)
             ["graph/llm/0001-meta-documentation.json"
@@ -355,10 +386,18 @@
   "The template's files made to cite the knowledge base's own copy of the one fact, for
   one that is a knowledge base already: its facts are its own, and not written over.
   The template's fact where it is there; else one of the same words; else, if a file
-  to be written cites it, the fact recorded now. -> files."
+  to be written cites it, the fact recorded now. The template's journals — its facts and
+  the example entries of its log — are left out: a knowledge base's are its own. -> files."
   [^File root files]
-  (let [[rel line] (first (filter #(re-matches #"facts/\d{4}-\d{2}\.md" (key %)) files))
-        {:keys [id text]} (some-> line str/split-lines first fact-line)
+  (let [journal? (fn [rel] (re-matches #"(?:facts|log)/\d{4}-\d{2}\.md" rel))
+        words  (get @config "shipped_fact")
+        ;; the one fact among the template's (which may hold invented examples too): the
+        ;; one in the words every template gives it, else the first
+        given  (for [[rel t] files :when (re-matches #"facts/\d{4}-\d{2}\.md" rel)
+                     line (str/split-lines t)
+                     :let [fact (fact-line line)] :when fact]
+                 fact)
+        {:keys [id text]} (or (first (filter #(= words (:text %)) given)) (first given))
         facts  (facts-in root)
         new?   (fn [[rel _]] (not (.exists (io/file root rel))))
         cites? (some (fn [[_ t :as f]] (and (new? f) (or (str/includes? t (str "facts#" id)) (str/includes? t (str "\"" id "\"")))))
@@ -369,7 +408,9 @@
                  (some #(= text (:text %)) facts)   (:id (first (filter #(= text (:text %)) facts)))
                  cites?                             (binding [nss/*root* root] (journal/append-fact! text))
                  :else                              id)
-        files  (if rel (dissoc files rel) files)]
+        ;; its journals are its own: no month of the template's facts or log is written
+        ;; into a knowledge base that is one already (the examples stay with new ones)
+        files  (into (sorted-map) (remove (fn [[rel _]] (journal? rel))) files)]
     (if (= id mine)
       files
       (into (sorted-map)

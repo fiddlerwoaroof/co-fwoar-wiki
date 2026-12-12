@@ -1,0 +1,29 @@
+;; A fact in full: the brief (fact-brief), then what was made of it — the pages that
+;; cite it, the tickets it asked for and the ones it is a note on, the questions of the
+;; review queue it answered, and the graph transactions it grounds.
+;;
+;; It has no :example yet, as fact-brief has none.
+{:doc      "a fact in full: what was said and when, then what was made of it — the pages that cite it, the tickets it asked for or is a note on, the review questions it answered, the graph transactions it grounds"
+ :presents :fact
+ :title    "Fact in full"
+ :order    1
+ :props    {:object {:type :object :required true :doc "the fact"}}
+ :sources  {:pages    {:query [:find ?p :in $ ?f :where [?p :node/cites ?f]] :inputs [[:prop :object]]}
+            :asked    {:query [:find ?t ?s :in $ ?f :where [?t :ticket/cites ?f] [?t :ticket/status ?s]] :inputs [[:prop :object]]}
+            :noted    {:query [:find ?t ?s :in $ ?f :where [?t :ticket/note ?f] [?t :ticket/status ?s]] :inputs [[:prop :object]]}
+            :answered {:query [:find ?r ?s :in $ ?f :where [?r :review/answer ?f] [?r :review/status ?s]] :inputs [[:prop :object]]}
+            ;; a transaction names what it cites as text: the fact's ref, or its id alone
+            :grounds  {:query [:find ?tx ?day :in $ ?f
+                               :where
+                               [?f :node/ref ?ref]
+                               [(subs ?ref 6) ?id]
+                               (or-join [?tx ?ref ?id] [?tx :tx/cites ?ref] [?tx :tx/cites ?id])
+                               [(get-else $ ?tx :tx/date "") ?day]]
+                       :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:fact-brief {:object [:prop :object]}]
+            [:list {:source :pages :title "Pages that cite it"}]
+            [:table {:source :asked :title "Tickets it asked for" :columns ["ticket" "status"]}]
+            [:table {:source :noted :title "Tickets it is a note on" :columns ["ticket" "status"]}]
+            [:table {:source :answered :title "Review questions it answered" :columns ["question" "status"]}]
+            [:table {:source :grounds :title "Graph transactions it grounds" :columns ["transaction" "date"]}]]}

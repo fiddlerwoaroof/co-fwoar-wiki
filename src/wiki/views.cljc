@@ -250,6 +250,10 @@
         (cond
           (= "wiki" (:name ns)) (str "/" (enc rest))
           (:federated ns)       (str "/" (:prefix ns) (enc-path (str/replace rest " " "_")))
+          ;; a month of a journal, and a place on its page: an entry of the log is
+          ;; named by its month and its heading's id there (log:2026-12#<id>)
+          (and (#{"log" "facts"} (:name ns)) anchor)
+          (str "/" (:prefix ns) (enc-path (first (str/split rest #"#" 2))) "#" (enc anchor))
           :else                 (str "/" (:prefix ns) (enc-path rest)))))))
 
 (defn label
