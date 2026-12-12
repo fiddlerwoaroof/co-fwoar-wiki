@@ -1406,6 +1406,31 @@ brought to. No store is copied from another checkout or shipped with the contain
   with no branches and no marks, for measuring and comparing; `branches/open` does not find
   it there.
 
+### A lost store is made again
+
+A store that is lost — `.git/wiki-store` deleted, a new clone, a new container — is made again
+from git, which is the backup; no copy of a store is kept (the author's instruction,
+the author's instruction). Run `clojure -M:datahike:run store forward` in the checkout
+([[command-reference]]; the deployed container cannot yet: its image has no Datahike,
+`ticket:eb90c844`): it opens
+the clone's store under a new id, cuts the branch and replays the line, marking each commit,
+and the checkout is read from it at once. A client that holds ids from the lost store
+(the author's instruction) sees:
+
+- **The same**: every page's entity number, each mark's transaction number, commit and
+  generation, every commit's date, an object's history, and the facts it named by
+  `said:<commit>/…` — a fact since retracted still resolving as retracted. The store's
+  `fingerprint` is equal, and so a copy held as (git commit, transaction, generation) is told
+  `:same` or `:behind` exactly as before.
+- **Different**: the store's id and Datahike's own commit ids, which a client does not hold
+  (review item `6e4f1cf8`, open), and a retired branch, which is not remade — git does not
+  hold it, so an id that only it had is not found.
+
+Tested in `test/wiki/graph/remake_test.clj` on a fixture history (a merge, a deleted page, a
+code-only commit, a clock that went backwards): two replays in memory on either engine, and,
+under `wiki.on-datahike`, a store on disk with a retired branch, deleted whole and made again by
+`forward!`. That a store forwarded A to B is the one made at once is `forward_test`'s.
+
 ## The moldable UI is in the graph
 
 Besides nodes, types and attributes, the graph has the parts of the moldable UI itself —
@@ -1416,4 +1441,5 @@ is made of what (`:moldable/uses`) and what needs what (`:moldable/needs`). See 
 
 ## Sources
 
+- `test/wiki/graph/remake_test.clj` (a lost store remade, on both engines)
 - [[facts#f9185601]] (this documentation came with the tool)
