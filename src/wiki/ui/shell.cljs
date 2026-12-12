@@ -26,7 +26,7 @@
             [co.fwoar.moldable.route :as route]
             [co.fwoar.moldable.views :as mv]))
 
-(declare show-page show-annotation show-refine-setup show-search show-lost!)
+(declare show-page show-annotation show-refine-setup show-search show-similar show-lost!)
 
 (def ^:private shell-places
   ["article" "toc" "ann-index" "margin-notes" "backlinks" "graph-panel" "page-behaviours"])
@@ -111,6 +111,8 @@
                                    #js {:onNodeClick on-node-click :allowAlt true}))
   :render-into! (fn [box {:keys [src view]}]
                   (js/renderInto box #js {:src src :inputs #js [] :view view :opts #js {}}))
+  ;; a view an inspector did not work out, drawn here from its data
+  :view-html local/view-html
   :ui-page (fn [name given]
              (if (seq js/WIKI_BASE)
                (local/page name given)
@@ -131,13 +133,49 @@
                                 :scroll? true})))
 (unchecked-set js/window "showLost" (fn [what] (show-lost! what)))
 (unchecked-set js/window "syncShellModels" sync-models!)
-;; what this session may do (GET /api/session, read by share.js at boot): the
-;; commands that need an operation it lacks are not enabled, and their gadgets go
-;; (and a table made here — a view drawn in the browser — says them as the server's does)
-(unchecked-set js/window "sessionOperations"
-               (fn [ops]
-                 (set! ui/*operations* (js->clj ops))
-                 (client/operations! (js->clj ops))))
+;; what this session may do (GET /api/session, asked once at boot, after a capability
+;; handed over in the address has been traded for a cookie): the commands that need an
+;; operation it lacks are not enabled, and their gadgets go (and a table made here — a
+;; view drawn in the browser — says them as the server's does)
+(defn- operations! [ops]
+  (set! ui/*operations* (vec ops))
+  (client/operations! (vec ops)))
+(unchecked-set js/window "sessionOperations" (fn [ops] (operations! (js->clj ops))))
+
+;; the session as the server answered it: a promise of `{:ops [...] :home ref-or-nil}`,
+;; `:home` the page that was shared when this is inside a share
+(defonce ^:private session (atom nil))
+
+(defn- read-session!
+  "Ask what this session may do and hand it to the command loop. A server that does not
+  answer leaves a session that may do nothing."
+  []
+  (let [asked (-> (js/fetch "/api/session")
+                  (.then (fn [res] (.json res)))
+                  (.then (fn [answer]
+                           (let [answer (js->clj answer)]
+                             {:ops  (vec (get answer "ops"))
+                              :home (get-in answer ["share" "root"])})))
+                  (.catch (fn [_] {:ops [] :home nil})))]
+    (reset! session asked)
+    (.then asked (fn [said] (operations! (:ops said))))
+    asked))
+(unchecked-set js/window "readSession" read-session!)
+
+(defn- share-home!
+  "Inside a share, \"/\" is the page that was shared, not the index (which is always at
+  /index): the server sends a visitor on from the share's root, and this does the same
+  for a link followed inside the viewer (the wordmark). Says whether it took the
+  navigation."
+  []
+  (if-not (seq js/WIKI_BASE)
+    false
+    (do (.then (or @session (read-session!))
+               (fn [{:keys [home]}]
+                 (.replaceState js/history nil "" (if home (js-invoke js/NS "href" home) "/index"))
+                 (route/dispatch!)))
+        true)))
+
 ;; the editor has the article: the page is not what is showing while it is open
 (unchecked-set js/window "leaveDocument" (fn [] (client/leave!) (client/enablement!)))
 (reset! page/node-click (fn [box eid ev] (client/node-click! box eid ev)))
@@ -226,6 +264,11 @@
 (client/effect! "focus-note"       (fn [[a] _] (page/focus-note! (plain a)) false))
 (client/effect! "show-mark"        (fn [[a] _] (page/show-mark! (plain a)) false))
 (client/effect! "edit-in-place"    (fn [[a] _] (page/edit-note! (plain a)) false))
+;; the in-place editors' own buttons: gadgets, as any are
+(client/effect! "leave-in-place"   (fn [[a] _] (page/leave-note! (plain a)) false))
+(client/effect! "open-note-panel"  (fn [[a] _] (page/open-panel! (str (plain a))) false))
+(client/effect! "close-note-panel" (fn [_ _] (page/close-panel!) false))
+(client/effect! "leave-editor"     (fn [_ _] (edit/discard!) false))
 (client/effect! "trash-and-reload" (fn [[a] _] (page/trash-note! (plain a)) false))
 ;; a note or record written from a sheet: filed, companions refreshed, and
 ;; updated in place via dom/draw! without reloading the window
@@ -369,7 +412,7 @@
 ;; left out, or put back (wiki.ui.share)
 (client/effect! "share-leave-out" (fn [[page] at] (share/toggle! (value-text page) at) false))
 (client/effect! "highlight"
-                (fn [[a b] _] (page/file-passage! (str (plain a)) (value-text b) "" "highlight" show-again!)))
+                (fn [[a b c] _] (page/file-passage! (str (plain a)) (value-text b) (value-text c) "highlight" show-again!)))
 (client/effect! "facet"            (fn [[a] at] (page/facet! at (str (plain a))) false))
 ;; of a streamed answer (wiki.ui.ask)
 (client/effect! "ask-refine"       (fn [_ _] (ask/refine!) false))
@@ -381,8 +424,9 @@
                   false))
 
 ;; what an address shows (the route table's commands)
-(client/effect! "show-home"       (fn [_ _] (when-not (js/shareHome) (show-page "index")) false))
+(client/effect! "show-home"       (fn [_ _] (when-not (share-home!) (show-page "index")) false))
 (client/effect! "show-page"       (fn [[a] _] (show-page (str (plain a))) false))
+(client/effect! "show-similar"    (fn [[a] _] (show-similar (str (plain a))) false))
 (client/effect! "show-graph"      (fn [_ _] (client/leave!) (js/showGraph) false))
 ;; a query explored: the explorer's address for it
 (client/effect! "wiki/explore-query"
@@ -426,6 +470,12 @@
 (client/effect! "edit-current"   (fn [_ at] (when-let [ref (page-shown)] (edit/edit! ref at)) false))
 (client/effect! "refine-current" (fn [_ _] (when-let [ref (page-shown)] (show-refine-setup ref)) false))
 ;; (the page is shared by the command a port runs: it asks, in its sheet, for the rest)
+;; what is like it: the address of that view (inside a share the address is the share's)
+(client/effect! "similar-current"
+                (fn [_ _]
+                  (when-let [ref (page-shown)]
+                    (dom/navigate! (str "/similar" (js-invoke js/NS "href" ref))))
+                  false))
 (client/effect! "share-current"  (fn [_ at] (when-let [ref (page-shown)] (run-command! ["share-page" ref] {} at)) false))
 
 ;; what the reader typed in reply to an object, recorded as a fact by the
@@ -636,6 +686,11 @@
   (draw-places! {"article" (ui/draw-component :lost {:object (str what)} {})}
                 {:reveal? true :scroll? true}))
 
+(defonce ^{:private true
+           :doc "How many pages have been asked for: an answer is drawn only if no page was
+  asked for after it."}
+  pages-asked (atom 0))
+
 (defn show-page
   "The viewer's route for a page — a wiki page (ui/page.edn), a source
   (ui/source.edn), every other kind — which app.js calls as showPage. The view
@@ -643,10 +698,21 @@
   says which page was drawn): it is adopted as it is, and nothing is asked for.
   When a link is followed the drawing is asked of the server (in a share, of the
   page's own address) and reconciled into the shell's places. A page there is
-  nothing to draw of is said to be missing."
+  nothing to draw of is said to be missing.
+
+  The answer is drawn only if this is still the page asked for: none was asked
+  for after it, and what the viewer shows is what it showed then (whatever
+  shows itself says so: `dom/current!`). A slow answer for a page left meanwhile
+  — for another page, the list of UIs, the graph — would be drawn over what was
+  opened since, and the viewer told it shows that page. (The address does not
+  say: a command that shows a page puts its address in the bar afterwards.)"
   [ref]
   (let [{:strs [ref] ui-name "ui"} (describe-ref ref)
-        art ($ "#article")]
+        art     ($ "#article")
+        turn    (swap! pages-asked inc)
+        showing (fn [] (unchecked-get js/state "current"))
+        shown   (showing)
+        still?  (fn [] (and (= turn @pages-asked) (identical? shown (showing))))]
     (if (some #{".."} (str/split ref #"[:/]"))
       (show-lost! ref) ; no path climbs out of its folder
     (if (= ref (.getAttribute art "data-drawn"))
@@ -663,10 +729,11 @@
             (.then (fn [ui]
                      ;; drawn, and its text was at hand (a file that is not text has no view)
                      (let [article (get-in ui ["regions" "article"])]
-                       (if (and (seq article) (not (str/includes? article "ui-waiting")))
-                         (adopt-page! ref ui)
-                         (show-lost! ref)))))
-            (.catch (fn [_] (show-lost! ref)))))))))
+                       (when (still?)
+                         (if (and (seq article) (not (str/includes? article "ui-waiting")))
+                           (adopt-page! ref ui)
+                           (show-lost! ref))))))
+            (.catch (fn [_] (when (still?) (show-lost! ref))))))))))
 
 (defonce ^:private search-seq (atom 0)) ; the latest search asked for: an older answer is dropped
 
@@ -704,6 +771,34 @@
                   (when-not (stale?)
                     (draw-places! {"article" (str "<p class=\"no-results\">search unavailable: " (esc (.-message e)) "</p>")}
                                   {:reveal? true :scroll? true})))))))
+
+(defn show-similar
+  "The pages most like one, by their view, ui/similar.edn, at its own address
+  (/similar/<ref>): the server draws it, and inside a share — whose mirror keeps
+  files and draws nothing — it is drawn here, from the share's own neighbours.json
+  (wiki.ui.local): what is like the page among the pages the share covers. An
+  answer another address has overtaken is dropped."
+  [ref]
+  (let [{:strs [ref]} (describe-ref ref)
+        here?  (fn [] (let [cur (dom/current)] (and (= "similar" (get cur "kind")) (= ref (get cur "ref")))))
+        given  {"of" ref}]
+    (dom/current! {:kind "similar" :ref ref :view "page"})
+    (client/leave!) ; the page that was showing is not, from now
+    (dom/text! ($ "#kicker") "similar pages")
+    (set! (.-title js/document) "Similar pages — llm-wiki")
+    (js/markActive nil nil)
+    (-> (if (seq js/WIKI_BASE)
+          (local/page "similar" given)
+          (dom/fetch-json (ui-path "similar" given)))
+        (.then (fn [ui]
+                 (when (here?)
+                   (draw-places! {"article"         (get-in ui ["regions" "article"] "")
+                                  "page-behaviours" (get-in ui ["regions" "page-behaviours"] "")}
+                                 {:reveal? true :scroll? true})
+                   (swap! rt merge {:name "similar" :table (get ui "table") :state (get ui "state" {})
+                                    :context "command" :accepting nil :tested {}
+                                    :holds (get-in ui ["tested" "commands"] {}) :draw nil :source nil}))))
+        (.catch (fn [_] (when (here?) (show-lost! (str "similar/" ref))))))))
 
 ;; what the hand-written viewer and the end-to-end test reach by name
 (unchecked-set js/window "showPage" show-page)

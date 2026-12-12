@@ -1,0 +1,16 @@
+;; What starting a ticket needs to be told: who takes it. It :accepts the command start of
+;; the document tickets (a document's command is named with its document: another
+;; document's start is another command), so the board's Start… asks in a sheet showing
+;; this view — the ticket it was given said above the one field.
+{:doc     "what starting a ticket needs to be told: who takes it"
+ :accepts {:command :start :ui :tickets}
+ :title   "Start this ticket"
+ :props   {:ticket {:type :object :doc "the ticket to start"}
+           :who    {:type :value :doc "who takes it, as proposed"}}
+ :args    {:who :who-text}
+ :sources {:title    {:query [:find ?t :in $ ?t :where [?t :node/title _]] :inputs [[:prop :ticket]]}
+           :who-text {:from :who-field :relation :value}}
+ :layout  [:stack
+           [:heading {:level 3 :source :title}]
+           [:text "A ticket is a lock: one that someone has does not start."]
+           [:field {:as :who-field :label "who takes it" :placeholder "your name, or the session's" :value [:prop :who]}]]}

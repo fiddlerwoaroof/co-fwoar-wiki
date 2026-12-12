@@ -23,7 +23,7 @@
  [:stack
   [:upload {}]
   [:row
-   {:ratio [2 3]}
+   {:ratio [2 3] :min "13rem"}
    [:stack
     [:table {:source :waiting, :title "Waiting to be ingested"}]
     [:table {:source :ingested, :title "Ingested"}]]

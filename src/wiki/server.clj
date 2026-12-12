@@ -55,6 +55,10 @@
                                with known ({uid token}: the panes a port holds, by the tokens a
                                tree asked for with tokens=1 says) those panes are left out
                                draws it, for a state too long for an address
+    POST /api/ui-view          {name, state, object, view[, type, source, have, draw]}: one view of an
+                               object apart from its UI — what an :inspector did not work out —
+                               as its data (what drawing it read: co.fwoar.moldable.cut), which the
+                               asker draws with the same code; with draw, its HTML
     POST /api/annotate         {page, text, note, occurrence, kind?}: wiki pages get
                                [[<ann:id]] markers around the selection; stand-off
                                pages get a frontmatter anchor and are left untouched
@@ -1076,6 +1080,30 @@
                         [(subs pair 0 i) (subs pair (inc i))]))]
     (into (sorted-map) (remove (fn [[ref text]] (= (held ref) (text-version text)))) texts)))
 
+(defn- reading
+  "Run `f` — (fn [snapshot grant]) — with the framework's drawings handed what this
+  request may read: the graph it may see, and its texts (`text`, (fn [ref])),
+  listings, neighbours, search and past, each cut down to its authority."
+  [request text f]
+  (let [{:keys [may-read? may-graph?]} (read-authority request)
+        auth-key (if may-graph? :full [:tok (hash (presented-token request)) (:co.fwoar.moldable/endpoint request)])
+        grant    (with-meta (search/grant may-read?) {:authority auth-key})
+        snapshot (reader-snapshot request)]
+    (binding [ui-store/*text* text ui-store/*listing* (page-listing may-read?)
+              ui-store/*models* available-models
+              ui-store/*history* (:history (reader-past request))
+              ui-store/*as-of* (:as-of (reader-past request))
+              ;; what is like what, of what this reader may read (the
+              ;; vectors committed: nothing is embedded, no model asked)
+              ui-store/*neighbours* (fn [ref] (neighbours/of ref {:may-read? may-read? :db (:db snapshot)}))
+              ui-store/*uncovered* (fn [] (neighbours/uncovered {:may-read? may-read? :db (:db snapshot)}))
+              ;; the viewer's search, for the search view: what this reader may read
+              ui-store/*search* (fn [q mode]
+                                  (web/search-view q {:mode mode :may-read? may-read?
+                                                      :semantic? (:may-embed? (read-authority request))
+                                                      :snapshot snapshot}))]
+      (f snapshot grant))))
+
 (defn- ui-drawing
   "A UI drawn for this request, over the graph it may see, in a state: its HTML, or its
   pane tree for a port that draws natively (`panes?`) -> the response. A pane tree
@@ -1089,30 +1117,16 @@
          t0       (System/nanoTime)
          panes?   (true? mode)
          records? (= :records mode)
-         {:keys [may-read? may-graph?]} (read-authority request)
-         auth-key (if may-graph? :full [:tok (hash (presented-token request)) (:co.fwoar.moldable/endpoint request)])
-         grant    (with-meta (search/grant may-read?) {:authority auth-key})
-         snapshot (reader-snapshot request)
+         {:keys [may-read?]} (read-authority request)
          read     (when (and panes? (= "1" (query-param request "texts"))) (atom (sorted-map)))
          text     (let [t (page-text may-read? request (get given "page"))]
                     (if read (fn [ref] (let [v (t ref)] (when v (swap! read assoc ref v)) v)) t))]
-     (if-let [out (binding [ui-store/*text* text ui-store/*listing* (page-listing may-read?)
-                            ui-store/*models* available-models
-                            ui-store/*history* (:history (reader-past request))
-                            ui-store/*as-of* (:as-of (reader-past request))
-                            ;; what is like what, of what this reader may read (the
-                            ;; vectors committed: nothing is embedded, no model asked)
-                            ui-store/*neighbours* (fn [ref] (neighbours/of ref {:may-read? may-read? :db (:db snapshot)}))
-                            ui-store/*uncovered* (fn [] (neighbours/uncovered {:may-read? may-read?}))
-                            ;; the viewer's search, for the search view: what this reader may read
-                            ui-store/*search* (fn [q mode]
-                                                (web/search-view q {:mode mode :may-read? may-read?
-                                                                    :semantic? (:may-embed? (read-authority request))
-                                                                    :snapshot snapshot}))]
-                    (cond
-                      panes?   (ui-store/panes snapshot name given grant known)
-                      records? (ui-store/page-records snapshot name given grant known)
-                      :else    (ui-store/page snapshot name given grant)))]
+     (if-let [out (reading request text
+                           (fn [snapshot grant]
+                             (cond
+                               panes?   (ui-store/panes snapshot name given grant known)
+                               records? (ui-store/page-records snapshot name given grant known)
+                               :else    (ui-store/page snapshot name given grant))))]
        (let [t1   (System/nanoTime)
              ;; what the tree's panes say is like what, as the drawing was given it
              like (when read (wiki-ui/like-said out))
@@ -1127,6 +1141,27 @@
          (assoc-in resp [:headers "Server-Timing"]
                    (str "draw;dur=" (ms t0 t1) ", encode;dur=" (ms t1 (System/nanoTime)))))
        (respond-json 404 {"error" (str "no UI named " name)})))))
+
+(defn- ui-view
+  "One view of an object, apart from the rest of a UI (what an :inspector did not
+  work out, asked for when its tab is chosen): its data — what drawing it read of
+  the graph this request may see, and of its texts, neighbours and past — for the
+  asker to draw, or with `draw` the drawing -> the response
+  (co.fwoar.moldable.store/view)."
+  [request {:strs [name source state object view type draw have]}]
+  (let [state (if (map? state) state {})
+        {:keys [may-read? may-graph?]} (read-authority request)
+        ;; a designer's working copy is queries of the asker's own: only a reader of
+        ;; the whole graph asks those (as /api/ui-draft); another is drawn the saved UI
+        source (if may-graph? source "")]
+    (rebuilding?)
+    (if-let [out (reading request (page-text may-read? request (get state "page"))
+                          (fn [snapshot grant]
+                            (ui-store/view snapshot (str name) (str source) state grant
+                                           {:object (str object) :view (str view) :type (str type)
+                                            :draw? (true? draw) :have (when (string? have) have)})))]
+      (respond-json 200 out)
+      (respond-json 404 {"error" (str "no view " view " of " object " in " name)}))))
 
 (defn- handle-get* [path request]
   (cond
@@ -1217,7 +1252,7 @@
     (= path "/api/neighbours")
     (let [{:keys [may-read?]} (read-authority request)]
       (if (= "1" (query-param request "uncovered"))
-        (if-let [found (neighbours/uncovered {:may-read? may-read?})]
+        (if-let [found (neighbours/uncovered {:may-read? may-read? :db (:db (reader-snapshot request))})]
           (respond-json 200 {"uncovered" found})
           (respond-json 404 {"error" "no embeddings here"}))
         (let [ref (text/strip (query-param request "ref"))]
@@ -1325,9 +1360,10 @@
 
 (def ^:private share-uis
   "The UI documents a share's browser draws itself, since no server is there to
-  draw them once the share is read from its mirror: its search results, and the
-  card a link to a page shows."
-  ["search" "preview"])
+  draw them once the share is read from its mirror: its search results, the
+  card a link to a page shows, and the pages most like one (among the share's
+  own: its neighbours.json)."
+  ["search" "preview" "similar"])
 
 (defn- share-ui-json
   "GET /s/<name>/ui.json: those documents as written, and the composite
@@ -1364,12 +1400,19 @@
         ;; a visitor to a share never starts a model call: the page's summary is
         ;; used if it exists, and is not generated (seed? false) if it does not.
         ;; The page arrives drawn by its view, as everywhere (the mirror keeps it so)
-        shell (fn [content?]
-                {:status 200 :headers {"Content-Type" "text/html; charset=utf-8"}
-                 :body (rebase (binding [mui/*operations* ["read"]] ; a share reads, and nothing else
-                                 (render-shell rel (get-in request [:headers "host"]) content? small false
-                                               (when small (page-view small text (page-listing may-read?)))))
-                               base)})]
+        shell (fn shell
+                ([content?] (shell content? rel))
+                ([content? rel]
+                 {:status 200 :headers {"Content-Type" "text/html; charset=utf-8"}
+                  :body (rebase (binding [mui/*operations* ["read"]] ; a share reads, and nothing else
+                                  (render-shell rel (get-in request [:headers "host"]) content? small false
+                                                (when small (page-view small text (page-listing may-read?)))))
+                                base)}))
+        ;; an address the route table gives to a command of the browser's that is not a
+        ;; page's (/similar/<ref>: the view is drawn there, from the share's files)
+        command? (fn [rel]
+                   (let [route (try (ui-store/route (str "/" rel)) (catch Exception _ nil))]
+                     (boolean (and route (not (contains? #{"show-home" "show-page"} (:command route)))))))]
     (cond
       (= path "/api/session")
       (respond-json 200 {"auth" true "signed_in" false "ops" ["read"]
@@ -1401,6 +1444,9 @@
                                            (shell false)
                                            not-found)
       (and (not= rel "") (viewer-file rel request)) (viewer-file rel request)
+      ;; what a command of the browser's shows: the frame, as the share's index
+      ;; arrives — which is what the share's mirror answers such an address with
+      (and (nss/spa-path? rel) (command? rel)) (shell true "index")
       (nss/spa-path? rel) (shell (boolean (or (= rel "index") (some #{rel} pages))))
       :else not-found))))
 
@@ -1633,7 +1679,7 @@
     "/mcp" ["mcp" nil]
     "/api/embed-query" ["embed" nil]
     ;; a drawing, as GET /api/ui/<name> is: what is read is cut to the reader's authority
-    ("/api/ui-panes" "/api/ui-records") ["read" nil]
+    ("/api/ui-panes" "/api/ui-records" "/api/ui-view") ["read" nil]
     ;; a reply is the operator's note on something shown, kept as a fact
     ("/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/reply" "/api/ticket") ["annotate" nil]
     "/api/save-page" ["edit" {:ns (:name (first (nss/split-ref (str (get req "ref" "")))))}]
@@ -1722,6 +1768,8 @@
                                    :expires (get req "expires") :note (get req "note")})]
           (edge/notify-async! (get made "name") "sync")
           (respond-json 200 made))
+        ;; one view of an object, apart from its UI: its data, for the asker to draw
+        (= path "/api/ui-view") (ui-view request req)
         ;; which of a UI's tested translators apply to the objects on the page: a
         ;; read (queries over the whole graph), posted because the list is long
         (= path "/api/ui-applicable")

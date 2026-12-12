@@ -1,0 +1,14 @@
+;; What marking a question resolved needs to be told: what was done about it. It :accepts
+;; the command resolve of the document review.
+{:doc     "what marking a question of the review queue resolved needs to be told: what was done about it"
+ :accepts {:command :resolve :ui :review}
+ :title   "Mark this question resolved"
+ :props   {:item       {:type :object :doc "the question"}
+           :resolution {:type :value :doc "what was done, as proposed"}}
+ :args    {:resolution :resolution-text}
+ :sources {:title           {:query [:find ?r :in $ ?r :where [?r :node/title _]] :inputs [[:prop :item]]}
+           :resolution-text {:from :resolution-field :relation :value}}
+ :layout  [:stack
+           [:heading {:level 3 :source :title}]
+           [:field {:as :resolution-field :label "what was done about it" :lines 4
+                    :placeholder "the pages corrected, citing the answer" :value [:prop :resolution]}]]}

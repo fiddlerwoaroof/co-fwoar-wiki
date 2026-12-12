@@ -33,10 +33,10 @@
 
  :ui/layout
  [:stack
-  [:row {:ratio [3 1]}
+  [:row {:ratio [3 1] :min "13rem"}
    [:table {:source :cited :title "Sources by number of pages citing them"}]
    [:table {:source :by-ns :title "Citations by kind"}]]
-  [:row {:ratio [2 1]}
+  [:row {:ratio [2 1] :min "13rem"}
    [:table {:source :citing :title "Pages citing it"}]
    [:list {:source :origin :title "Extracted from"}]]
   [:graph {:source :web :title "Pages citing it, and the other sources they share" :height 360}]]}

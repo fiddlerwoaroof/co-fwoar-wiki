@@ -1,0 +1,13 @@
+;; What dropping a ticket needs to be told: why it will not be done. It :accepts the
+;; command drop of the document tickets.
+{:doc     "what dropping a ticket needs to be told: why it will not be done"
+ :accepts {:command :drop :ui :tickets}
+ :title   "Drop this ticket"
+ :props   {:ticket {:type :object :doc "the ticket to drop"}
+           :why    {:type :value :doc "why not, as proposed"}}
+ :args    {:why :why-text}
+ :sources {:title    {:query [:find ?t :in $ ?t :where [?t :node/title _]] :inputs [[:prop :ticket]]}
+           :why-text {:from :why-field :relation :value}}
+ :layout  [:stack
+           [:heading {:level 3 :source :title}]
+           [:field {:as :why-field :label "why it will not be done" :lines 3 :value [:prop :why]}]]}

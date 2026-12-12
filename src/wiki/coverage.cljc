@@ -60,7 +60,7 @@
     (into {} (for [{:strs [ref]} (get preview "nodes")]
                [ref (cond (contains? in ref) "in" (contains? without ref) "out" :else "dropped")]))))
 
-(defn summary
+(defn line
   "How many pages are in, left out and no longer reachable, in a line."
   [preview without]
   (let [nodes   (get preview "nodes")
@@ -70,8 +70,13 @@
         dropped (- (count nodes) in left)]
     (str in " page" (when (not= 1 in) "s") " shared"
          (when (pos? left) (str " · " left " left out"))
-         (when (pos? dropped) (str " · " dropped " no longer reachable"))
-         (when (> (count nodes) 1) " · click a page to leave it out"))))
+         (when (pos? dropped) (str " · " dropped " no longer reachable")))))
+
+(defn summary
+  "That line, and where there is something to prune, how (in a browser: a click)."
+  [preview without]
+  (str (line preview without)
+       (when (> (count (get preview "nodes")) 1) " · click a page to leave it out")))
 
 (defn- by-title [nodes]
   (sort-by (fn [{:strs [title ref]}] [(str/lower-case (str title)) (str title) (str ref)]) nodes))

@@ -162,6 +162,7 @@
 (defn page         "co.fwoar.moldable.store/page, with what this request may read."         [snapshot & args] (drawing snapshot (apply store/page snapshot args)))
 (defn page-records "co.fwoar.moldable.store/page-records, with what this request may read." [snapshot & args] (drawing snapshot (apply store/page-records snapshot args)))
 (defn panes        "co.fwoar.moldable.store/panes, with what this request may read."        [snapshot & args] (drawing snapshot (apply store/panes snapshot args)))
+(defn view         "co.fwoar.moldable.store/view, with what this request may read."         [snapshot & args] (drawing snapshot (apply store/view snapshot args)))
 (defn accept  "co.fwoar.moldable.store/accept, with what this request may read." [snapshot & args] (drawing snapshot (apply store/accept snapshot args)))
 (defn accept-panes "co.fwoar.moldable.store/accept-panes, with what this request may read." [snapshot & args] (drawing snapshot (apply store/accept-panes snapshot args)))
 (defn editor  "co.fwoar.moldable.store/editor, with what this request may read." [snapshot & args] (drawing snapshot (apply store/editor snapshot args)))
@@ -263,7 +264,9 @@
                *neighbours* (fn [ref]
                               ((requiring-resolve 'wiki.neighbours/of) ref
                                {:db (:db ((requiring-resolve 'wiki.web/load-snapshot)))}))
-               *uncovered* (fn [] ((requiring-resolve 'wiki.neighbours/uncovered) {}))]
+               *uncovered* (fn []
+                             ((requiring-resolve 'wiki.neighbours/uncovered)
+                              {:db (:db ((requiring-resolve 'wiki.web/load-snapshot)))}))]
        (let [snapshot (delay ((requiring-resolve 'wiki.web/load-snapshot)))
              name     (first pos)]
          (cond

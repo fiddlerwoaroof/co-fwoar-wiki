@@ -65,6 +65,7 @@
       ["/ui/{name*}" "show-ui"]
       ["/ann:{id}" "show-annotation"]
       ["/m/ingest" "show-ui" {:name "ingest"}]
+      ["/similar/{page*}" "show-similar"]
       ["/{page*}" "show-page"]]}]
    [:place {:name "shell-ui", :role "data"}]
    [:place {:name "backlinks", :role "section"}]

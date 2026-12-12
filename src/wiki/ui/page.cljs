@@ -180,12 +180,24 @@
 
 (defonce ^:private editing (atom {})) ; note id -> (fn []) that closes the editor its card holds
 
+(declare rewrite-note-as!)
+
 (defn rewrite-note!
   "What the command note-rewrite does (its effect, rewrite-note): the note's new
   text is sent, and where its card is on the page it is drawn there again — the
   editor it was written in closed, the index made again — without the page being
   loaded again. -> a promise of true where the note is not on the page (whoever
   asked draws what it shows again), false otherwise; a refusal is said in a sheet."
+  [id text]
+  (let [here? (contains? @editing id)
+        ;; (written in the card's own box: as it was trimmed there, and nothing filed
+        ;; while the box is empty)
+        text  (if here? (str/trim (str text)) text)]
+    (if (and here? (str/blank? text))
+      (js/Promise.resolve false)
+      (rewrite-note-as! id text))))
+
+(defn- rewrite-note-as!
   [id text]
   (-> (post! "/api/edit-annotation" {:id id :note text})
       (.then (fn [[ok? out]]
@@ -204,9 +216,12 @@
 (defn edit-note!
   "Open a note's card for editing where it is: its text as written in a box
   that grows with it (a hidden copy of the text gives the card its height; the
-  box lies over it), the drawn note kept under it for `discard`. `file it` runs
-  the command note-rewrite with what the box holds: the box is how the browser
-  asks for the text, so the command asks in no sheet."
+  box lies over it), the drawn note kept under it for `discard`. While it is open
+  the card is the view that accepts the command note-rewrite in place
+  (`data-accepts`): the box holds the text (`data-live`), `file it` is the gadget
+  that accepts it (`data-accept-command`: the framework reads the box and runs
+  the command, which asks in no sheet), and `discard` a gadget naming
+  note-edit-discard. Nothing here listens for either."
   [id]
   (when-let [card (card-of id)]
     (when-not ($ card "textarea")
@@ -224,6 +239,7 @@
                       (place-notes!))
             restore (fn []
                       (swap! editing dissoc id)
+                      (.removeAttribute card "data-accepts")
                       (dom/class! card "editing" false)
                       (.remove wrap)
                       (.remove actions)
@@ -232,24 +248,28 @@
                       (place-notes!))]
         (swap! editing assoc id restore)
         (dom/class! card "editing" true)
+        (.setAttribute card "data-accepts" "")
+        (.setAttribute area "data-live" "text")
         (dom/text! label "editing annotation")
         (dom/class! note "ann-edit-hidden" true)
         (.append wrap sizer area)
-        (dom/html! actions "<button class=\"ann-edit-cancel\">discard</button>\n     <button class=\"ann-edit-save\">file it</button>")
+        (dom/html! actions (str "<button class=\"ann-edit-cancel\" data-command=\""
+                                (esc (js/JSON.stringify (clj->js ["note-edit-discard" id])))
+                                "\">discard</button>\n     <button class=\"ann-edit-save\" data-accept-command=\""
+                                (esc (js/JSON.stringify (clj->js ["note-rewrite" id])))
+                                "\">file it</button>"))
         (.append card wrap actions)
         (set! (.-value area) raw)
         (dom/on! area "input" sync)
         (sync)
         (.focus area)
-        (.setSelectionRange area (count (.-value area)) (count (.-value area)))
-        (dom/on! ($ actions ".ann-edit-cancel") "click"
-                 (fn [ev] (.stopPropagation ev) (restore)))
-        (dom/on! ($ actions ".ann-edit-save") "click"
-                 (fn [ev]
-                   (.stopPropagation ev)
-                   (let [edited (str/trim (.-value area))]
-                     (when (seq edited)
-                       (client/run-accepted! ["note-rewrite" id {"value" edited}] card)))))))))
+        (.setSelectionRange area (count (.-value area)) (count (.-value area)))))))
+
+(defn leave-note!
+  "What the command note-edit-discard does (its effect): the note being edited
+  where it is is left as it was — its editor closed, the drawn note shown again."
+  [id]
+  (when-let [close (get @editing id)] (close)))
 
 (defn trash-note!
   "Move a note to trash/ and load the page again. (The command that issues it
@@ -309,44 +329,46 @@
                (set! (.-hidden toolbar) false)))))
        0))))
 
-(defn- open-panel! [kind]
+(defn open-panel!
+  "What the command note-panel does (its effect; the selection toolbar's two
+  buttons name it): the panel a note on what is selected is written in, for an
+  annotation or a highlight (`kind`). The panel is the view that accepts the
+  command in place: *file it* is given the command — annotate, or highlight —
+  with the page and the passage selected, and the framework reads the note from
+  the panel's box when it is pressed (`data-accept-command`)."
+  [kind]
   (when-let [{:keys [text]} @pending]
-    (swap! pending assoc :kind kind)
-    (set! (.-hidden ($ "#sel-toolbar")) true)
-    (dom/text! ($ "#ann-quote") (str "“" (if (> (count text) 140) (str (subs text 0 140) "…") text) "”"))
-    (let [area ($ "#ann-text")]
+    (let [page (some-> (asked "annotate-selection") (dom/data "page"))
+          save ($ "#ann-save")
+          area ($ "#ann-text")]
+      (swap! pending assoc :kind kind :page page)
+      (set! (.-hidden ($ "#sel-toolbar")) true)
+      (dom/text! ($ "#ann-quote") (str "“" (if (> (count text) 140) (str (subs text 0 140) "…") text) "”"))
       (set! (.-value area) "")
       (set! (.-placeholder area)
             (if (= "highlight" kind) "optional note (markdown + wikilinks ok)…" "margin note (markdown + wikilinks ok)…"))
-      (dom/text! ($ "#ann-save") (if (= "highlight" kind) "highlight it" "file it"))
+      (dom/text! save (if (= "highlight" kind) "highlight it" "file it"))
+      (if page
+        (.setAttribute save "data-accept-command"
+                       (js/JSON.stringify (clj->js [(if (= "highlight" kind) "highlight" "annotate") page {"value" text}])))
+        (.removeAttribute save "data-accept-command"))
       (set! (.-hidden ($ "#ann-panel")) false)
       (.focus area))))
 
-(defn- file-note!
-  "File what the panel holds: the command annotate, or highlight, is run with the
-  page, the passage selected and the note. The panel is how the browser asks for
-  them, so the command asks in no sheet; its effect (`file-passage!`) shows the
-  note in place."
+(defn close-panel!
+  "What the command note-panel-close does (its effect): the panel put away."
   []
-  (let [note (str/trim (.-value ($ "#ann-text")))
-        {:keys [text kind]} @pending
-        page (some-> (asked "annotate-selection") (dom/data "page"))]
-    (when (and @pending page (or (seq note) (= "highlight" kind)))
-      (swap! pending assoc :note note :page page)
-      (client/run-accepted! (if (= "highlight" kind)
-                              ["highlight" page {"value" text}]
-                              ["annotate" page {"value" text} {"value" note}])
-                            ($ "#ann-save")))))
+  (when-let [panel ($ "#ann-panel")] (set! (.-hidden panel) true)))
 
 (defn file-passage!
   "What the commands annotate and highlight do (their effects): a passage of a
   page is marked, with a note or as a highlight (`kind`).
 
   Where the passage is what was selected in the page being read, the selection
-  says what the command's arguments cannot — which occurrence of the words it is,
-  and the note a highlight was given (optional there; the command highlight has
-  no argument for one) — and what is filed is shown in place: the mark where the
-  text was selected, its card, its row. A refusal is said in the panel.
+  says what the command's arguments cannot — which occurrence of the words it is
+  — and what is filed is shown in place: the mark where the text was selected,
+  its card, its row. A refusal is said in the panel. (There an annotation needs a
+  note: with none in the panel nothing is filed, and the panel stays.)
 
   Otherwise (the command run from somewhere else: a passage typed in its sheet)
   the server finds the first occurrence, and `elsewhere` — (fn []) -> whether the
@@ -358,8 +380,10 @@
                   (when (and p (= text (:text p)) (= page (:page p)) (= kind (:kind p))
                              (= page (some-> (asked "annotate-selection") (dom/data "page"))))
                     p))
-        note    (if (and sel (= "highlight" kind)) (or (:note sel) "") (str note))
+        note    (if sel (str/trim (str note)) (str note))
         occurrence (if sel (js/countOccurrenceForSelection article text (:range sel)) 1)]
+   (if (and sel (not= "highlight" kind) (str/blank? note))
+    (js/Promise.resolve false)
     (-> (post! "/api/annotate" {:page page :text text :note note :occurrence occurrence :kind kind})
         (.then
          (fn [[ok? out]]
@@ -398,7 +422,7 @@
                      (rebuild-index!)
                      (when (str/starts-with? (.-hash js/location) "#ann:")
                        (focus-note! (js/decodeURIComponent (subs (.-hash js/location) 5))))))
-               false)))))))
+               false))))))))
 
 ;; ------------------------------------------------------------- search results
 
@@ -449,8 +473,9 @@
                          (when (coarse?)
                            (js/clearTimeout @rest)
                            (reset! rest (js/setTimeout on-selection 350)))))
-    ;; in the capture phase: annotate-selection's toolbar/panel and clicking an
-    ;; annotation mark run where those behaviours are active on the page
+    ;; in the capture phase: clicking an annotation mark, where note-placement is
+    ;; active on the page (the selection's toolbar and panel are gadgets: the one
+    ;; command loop hears them)
     (.addEventListener
      js/document "click"
      (fn [ev]
@@ -459,14 +484,6 @@
                                  (not= 0 (.-button ev)) (some? (:accepting @client/rt))))]
          (when ($ "#page-behaviours [data-behaviour]")
            (cond
-             ;; the toolbar and the panel
-             (and (asked "annotate-selection") (dom/closest target "#sel-toolbar, #ann-panel"))
-             (cond
-               (dom/closest target "#ann-btn")       (do (.stopPropagation ev) (open-panel! "annotation"))
-               (dom/closest target "#highlight-btn") (do (.stopPropagation ev) (open-panel! "highlight"))
-               (dom/closest target "#ann-cancel")    (do (.stopPropagation ev) (set! (.-hidden ($ "#ann-panel")) true))
-               (dom/closest target "#ann-save")      (do (.stopPropagation ev) (file-note!)))
-
              ;; a mark: its card is brought to attention
              (and unmodified (asked "note-placement") (dom/closest target "#article mark.ann[data-ann]"))
              (let [m  (dom/closest target "#article mark.ann[data-ann]")

@@ -17,7 +17,7 @@
             :shared      {:query [:find ?other (count ?i) :in $ ?r
                                   :where [?r :recipe/ingredient ?i] [?other :recipe/ingredient ?i] [(not= ?other ?r)]]
                           :inputs [[:prop :object]]}}
- :layout   [:row {:ratio [1 1 2]}
+ :layout   [:row {:ratio [1 1 2] :min "13rem"}
             [:stack
              [:stat {:source :minutes :label "minutes in all"}]
              [:table {:source :facts}]]

@@ -22,7 +22,7 @@
                                             :rel/influenced-by} ?rel)]]
                       :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row
+            [:row {:ratio [1 1] :min "13rem"}
              [:list {:source :authors :title "By"}]
              [:list {:source :whole :title "Part of"}]]
             [:table {:source :about :title "About, answering, drawing on"}]

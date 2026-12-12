@@ -22,7 +22,7 @@
 
 /* Shared page-global scope (classic scripts, no modules). Borrowed from
    siblings; lent to them. wtf comes from a vendored UMD script. */
-/* global NS, WIKI_BASE, wikiPath, showRefineSetupView, showAskView, syncShellModels, drawArticle, initShare, share, shareHome, sessionOperations, anchorQuote, countOccurrenceForSelection, stripFrontmatter, datalogBlockHtml, hydrateDatalogBlocks, takeSsrBlocks, renderGraphPanel, hidePreview, addTypeFacets */
+/* global NS, WIKI_BASE, wikiPath, showRefineSetupView, showAskView, syncShellModels, drawArticle, readSession, anchorQuote, countOccurrenceForSelection, stripFrontmatter, datalogBlockHtml, hydrateDatalogBlocks, takeSsrBlocks, renderGraphPanel, hidePreview, addTypeFacets */
 /* exported revalidatedLoad, annotationHref, scrollToFragment, ensureEditor */
 
 const state = {
@@ -131,11 +131,10 @@ async function boot() {
   // keep them for the first render to adopt instead of querying again
   takeSsrBlocks($("#article"));
   await adoptCapability();
-  // what this session may do decides whether pages offer sharing, and Ask
-  share.ready = initShare();
-  // (the commands that need an operation this session lacks are not enabled:
-  // their gadgets — ask, refine, share, edit — are then not there)
-  share.ready.then(() => sessionOperations(share.ops));
+  // what this session may do decides whether pages offer sharing, and Ask (ui.js,
+  // wiki.ui.shell: the commands that need an operation this session lacks are not
+  // enabled, and their gadgets — ask, refine, share, edit — are then not there)
+  readSession();
   // Boot loads only the small companions — catalog.json (titles/structure),
   // backlinks.json (the "cited by" map), and namespaces.json (NS.registry;
   // shared with the server). Search and graph queries go to the server

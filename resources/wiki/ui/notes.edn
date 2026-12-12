@@ -33,11 +33,11 @@
 
  :ui/layout
  [:stack
-  [:row {:ratio [1 1 4]}
+  [:row {:ratio [1 1 4] :min "13rem"}
    [:stat {:source :notes :label "notes"}]
    [:stat {:source :highlights :label "highlights"}]
    [:table {:source :pages :title "Pages carrying notes"}]]
-  [:row {:ratio [3 2]}
+  [:row {:ratio [3 2] :min "13rem"}
    [:table {:source :on-page :title "Marked passages"}]
    [:list {:source :said :title "What the notes say"}]]
   [:section {:title "Notes that argue"}

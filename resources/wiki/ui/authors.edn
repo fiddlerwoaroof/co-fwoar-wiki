@@ -55,15 +55,15 @@
  :ui/layout
  [:stack
   [:text "Click an author — in the table, or anywhere a person appears — to see their works. Press a (or the button) and then point at a person, or at a work to take its author."]
-  [:row {:ratio [2 1]}
+  [:row {:ratio [2 1] :min "13rem"}
    [:choose {:source :authors :slot :author :label "Author"}]
    [:button {:command [:show-author] :label "Pick an author…"}]]
   [:heading {:source :chosen :level 3}]
-  [:row {:ratio [1 2]}
+  [:row {:ratio [1 2] :min "13rem"}
    [:table {:source :authors :title "Authors by number of works"}]
    [:stack
     [:timeline {:source :works :title "Dated works"}]
     [:graph {:source :relations :title "Teachers, sources, opponents" :height 300}]]]
-  [:row
+  [:row {:ratio [1 1] :min "13rem"}
    [:list {:source :all-works :title "All works"}]
    [:list {:source :about :title "Pages about this author"}]]]}

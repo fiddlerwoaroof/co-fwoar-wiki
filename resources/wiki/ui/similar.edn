@@ -1,0 +1,22 @@
+;; The pages most like one, by their embeddings as committed (what `wiki connections`
+;; reports of a page): what the command "Similar pages" shows of the page being read,
+;; at an address of its own (/similar/<ref>, the route table's show-similar).
+;;
+;; Nothing is embedded to draw it and no model is asked (the :neighbours capability).
+;; It is one of the documents a share link draws itself (wiki.server's share-uis):
+;; there the browser draws it, by the framework's renderer, from the share's own
+;; neighbours.json — what is like each covered page among the covered pages, and no
+;; others — so its mirror can show it with the laptop off.
+{:ui/title "Similar pages"
+ :ui/doc   "The pages most like one, by their embeddings: how like each is, and whether the two are linked yet."
+ :ui/internal true
+ :ui/exemplifies [:neighbours-of]
+ ;; (not the slot `page`: this is not the page itself, and what acts on the page being
+ ;; shown — edit, share, refine — does not apply here)
+ :ui/state  {:of "example-concept"}
+ :ui/layout [:stack
+             [:region {:name "page-behaviours"}
+              [:link-cards]]
+             [:region {:name "article"}
+              [:measure {:width "56rem"}
+               [:neighbours-of {:object [:state :of] :title "Pages like"}]]]]}

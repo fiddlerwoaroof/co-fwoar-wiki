@@ -47,6 +47,14 @@
                                        reading order, as a JSON array; then what the
                                        graph loaded says is near. JSON [{ref, why} …]:
                                        what the port fetches ahead
+    share-coverage(preview, without)   what a share link would still cover with pages
+                                       left out (wiki.coverage: the browser's own
+                                       reckoning): `preview` what the server said the
+                                       link would cover (wiki.share/preview, as JSON),
+                                       `without` the refs left out, a JSON array. JSON
+                                       {states {ref \"in\" | \"out\" | \"dropped\"}, line}:
+                                       a page left out takes with it the pages reachable
+                                       only through it, and the line counts each kind
     said(reference)                    a reference to a fact (said:COMMIT/ATTR/REF#VALUE,
                                        wiki.graph.said) resolved over the copy held, as
                                        JSON {reference, ref, attr, value, commit, held},
@@ -64,6 +72,7 @@
             [co.fwoar.moldable-native.api :as api]
             [datascript.core :as d]
             [wiki.ahead :as ahead]
+            [wiki.coverage :as coverage]
             [wiki.graph.core]
             [wiki.graph.said :as said]
             [wiki.math :as math]
@@ -157,6 +166,15 @@
                     limit (let [n (js/parseInt limit 10)] (if (js/isNaN n) 24 n))]
                 (js/JSON.stringify
                  (clj->js (ahead/reaches (:db (api/snapshot)) ref (filterv string? shown) limit))))))
+
+(api/offer! "share-coverage"
+            (fn [preview without]
+              (let [preview (try (js->clj (js/JSON.parse preview)) (catch :default _ nil))
+                    without (try (filterv string? (js->clj (js/JSON.parse without))) (catch :default _ []))]
+                (when (map? preview)
+                  (js/JSON.stringify
+                   (clj->js {"states" (coverage/states preview without)
+                             "line"   (coverage/line preview without)}))))))
 
 (api/offer! "said"
             (fn [reference]

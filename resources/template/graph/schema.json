@@ -959,6 +959,14 @@
     ":graph/layer": "pipeline",
     ":graph/doc": "Of a UI document or command: a translator binding (from gesture -> command)."
   },
+  ":moldable/command": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a view: a command of its own, run only from inside it (command:<view>.<name>).",
+    ":graph/label": "has the command",
+    ":graph/inverse": "is a command of"
+  },
   ":check/level": {
     ":graph/layer": "derived",
     ":graph/doc": "How much a health check's findings matter: error, warn or info. A check is an entity the snapshot derives (wiki.graph.health, from wiki.graph.checks): its ref is check:<id>, its :node/ns its type, check, and its :node/title what it looks for."

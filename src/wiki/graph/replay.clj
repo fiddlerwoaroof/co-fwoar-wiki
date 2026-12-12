@@ -403,8 +403,21 @@
   9f5e3fee), and props more (:edit's :current, :field's :decides — tickets dce27dd6,
   9f5e3fee).
   12: the `:toolbar` component has two more props, `:only` and `:idle` (a bar in parts, whose
-  items keep their places: the designer's) — ticket d58a77ee."
-  12)
+  items keep their places: the designer's) — ticket d58a77ee.
+  13: the component `:button` needs the capability `:commands` (a view's own command is
+  labelled by the name its view gives it), an edge of the UI as the graph has it; and a
+  view has an edge to each command of its own, :moldable/command — ticket 5b66bfa3.
+  14: the wiki's table has four commands and four effects more (the in-place editors'
+  buttons as gadgets — ticket 2aebfe13), `highlight` an argument more; the board three
+  commands more (give-back, reopen, reopen-dropped) and four views that accept the
+  documents' commands — ticket 6c3b73bb; a command's argument may say its slot and its
+  :when the argument it asks about — tickets 44fe1cd9, 3d1df84d.
+  15: the pages most like one have a command, an address and a document (`similar-current`,
+  `show-similar` and two effects in the wiki's table, the document `similar`, a row of the
+  route table — ticket 111f6829).
+  16: the `:row` component has three more props (`:distribute`, `:gap`, `:min`) and another
+  description: its children stand at their own widths unless it says otherwise."
+  16)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

@@ -1,6 +1,6 @@
 {:ui/title "Tickets"
  :ui/doc
- "The work on this knowledge base and its tool: what is being done, what waits, what was done and why. Click one to read it and add a note; a note is recorded as a fact. The buttons over it start it, close it as done or drop it."
+ "The work on this knowledge base and its tool: what is being done, what waits, what was done and why. Click one to read it and add a note; a note is recorded as a fact. The buttons over it start it, close it as done or drop it, give it back or reopen it."
  :ui/exemplifies [:inspector :button :reply :ticket-card :ticket-brief]
  :ui/state {:ticket nil}
  ;; what each slot holds: the views offered for it are those that fit
@@ -43,27 +43,45 @@
   ;; so (:when, over the slot the buttons below give it from). The server does what
   ;; `wiki ticket start|done|drop` does: a ticket someone has does not start
   :start {:doc "Start this ticket: take it, saying who you are"
-          :args [[:ticket :ticket] [:who :any]]
+          :args [[:ticket :ticket {:slot :ticket}] [:who :any]]
           :do [[:start-ticket :ticket :who]]
           :ops ["change"]
           :when {:query [:find ?t . :in $ ?t :where [?t :ticket/status "open"]], :inputs [[:state :ticket]]}}
   :done {:doc "Close this ticket as done, saying what was done"
-         :args [[:ticket :ticket] [:outcome :any]]
+         :args [[:ticket :ticket {:slot :ticket}] [:outcome :any]]
          :do [[:finish-ticket :ticket :outcome]]
          :ops ["change"]
          :when {:query [:find ?t . :in $ ?t :where [?t :ticket/status ?s] [(contains? #{"open" "doing"} ?s)]]
                 :inputs [[:state :ticket]]}}
   :drop {:doc "Drop this ticket, saying why it will not be done"
-         :args [[:ticket :ticket] [:why :any]]
+         :args [[:ticket :ticket {:slot :ticket}] [:why :any]]
          :do [[:drop-ticket :ticket :why]]
          :ops ["change"]
          :when {:query [:find ?t . :in $ ?t :where [?t :ticket/status ?s] [(contains? #{"open" "doing"} ?s)]]
-                :inputs [[:state :ticket]]}}}
+                :inputs [[:state :ticket]]}}
+  ;; the two moves that need be told nothing: each is one change of the ticket's status,
+  ;; from where it must stand to open (the change command compares, so a ticket that
+  ;; moved meanwhile is refused), and applies to the ticket it is given where it stands so
+  :give-back {:doc "Give this ticket back: it is open again, and no one's"
+              :args [[:ticket :ticket {:slot :ticket}]]
+              :do [[:change :ticket ":ticket/status" "doing" "open"]]
+              :ops ["change"]
+              :when {:query [:find ?t . :in $ ?t :where [?t :ticket/status "doing"]], :inputs [[:arg :ticket]]}}
+  :reopen {:doc "Reopen this ticket, which was done"
+           :args [[:ticket :ticket {:slot :ticket}]]
+           :do [[:change :ticket ":ticket/status" "done" "open"]]
+           :ops ["change"]
+           :when {:query [:find ?t . :in $ ?t :where [?t :ticket/status "done"]], :inputs [[:arg :ticket]]}}
+  :reopen-dropped {:doc "Reopen this ticket, which was dropped"
+                   :args [[:ticket :ticket {:slot :ticket}]]
+                   :do [[:change :ticket ":ticket/status" "dropped" "open"]]
+                   :ops ["change"]
+                   :when {:query [:find ?t . :in $ ?t :where [?t :ticket/status "dropped"]], :inputs [[:arg :ticket]]}}}
  :ui/translators [{:from :ticket, :gesture :select, :command [:show :object]}]
  :ui/layout
  [:stack
   [:row
-   {:ratio [2 3]}
+   {:ratio [2 3] :min "13rem"}
    [:stack
     [:table {:source :doing, :title "Doing"}]
     [:table {:source :open, :title "Open"}]
@@ -73,5 +91,8 @@
     [:row
      [:button {:command [:start [:state :ticket]], :label "Start…"}]
      [:button {:command [:done [:state :ticket]], :label "Done…"}]
-     [:button {:command [:drop [:state :ticket]], :label "Drop…"}]]
+     [:button {:command [:drop [:state :ticket]], :label "Drop…"}]
+     [:button {:command [:give-back [:state :ticket]], :label "Give back"}]
+     [:button {:command [:reopen [:state :ticket]], :label "Reopen"}]
+     [:button {:command [:reopen-dropped [:state :ticket]], :label "Reopen (dropped)"}]]
     [:inspector {:slot :ticket, :empty "Click a ticket to read it and add a note."}]]]]}

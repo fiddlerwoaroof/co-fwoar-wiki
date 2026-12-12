@@ -217,13 +217,16 @@
 (defn uncovered
   "The extracted and raw documents least like any wiki page — material no page yet
   covers (`wiki connections --discover`) -> [{\"ref\" \"title\" \"similarity\" (to its
-  closest page; text) \"closest\" {\"ref\" \"title\"}} ...], the least covered first,
-  equals by their ref; nil where there are no vectors. Only what `may-read?`
+  closest page; text) \"closest\" {\"ref\" \"title\"} \"linked\" (whether the graph
+  joins the source and that page already — what the command prints as linked or
+  NEW)} ...], the least covered first, equals by their ref; nil where there are no
+  vectors. `:db` is the graph the reader may see; without one nothing is said to
+  be linked. Only what `may-read?`
   allows is named: a source the reader may not read is left out, and a source's
   closest page is the closest the reader may read (of its eight nearest; a source
   none of which may be read is left out). Worked out once per version of the
   vectors — it is a pass over every source."
-  [{:keys [may-read? n] :or {may-read? (constantly true) n uncovered-shown}}]
+  [{:keys [may-read? db n] :or {may-read? (constantly true) n uncovered-shown}}]
   (when-let [idx (index)]
     (let [rows (or @(:uncovered idx) (reset! (:uncovered idx) (uncovered-rows idx)))]
       (->> rows
@@ -235,4 +238,5 @@
            (take n)
            (mapv (fn [[s ref title page page-title]]
                    {"ref" ref "title" (str title) "similarity" (fixed3 s)
-                    "closest" {"ref" page "title" (str page-title)}}))))))
+                    "closest" {"ref" page "title" (str page-title)}
+                    "linked" (contains? (linked db ref) page)}))))))

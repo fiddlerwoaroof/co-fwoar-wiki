@@ -32,15 +32,23 @@
     :uncovered the sources no page GET /api/neighbours?uncovered=1 (not in a share,
                covers              which covers pages and serves no such list)
 
+  One view of an object, apart from its UI (`view-html`: an inspector's tab), is
+  drawn from less, by the framework (co.fwoar.moldable.local): the view's data,
+  which the server answers with (POST /api/ui-view) — the part of the graph its
+  own drawing of the view read, and what its capabilities answered. Nothing else
+  is fetched for it, the whole graph least of all.
+
   Inside a share (WIKI_BASE) the documents and components to draw with come
   from the share's own /ui.json, since /api/ui is not served there. `page` is
   then what GET /api/ui/<name> answers, made here: it is how a share shows a
-  view the server is not there to draw (its search results).
+  view the server is not there to draw (its search results, a link's card, the
+  pages most like one).
 
   `render` is exported as window.uiLocalRender for the browser test, which
   compares it with the server's drawing of every UI."
   (:require [clojure.string :as str]
             [co.fwoar.moldable.graph :as g]
+            [co.fwoar.moldable.local :as mlocal]
             [co.fwoar.moldable.ui :as ui]
             [shadow.cljs.modern :refer [js-await]]
             [wiki.markdown.wiki :as markdown]
@@ -309,6 +317,44 @@
          "state"   (ui/plain (or state {}))
          "table"   (ui/table (ui/parse source) (:db snapshot) library)
          "tested"  {"commands" (ui/enabled-commands snapshot (ui/parse source) state library)}}))))
+
+(defonce ^:private namespaces* (atom nil)) ; a promise of namespaces.json
+
+(defn- namespaces! []
+  (or @namespaces*
+      (reset! namespaces* (-> (fetch-json "/namespaces.json")
+                              (.then (fn [nss] (js->clj nss :keywordize-keys true)))))))
+
+(defn view-html
+  "One view of an object apart from its UI — what an :inspector's panel holds for a
+  view it did not work out — drawn here -> a promise of the HTML (nil where the
+  object has no such view). `asked`: {:name (the UI) :source (a designer's working
+  copy, or \"\") :state :object :view :type}.
+
+  It is the framework's (co.fwoar.moldable.local/view-html: the server is asked for
+  **the view's data** — POST /api/ui-view — and the view is drawn from that, the
+  same code over the same answers), with the namespaces bound that the wiki's
+  components resolve refs by.
+
+  In a share there is no such address: the view is drawn from what the share
+  serves, as its other views are (`drawn`)."
+  [{:keys [name source state object view type] :as asked}]
+  (if (share?)
+    (let [as (when (ui/value? object) (some-> (not-empty type) keyword))]
+      (js-await [{:keys [documents]} (load!)]
+        (when-let [text (or (not-empty source) (get documents name))]
+          (js-await [out (drawn (fn [snapshot doc opts] (ui/view-drawing snapshot doc opts object view as)) text state)]
+            (:html out)))))
+    (js-await [nss (namespaces!)]
+      (mlocal/view-html asked {:around (fn [draw] (binding [views/*namespaces* nss] (draw)))}))))
+
+(defn ^:export view-html-js
+  "For JavaScript and the browser test: ({name, source, state, object, view, type})
+  -> a promise of the HTML."
+  [asked]
+  (view-html (js->clj asked :keywordize-keys true)))
+
+(set! (.-uiLocalViewHtml js/window) view-html-js)
 
 (defn ^:export page-records-js
   "For JavaScript and tests: (name, state object, known tokens object) -> a

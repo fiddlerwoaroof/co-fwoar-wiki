@@ -26,7 +26,7 @@
   ;; what `wiki review resolve` does. (Its answer is the operator's, the :reply box of
   ;; the card; resolving is what follows once the pages say what the answer said.)
   :resolve {:doc "Mark this question resolved, saying what was done about it"
-            :args [[:item :review] [:resolution :any]]
+            :args [[:item :review {:slot :item}] [:resolution :any]]
             :do [[:resolve-review :item :resolution]]
             :ops ["change"]
             :when {:query [:find ?r . :in $ ?r :where [?r :review/status ?s] [(contains? #{"open" "answered"} ?s)]]
@@ -35,11 +35,11 @@
  :ui/layout
  [:stack
   [:row
-   {:ratio [2 3]}
+   {:ratio [2 3] :min "13rem"}
    [:stack [:table {:source :open, :title "Waiting for you"}]]
    [:stack
     [:row [:button {:command [:resolve [:state :item]], :label "Resolve…"}]]
     [:inspector {:slot :item, :empty "Click a question to read and answer it."}]]]
-  [:row
+  [:row {:ratio [1 1] :min "13rem"}
    [:table {:source :answered, :title "Answered — waiting for the LLM to act"}]
    [:table {:source :resolved, :title "Resolved"}]]]}

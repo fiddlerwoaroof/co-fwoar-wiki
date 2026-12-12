@@ -59,6 +59,11 @@
   {:query '[:find ?p . :in $ ?p :where [?p :node/ns "wiki"]]
    :inputs page-shown})
 
+(def ^:private embedded-page
+  "Has the page shown been embedded (so that there is something to say of what is like it)?"
+  {:query '[:find ?h . :in $ ?p :where [?p :embed/hash ?h]]
+   :inputs page-shown})
+
 (m/extend-table!
  {:effects
   {:show-annotation    {:doc "show a note on its page" :arity 1}
@@ -70,6 +75,8 @@
    :edit-current       {:doc "edit the shown page" :arity 0}
    :refine-current     {:doc "refine the shown page" :arity 0}
    :share-current      {:doc "share the shown page" :arity 0}
+   :similar-current    {:doc "show what is like the shown page" :arity 0}
+   :show-similar       {:doc "show the documents most like one" :arity 1}
    :reply              {:doc "record a reply to it as a fact" :arity 2}
    :file-ticket        {:doc "file a ticket: the work asked for, recorded as a fact" :arity 2}
    :start-ticket       {:doc "take a ticket: it is being done, by who is named" :arity 2}
@@ -79,9 +86,13 @@
    :focus-note         {:doc "bring the note to attention" :arity 1}
    :show-mark          {:doc "show the text it marks" :arity 1}
    :edit-in-place      {:doc "edit the note where it is" :arity 1}
+   :leave-in-place     {:doc "leave the note being edited where it is as it was" :arity 1}
+   :open-note-panel    {:doc "open the panel a note on what is selected is written in" :arity 1}
+   :close-note-panel   {:doc "put the panel a note is written in away" :arity 0}
+   :leave-editor       {:doc "leave the page editor without saving" :arity 0}
    :rewrite-note       {:doc "rewrite the note" :arity 2}
    :annotate           {:doc "annotate a passage of a page" :arity 3}
-   :highlight          {:doc "highlight a passage of a page" :arity 2}
+   :highlight          {:doc "highlight a passage of a page" :arity 3}
    :save-page          {:doc "save a page's source" :arity 3}
    :share-page         {:doc "create a share link for a page" :arity 6}
    :share-leave-out    {:doc "leave a page out of the share being made, or put it back" :arity 1}
@@ -128,6 +139,11 @@
    :refine-current  {:doc "Refine this page" :args [] :sheet true :do [[:refine-current]]
                      :ops ["ask"] :when wiki-page
                      :menu "Page" :toolbar "page" :label "Refine Page" :short-label "Refine" :symbol "wand.and.stars" :order 30}
+   ;; what is like the page being shown, by the embeddings as committed (the view
+   ;; ui/similar.edn, at an address of its own — the route table's show-similar): for
+   ;; any reader, a share link's included, where it names only what the share covers
+   :similar-current {:doc "Similar pages" :args [] :do [[:similar-current]] :when embedded-page}
+   :show-similar    {:unlisted true :doc "Show the pages most like one" :args [[:page :any]] :do [[:show-similar :page]]}
    :reply           {:doc "Reply: what you say is recorded as a fact" :args [[:object :entity] [:text :any]]
                      :do [[:reply :object :text]] :ops ["annotate"]}
    ;; a ticket filed from a page (the tickets board's button): its title and what it
@@ -137,6 +153,13 @@
    :focus-note      {:unlisted true :doc "Bring a note to attention" :args [[:note :any]] :do [[:focus-note :note]]}
    :note-mark       {:unlisted true :doc "Show the text a note marks" :args [[:note :any]] :do [[:show-mark :note]]}
    :note-edit       {:unlisted true :doc "Edit a note where it is" :args [[:note :any]] :do [[:edit-in-place :note]] :ops ["annotate"]}
+   ;; the in-place editors' own buttons (the browser's: a card open for editing, the
+   ;; panel under a selection, the page editor's bar) are gadgets naming these — and,
+   ;; for *file it* / *save*, the command the view accepts (`data-accept-command`)
+   :note-edit-discard {:unlisted true :doc "Leave a note as it was" :args [[:note :any]] :do [[:leave-in-place :note]]}
+   :note-panel      {:unlisted true :doc "Write a note on what is selected" :args [[:kind :any]] :do [[:open-note-panel :kind]]}
+   :note-panel-close {:unlisted true :doc "Put the note panel away" :args [] :do [[:close-note-panel]]}
+   :editor-discard  {:unlisted true :doc "Leave the editor without saving" :args [] :do [[:leave-editor]]}
    ;; where a note cannot be edited where it is (a native port): its text asked for in a
    ;; sheet, the note as written proposed
    :note-rewrite    {:unlisted true :doc "Rewrite this note" :args [[:note :any] [:text :any]] :sheet true
@@ -147,8 +170,9 @@
                      :do [[:annotate :page :passage :note]] :ops ["annotate"]
                      :toolbar "annotate" :label "Annotate a Passage" :short-label "Annotate" :symbol "pencil.and.scribble"
                      :keys "cmd+shift+m" :order 10}
-   :highlight       {:doc "Highlight a passage" :args [[:page :entity] [:passage :any]] :sheet true
-                     :do [[:highlight :page :passage]] :ops ["annotate"]
+   ;; (its note is optional: a highlight needs none)
+   :highlight       {:doc "Highlight a passage" :args [[:page :entity] [:passage :any] [:note :any]] :sheet true
+                     :do [[:highlight :page :passage :note]] :ops ["annotate"]
                      :toolbar "annotate" :label "Highlight a Passage" :short-label "Highlight" :symbol "highlighter"
                      :keys "cmd+shift+l" :order 20}
    ;; a page's source written in a sheet (where the browser's editor is not): `base` is
@@ -513,7 +537,7 @@
   (fn [env] (fn [ref depth] (when-let [cover (:coverage (:given env))] (cover ref depth)))))
 
 (m/capability! :wiki-meta
-  "Graph-derived metadata and entity presentation resolver for wiki components: {:categories [...] :present (fn [ref & [title]])}."
+  "Graph-derived metadata and entity presentation resolver for wiki components: {:categories [...] :present (fn [ref & [title]]) :title (fn [ref]) -> what the graph calls it, or nil}."
   (fn [{:keys [snapshot]}]
     (let [db      (:db snapshot)
           lattice (delay (when db (g/type-lattice db)))
@@ -521,7 +545,10 @@
                       ["Concepts" "Entities" "Recipes" "Sources" "Meta"])]
       {:categories cats
        :present    (fn [ref & [title]]
-                     (ref-presentation db lattice ref title))})))
+                     (ref-presentation db lattice ref title))
+       :title      (fn [ref]
+                     (when-let [eid (when db (d/entid db [:node/ref (str ref)]))]
+                       (not-empty (:node/title (d/entity db eid)))))})))
 
 ;; What is like what. The vectors are the server's to read (wiki.neighbours, from
 ;; embeddings/ as committed: nothing is embedded for a drawing and no model is
@@ -535,7 +562,7 @@
   {:arrives? true})
 
 (m/capability! :uncovered
-  "(fn []) -> the extracted and raw documents least like any wiki page — material no page yet covers (`wiki connections --discover`) — [{\"ref\" \"title\" \"similarity\" (to its closest page; text) \"closest\" {\"ref\" \"title\"}} ...], the least covered first; nil where that is not at hand. It comes from whoever is drawing (`render`'s :uncovered), under the reader's authority."
+  "(fn []) -> the extracted and raw documents least like any wiki page — material no page yet covers (`wiki connections --discover`) — [{\"ref\" \"title\" \"similarity\" (to its closest page; text) \"closest\" {\"ref\" \"title\"} \"linked\" (whether the graph joins the two already)} ...], the least covered first; nil where that is not at hand. It comes from whoever is drawing (`render`'s :uncovered), under the reader's authority."
   (fn [env] (fn [] (when-let [uncovered (:uncovered (:given env))] (uncovered))))
   {:arrives? true})
 
@@ -555,7 +582,7 @@
    :doc "the documents most like one, by their embeddings (what `wiki connections` reports of a page): each a link, with how like it is and whether the two are linked yet — one not yet linked is a link that may be worth adding. Nothing is embedded to draw it: the vectors are the ones committed"
    :props {:object {:type :object :doc "the document (in a view of an object): a ref, or [:state slot]"}
            :slot   {:type :slot :doc "the slot that holds the document, in place of :object"}
-           :title  {:type :string :doc "a heading: with one it is a panel like a view, and lines up with the views beside it"}}
+           :title  {:type :string :doc "a heading: with one it is a panel like a view, and lines up with the views beside it; the document is named after it, a link"}}
    :needs #{:neighbours :wiki-meta}
    :prepare (fn [{:keys [neighbours wiki-meta]} {:keys [slot object title]} _]
               (let [held    (or (when (string? object) object)
@@ -572,8 +599,13 @@
                                                 (assoc (like-link present ref t)
                                                        "similarity" (str similarity)
                                                        "linked" (boolean linked))))})
-                  title (assoc "title" title))))
-   :html (fn [{:strs [empty items title]} _ _ _]
+                  title (assoc "title" title)
+                  ;; what the list is of, said in its heading
+                  (and title (seq held))
+                  (assoc "subject" (like-link present held
+                                              (or (when-let [named (:title wiki-meta)] (named held))
+                                                  (get (present held) "title")))))))
+   :html (fn [{:strs [empty items title subject]} _ _ _]
            (let [body (str "<div class=\"ui-neighbours ui-part\">"
                            (cond
                              empty (str "<p class=\"g-empty\">" (esc empty) "</p>")
@@ -587,13 +619,15 @@
                              :else "")
                            "</div>")]
              (if title
-               (str "<section class=\"ui-panel\"><header class=\"ui-view-head\"><h3 class=\"ui-title\">" (esc title) "</h3></header>"
+               (str "<section class=\"ui-panel\"><header class=\"ui-view-head\"><h3 class=\"ui-title\">" (esc title)
+                    (when subject (str " " (like-link-html subject)))
+                    "</h3></header>"
                     "<div class=\"ui-panel-body\">" body "</div></section>")
                body)))})
 
 (register! :uncovered-sources
   {:kind :control
-   :doc "the extracted and raw documents least like any wiki page — ingested material no page yet covers (`wiki connections --discover`) — the least covered first: each a link, with the page closest to it and how like the two are"
+   :doc "the extracted and raw documents least like any wiki page — ingested material no page yet covers (`wiki connections --discover`) — the least covered first: each a link, with the page closest to it, how like the two are, and whether the graph joins them yet"
    :props {:title {:type :string :doc "a heading: with one it is a panel like a view"}}
    :needs #{:uncovered :wiki-meta}
    :prepare (fn [{:keys [uncovered wiki-meta]} {:keys [title]} _]
@@ -602,9 +636,10 @@
                 (cond-> (cond
                           (nil? found)   {"empty" "not shown here: there are no embeddings at hand"}
                           (empty? found) {"empty" "no sources" "items" []}
-                          :else {"items" (vec (for [{:strs [ref similarity closest] t "title"} found]
+                          :else {"items" (vec (for [{:strs [ref similarity closest linked] t "title"} found]
                                                 (assoc (like-link present ref t)
                                                        "similarity" (str similarity)
+                                                       "linked" (boolean linked)
                                                        "closest" (like-link present (get closest "ref") (get closest "title")))))})
                   title (assoc "title" title))))
    :html (fn [{:strs [empty items title]} _ _ _]
@@ -612,10 +647,10 @@
                            (if empty
                              (str "<p class=\"g-empty\">" (esc empty) "</p>")
                              (str "<ul class=\"ui-list\">"
-                                  (apply str (for [{:strs [similarity closest] :as item} items]
+                                  (apply str (for [{:strs [similarity closest linked] :as item} items]
                                                (str "<li>" (like-link-html item)
                                                     " <span class=\"ui-note\">" (esc similarity) " · closest: "
-                                                    (like-link-html closest) "</span></li>")))
+                                                    (like-link-html closest) (when-not linked " · not linked") "</span></li>")))
                                   "</ul>"))
                            "</div>")]
              (if title
@@ -628,7 +663,7 @@
   answers of the :neighbours and :uncovered capabilities read back out of every
   :neighbours-of and :uncovered-sources pane in `tree` -> {\"neighbours\" {ref
   [{\"ref\" \"title\" \"similarity\" \"linked\"} ...]} \"uncovered\" [{\"ref\"
-  \"title\" \"similarity\" \"closest\" {\"ref\" \"title\"}} ...]}, each key only
+  \"title\" \"similarity\" \"closest\" {\"ref\" \"title\"} \"linked\"} ...]}, each key only
   where a pane says it (one that was given nothing says nothing); nil where none
   does. Given back as those capabilities' answers, the same panes are drawn: it
   is what a port keeps to draw them where the vectors are not (wiki.native)."
@@ -643,7 +678,9 @@
                    (seq of) (assoc-in ["neighbours" of]
                                       (mapv #(assoc (named %) "similarity" (get % "similarity") "linked" (boolean (get % "linked"))) items)))
                  (assoc said "uncovered"
-                        (mapv #(assoc (named %) "similarity" (get % "similarity") "closest" (named (get % "closest"))) items))))
+                        (mapv #(assoc (named %) "similarity" (get % "similarity") "closest" (named (get % "closest"))
+                                     "linked" (boolean (get % "linked")))
+                              items))))
              {} panes))))
 
 (register! :link-cards
@@ -1179,12 +1216,16 @@
    :doc "invisible until a passage is selected: the toolbar the :annotate-selection behaviour raises over a selection (annotate, highlight) and the sheet a note is written in. In the frame, once; a port has its own selection menu"
    :props {}
    :render (fn [_ _ _]
+             ;; its buttons are gadgets: the two of the toolbar open the panel, which is
+             ;; the view that accepts annotate or highlight in place (`data-accepts`) —
+             ;; the note is read from its box (`data-live`), and *file it* is given the
+             ;; command, with the page and the passage, as the panel is opened
              (str "<div id=\"sel-toolbar\" class=\"sel-toolbar\" hidden>"
-                  "<button id=\"ann-btn\" class=\"sel-btn\">✎ annotate</button>"
-                  "<button id=\"highlight-btn\" class=\"sel-btn sel-btn-highlight\">🖌 highlight</button></div>"
-                  "<div id=\"ann-panel\" hidden><div id=\"ann-quote\" class=\"ann-quote mono\"></div>"
-                  "<textarea id=\"ann-text\" placeholder=\"margin note (markdown + wikilinks ok)…\"></textarea>"
-                  "<div class=\"ann-actions\"><button id=\"ann-cancel\">discard</button>"
+                  "<button id=\"ann-btn\" class=\"sel-btn\"" (command-attr ["note-panel" "annotation"]) ">✎ annotate</button>"
+                  "<button id=\"highlight-btn\" class=\"sel-btn sel-btn-highlight\"" (command-attr ["note-panel" "highlight"]) ">🖌 highlight</button></div>"
+                  "<div id=\"ann-panel\" data-accepts hidden><div id=\"ann-quote\" class=\"ann-quote mono\"></div>"
+                  "<textarea id=\"ann-text\" data-live=\"note\" placeholder=\"margin note (markdown + wikilinks ok)…\"></textarea>"
+                  "<div class=\"ann-actions\"><button id=\"ann-cancel\"" (command-attr ["note-panel-close"]) ">discard</button>"
                   "<button id=\"ann-save\">file it</button></div></div>"))})
 
 (register! :model-registry
