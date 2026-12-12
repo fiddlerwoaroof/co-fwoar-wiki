@@ -16,9 +16,9 @@
         co.fwoar/peg {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-peg"
                       :git/sha "79650f832e7256ab78285d5271534ce7c3fc9f8d"}
         co.fwoar/markdown {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-markdown"
-                           :git/sha "11624b039868dca8138509ea809a7a529c78d437"}
+                           :git/sha "e2572dd1d58a6809d4d76d162dcb511ddebb53f5"}
         co.fwoar/moldable {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-moldable"
-                           :git/sha "93fa1114f3d70f3fac52e07d5dd1dfdf621edb35"}
+                           :git/sha "c1c75ffb0deab8247cf65b7d96dd5c56ed67738b"}
         datascript/datascript {:mvn/version "1.8.1"}
         org.clojure/data.json {:mvn/version "2.5.1"}
         clj-commons/clj-yaml {:mvn/version "1.0.29"}
