@@ -107,6 +107,12 @@
   :models capability. The server binds it to its model registry."
   nil)
 
+(def ^:dynamic *coverage*
+  "What a drawing may be told of what a share link would cover: (fn [ref depth] ->
+  wiki.share/preview's answer), for wiki.ui's :coverage capability. The server binds
+  it for a request that may share; unbound, nothing is known."
+  nil)
+
 (def ^:dynamic *history*
   "What a drawing may read of the graph's past: (fn [ref-or-reference] ->
   wiki.graph.temporal/history-view), for the framework's :history capability. The server
@@ -136,6 +142,7 @@
   [snapshot & body]
   `(let [snapshot# ~snapshot]
      (binding [store/*given* {:text *text* :listing *listing* :search *search* :models *models*
+                              :coverage *coverage*
                               :history *history* :as-of *as-of*
                               :schema (fn [] (views/schema-view snapshot#))}]
        ~@body)))

@@ -1,15 +1,26 @@
-;; What sharing a page needs to be told: how far the link reaches, until when, and a
-;; note for whoever keeps the list of shares. It :accepts the command share-page.
-{:doc     "what sharing a page needs to be told: how many links away the share reaches, until when, and a note"
+;; What sharing a page needs to be told: how the link shows the page, how far it reaches
+;; and which of the pages within reach are left out, until when, and a note for whoever
+;; keeps the list of shares. It :accepts the command share-page — in the browser (the
+;; toolbar's Share) and in a native port alike. What is chosen among comes, in order, from
+;; :share-options; what the link would cover is drawn, to prune, by :share-coverage, which
+;; holds the depth and the pages left out.
+{:doc     "what sharing a page needs to be told: the page alone or in the viewer, how many links away the share reaches and which pages are left out, until when, and a note"
  :accepts :share-page
  :title   "Share this page"
- :args    {:depth :reach :expires :until :note :why}
- :sources {:reaches {:query [:find ?d ?l :in $ :where [(ground [["0" "this page alone"] ["1" "and the pages it links to"] ["2" "two links away"]]) [[?d ?l]]]]}
-           :reach   {:from :depth :relation :value}
-           :until   {:from :expires :relation :value}
-           :why     {:from :note :relation :value}}
+ :props   {:page {:type :object :doc "the page to share"}}
+ :args    {:mode :how :depth :reach :without :left-out :expires :until :note :why}
+ :sources {:modes    {:from :options :relation :modes}
+           :expiries {:from :options :relation :expiries}
+           :usual    {:from :options :relation :usual}
+           :how      {:from :mode :relation :value}
+           :reach    {:from :cover :relation :depth}
+           :left-out {:from :cover :relation :value}
+           :until    {:from :expires :relation :value}
+           :why      {:from :note :relation :value}}
  :layout  [:stack
+           [:share-options {:as :options :page [:prop :page]}]
            [:text "A read-only link to this page, or to the pages around it: whoever has it reads them and nothing else."]
-           [:menu {:as :depth :source :reaches :label "covers"}]
-           [:field {:as :expires :label "until" :code true :placeholder "never; or 30d, 12h, 45m"}]
+           [:menu {:as :mode :source :modes :label "show"}]
+           [:share-coverage {:as :cover :page [:prop :page] :mode :how}]
+           [:menu {:as :expires :source :expiries :label "link expires" :initial :usual}]
            [:field {:as :note :label "note" :placeholder "optional: who it is for"}]]}

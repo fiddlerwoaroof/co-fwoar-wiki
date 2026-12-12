@@ -61,7 +61,7 @@
                                (never over anything), commits it, and queues a
                                request for the LLM to ingest it (wiki.ingest)
     POST /api/share-preview    {ref, depth} -> the pages a share would cover, and their links
-    POST /api/share            {ref, mode, depth, pages?, expires?, note?} -> the link
+    POST /api/share            {ref, mode, depth, pages? | without?, expires?, note?} -> the link
     POST /api/file-answer      {ref, title?, question?, answer, model?, overwrite?}:
                                writes a wiki page from a Query answer, with a
                                provenance [[facts#id]]; refuses to overwrite unless
@@ -254,6 +254,14 @@
          (or (ui-store/file-text ref)
              (when (and asked (= asked (get (views/describe-ref (str ref)) "ref")))
                (pull-through! request ref))))))))
+
+(defn- share-coverage
+  "What a drawing may be told of what a share link would cover (wiki.ui's :coverage
+  capability): wiki.share/preview for a request that may make one, nothing for any
+  other — as POST /api/share-preview answers only the `share` operation."
+  [request]
+  (when (permitted? request "share" nil)
+    (fn [ref depth] (share/preview (str ref) depth))))
 
 (defn- read-authority
   "What the engines that read on a request's behalf (the MCP tools, Ask) may read.
@@ -1145,7 +1153,8 @@
       (if-not may-graph?
         (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
         (if-let [out (binding [ui-store/*text* (page-text may-read?)
-                               ui-store/*models* available-models]
+                               ui-store/*models* available-models
+                               ui-store/*coverage* (share-coverage request)]
                        ((if (= "panes" (query-param request "format")) ui-store/accept-panes ui-store/accept)
                         (web/load-snapshot) (query-param request "command") supplied
                         ;; the command's signature, where the port sends it: with it a
@@ -1640,6 +1649,7 @@
         (let [made (share/create! {:ref (str (get req "ref" "")) :mode (get req "mode")
                                    :depth (as-int (get req "depth") 0)
                                    :pages (seq (filter string? (get req "pages")))
+                                   :without (filter string? (get req "without"))
                                    :expires (get req "expires") :note (get req "note")})]
           (edge/notify-async! (get made "name") "sync")
           (respond-json 200 made))

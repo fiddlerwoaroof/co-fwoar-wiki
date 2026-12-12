@@ -20,6 +20,8 @@
             [co.fwoar.moldable.live :as live]
             [co.fwoar.moldable.plugins :as plugins]
             [wiki.ui.page :as page]
+            [wiki.coverage :as coverage]
+            [wiki.ui.share :as share]
             [wiki.views :as views]
             [co.fwoar.moldable.route :as route]
             [co.fwoar.moldable.views :as mv]))
@@ -322,25 +324,41 @@
                 (fn [[a b c] _]
                   (let [base (try (js->clj (js/JSON.parse (value-text c))) (catch :default _ {}))]
                     (edit/save-page! (str (plain a)) (value-text b) (if (map? base) base {}) show-again!))))
-;; a share link made: copied, and said — with the link, to copy by hand where the
-;; clipboard is refused — in a sheet
+;; a share link made (POST /api/share): copied, and said in a sheet with the link —
+;; to copy by hand where the clipboard is refused — and how it is withdrawn. Its
+;; mode left empty, the server chooses one; its depth left empty, the page alone.
 (client/effect! "share-page"
-                (fn [[a b c d] _]
-                  (-> (dom/post-json "/api/share" {:ref (plain a) :depth (js/parseInt (value-text b) 10)
-                                                   :expires (value-text c) :note (value-text d)})
+                (fn [[page mode depth without expires note] _]
+                  (-> (dom/post-json "/api/share" {:ref (plain page) :mode (value-text mode)
+                                                   :depth (let [d (js/parseInt (value-text depth) 10)] (if (js/isNaN d) 0 d))
+                                                   :without (vec (sort (coverage/read-written (value-text without))))
+                                                   :expires (value-text expires) :note (value-text note)})
                       (.then (fn [out]
-                               (let [link (str (get out "base") (get out "path"))]
+                               (let [link (str (or (get out "base") (.-origin js/location)) (get out "path"))
+                                     n    (count (get out "pages"))
+                                     what (if (= "page" (get out "mode"))
+                                            "a plain page"
+                                            (str n " page" (when (not= 1 n) "s") ", in the viewer"))]
                                  (-> (js/Promise.resolve nil)
                                      (.then (fn [_] (.writeText (.-clipboard js/navigator) link)))
                                      (.then (fn [_] true) (fn [_] false))
                                      (.then (fn [copied?]
-                                              (page/tell! "Share this page"
-                                                          [(if copied?
-                                                             (str "Link copied (" (count (get out "pages")) " page(s))")
-                                                             "The share link:")
-                                                           link])
+                                              (-> (client/ask!
+                                                   {:title "Share this page"
+                                                    :html (str "<p class=\"ui-notice\">" (esc (str what (if copied? ": the link is copied" ": the share link")))
+                                                               "</p><p class=\"share-result\"><input class=\"mono share-url\" readonly"
+                                                               " aria-label=\"share link\" value=\"" (esc link) "\" /></p>"
+                                                               "<p class=\"share-hint\">Anyone with this link can read what it covers, without signing in."
+                                                               " Withdraw it with <code>bin/wiki share --revoke</code>.</p>")
+                                                    :describing? true}
+                                                   nil)
+                                                  (.catch (fn [_] nil)))
+                                              (some-> ($ "dialog.ui-describing[open] .share-url") .select)
                                               false))))))
-                      (.catch (fn [e] (page/tell! "Share this page" (str "not shared: " (.-message e))) false)))))
+                      (.catch (fn [e] (page/tell! "Share this page" (str "could not create the link: " (.-message e))) false)))))
+;; in the sheet that asks for a share's values: a page of what it would cover is
+;; left out, or put back (wiki.ui.share)
+(client/effect! "share-leave-out" (fn [[page] at] (share/toggle! (value-text page) at) false))
 (client/effect! "highlight"
                 (fn [[a b] _] (page/file-passage! (str (plain a)) (value-text b) "" "highlight" show-again!)))
 (client/effect! "facet"            (fn [[a] at] (page/facet! at (str (plain a))) false))
@@ -398,7 +416,8 @@
 (defn- page-shown [] (some-> (get-in @rt [:state "page"]) str not-empty))
 (client/effect! "edit-current"   (fn [_ at] (when-let [ref (page-shown)] (edit/edit! ref at)) false))
 (client/effect! "refine-current" (fn [_ _] (when-let [ref (page-shown)] (show-refine-setup ref)) false))
-(client/effect! "share-current"  (fn [_ _] (when-let [ref (page-shown)] (js/openShare ref)) false))
+;; (the page is shared by the command a port runs: it asks, in its sheet, for the rest)
+(client/effect! "share-current"  (fn [_ at] (when-let [ref (page-shown)] (run-command! ["share-page" ref] {} at)) false))
 
 ;; what the reader typed in reply to an object, recorded as a fact by the
 ;; server (it answers once the graph has it, so the redraw shows it)

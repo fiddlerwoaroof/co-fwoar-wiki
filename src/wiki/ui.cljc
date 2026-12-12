@@ -16,6 +16,7 @@
             [co.fwoar.moldable.markdown-data :as markdown-data]
             [co.fwoar.moldable.markdown-presentations :as markdown-presentations]
             [co.fwoar.moldable.db :as d]
+            [wiki.coverage :as coverage]
             [wiki.markdown.wiki :as markdown]
             [wiki.standoff :as standoff]
             [wiki.views :as views]
@@ -78,7 +79,8 @@
    :annotate           {:doc "annotate a passage of a page" :arity 3}
    :highlight          {:doc "highlight a passage of a page" :arity 2}
    :save-page          {:doc "save a page's source" :arity 3}
-   :share-page         {:doc "create a share link for a page" :arity 4}
+   :share-page         {:doc "create a share link for a page" :arity 6}
+   :share-leave-out    {:doc "leave a page out of the share being made, or put it back" :arity 1}
    :upload-files       {:doc "upload chosen files for ingest" :arity 3}
    :trash-and-reload   {:doc "move the note to the trash" :arity 1}
    :facet              {:doc "show only results of this kind" :arity 1}
@@ -150,9 +152,17 @@
    ;; /api/page-src gave them), so a save over a change made meanwhile is refused
    :page-save       {:unlisted true :doc "Save this page" :args [[:page :entity] [:text :any] [:base :any]] :sheet true
                      :do [[:save-page :page :text :base]] :ops ["edit"]}
-   ;; a share link made from a sheet: how far it reaches, until when, a note
-   :share-page      {:doc "Share this page" :args [[:page :entity] [:depth :any] [:expires :any] [:note :any]] :sheet true
-                     :do [[:share-page :page :depth :expires :note]] :ops ["share"]}
+   ;; a share link made from a sheet: how it is shown (the page alone as a plain
+   ;; document — "page" — or in the viewer, with the pages around it — "viewer"; left
+   ;; empty, the server chooses), how many links away it reaches, the pages left out
+   ;; of those (a ref a line), until when, a note
+   :share-page      {:doc "Share this page"
+                     :args [[:page :entity] [:mode :any] [:depth :any] [:without :any] [:expires :any] [:note :any]] :sheet true
+                     :do [[:share-page :page :mode :depth :without :expires :note]] :ops ["share"]}
+   ;; in that sheet: a page of what the link would cover, left out or put back
+   ;; (the :share-coverage component's nodes and rows name it)
+   :share-leave-out {:unlisted true :doc "Leave a page out of the share, or put it back" :args [[:page :any]]
+                     :do [[:share-leave-out :page]] :ops ["share"]}
    ;; files a port holds (chosen there) uploaded for ingest, under a name and a note
    :upload-files    {:unlisted true :doc "Upload for ingest" :args [[:files :any] [:name :any] [:note :any]] :sheet true
                      :do [[:upload-files :files :name :note]] :ops ["ingest"]}
@@ -493,6 +503,10 @@
   "(fn [ref]) -> the Markdown document a ref names, read and drawn: {:html (its wikilinks as the viewer's links, marked missing where the graph has no such page; its query blocks as their results; its annotation marks with their kind) :headings [{:level :id :text} ...] :marks [annotation id ...] :mark-texts [{:id :text} ...] :kind (a note's) :text (as a reader would read it out) :source (its Markdown, for a gadget that edits it)}, or nil when its text is not at hand. The text comes from whoever is drawing (`render`'s :text): the server reads the file, under the reader's authority; the browser has fetched it."
   ;; read once per drawing, however many components show the page
   (fn [env] (fn [ref] (m/page-of env :page ref #(grant-page env %)))))
+
+(m/capability! :coverage
+  "(fn [ref depth]) -> what a share link for a page would cover, following that many links (wiki.share/preview: {\"root\" \"depth\" \"nodes\" [{\"ref\" \"title\" \"depth\"} ...] \"edges\" [[from to] ...]}), or nil where that is not known: the server works it out for a session that may share, a UI drawn in the browser asks it (POST /api/share-preview)."
+  (fn [env] (fn [ref depth] (when-let [cover (:coverage (:given env))] (cover ref depth)))))
 
 (m/capability! :wiki-meta
   "Graph-derived metadata and entity presentation resolver for wiki components: {:categories [...] :present (fn [ref & [title]])}."
@@ -1417,3 +1431,83 @@
                 (m/gadget-html upload)
                 "<span class=\"ui-upload-status mono\"></span>"
                 "</div>"))})
+
+;; Sharing a page: what the sheet of the command share-page chooses among, and what
+;; the link would cover.
+
+(defn- plain-document?
+  "Can a ref be shown as a plain page, outside the viewer: a wiki page, or a
+  Markdown or plain-text file (wiki.share/standalone?)."
+  [ref]
+  (let [ref (str/lower-case (str ref))]
+    (boolean (or (not (str/includes? ref ":"))
+                 (some #(str/ends-with? ref %) [".md" ".markdown" ".txt" ".text" ".rst" ".org"])))))
+
+(register! :share-options
+  {:kind :behaviour
+   :doc "invisible: it provides what sharing a page chooses among, in the order to offer it — how the link shows the page (alone as a plain document, where the page can be one; in the viewer with the pages around it) and when the link expires, with the usual expiry"
+   :props {:page {:type :string :doc "the page to be shared"}}
+   :provides {:modes    {:doc "how a link may show the page: value, label" :columns ["mode" "label"]
+                         :rows (fn [_ {:keys [page]} _]
+                                 (cond->> [["viewer" "in the viewer — this page and the pages it links to, and nothing else"]]
+                                   (plain-document? page)
+                                   (cons ["page" "this page only — a plain page; links to other pages become text"])
+                                   true vec))}
+              :expiries {:doc "when a link may expire: value, label" :columns ["expires" "label"]
+                         :rows (fn [_ _ _] [["1d" "in a day"] ["7d" "in a week"] ["30d" "in 30 days"] ["" "never"]])}
+              :usual    {:doc "the expiry a link is usually given" :columns ["expires"]
+                         :rows (fn [_ _ _] [["7d"]])}}
+   :render (fn [_ _ _] "")})
+
+(register! :share-coverage
+  {:kind :control
+   :doc "what a share link for a page would cover, to prune: a menu of how many links to follow, and the pages within that many of the page — as a graph in columns by distance and as a checklist. A page clicked is left out, with whatever was reachable only through it. It provides the depth chosen (:depth) and the pages left out (:value, a ref a line), both held in the browser; given :mode, it is shown only while that source's value is \"viewer\""
+   :props {:page  {:type :string :doc "the page to be shared"}
+           :mode  {:type :source :doc "how the link shows the page (a menu's choice): the coverage is hidden unless it is \"viewer\""}
+           :value {:type :string :doc "the pages left out to begin with, as written: a ref a line"}}
+   :needs #{:coverage}
+   :provides {:depth {:doc "how many links the share follows (read in the browser)" :columns ["depth"] :live true
+                      :rows (fn [_ _ _] [["1"]])}
+              :value {:doc "the pages left out, as written: a ref a line (read in the browser)" :columns ["value"] :live true
+                      :rows (fn [_ {:keys [value]} _] [[(coverage/written (coverage/read-written value))]])}}
+   ;; the menu is a gadget of the usual kind; the pages are one of a class of its own:
+   ;; what the link would cover one link away, and the pages left out, under their
+   ;; live names. (A port asks POST /api/share-preview when another depth is chosen.)
+   :prepare (fn [{cover :coverage} {:keys [page mode value as]} _]
+              (let [page    (some-> page str not-empty)
+                    without (coverage/read-written value)
+                    preview (when page (try (cover page 1) (catch #?(:clj Exception :cljs :default) _ nil)))
+                    how     (when mode (some-> (rows-of mode) ffirst str))]
+                (cond-> {"depth"  {"label"  "follow links"
+                                   "gadget" (m/gadget "option-pane"
+                                                      :options (vec (for [[v text] coverage/depths] {"value" v "text" text}))
+                                                      :value "1"
+                                                      :live (when as (live-name as :depth)))}
+                         "gadget" (m/gadget "share-coverage"
+                                            :root page
+                                            :preview preview
+                                            :summary (if preview (coverage/summary preview without) "")
+                                            :value (coverage/written without)
+                                            :live (when as (live-name as :value)))}
+                  (:live mode) (assoc "follows" (:live mode))
+                  (and how (not= "viewer" how)) (assoc "hidden" true))))
+   :html (fn [{:strs [depth gadget follows hidden]} _ _ _]
+           (let [{:strs [root preview summary value live]} gadget
+                 chosen (get-in depth ["gadget" "value"])
+                 dlive  (get-in depth ["gadget" "live"])]
+             (str "<div class=\"share-coverage\" data-share-coverage"
+                  (when root (str " data-root=\"" (esc root) "\""))
+                  (when follows (str " data-follows-mode=\"" (esc follows) "\""))
+                  (when preview (str " data-preview=\"" (attr-json preview) "\""))
+                  (when hidden " hidden") ">"
+                  ;; the pages left out, as written: what the script keeps up to date and a reader takes
+                  "<input type=\"hidden\" class=\"share-coverage-value\"" (when live (str " data-live=\"" (esc live) "\""))
+                  " value=\"" (esc value) "\" />"
+                  "<div class=\"share-row\"><label>" (esc (get depth "label")) " "
+                  "<select class=\"share-depth\"" (when dlive (str " data-live=\"" (esc dlive) "\"")) ">"
+                  (apply str (for [{v "value" text "text"} (get-in depth ["gadget" "options"])]
+                               (str "<option value=\"" (esc v) "\"" (when (= v chosen) " selected") ">" (esc text) "</option>")))
+                  "</select></label>"
+                  "<span class=\"mono share-summary\">" (esc summary) "</span></div>"
+                  "<div class=\"share-coverage-drawing\">" (coverage/drawing preview (coverage/read-written value)) "</div>"
+                  "</div>")))})

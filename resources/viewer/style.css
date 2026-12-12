@@ -1775,39 +1775,15 @@ iframe.raw-frame {
   color: var(--ink-soft);
 }
 
-/* ---------------- share dialog (viewer/share.js) ---------------- */
-.share-dialog {
+/* ---------------- sharing a page: the sheet of the command share-page
+   (ui/components/share-page-values.edn; the :share-coverage component) ---------------- */
+dialog.ui-sheet:has(.share-coverage) {
   width: min(780px, calc(100vw - 2rem));
-  max-height: calc(100vh - 2rem);
-  overflow: auto;
-  background: var(--paper-card);
-  color: var(--ink);
-  border: 1px solid var(--ink);
-  box-shadow: 6px 6px 0 var(--rule);
-  padding: 1.2rem 1.4rem;
-}
-.share-dialog::backdrop {
-  background: rgba(34, 28, 18, 0.35);
-}
-.share-title {
-  margin: 0 0 0.8rem;
-  font-size: 1.15rem;
-}
-.share-title .mono {
-  font-size: 0.8rem;
-  color: var(--ink-soft);
-}
-.share-modes {
-  display: grid;
-  gap: 0.35rem;
-  margin-bottom: 0.8rem;
+  max-width: calc(100vw - 2rem);
 }
 .share-hint {
   color: var(--ink-faint);
   font-size: 0.8rem;
-}
-.share-modes .share-hint::before {
-  content: "— ";
 }
 .share-row {
   display: flex;
@@ -1816,8 +1792,7 @@ iframe.raw-frame {
   flex-wrap: wrap;
   margin: 0.6rem 0;
 }
-.share-summary,
-.share-msg {
+.share-summary {
   font-size: 0.7rem;
   color: var(--ink-soft);
 }
@@ -1898,20 +1873,12 @@ iframe.raw-frame {
   color: var(--ink-faint);
   text-decoration: line-through;
 }
-.share-plain {
-  font-family: var(--mono);
-  font-size: 0.7rem;
-  background: none;
-  border: 1px solid var(--rule);
-  color: var(--ink-soft);
-  padding: 0.3rem 0.6rem;
-  cursor: pointer;
-}
 .share-result {
   margin-top: 0.6rem;
 }
 .share-result input {
-  width: calc(100% - 5rem);
+  width: 100%;
+  box-sizing: border-box;
   font-size: 0.72rem;
   padding: 0.35rem;
   background: var(--paper);
