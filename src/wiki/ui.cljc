@@ -72,6 +72,10 @@
    :share-current      {:doc "share the shown page" :arity 0}
    :reply              {:doc "record a reply to it as a fact" :arity 2}
    :file-ticket        {:doc "file a ticket: the work asked for, recorded as a fact" :arity 2}
+   :start-ticket       {:doc "take a ticket: it is being done, by who is named" :arity 2}
+   :finish-ticket      {:doc "close a ticket as done, saying what was done" :arity 2}
+   :drop-ticket        {:doc "close a ticket as dropped, saying why" :arity 2}
+   :resolve-review     {:doc "mark a review item resolved, saying what was done about it" :arity 2}
    :focus-note         {:doc "bring the note to attention" :arity 1}
    :show-mark          {:doc "show the text it marks" :arity 1}
    :edit-in-place      {:doc "edit the note where it is" :arity 1}

@@ -1,6 +1,6 @@
 {:ui/title "Review queue"
  :ui/doc
- "Questions the sources do not settle. Click one to read it and answer; an answer is recorded as a fact."
+ "Questions the sources do not settle. Click one to read it and answer; an answer is recorded as a fact. The button over it marks it resolved."
  :ui/exemplifies [:inspector :reply :review-card :review-brief]
  :ui/state {:item nil}
  ;; what each slot holds: the views offered for it are those that fit
@@ -21,14 +21,25 @@
   :resolved
   {:query [:find ?r ?day :where [?r :review/status "resolved"] [?r :review/resolved ?day]]}}
  :ui/commands
- {:show {:doc "Read this question", :args [[:item :entity]], :do [[:set :item :item]]}}
+ {:show {:doc "Read this question", :args [[:item :entity]], :do [[:set :item :item]]}
+  ;; the question being read marked resolved, what was done about it asked in a sheet:
+  ;; what `wiki review resolve` does. (Its answer is the operator's, the :reply box of
+  ;; the card; resolving is what follows once the pages say what the answer said.)
+  :resolve {:doc "Mark this question resolved, saying what was done about it"
+            :args [[:item :review] [:resolution :any]]
+            :do [[:resolve-review :item :resolution]]
+            :ops ["change"]
+            :when {:query [:find ?r . :in $ ?r :where [?r :review/status ?s] [(contains? #{"open" "answered"} ?s)]]
+                   :inputs [[:state :item]]}}}
  :ui/translators [{:from :review, :gesture :select, :command [:show :object]}]
  :ui/layout
  [:stack
   [:row
    {:ratio [2 3]}
    [:stack [:table {:source :open, :title "Waiting for you"}]]
-   [:inspector {:slot :item, :empty "Click a question to read and answer it."}]]
+   [:stack
+    [:row [:button {:command [:resolve [:state :item]], :label "Resolve…"}]]
+    [:inspector {:slot :item, :empty "Click a question to read and answer it."}]]]
   [:row
    [:table {:source :answered, :title "Answered — waiting for the LLM to act"}]
    [:table {:source :resolved, :title "Resolved"}]]]}

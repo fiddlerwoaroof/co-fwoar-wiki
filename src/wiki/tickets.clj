@@ -54,6 +54,12 @@
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
 
+(defn- held
+  "Refuse because of where the ticket stands (someone has it, it is closed): a conflict
+  (409) to a route that asked from a page, an error like any other to the command."
+  [& msg]
+  (throw (ex-info (apply str msg) {:wiki/error true :status 409})))
+
 (defn- one-line [s] (str/join " " (re-seq #"(?U)\S+" (str s))))
 
 (defn ticket-id
@@ -175,10 +181,10 @@
             (fn [t]
               (let [ref (get t ":node/ref") status (get t ":ticket/status") holder (get t ":ticket/assignee")]
                 (cond
-                  (#{"done" "dropped"} status) (fail ref " is " status ": reopen it first")
-                  (seq holder) (fail ref " is already assigned to " holder
+                  (#{"done" "dropped"} status) (held ref " is " status ": reopen it first")
+                  (seq holder) (held ref " is already assigned to " holder
                                      (when (= status "doing") (str " (doing since " (get t ":ticket/started") ")")))
-                  (= status "doing") (fail ref " is already being done (since " (get t ":ticket/started")
+                  (= status "doing") (held ref " is already being done (since " (get t ":ticket/started")
                                            ", by no one named): stop it first")))))))
 
 (defn stop!
@@ -193,17 +199,32 @@
                 (fail ref " is assigned to " (or (not-empty holder) "no one") ", not " (pr-str (one-line assignee))
                       " (--force gives it back anyway)"))))))
 
+(defn still-open
+  "A check for `done!` and `drop!`: refuses (409) a ticket that is closed already — what
+  a closing asked from a page is held to, since the page may show a ticket as it was."
+  [t]
+  (let [status (get t ":ticket/status")]
+    (when (#{"done" "dropped"} status)
+      (throw (ex-info (str (get t ":node/ref") " is already " status) {:status 409 :current status})))))
+
 (defn done!
-  "A ticket's work is done, saying what was done (its commits, the pages changed)."
-  [id-or-ref outcome]
-  (when (= (one-line outcome) "") (fail "say what was done"))
-  (moved! id-or-ref {":ticket/status" "done" ":ticket/closed" (str (LocalDate/now)) ":ticket/outcome" (one-line outcome)}))
+  "A ticket's work is done, saying what was done (its commits, the pages changed).
+  `check` (fn [ticket]), where given, may refuse by throwing: it is asked under the lock."
+  ([id-or-ref outcome] (done! id-or-ref outcome nil))
+  ([id-or-ref outcome check]
+   (when (= (one-line outcome) "") (fail "say what was done"))
+   (moved! id-or-ref
+           {":ticket/status" "done" ":ticket/closed" (str (LocalDate/now)) ":ticket/outcome" (one-line outcome)}
+           check)))
 
 (defn drop!
-  "A ticket will not be done, saying why."
-  [id-or-ref why]
-  (when (= (one-line why) "") (fail "say why it is dropped"))
-  (moved! id-or-ref {":ticket/status" "dropped" ":ticket/closed" (str (LocalDate/now)) ":ticket/outcome" (one-line why)}))
+  "A ticket will not be done, saying why. `check` as `done!`'s."
+  ([id-or-ref why] (drop! id-or-ref why nil))
+  ([id-or-ref why check]
+   (when (= (one-line why) "") (fail "say why it is dropped"))
+   (moved! id-or-ref
+           {":ticket/status" "dropped" ":ticket/closed" (str (LocalDate/now)) ":ticket/outcome" (one-line why)}
+           check)))
 
 (defn reopen!
   "A closed ticket is open again (what was said when it closed is kept until it closes

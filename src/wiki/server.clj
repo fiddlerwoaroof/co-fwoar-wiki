@@ -56,6 +56,12 @@
     POST /api/trash-annotation {id}: moves the note to trash/, removes its markers
     POST /api/reply            {object, text}: what the operator says in reply to
                                something a UI shows, recorded as a fact
+    POST /api/ticket-start     {object, text}: a ticket taken, by who `text` names — refused
+                               (409) when someone has it; like the three below it needs
+                               `change` on the object, asked of the token narrowed to it
+    POST /api/ticket-done      {object, text}: a ticket closed, `text` what was done
+    POST /api/ticket-drop      {object, text}: a ticket dropped, `text` why
+    POST /api/review-resolve   {object, text}: a review item resolved, `text` what was done
     POST /api/ingest-file?batch=&file=   the body is one uploaded file, staged
     POST /api/ingest           {batch, name?, note?}: files the staged batch in raw/
                                (never over anything), commits it, and queues a
@@ -1023,6 +1029,21 @@
                                         (Instant/ofEpochMilli (.lastModified (nss/file "graph" "db.json")))
                                         ZoneOffset/UTC)))))))))
 
+(def ^:private moves
+  "The moves of a ticket or a review item that a page asks for with words — who takes
+  it, what was done, why not: more than the one attribute a `change` writes, so each
+  is a route of its own -> [the kind of object it moves, (fn [ref text]) that moves
+  it]. They are the command line's (`wiki ticket start|done|drop`, `wiki review
+  resolve`) and refuse as it does: a ticket someone has does not start. Asked from a
+  page, one already closed or resolved is refused too (409), since a page may show
+  what has changed since."
+  {"/api/ticket-start"   ["ticket" (fn [ref text] (tickets/start! ref text))]
+   "/api/ticket-done"    ["ticket" (fn [ref text] (tickets/done! ref text tickets/still-open))]
+   "/api/ticket-drop"    ["ticket" (fn [ref text] (tickets/drop! ref text tickets/still-open))]
+   "/api/review-resolve" ["review" (fn [ref text]
+                                     (when (str/blank? text) (throw (ex-info "say what was done about it" {:status 400})))
+                                     (review/resolve! ref text review/unresolved))]})
+
 (def ^:private write-endpoints
   #{"/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/save-page" "/api/file-answer"
     "/api/reply" "/api/ticket"})
@@ -1593,7 +1614,22 @@
     ;; a view's change to its object needs `change` — asked by the route itself, of
     ;; the token narrowed to that object, and never of the token as it came
     "/api/change" nil
+    ;; a ticket started, done or dropped and a review item resolved from a page need
+    ;; `change` on that object too, asked the same way (`authorize-change!`)
+    ("/api/ticket-start" "/api/ticket-done" "/api/ticket-drop" "/api/review-resolve") nil
     nil))
+
+(defn- authorize-change!
+  "Allow the request to change the object `scope`, or throw 403: the `change`
+  operation, asked only of the request's token narrowed to that object."
+  [request scope]
+  (let [token (presented-token request)]
+    (when (and (:enabled @auth)
+               (not (if token
+                      (cap/scoped? token "change" scope {:ns (:name (first (nss/split-ref scope)))
+                                                         :endpoint (request-endpoint request)})
+                      (contains? (anonymous-ops request) "change"))))
+      (refuse 403 "this needs the 'change' capability on " scope))))
 
 (defn- handle-post [path request]
   (try
@@ -1713,21 +1749,33 @@
         ;; with no scope is refused; the graph is waited for, since the view is
         ;; drawn again at once.
         (= path "/api/change")
-        (let [scope (change/scope request)
-              token (presented-token request)]
+        (let [scope (change/scope request)]
           (when-not scope
             (refuse 400 "a change names the object it is scoped to (the " change/scope-header " header)"))
-          (when (and (:enabled @auth)
-                     (not (if token
-                            (cap/scoped? token "change" scope {:ns (:name (first (nss/split-ref scope)))
-                                                               :endpoint (request-endpoint request)})
-                            (contains? (anonymous-ops request) "change"))))
-            (refuse 403 "this needs the 'change' capability on " scope))
+          (authorize-change! request scope)
           (let [snap (web/load-snapshot)
                 out  (change/change! (:db snap) (:schema snap) :node/ref scope req
                                      #(wiki-change/write! % "the operator"))]
             (reindex!)
             (respond-json 200 out)))
+        ;; a ticket started, done or dropped, a review item resolved: the object is the
+        ;; request's `object`, and the token is asked narrowed to it (a scope header,
+        ;; where one is sent, must name the same object); the graph is waited for,
+        ;; since the board is drawn again at once
+        (moves path)
+        (let [[kind move!] (moves path)
+              object (str/trim (str (get req "object" "")))
+              scope  (change/scope request)]
+          (when-not (str/starts-with? object (str kind ":"))
+            (refuse 400 "this moves a " kind ": {\"object\": \"" kind ":<id>\", \"text\": …}"))
+          (when (and scope (not= scope object))
+            (refuse 400 "the request is scoped to " scope ", not " object))
+          (authorize-change! request object)
+          (let [e (move! object (str (get req "text" "")))]
+            (reindex!)
+            (await-rebuild!)
+            (respond-json 200 {"ref" (get e ":node/ref")
+                               "status" (get e (str ":" kind "/status"))})))
         (write-endpoints path) (respond-json 200 (write-endpoint path req))
         :else (respond-json 404 {"error" "unknown endpoint"})))
     (catch Exception exc ; a conflict (409) says so; everything else is a bad request

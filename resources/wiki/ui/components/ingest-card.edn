@@ -1,6 +1,6 @@
 ;; An upload in full: the brief (ingest-brief), then what has been made of its files —
-;; the extractions under sources/, the wiki pages that cite a file or an extraction of
-;; one, and the files the graph's health check still finds no page reaching.
+;; the extractions under sources/, the wiki pages that cite a file, an extraction of
+;; one or a folder it is in, and the files the graph's health check still finds no page reaching.
 ;;
 ;; It has no :example, as ingest-brief has none: the queue is local state.
 {:doc      "an upload in full: its request, then what has been made of its files — their extractions, the pages that cite them, and the files no page reaches yet"
@@ -18,7 +18,15 @@
                                          [?p :node/cites ?f]
                                          [?p :node/links-to ?f]
                                          (and [?s :source/extracted-from ?f]
-                                              (or [?p :node/cites ?s] [?p :node/links-to ?s])))
+                                              (or [?p :node/cites ?s] [?p :node/links-to ?s]))
+                                         ;; through a folder the file is in (raw:<folder>),
+                                         ;; as the health check counts a file reached
+                                         (and [?f :node/ref ?file]
+                                              [?d :node/ns "raw"]
+                                              [?d :node/ref ?dir]
+                                              [(str ?dir "/") ?under]
+                                              [(clojure.string/starts-with? ?file ?under)]
+                                              (or [?p :node/cites ?d] [?p :node/links-to ?d])))
                                 [?p :node/ns "wiki"]]
                         :inputs [[:prop :object]]}
             :unreached {:query [:find ?f ?detail :in $ ?r

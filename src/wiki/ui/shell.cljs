@@ -309,6 +309,15 @@
       (.catch (fn [e] (page/tell! what (.-message e)) false))))
 ;; a ticket filed from its sheet: the server records it, and the fact it cites
 (client/effect! "file-ticket"  (fn [[a b] _] (filed! "File a ticket" "/api/ticket" {:title (value-text a) :detail (value-text b)})))
+;; a ticket taken, done or dropped and a review item resolved (the commands of the
+;; documents `tickets` and `review`): the object and what was said of the move — who
+;; takes it, what was done, why not. The server refuses as the command line does (a
+;; ticket someone has does not start), and that is said in a sheet
+(doseq [[effect what path] [["start-ticket" "Start the ticket" "/api/ticket-start"]
+                            ["finish-ticket" "Close the ticket as done" "/api/ticket-done"]
+                            ["drop-ticket" "Drop the ticket" "/api/ticket-drop"]
+                            ["resolve-review" "Resolve the question" "/api/review-resolve"]]]
+  (client/effect! effect (fn [[a b] _] (filed! what path {:object (str (plain a)) :text (value-text b)}))))
 ;; a note rewritten, a passage marked: one effect each, whichever way the command
 ;; was given its values — the card's own editor and the selection's panel, or a
 ;; sheet. Where the note is on the page being read it is shown in place

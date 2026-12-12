@@ -1,6 +1,6 @@
 {:ui/title "Tickets"
  :ui/doc
- "The work on this knowledge base and its tool: what is being done, what waits, what was done and why. Click one to read it and add a note; a note is recorded as a fact."
+ "The work on this knowledge base and its tool: what is being done, what waits, what was done and why. Click one to read it and add a note; a note is recorded as a fact. The buttons over it start it, close it as done or drop it."
  :ui/exemplifies [:inspector :button :reply :ticket-card :ticket-brief]
  :ui/state {:ticket nil}
  ;; what each slot holds: the views offered for it are those that fit
@@ -37,7 +37,28 @@
     [?t :ticket/status ?status]
     [?t :ticket/closed ?closed]]}}
  :ui/commands
- {:show {:doc "Read this ticket", :args [[:ticket :entity]], :do [[:set :ticket :ticket]]}}
+ {:show {:doc "Read this ticket", :args [[:ticket :entity]], :do [[:set :ticket :ticket]]}
+  ;; the moves of the ticket being read, each asking in a sheet for what it lacks — who
+  ;; takes it, what was done, why not — and applying only where the ticket stands
+  ;; so (:when, over the slot the buttons below give it from). The server does what
+  ;; `wiki ticket start|done|drop` does: a ticket someone has does not start
+  :start {:doc "Start this ticket: take it, saying who you are"
+          :args [[:ticket :ticket] [:who :any]]
+          :do [[:start-ticket :ticket :who]]
+          :ops ["change"]
+          :when {:query [:find ?t . :in $ ?t :where [?t :ticket/status "open"]], :inputs [[:state :ticket]]}}
+  :done {:doc "Close this ticket as done, saying what was done"
+         :args [[:ticket :ticket] [:outcome :any]]
+         :do [[:finish-ticket :ticket :outcome]]
+         :ops ["change"]
+         :when {:query [:find ?t . :in $ ?t :where [?t :ticket/status ?s] [(contains? #{"open" "doing"} ?s)]]
+                :inputs [[:state :ticket]]}}
+  :drop {:doc "Drop this ticket, saying why it will not be done"
+         :args [[:ticket :ticket] [:why :any]]
+         :do [[:drop-ticket :ticket :why]]
+         :ops ["change"]
+         :when {:query [:find ?t . :in $ ?t :where [?t :ticket/status ?s] [(contains? #{"open" "doing"} ?s)]]
+                :inputs [[:state :ticket]]}}}
  :ui/translators [{:from :ticket, :gesture :select, :command [:show :object]}]
  :ui/layout
  [:stack
@@ -48,4 +69,9 @@
     [:table {:source :open, :title "Open"}]
     [:button {:command [:file-ticket], :label "File a ticket…"}]
     [:table {:source :closed, :title "Done or dropped"}]]
-   [:inspector {:slot :ticket, :empty "Click a ticket to read it and add a note."}]]]}
+   [:stack
+    [:row
+     [:button {:command [:start [:state :ticket]], :label "Start…"}]
+     [:button {:command [:done [:state :ticket]], :label "Done…"}]
+     [:button {:command [:drop [:state :ticket]], :label "Drop…"}]]
+    [:inspector {:slot :ticket, :empty "Click a ticket to read it and add a note."}]]]]}

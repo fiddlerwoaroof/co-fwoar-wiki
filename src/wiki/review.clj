@@ -145,15 +145,25 @@
                                                           [":node/ref" (str "facts#" fact)]))))
       {:id id :fact fact})))
 
+(defn unresolved
+  "A check for `resolve!`: refuses (409) an item that is resolved already — what a
+  resolution asked from a page is held to, since the page may show the item as it was."
+  [item]
+  (when (= "resolved" (get item ":review/status"))
+    (throw (ex-info (str (get item ":node/ref") " is already resolved") {:status 409 :current "resolved"}))))
+
 (defn resolve!
-  "Mark an item done, saying what was done about it."
-  [id-or-ref resolution]
-  (let [id   (bare-id id-or-ref)
-        item (or (read-item id) (fail "no review item " id))]
-    (write! id (entity id (assoc item
-                                 ":review/status" "resolved"
-                                 ":review/resolved" (str (LocalDate/now))
-                                 ":review/resolution" (one-line resolution))))))
+  "Mark an item done, saying what was done about it. `check` (fn [item]), where given,
+  may refuse by throwing."
+  ([id-or-ref resolution] (resolve! id-or-ref resolution nil))
+  ([id-or-ref resolution check]
+   (let [id   (bare-id id-or-ref)
+         item (or (read-item id) (fail "no review item " id))]
+     (when check (check item))
+     (write! id (entity id (assoc item
+                                  ":review/status" "resolved"
+                                  ":review/resolved" (str (LocalDate/now))
+                                  ":review/resolution" (one-line resolution)))))))
 
 (defn reply-about!
   "What the operator says in reply to something shown: a fact. Of a review item
