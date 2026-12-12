@@ -383,8 +383,10 @@
   the graph has it holds another entity — ticket 47b81678.
   5: the documents `tickets` and `review` have commands of their own (start, done, drop;
   resolve), which are entities of the graph, and the wiki's table four more effects —
-  ticket 70d62a9f."
-  5)
+  ticket 70d62a9f.
+  6: two commands more in every table, so in the UI as the graph has it — `palette-move`
+  (ticket c033c876) and `complete-field` (ticket c425d2f6)."
+  6)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
