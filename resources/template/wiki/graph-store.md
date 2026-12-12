@@ -939,6 +939,13 @@ and asking whether it is current must be one small question.
   branch), a summary over the named facts could find what differs without fetching
   everything (the author's instruction, `ticket:6a22da5d`). That is not built; the form it would
   be built on is public for it.
+- **The protocol is specified before it is built** ([[sync-spec]], `ticket:27c9ef87`,
+  the author's instruction): a TLA+ model of this section — the marks, the generation,
+  `copy-standing`, rewinds, retention, a store made again — and of the sync to come, checked
+  with TLC. It found that the route answering a client must read as of the last mark, as
+  `reading` does: `copy-standing` handed a head past its mark answers *behind* with a name no
+  mark has — half a commit shown for a while, then a needless refetch. Nothing calls it
+  for a client yet (`ticket:85772c28`).
 
 ### Measured
 

@@ -616,6 +616,13 @@ PyYAML, is in pyproject.toml).
   Its conformance test is `wiki.native-test` (in `clojure -M:test:run-tests`: node runs the
   bundle against the server's trees); WikiKit's offline fixture is written by
   `clojure -M:test -m wiki.native-fixtures`.
+- `scripts/tlc.sh [-v] [MODEL.cfg ...]` — check the TLA+ specifications under `spec/` with TLC
+  ([[sync-spec]]): every `spec/**/*.cfg`, or the ones named. A model's first line says what
+  TLC must find (`\* expect: ok`, `violation of invariant NAME`, or `violation of property
+  NAME`), so a variant broken on purpose passes when it is refuted — with one worker, so an
+  invariant's trace is a shortest one (a liveness counterexample need not be); exits 1 otherwise, and prints each model's states and time (`-v`:
+  TLC's whole output). Run from any directory. Host-only, under `nix develop` (nixpkgs'
+  `tlaplus`).
 - `scripts/vendor-viewer.sh` — re-copy pnpm-managed JS deps into libs/wiki/resources/viewer/vendor/ after updates.
 - `scripts/build-edge.sh [--test]` — compile the share edge mirror's Worker (shadow-cljs build
   `:edge`, `:target :esm`, `:simple` optimizations since the code is interop on Cloudflare's

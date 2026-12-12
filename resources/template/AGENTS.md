@@ -20,6 +20,7 @@ tooling works is documented in the wiki itself — read the page before working 
 | the work on the knowledge base and its tool | [[tickets]] |
 | sources uploaded for ingest | [[ingest-queue]] |
 | plugins: this knowledge base's own commands and model providers | [[plugins]] |
+| the specification of the native apps' sync (TLA+, `spec/`) | [[sync-spec]] |
 
 - reread AGENTS.md periodically, especially if it's dirty
 - keep AGENTS.md up to date with new conventions — as rules; put explanation and reference
@@ -603,6 +604,9 @@ a graph attribute they query.
   port looks a command up in the inherited table and never copies one table into another. A node of
   the wiki's Markdown is drawn natively by what `WikiKit` registers, never by the library. After changing the Worker or what
   it shares with the server: `scripts/build-edge.sh --test`.
+- **After changing a specification under `spec/`** (TLA+; [[sync-spec]]): `scripts/tlc.sh`
+  (host-only) with every model doing what its first line expects. A property added is given
+  a variant broken on purpose that TLC refutes.
 
 ## Commands at a glance
 

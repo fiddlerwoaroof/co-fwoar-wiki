@@ -417,7 +417,9 @@ The web's rules carry over to every port:
   command loop runs it.
 - **Effects:** `[:set slot v]` and the other state effects run in the core. An effect that
   writes (reply, annotate, save, upload) is POSTed to the server, with the operation its route
-  needs. With no connection it is queued in an outbox and shown as pending.
+  needs. With no connection it is queued in an outbox and shown as pending. (Not built:
+  the apps read only. What an outbox needs for a write to be applied once and never lost
+  silently is specified in [[sync-spec]], the author's instruction.)
 
 ## What is the wiki's, not the library's
 
@@ -2112,4 +2114,5 @@ answered (the author's instruction): reading offline, with no outbox.
 - [[moldable-ui]], [[clojure-backend]], [[share-edge-mirror]], [[viewer]],
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
+- the author's instruction (the operator: a TLA+ specification of the offline sync before it is built — [[sync-spec]])
 - [[facts#f9185601]] (this documentation came with the tool)
