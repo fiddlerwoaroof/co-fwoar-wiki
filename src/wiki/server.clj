@@ -221,11 +221,39 @@
           (boolean (and t (cap/authentic? t) (cap/permits? t (assoc ctx :op op :endpoint (request-endpoint request))))))
         (contains? (anonymous-ops request) op))))
 
+(declare reindex!)
+
+(defn- pull-through!
+  "A federated wiki's page that is not yet cached, fetched from its origin and
+  cached, for a request whose capability allows `fetch` -> its text as the cache
+  now holds it (wiki.ui-store/file-text), or nil: another namespace's ref, a
+  request that may not fetch, a page the origin does not have. Only the page a
+  request asks for by its address comes this way — never one a drawing merely
+  mentions, or showing a page would fetch every page it links to."
+  [request ref]
+  (let [[ns rest] (nss/split-ref (text/strip (str ref)))]
+    (when (and (:federated ns) (seq rest)
+               (permitted? request "fetch" {:ns (:name ns) :ref (str ref)}))
+      (try
+        (fetch/cache-page! rest ns)
+        (reindex! {:await? false}) ; searchable soon; no page shown meanwhile waits for it
+        (ui-store/file-text ref)
+        (catch Exception _ nil)))))
+
 (defn- page-text
   "What a drawing may read of a Markdown document's text, under a reader's
   authority: (fn [ref] -> text, or nil)."
-  [may-read?]
-  (fn [ref] (when (may-read? ref) (ui-store/file-text ref))))
+  ([may-read?]
+   (fn [ref] (when (may-read? ref) (ui-store/file-text ref))))
+  ;; with the request and the page it asked for: that page, where it is a federated
+  ;; wiki's and not yet cached, is fetched (pull-through!)
+  ([may-read? request asked]
+   (let [asked (some-> asked str views/describe-ref (get "ref"))]
+     (fn [ref]
+       (when (may-read? ref)
+         (or (ui-store/file-text ref)
+             (when (and asked (= asked (get (views/describe-ref (str ref)) "ref")))
+               (pull-through! request ref))))))))
 
 (defn- read-authority
   "What the engines that read on a request's behalf (the MCP tools, Ask) may read.
@@ -589,18 +617,27 @@
 
 (def ^:private graph-rebuild (atom nil))
 (def ^:private graph-pending (atom nil)) ; the latest background rebuild (a future)
+;; is the share edge mirror told of every share by the server itself: when it starts and
+;; after each rebuild (start!'s :edge-notify?; a REPL, which starts the server again at
+;; every change of the code, says false). defonce: reloading the code does not set it back
+(defonce ^:private edge-notify (atom true))
 (def ^:private graph-asked (atom nil))   ; when the latest rebuild was asked for (ms)
 
 (defn reindex!
   "Rebuild the graph store and then the search index (its document records come
   from the graph) in the background, coalescing bursts into one pending rebuild.
   The generated files the viewer refetches after a write wait for it (see
-  await-rebuild!), so the next request still sees the edit."
-  []
-  (let [mine (Object.)]
+  await-rebuild!), so the next request still sees the edit — unless nothing need
+  wait (`:await? false`: a federated page newly cached, which only search and the
+  graph's own views of it lack meanwhile; a rebuild takes many seconds, and every
+  page shown in that time would wait on it). One that is already awaited stays so."
+  ([] (reindex! {:await? true}))
+  ([{:keys [await?]}]
+  (let [mine   (Object.)
+        await? (or await? (some-> @graph-pending realized? not))]
     (reset! graph-asked (System/currentTimeMillis))
     (reset! graph-rebuild mine)
-    (reset! graph-pending
+    ((if await? #(reset! graph-pending %) identity)
      (future
       (locking graph-rebuild
         (when (identical? mine @graph-rebuild) ; a later edit will rebuild instead
@@ -610,9 +647,9 @@
                      db    (if (catalog/sync! db) (build) db)]
                  (index/build! db)
                  ;; the share edge mirror pulls any share whose files changed
-                 (edge/notify-all-async!))
+                 (when @edge-notify (edge/notify-all-async!)))
                (catch Exception exc
-                 (binding [*out* *err*] (println "rebuild failed:" (ex-message exc)))))))))))
+                 (binding [*out* *err*] (println "rebuild failed:" (ex-message exc))))))))))))
 
 (defn- reindex-unawaited!
   "Rebuild as `reindex!` does, but with nothing waiting for it: for a write whose
@@ -685,7 +722,7 @@
                                "wikitext" (text/read-text f))
                         (let [_    (authorize! request "fetch") ; reaching out to the origin
                               info (fetch/cache-page! slug ns)]
-                          (reindex!) ; newly cached pages become searchable immediately
+                          (reindex! {:await? false}) ; newly cached pages become searchable soon
                           info))))
       (catch Exception exc ; surface fetch errors to the client
         (respond-json (or (:status (ex-data exc)) 502) {"error" (ex-message exc)})))))
@@ -1025,7 +1062,7 @@
          grant    (with-meta (search/grant may-read?) {:authority auth-key})
          snapshot (reader-snapshot request)
          read     (when (and panes? (= "1" (query-param request "texts"))) (atom (sorted-map)))
-         text     (let [t (page-text may-read?)]
+         text     (let [t (page-text may-read? request (get given "page"))]
                     (if read (fn [ref] (let [v (t ref)] (when v (swap! read assoc ref v)) v)) t))]
      (if-let [out (binding [ui-store/*text* text ui-store/*listing* (page-listing may-read?)
                             ui-store/*models* available-models
@@ -1081,7 +1118,7 @@
     (let [ref  (query-param request "ref")
           f    (nss/readable-file ref)
           md?  (boolean (and f (.isFile f) (str/ends-with? (.getName f) ".md")))
-          text (when ((:may-read? (read-authority request)) ref) (ui-store/file-text ref))]
+          text ((page-text (:may-read? (read-authority request)) request ref) ref)]
       (cond
         (not ((:may-read? (read-authority request)) ref))
         (respond-json 403 {"error" "this capability does not allow reading it"})
@@ -1204,7 +1241,7 @@
                                    ;; the frame and the page's view, drawn into the shell. The
                                    ;; frame is drawn whatever there is to show: where there is no
                                    ;; graph yet, over an empty one
-                                   (page-view (or snapshot @no-graph) (page-text may-read?) (page-listing may-read?) available-models)))}
+                                   (page-view (or snapshot @no-graph) (page-text may-read? request rel) (page-listing may-read?) available-models)))}
             {:status 404 :headers {"Content-Type" "text/plain; charset=utf-8"} :body "File not found"})))))
 
 (def ^:private not-found
@@ -1894,7 +1931,8 @@
   optional): :port (8788), :viewer DIR, :auth? (true), :anonymous \"OPS\"|\"none\"
   (\"read\"), :nrepl? (false), :nrepl-port N, :share-port N, :share-base URL,
   :share-tunnel \"tailscale\"|\"cloudflared\", :edge-notify? (true: tell the share edge
-  mirror of every live share once started). From a REPL, see dev/user.clj."
+  mirror of every live share once started and after each rebuild; false: never on its
+  own). From a REPL, see dev/user.clj."
   [{:keys [port viewer auth? anonymous nrepl? nrepl-port share-port share-base share-tunnel edge-notify? iroh?]
     :or   {port 8788 auth? true edge-notify? true}}]
   (init-viewer! viewer)
@@ -1918,11 +1956,13 @@
   (reset! summaries/on-change (fn [_] (reindex!)))
   ;; a notification to the share edge mirror says which generation the share is at
   (reset! edge/generation-of share-generation)
+  (reset! edge-notify (boolean edge-notify?))
   ;; the handler goes in as a var, so a re-evaluated `handler` takes effect at once
   (let [stop-main (http/run-server #'handler {:ip "0.0.0.0" :port port :thread 16 :max-body (* 64 1024 1024)})
         ;; the share edge mirror catches up on what changed while we were away (not
         ;; from a REPL, which starts the server again at every change of the code:
-        ;; :edge-notify? false, and user/notify-edge! when it is wanted)
+        ;; :edge-notify? false, which also silences the notification after each
+        ;; rebuild, and user/notify-edge! when it is wanted)
         _ (when edge-notify? (edge/notify-all-async!))
         stop-share (when share-port
                      ;; share links and the sessions they start, and nothing else; local only,

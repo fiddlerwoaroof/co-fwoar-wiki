@@ -188,7 +188,7 @@
   [ref]
   (let [[ns rest] (nss/split-ref (str ref))]
     (if (:federated ns)
-      ;; a federated page, if it is cached (nothing is fetched to draw a page): what the
+      ;; a federated page, if it is cached (nothing is fetched here: the server fetches the one a request asks for by its address, wiki.server/pull-through!): what the
       ;; cache holds of it — its title, address, revision, when fetched — and its wikitext,
       ;; as JSON
       (when-let [rel (nss/rel-path ns rest)]
