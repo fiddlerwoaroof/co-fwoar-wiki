@@ -10,10 +10,18 @@ files, give them a name, and a running agent session is woken to ingest them.
 ## The page
 
 `/ui/ingest` is a [[moldable-ui]] document, `ingest` (one the program comes with). At its
-head is the `:upload` gadget: a drop target (click it to choose files instead), a name, an optional
-note, and a button. Dropped files are only held and listed; nothing is sent until the
-button is pressed. The button names the global `upload` command, whose one effect,
-`[:upload]`, sends each file and then files the batch.
+head is the upload box, a view (`components/upload.edn`, the tag `upload`;
+the author's instruction): the files view (an `:acceptor` of `"files"` — a drop target that is
+also the platform's chooser), the view that asks for a name and an optional note
+(`upload-about`), and a button. Dropped files are only held and listed; nothing is
+sent until the button is pressed, and nothing at all with no files ("choose files
+first"). The button names the global `upload-files` command, which the box accepts where
+it stands: it is given the files' names, the name and the note, and its effect sends each
+file and then files the batch, saying what became of them under them; a second press
+while they are sent sends nothing, and what is said of them stays. Once filed the box is empty
+again — files, name and note — and it is empty whenever it is shown afresh: what was
+dropped and left is not kept for a later visit (the author's instruction; [[moldable-ui]], "A
+value asked for: `:acceptor`").
 
 Uploading needs a capability token with the **`ingest`** operation ([[clojure-backend]]);
 a browser that is not signed in with one is refused.
@@ -115,8 +123,10 @@ an instruction.**
   requests as the graph's entities (`graph-items`), which `wiki.graph.pipeline` loads.
 - The documents `ingest`, `ingest-brief` and `ingest-card` in `libs/wiki/resources/wiki/ui/`.
 - `wiki.server`: the two routes and their operation; `wiki.cap`: the `ingest` operation.
-- `wiki.ui` (the `:upload` component, the `upload` command and effect) and
-  `wiki.ui.client` (the drop listeners and the effect).
+- `components/upload.edn` (the upload box) and `upload-files-values.edn`; `wiki.ui` (the
+  `upload-files` command) and `wiki.ui.shell` (its effect in the browser); the framework's
+  `:files` gadget and `files-chooser` view hold the files (`co.fwoar.moldable.files`,
+  `co.fwoar.moldable.client`). WikiKit's `upload-files` handler is the native app's.
 
 ## See also
 

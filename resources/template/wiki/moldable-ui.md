@@ -119,9 +119,10 @@ components are registered through the same call, so a new one is a new namespace
 | `:stat` | view | one big value: the first column of the first row |
 | `:value` | control | what a slot holds, as a presentation, with a ✕ to clear it |
 | `:input` | control | a text field: what is typed goes into a slot as a plain value (a word, or a whole query for a source whose `:query` is `[:state :slot]`; `:code true` marks code, queries, refs or Markdown source) |
-| `:button` | control | runs a command; an argument it lacks is asked for by pointing |
+| `:button` | control | runs a command; an argument it lacks is asked for by pointing — or, in a view that `:accepts` the command, read where the view holds it |
 | `:reply` | control | a box to answer in: what is typed is recorded as a fact about an object (of a review item, its answer) when its button is pressed |
-| `:upload` | control | a drop target for source files: what is dropped is uploaded under a name, filed in `raw/` and queued for ingest when its button is pressed |
+| `:files` | control | files to give a command: a drop target and the platform's chooser; the files stay with whoever draws it, held under its name, and it provides their names, one a line (`co.fwoar.moldable.files`) |
+| `:acceptor` | container | a value of a kind asked for, through the view that edits that kind — only a kind some view edits (below, "A value asked for: `:acceptor`") |
 | `:choose` | view | a menu of what is in a source's first column (entities, or plain values); choosing one sets a slot |
 | `:inspector` | control | the object a slot holds (or the plain value, by the slot's type), through every view that presents its type: a tab each. Only the view shown is worked out; another is drawn when its tab is chosen, from its data (`ticket:c9519085`, below) |
 | `:columns` | control | a drill-down: the path of objects a slot holds, an inspector pane each |
@@ -266,11 +267,12 @@ component the ref the slot holds (a component still sees no state). It exists fo
 [[review-queue]], where an answer to a question becomes a fact the pages can cite
 (the author's instruction).
 
-The other effect that writes is `[:upload]` — the global `upload` command's, needing the
-`ingest` operation. Its gadget is the `:upload` component, a drop target: the command loop
-holds what is dropped on it (the component adds no listeners), and the effect sends the
-files and has the server file them in `raw/` and queue them for ingest. It exists for the
-[[ingest-queue]] (the author's instruction).
+The other effect that writes is `[:upload-files files name note]` — the global
+`upload-files` command's, needing the `ingest` operation. It is given the files by their
+names (a value of the kind `"files"`): the browser's effect takes the File objects the
+client holds under those names, sends them and has the server file them in `raw/` and
+queue them for ingest. Its view is the upload box, `components/upload.edn` (below, "A
+value asked for: `:acceptor`"). It exists for the [[ingest-queue]] (the author's instruction).
 
 ### Views ask the graph; they do not carry lists
 
@@ -1037,7 +1039,7 @@ The client and the designer were first written as plain JavaScript and then port
       (`capability! need doc (fn [env] …)`); the framework has `:place` and `:inspect`, the
       wiki adds `:page`, `:markdown`, `:describe`, `:listing`, `:search`, `:models`;
     - *commands and effects* — `extend-table!` adds to the table every UI inherits (the
-      notes', Ask's, search, the top bar's, reply, upload); the framework keeps slots, tabs,
+      notes', Ask's, search, the top bar's, reply, upload-files); the framework keeps slots, tabs,
       sorting, open/describe/explore/inspect, folding, scrolling and the routed `show-*`;
     - *components* — `:markdown`, `:contents`, `:scroll-observer`, the notes, backlinks, the
       graph panel, sources and folders, search results, Ask, the catalog, and the frame's
@@ -1049,9 +1051,8 @@ The client and the designer were first written as plain JavaScript and then port
     (`dom/host!`): the element a UI is shown in, the prefix its store answers at, an object's
     address, the window's title, what tidies before another address shows, what a graph's
     script does. The wiki sets the host in `wiki.ui.shell`, which also registers what its own
-    effects do (`client/effect!` — notes, search, Ask, reply, upload, the routed `show-page`),
-    what it adds to a drawing (`on-draw!`: typeset formulas; `on-attach!`: the upload gadget's
-    drop target), and holds what an address shows of the wiki (a page by its views, a search,
+    effects do (`client/effect!` — notes, search, Ask, reply, upload-files, the routed `show-page`),
+    what it adds to a drawing (`on-draw!`: typeset formulas), and holds what an address shows of the wiki (a page by its views, a search,
     a note). `wiki.ui.page`, `.edit` (the page editor), `.ask`, `.math` and `.local` stay the wiki's. **Where this page
     says `wiki.ui.client`, `.designer`, `.route`, `.grid`, `.sheet` or `.dom`, the namespace is
     now `co.fwoar.moldable.<same>`; `show-page`, `show-search` and `show-annotation` are
@@ -2212,8 +2213,9 @@ The client and the designer were first written as plain JavaScript and then port
     source, and `base`, what it was read with) through `page-save-values.edn`, a text area
     of the source; **`share-page`** (a page, how it is shown, how many links away it
     reaches, the pages left out, until when, a note) through `share-page-values.edn`
-    (*Sharing is the command share-page*, below); **`upload-files`** (files a port holds, a
-    name, a note) through `upload-files-values.edn`. The browser keeps its editor, whose
+    (*Sharing is the command share-page*, below); **`upload-files`** (files a port holds — a
+    value of the kind `"files"` — a name, a note) through `upload-files-values.edn` (the
+    ingest page's upload box accepts it where it stands: "A value asked for: `:acceptor`"). The browser keeps its editor, whose
     *save* is the command `page-save` (`ticket:3a65e466`, below); its share dialog is gone:
     the toolbar's Share runs `share-page` (`ticket:816de8e6`).
   - **Asking names its model** (the author's instruction, the author's instruction): there is one
@@ -3365,6 +3367,160 @@ What it does not do:
   drill-down's panes have no such slot each). (`ticket:c9519085` did it, another way:
   below.)
 
+**A value asked for: `:acceptor`** (`ticket:0a9e0f55`; the author's instruction,
+the author's instruction, the author's instruction, the author's instruction, the author's instruction). Where `:edit` changes a
+value that stands, **`:acceptor` asks for a new one**: the view that edits a kind of
+value, holding nothing and running nothing, whose value another view reads.
+
+```clojure
+[:acceptor {:type "files" :as :chosen :label "Files"}]
+```
+
+- **Made whole when the document is expanded**, by the same code as `:edit`
+  (`editor-node`, which both call): its child is the view that `:edits` the kind, named
+  for the node's `:as` (else `:acceptor-<n>`), given no value; the node is given `:live`,
+  the name what is chosen is read under. So a source `{:from :chosen :relation :value}`
+  reads it, as any component's data is read — an argument of a view that `:accepts` a
+  command.
+- **Only a kind some view edits** (the author's instruction). There is no `:field` in its place:
+  a kind no view edits is a problem of the document (`no view accepts a value of the kind
+  …`), which `ui --check` reports. Its `:type` prop says it holds an `"accepted-kind"`
+  (`:is`), and the view that edits that kind is the framework's **`kind-chooser`**: a
+  field that completes among the kinds the views of the graph edit and accepts nothing
+  else — read from the graph, where each view now says the kind it edits
+  (`:moldable/edits`, a new attribute of the meta schema; `graph/schema.json`). So the
+  designer offers only those, by data.
+- **As a pane** it is a container whose child is the view's panes, saying `"accepts"`
+  (the live name), `"kind"` and `"label"`; the SwiftUI port draws it (`AcceptorPane`) as
+  its label over the view. The conformance document has one (the core's tree equals the
+  server's, drawn natively).
+- **It is cleared when it is shown and when its command is done** (the author's instruction),
+  and at no other time: an acceptor drawn afresh — arriving on the page, come back to —
+  starts empty, what was held under its name let go of and never shown again; a redraw
+  that keeps it (the queue under it brought up to date; the same UI shown again) leaves
+  it as it is. When the command its view accepts where it stands is done, the view's
+  acceptors and fields are cleared: the files they held as the command began (one
+  dropped meanwhile stays) and the fields' values. A command not done — refused by an
+  effect, not available, unknown, asked for in a sheet, or failing in the core — clears
+  nothing. **What is cleared is decided once, by a portable function every port asks**,
+  `interact/accepted-clears` (the native core's `acceptedClears`, `loop/accepted-clears`):
+  given the outcome (`"done"`, `"shown"`, anything else), the view's acceptors and fields
+  and what its files views hold, it says which files to let go of and which values to
+  empty; a port only does what it says. Which of the view's arguments are its acceptors
+  and fields is known when the document is expanded: the button says them (`:clears`;
+  `data-accept-clears`, the gadget's `"clears"`), so a port never empties another kind of
+  element. In the browser a `[data-files]` element not drawn before is a fresh showing
+  (`files-drawn!`, with every drawing), and the in-place accept asks with `"done"` when
+  `run-command!` resolves `true` — an effect that could not do what it was asked
+  **rejects** (saying why; the editor's refused save does), and a text box is the only
+  element it empties (`accepted-done!`). In a native port a UI arrived at that is not the
+  one shown is a fresh showing (`clearShown`, from `fetchDocument`: over the `clears` of
+  its tree's buttons), and a view's own button runs its command by
+  `Session.run(_:acceptedAt:clears:)`, which asks with `"done"` only where the command ran
+  (`run` says so) and no effect refused it (`Session.refuse(_:_:)`, with the `accepted`
+  it read as it began).
+- **Two instances read each their own.** A named instance's nodes are named after it
+  (`:a.chosen`), and so are those of an unnamed view composed in it (`name-nodes` names
+  such an instance as the outer one — any composite but one that `:edits`), so two upload
+  boxes `[:upload {:as :a}] [:upload {:as :b}]` read `a.name/value` and `b.name/value`. An
+  in-place accept reads each argument from the element nearest its button that carries
+  it (`live-near`, inside `[data-accepts]` where there is one), so a field of the same
+  name drawn before the view is not read.
+- **Checked wherever it is written**: with a child, or given `:live`, the kind is still
+  checked; and `ui --check` checks every composite's own layout (`check-acceptors`, run
+  by `check-composite` with the library and by the store as it reads it), whether or not
+  a document places it — reported once, as the composite's, where a document does; a kind
+  a composite is handed (`[:prop k]`) is checked where an instance gives it.
+
+**Files are a kind of value: `:files` and `files-chooser`.** The framework's
+**`:files`** gadget (`co.fwoar.moldable.files`, a namespace of its own; loaded by the
+store, the browser's renderer and the native core) is a drop target that is also the
+label of the platform's chooser, the files held listed under it, and a line saying what
+became of them. **The files stay with whoever draws it, under its name** (`<as>/value`):
+the browser's client keeps the File objects (`client/held-files`) — a drop or a choice
+heard by the one listener (`files-dropped!`, and the chooser's `change`), never a
+listener of the component's — and a native port the bytes it read (`Session.hold(files:
+under:)`, `heldFiles`). What the gadget provides is **their names, one a line** (`:value`,
+a live relation as a `:field`'s text is), and two more live relations its own followers
+draw (`live/drawer!`, by difference): `:files` (each file's name and size) and `:said`
+(what was last said of them). An effect takes the files of the gadget its command was
+given by — the one its button's view holds the argument in (`files-given`, from the
+button's reads; else, from a sheet, the drawn one holding exactly the names given) —
+by the gadget's name (`files-held`), never by parsing names across gadgets; says what
+becomes of them (`files-said!`); and may say it is sending them (`files-sending!`, so a
+second press sends nothing). The chooser is out of sight but takes the keyboard's
+focus, its label showing it; a drag leaving into the target's own children is no
+leaving. Its gadget class is `"files"`; the SwiftUI port draws it as a button
+that opens the picker for several and the files held (`FilesGadget`; no drop target).
+**`files-chooser`** is the framework's view that `:edits "files"` — the gadget alone — so
+wherever files are asked for they are asked for there; a command's argument says so
+(`[:files :any "files"]`).
+
+**A view that accepts a command where it stands.** A view that `:accepts` a command and
+has its own `:button` for it is drawn in a page, not in a sheet: when it is expanded the
+button is told where the view holds each argument (`:accept`, `{argument live-name}`,
+from the view's `:args` and the sources they name — under the instance's name where it
+has one). The browser's button then says `data-accept-command` and `data-accept-args`,
+and the one loop reads each argument there and runs the command asking in no sheet (as
+"A view drawn in the page accepts a command", above). A port is told the same in the
+gadget (`"accept"`: each argument the command lacks, in its order, with the live name it
+is read under), and the SwiftUI port's button sends the command with what the session
+holds under each (`Gadget.sending`). Such a view is never a sheet's: `accepting` passes
+over a view that issues its own command (`issues-own?`), so the sheet is asked by
+another view that accepts the command, or by its signature.
+
+**The upload box is a view** (the author's instruction). The ingest page's `:upload` code
+component — hand-written HTML, a `upload` command whose effect read the name and note by
+their classes, and the shell's drop listeners — is gone. The tag `upload` is now a
+composite, `components/upload.edn` (so a document that places `[:upload {}]`, an overlay
+included, still has it): it `:accepts :upload-files` and is made of
+`[:acceptor {:type "files" :as :chosen}]`, the `upload-about` view (a name and a note —
+composed, not drawn again; `upload-files-values`, the sheet's, is that view under the
+names of the files) and a button naming `upload-files`, its `:args` mapping the files, the name
+and the note to their sources. The command's effect in the browser (`wiki.ui.shell`,
+`client/effect!`) takes the files of the gadget its button names, sends each to
+`/api/ingest-file` and files the batch with `/api/ingest`; what becomes of them
+("uploading …", "filing…", "filed … — queued for ingest", what went wrong, "choose files
+first" — nothing is sent with none; a press while they are sent is refused, and leaves
+what is said of them) is the gadget's live `said`, drawn under them; what it could not do it rejects, so
+only a filed upload has the box cleared (by the framework). Its own styles are the
+wiki's (`viewer/style.css`), not the framework's. The markup is not the old one's (the author's instruction: it may
+drift). WikiKit's own route is unchanged — its bar's button picks the files and runs
+`upload-files` with their names, asked the rest in `upload-files-values`' sheet — and its
+handler takes the files of the box's files view when the box's button ran it
+(`Session.accepted`), else the bar's: each route takes only its own, and the bar's
+files sent are let go of by the handler, the box's by the core; a press while one route's
+files are sent is refused ("already uploading"). Its `UploadPane` and `upload` handler
+are gone.
+
+Tests: `co.fwoar.moldable-test/a-value-is-asked-for-by-an-acceptor-of-its-kind`
+(expansion, the markup, the panes, the button's reads, no sheet for a view with its own
+button, the problem of a kind no view edits, the kind chooser); the conformance
+document's acceptor; the browser run's ingest page (the box's shape and its button's
+reads; nothing sent with no files; a dropped file held and listed; the button pressed
+sends each file, then the batch with the name and note, says so and clears the box —
+files, name and note; a second press while sending sends nothing and leaves what is said, a file
+dropped meanwhile is kept, and a field of the same name drawn before the box is not
+read; away and back the box is empty and an upload sends exactly what is shown — the
+server's answers stubbed, so nothing is filed); the acceptor test's two named instances
+and its checks of an acceptor with a child, with `:live` and in a composite no document
+places; WikiKit's `testAPageIsEditedSharedAndUploadedTo` (files the session holds, given
+by the box's button and cleared with its fields once filed; refused while sending, the
+box left as it is, as it is when the command is not available; the bar's file of the
+same name neither sent nor let go of; nothing sent with none; a UI arrived at afresh
+holds no files and no typed name or note, the same UI shown again keeps them); the
+conformance case `what-an-accepting-view-clears-is-the-cores-decision-as-the-browsers`
+(the core's `acceptedClears` equals `interact/accepted-clears`); the browser run's
+refused editor save, which keeps the editor's text.
+
+What it does not do:
+
+- **A native port has no drop target**: the picker is its way to files.
+- **`upload-files-values` still shows the files as text** in its sheet (WikiKit's
+  route); where it stands in the box it is given none.
+- **No other shipped command says the kind `"files"`**, and the designer's properties
+  pane still asks the store for an editor itself (as for `:edit`).
+
 **A value read from a source, edited where it stands** (`ticket:dce27dd6`,
 the author's instruction). `:edit`'s `:value` was text when the document was expanded — a
 slot's, a prop's, or written out — so an attribute of an object could not be edited in
@@ -3819,7 +3975,7 @@ menus offered Edit to a device that may not edit.
   `refine-current`, `refine-page`, `ask-refine` need `ask`; `edit-current`,
   `page-save` need `edit`; `share-current`, `share-page` need `share`; `annotate`,
   `highlight`, the notes' commands, `reply` and `file-ticket` need `annotate`;
-  `ask-file` needs `file`; `upload`, `upload-files` need `ingest`. The three that
+  `ask-file` needs `file`; `upload-files` needs `ingest`. The three that
   act on the page shown also ask about it, over the `page` slot every page's
   document has: `edit-current` a wiki page, a source or a raw file that is text;
   `share-current` a wiki page or a document that is a file; `refine-current` a wiki

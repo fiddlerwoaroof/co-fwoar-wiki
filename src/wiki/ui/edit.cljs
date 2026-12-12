@@ -53,7 +53,7 @@
   a promise of whether the state changed — shows what there now is; what the
   save warned of is then said in a sheet. A refusal is said in the editor's line,
   which stays open, or in a sheet where no editor is. -> a promise of whether
-  the state changed."
+  the state changed, rejected where the save was refused."
   [ref text base show-again]
   (let [here? (fn [] (= ref (some-> (editing) (unchecked-get "ref"))))]
     (when (here?) (say! "saving…" false))
@@ -67,11 +67,13 @@
                               (when-let [warnings (seq (get out "warnings"))]
                                 (js/setTimeout #(page/tell! "Saved — with warnings" (vec warnings)) 30))
                               changed?)))))
+        ;; refused, it is said — and the command was not done: rejected, so whatever
+        ;; accepted it keeps what it held
         (.catch (fn [e]
                   (if (here?)
                     (say! (.-message e) true)
                     (page/tell! "Save this page" (.-message e)))
-                  false)))))
+                  (throw e))))))
 
 (defn edit!
   "Open the editor on the page `ref`, in the article's place: its source as the

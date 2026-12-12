@@ -372,6 +372,14 @@ a graph attribute they query.
   toolbar on iOS — laid out by the platform's conventions: a port never draws a bar of its
   own in the content, and has its bar whether or not the frame draws one
   ([[moldable-native]], [[facts#c7d4ad6a]]).
+- **A value asked for in a view is an `:acceptor` of its kind** (`[:acceptor {:type kind
+  :as name}]`: the view that `:edits` that kind, read under its name), and only a kind some
+  view accepts — no field stands in for one — and its state is cleared when it is shown
+  and when its command succeeds ([[moldable-ui]], [[facts#17610215]], [[facts#c0963a94]],
+  [[facts#edff91d5]]) — only a command done clears it, and what is cleared every port
+  asks of one portable function (`interact/accepted-clears`), never decides itself. A view that accepts a command and has its own button for it is drawn
+  where it stands, never in a sheet; what a port holds for a value (the files a `:files`
+  gadget was given) it holds under the gadget's name, and nothing finds it by a class.
 - **A slot that holds an object says its type** (`:ui/slots {slot {:type <presentation
   type>}}`): what the designer offers for the slot — the views that fit it — comes from
   that, never from a list kept by hand.

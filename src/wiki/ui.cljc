@@ -16,6 +16,7 @@
             [co.fwoar.moldable.markdown-data :as markdown-data]
             [co.fwoar.moldable.markdown-presentations :as markdown-presentations]
             [co.fwoar.moldable.db :as d]
+            [co.fwoar.moldable.files]
             [wiki.coverage :as coverage]
             [wiki.markdown.wiki :as markdown]
             [wiki.standoff :as standoff]
@@ -101,8 +102,7 @@
    :facet              {:doc "show only results of this kind" :arity 1}
    :ask-refine         {:doc "hand the answer to another model" :arity 0}
    :ask-file           {:doc "file the answer as a wiki page" :arity 1}
-   :refine             {:doc "refine the page with a model" :arity 3}
-   :upload             {:doc "file what was dropped, to be ingested" :arity 0}}
+   :refine             {:doc "refine the page with a model" :arity 3}}
   :commands
   {:show-annotation {:unlisted true :doc "Show a note on its page" :args [[:id :any]] :do [[:show-annotation :id]]}
    ;; the sidebar's search: what is typed is looked for; Enter puts it to a model
@@ -191,8 +191,10 @@
    ;; (the :share-coverage component's nodes and rows name it)
    :share-leave-out {:unlisted true :doc "Leave a page out of the share, or put it back" :args [[:page :any]]
                      :do [[:share-leave-out :page]] :ops ["share"]}
-   ;; files a port holds (chosen there) uploaded for ingest, under a name and a note
-   :upload-files    {:unlisted true :doc "Upload for ingest" :args [[:files :any] [:name :any] [:note :any]] :sheet true
+   ;; files a port holds (dropped or chosen there: a value of the kind "files", asked
+   ;; for through the view that edits one) uploaded for ingest, under a name and a note
+   ;; (the upload box, components/upload.edn, accepts it where it stands)
+   :upload-files    {:unlisted true :doc "Upload for ingest" :args [[:files :any "files"] [:name :any] [:note :any]] :sheet true
                      :do [[:upload-files :files :name :note]] :ops ["ingest"]}
    ;; a command that destroys asks first: :confirm is put to the reader in a sheet
    :note-trash      {:unlisted true :doc "Move a note to the trash" :args [[:note :any]] :confirm "Move this annotation to trash/?"
@@ -204,8 +206,7 @@
    :ask-file        {:unlisted true :doc "Save to the wiki" :args [[:page :any]] :sheet true :do [[:ask-file :page]] :ops ["file"]}
    ;; its model and note are values: asked for in a sheet (a view :accepts it)
    :refine-page     {:doc "Refine the page" :args [[:page :entity] [:model :any] [:note :any]]
-                     :do [[:refine :page :model :note]] :ops ["ask"]}
-   :upload          {:unlisted true :doc "Upload what was dropped, and ask for it to be ingested" :args [] :do [[:upload]] :ops ["ingest"]}}})
+                     :do [[:refine :page :model :note]] :ops ["ask"]}}})
 
 ;; ------------------------------------------------------- a page, read and drawn
 
@@ -1608,31 +1609,6 @@
                 (not object) (assoc "hidden" true)))
    :html (fn [{:strs [form hidden]} _ _ _]
            (m/form-html form {:class "ui-reply" :hidden? hidden :note-class "ui-reply-note mono"}))})
-
-(register! :upload
-  {:kind :control
-   :doc "a drop target for source files: what is dropped (or chosen) is uploaded under a name, filed in raw/ and queued for the LLM to ingest when the button is pressed. (A port with no drop target has the button: it asks for the files, then for the name and the note.)"
-   :props {:label  {:type :string :doc "what the drop target says (default: Drop files here, or click to choose)"}
-           :button {:type :string :doc "the button's text (default: Upload and ingest)"}}
-   ;; a gadget: the button names the upload command; in the browser the command loop
-   ;; holds the dropped files and reads the name and note beside it
-   :prepare (fn [_ {:keys [label button]} _]
-              {"hint"   (str (or label "Drop files here, or click to choose"))
-               "upload" (m/gadget "push-button" :label (str (or button "Upload and ingest")) :activate ["upload"])})
-   :html (fn [{:strs [hint upload]} _ _ _]
-           (str "<div class=\"ui-upload\">"
-                "<label class=\"ui-drop\"><input type=\"file\" multiple hidden />"
-                "<span class=\"ui-drop-hint\">" (esc hint) "</span></label>"
-                "<ul class=\"ui-drop-files mono\"></ul>"
-                "<label class=\"ui-input\"><span class=\"ui-label\">Name</span>"
-                "<input type=\"text\" class=\"ui-upload-name\" spellcheck=\"false\" autocomplete=\"off\""
-                " placeholder=\"one file: its name in raw/ (default: the file's own); several: their folder\" /></label>"
-                "<label class=\"ui-input\"><span class=\"ui-label\">Note</span>"
-                "<textarea class=\"ui-upload-note\" rows=\"2\""
-                " placeholder=\"optional: what it is, or how to ingest it\"></textarea></label>"
-                (m/gadget-html upload)
-                "<span class=\"ui-upload-status mono\"></span>"
-                "</div>"))})
 
 ;; Sharing a page: what the sheet of the command share-page chooses among, and what
 ;; the link would cover.

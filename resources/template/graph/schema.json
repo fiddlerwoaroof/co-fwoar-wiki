@@ -884,6 +884,10 @@
     ":graph/layer": "pipeline",
     ":graph/doc": "Of a view: the type whose objects it shows."
   },
+  ":moldable/edits": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a view: the kind of value it edits, wherever one of that kind is edited or asked for."
+  },
   ":moldable/builtin": {
     ":graph/layer": "pipeline",
     ":graph/doc": "true of a document or a view that comes with the framework, where this knowledge base has not made its own."

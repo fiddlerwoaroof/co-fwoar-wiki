@@ -1,0 +1,20 @@
+;; The upload box: sources given for ingest. It asks for files as any view asks for a value
+;; of that kind (an :acceptor of "files": the view that edits one, a drop target and the
+;; platform's chooser), shows the view that asks what else uploading needs to be told
+;; (upload-about: a name in raw/, a note), and has its own button for the command
+;; upload-files, which it :accepts where it stands: pressed, the command is given what the
+;; box holds (:args) and asks in no sheet. The files are filed in raw/ (never over anything
+;; there), committed, and queued for the LLM to ingest; what becomes of them is said under
+;; them.
+{:doc     "the upload box: files dropped or chosen, a name and a note, filed in raw/ and queued for ingest when its button is pressed"
+ :accepts :upload-files
+ :title   "Upload for ingest"
+ :props   {:button {:type :string :default "Upload and ingest" :doc "the button's text"}}
+ :args    {:files :chosen-files :name :called :note :why}
+ :sources {:chosen-files {:from :chosen :relation :value}
+           :called       {:from :name :relation :value}
+           :why          {:from :note :relation :value}}
+ :layout  [:stack {:class "ui-upload"}
+           [:acceptor {:type "files" :as :chosen}]
+           [:upload-about]
+           [:button {:command [:upload-files] :label [:prop :button]}]]}

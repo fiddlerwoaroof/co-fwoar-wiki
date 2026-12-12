@@ -1890,3 +1890,17 @@ dialog.ui-sheet:has(.share-coverage) {
     columns: 1;
   }
 }
+
+/* the wiki's upload box (components/upload.edn): the files, a name and a note, and
+   its button */
+.ui-upload {
+  max-width: 40rem;
+}
+.ui-upload textarea,
+.ui-upload input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ui-upload > .ui-button {
+  align-self: flex-start;
+}

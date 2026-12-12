@@ -1,0 +1,9 @@
+;; What an upload for ingest is told beside its files: a name for them in raw/ (or their
+;; own), and a note for the agent that ingests them. Its fields are what the views that
+;; accept upload-files read their name and note from: the sheet's (upload-files-values)
+;; and the upload box's own (upload).
+{:doc    "a name in raw/ and a note for the ingest: what an upload is told beside its files"
+ :title  "About an upload"
+ :layout [:stack
+          [:field {:as :name :label "name" :code true :placeholder "optional: a name, or a folder/ in raw/"}]
+          [:field {:as :note :label "note" :lines 3 :placeholder "optional: what to make of it"}]]}

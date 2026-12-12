@@ -4,7 +4,7 @@
   effects do (a note brought to attention, a search, a reply recorded, a file
   uploaded, a page handed to a model), what an address shows (a page by its
   views, a search's results, a note on its page), and what it adds to a drawn UI
-  (typeset formulas, the Ask view's stream, the upload gadget's drop target).
+  (typeset formulas, the Ask view's stream).
 
   Loading it registers all of that with the client (`effect!`, `on-draw!`,
   `on-attach!`) and the wiki's components, capabilities and commands (wiki.ui)."
@@ -185,57 +185,6 @@
 (client/on-draw! ::formulas (fn [root] (math/typeset! root))) ; a :markdown component's formulas
 ;; a UI that asks the wiki a question does so once it is in place
 (client/on-draw! ::ask (fn [_] (js/setTimeout (fn [] (ask/attach! js/document)) 0)))
-
-;; ------------------------------------------------------------------ the upload
-
-(defn- show-upload!
-  "List the files an :upload gadget holds, under its drop target."
-  [box]
-  (dom/html! (some-> box ($ ".ui-drop-files"))
-             (apply str (for [file (:upload @rt)]
-                          (str "<li>" (esc (.-name file)) " <span class=\"dim\">"
-                               (.toLocaleString (js/Math.ceil (/ (.-size file) 1024))) " KB</span></li>")))))
-
-(defn- take-files!
-  "Add dropped or chosen files to those the :upload gadget holds."
-  [box file-list]
-  (when (and box file-list)
-    (swap! rt update :upload (fn [held]
-                               (let [fresh (vec (array-seq file-list))
-                                     names (set (map #(.-name %) fresh))]
-                                 (into (vec (remove #(names (.-name %)) held)) fresh))))
-    (show-upload! box)
-    (dom/text! ($ box ".ui-upload-status") "")))
-
-;; the :upload gadget's drop target: what is dropped or chosen is held until its
-;; upload command is issued
-(client/on-attach!
- ::upload
- (fn [root]
-   (dom/on! root "dragover"
-            (fn [ev]
-              (when-let [zone (dom/closest (.-target ev) ".ui-drop")]
-                (when (= root (dom/closest zone "[data-ui-listening]"))
-                  (.preventDefault ev)
-                  (dom/class! zone "ui-drop-over" true)))))
-   (dom/on! root "dragleave"
-            (fn [ev]
-              (when-let [zone (dom/closest (.-target ev) ".ui-drop")]
-                (when (= root (dom/closest zone "[data-ui-listening]"))
-                  (dom/class! zone "ui-drop-over" false)))))
-   (dom/on! root "drop"
-            (fn [ev]
-              (when-let [zone (dom/closest (.-target ev) ".ui-drop")]
-                (when (= root (dom/closest zone "[data-ui-listening]"))
-                  (.preventDefault ev)
-                  (dom/class! zone "ui-drop-over" false)
-                  (take-files! (dom/closest zone ".ui-upload") (some-> ev .-dataTransfer .-files))))))
-   (dom/on! root "change"
-            (fn [ev]
-              (when-let [picker (dom/closest (.-target ev) ".ui-drop input[type=file]")]
-                (when (= root (dom/closest picker "[data-ui-listening]"))
-                  (take-files! (dom/closest picker ".ui-upload") (.-files picker))
-                  (set! (.-value picker) "")))))))
 
 ;; ----------------------------------------------------------------- the effects
 
@@ -496,16 +445,27 @@
                                        true))
                               (.catch (fn [e] (say (str "not recorded: " (.-message e))) false))))))))
 
-;; file what was dropped on the :upload gadget: each file is sent, then the
-;; batch is filed in raw/ under the name given and queued for ingest
-(client/effect! "upload"
-                (fn [_ at]
-                  (let [box   (some-> at (dom/closest ".ui-upload"))
-                        say   (fn [s] (dom/text! (some-> box ($ ".ui-upload-status")) s))
-                        files (:upload @rt)
+;; files held by a :files gadget (the upload box's: components/upload.edn) uploaded
+;; for ingest: each file is sent, then the batch is filed in raw/ under the name
+;; given and queued. The files are those held by the gadget the command was given by
+;; (`client/files-given`: the one its button's view holds the files in); what becomes
+;; of them is said under them (the gadget's live `said`). While they are sent another
+;; press sends nothing (and leaves what is said of them). What could not be done rejects: only a command done has the
+;; box cleared (the framework clears an accepting view once its command is done)
+(client/effect! "upload-files"
+                (fn [[files name note] at]
+                  (let [live  (client/files-given at :files (value-text files))
+                        held  (when live (client/files-held live))
+                        say   (fn [s] (when live (client/files-said! live s)))
+                        refuse (fn [s] (say s) (js/Promise.reject (js/Error. s)))
                         batch (apply str (repeatedly 16 #(.toString (rand-int 16) 16)))]
-                    (if (or (nil? box) (empty? files))
-                      (do (say "drop a file first") false)
+                    (cond
+                      ;; nothing is sent: where files would be chosen, it says so
+                      (empty? held) (refuse "choose files first")
+                      ;; (a second press while they are sent: refused, the line saying how
+                      ;; far they have got left as it is)
+                      (not (client/files-sending! live true)) (js/Promise.reject (js/Error. "already uploading"))
+                      :else
                       (-> (reduce (fn [sent file]
                                     (.then sent
                                            (fn [_]
@@ -513,23 +473,20 @@
                                              (dom/fetch-json (str "/api/ingest-file?batch=" batch
                                                                   "&file=" (enc (.-name file)))
                                                              {:method "POST" :body file}))))
-                                  (js/Promise.resolve nil) files)
+                                  (js/Promise.resolve nil) held)
                           (.then (fn [_]
                                    (say "filing…")
                                    (dom/post-json "/api/ingest" {:batch batch
-                                                                 :name  (.-value ($ box ".ui-upload-name"))
-                                                                 :note  (.-value ($ box ".ui-upload-note"))})))
+                                                                 :name  (value-text name)
+                                                                 :note  (value-text note)})))
                           (.then (fn [out]
-                                   (swap! rt assoc :upload [])
-                                   (show-upload! box)
-                                   (set! (.-value ($ box ".ui-upload-name")) "")
-                                   (set! (.-value ($ box ".ui-upload-note")) "")
                                    (say (str "filed " (str/join ", " (get out "paths")) " — queued for ingest"
                                              (when-let [why (get out "uncommitted")] (str " (not committed: " why ")"))))
                                    ;; the server answers once the graph has the request:
                                    ;; the page is drawn again, the queue showing it
                                    true))
-                          (.catch (fn [e] (say (str "not filed: " (.-message e))) false)))))))
+                          (.catch (fn [e] (refuse (str "not filed: " (.-message e)))))
+                          (.finally (fn [] (client/files-sending! live false))))))))
 
 ;; ------------------------------------------------------------ what an address shows
 
@@ -847,7 +804,7 @@
 (unchecked-set js/window "showRefineSetupView" show-refine-setup)
 (unchecked-set js/window "uiTestState"
                (fn [] (clj->js (assoc (select-keys @rt [:state :context :tested :holds])
-                                      :upload (mapv #(.-name %) (:upload @rt))))))
+                                      :files (into {} (for [[live fs] @client/held-files] [live (mapv #(.-name %) fs)]))))))
 
 ;; one root command listener on the shell (after `on-attach!` hooks are registered)
 ;; handles every gadget and presentation across its places and recalls #ask-model on mount
