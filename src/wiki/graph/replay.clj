@@ -414,6 +414,12 @@
   (when-not (seq (d/datoms @conn :aevt :attr/ident))
     (g/load-base! conn (g/vocabulary schema) {:schema schema :base []})))
 
+(def ^:dynamic *scratch*
+  "Where a replay makes its scratch directory: the system's temporary directory when nil. A
+  test binds it to a directory of its own, so that another process's replay is not taken
+  for one of its own."
+  nil)
+
 (defn replay!
   "Bring the store of `conn` along `to`'s line (HEAD; `line-of`), a commit at a time,
   from `from` (the graph's origin) — the way every store is made (facts#34ac88ed), and
@@ -453,7 +459,10 @@
         origin     (:commit (first line))
         schema-hash (hash-of schema namespaces)
         made       (atom (last-generation @conn))
-        tmp        (.toFile (java.nio.file.Files/createTempDirectory "wiki-replay" (make-array java.nio.file.attribute.FileAttribute 0)))
+        tmp        (.toFile (let [none (make-array java.nio.file.attribute.FileAttribute 0)]
+                              (if *scratch*
+                                (java.nio.file.Files/createTempDirectory (.toPath (io/file *scratch*)) "wiki-replay" none)
+                                (java.nio.file.Files/createTempDirectory "wiki-replay" none))))
         checkout   (str tmp "/files")
         dated      (Dated. conn (atom (first commits)))
         env        {:schema schema :namespaces namespaces :line (ledger/line to) :position position
