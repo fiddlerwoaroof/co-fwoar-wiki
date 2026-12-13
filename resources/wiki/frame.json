@@ -9,12 +9,38 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "slot": {"type": "string", "description": "the slot's name, as the harness gave it"},
-          "value": {"type": "string", "description": "the answer, in the slot's shape (JSON text for a structured shape)"},
-          "status": {"type": "string", "enum": ["observed", "inferred", "default", "open"], "description": "observed: the task's data says it; inferred: you concluded it; default: the stereotype's default, kept; open: you could not settle it (say why in value)"},
-          "basis": {"type": "array", "items": {"type": "string"}, "description": "refs of what the answer rests on (pages read, the task's data)"}
+          "slot": {
+            "type": "string",
+            "description": "the slot's name, as the harness gave it"
+          },
+          "value": {
+            "type": "string",
+            "description": "the answer, in the slot's shape (JSON text for a structured shape)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inferred",
+              "default",
+              "open"
+            ],
+            "description": "observed: the task's data says it; inferred: you concluded it; default: the stereotype's default, kept; open: you could not settle it (say why in value)"
+          },
+          "basis": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "refs of what the answer rests on (pages read, the task's data)"
+          }
         },
-        "required": ["slot", "value", "status", "basis"]
+        "required": [
+          "slot",
+          "value",
+          "status",
+          "basis"
+        ]
       }
     }
   },
@@ -27,5 +53,9 @@
   "slot_evidence": "\nEvidence: {evidence}\n",
   "slot_prompt": "Fill slot {n} of {total}, `{name}`: {question}\n\nRead what you need, then call fill_slot once with slot \"{name}\".",
   "nag": "The harness is waiting for fill_slot with slot \"{name}\". Call it now; use status open if you cannot settle it.",
-  "exhausted": "That is the last step for slot \"{name}\": call fill_slot now with what you have, status open if it is unsettled."
+  "exhausted": "That is the last step for slot \"{name}\": call fill_slot now with what you have, status open if it is unsettled.",
+  "pick_prompt": "You are the orchestrator for this task. Below are the frames whose gates allow them for it, each with what it is for and when it applies. Pick the ones most relevant to the task — at most {n}, most relevant first — so that a world can try each; pick more than one when it is not yet clear which frame fits, and leave out those that do not fit.\n\n{candidates}\nAnswer with JSON only, nothing else: {\"frames\": [frame id, ...], \"why\": \"a sentence or two\"}",
+  "pick_candidate": "## Frame `{id}`: {title}\n\n{doc}\n\nWhen it applies: {when}\n\n",
+  "judge_prompt": "You are the judge for this task. Each world below tried one frame on it and filled the frame's slots as proposals. Choose the one whose proposals the session should apply: the frame that fits the task best, filled most soundly — concrete, cited, faithful to the task's data and to the wiki, honest about what it could not settle. Weigh what was filled, not how much.\n\n{worlds}\nAnswer with JSON only, nothing else: {\"choice\": world id, \"why\": \"a few sentences\", \"runner_up\": world id or null}",
+  "judge_world": "## World `{stem}`\n\n{summary}\n\n"
 }

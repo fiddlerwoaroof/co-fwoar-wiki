@@ -352,28 +352,127 @@
   "The worlds filed for a task so far: their file stems, in order."
   [dir]
   (vec (sort (for [f (.listFiles (io/file dir)) :let [n (.getName ^java.io.File f)]
-                   :when (and (str/ends-with? n ".json") (not= n "task.json"))]
+                   :when (and (str/ends-with? n ".json") (not= n "task.json")
+                              (not (str/starts-with? n "judgment-")))]
                (subs n 0 (- (count n) 5))))))
 
 (defn run-task
   "Run one world of stereotype `st` on a task: one frame tried. Worlds of other
   frames on the same task are other runs (the operator's decision: a task is not
   committed to one frame too early), filed beside it. -> {:dir :id :stem :world}."
-  [{:keys [conn model st task docs max-steps] :or {max-steps 12}}]
+  [{:keys [conn model st task docs max-steps on-first-call] :or {max-steps 12 on-first-call (fn [])}}]
   (let [task-text (render-task task docs)
         id        (task-id task-text)
         dir       (io/file (scratch) "tasks" id)
-        rec       (run-world {:conn conn :st st :task-text task-text :world (get st "id") :max-steps max-steps})]
+        rec       (run-world {:conn conn :st st :task-text task-text :world (get st "id") :max-steps max-steps
+                              :on-first-call on-first-call})]
     (.mkdirs dir)
     (when-not (.exists (io/file dir "task.json"))
       (spit (io/file dir "task.json")
             (with-out-str (json/pprint {"task" id "text" task "data" (mapv :ref docs)}))))
-    (let [stem (world-file dir st)]
+    (let [stem (locking run-task (world-file dir st))]
       (spit (io/file dir (str stem ".json"))
             (with-out-str (json/pprint (assoc rec "task" id "model" model
                                               "stereotype" {"id" (get st "id") "version" (version st)}))))
       (spit (io/file dir (str stem ".md")) (summary-md st rec))
       {:dir dir :id id :stem stem :world rec})))
+
+;; --------------------------------------------------------------- orchestrator
+
+(defn- ask-json
+  "Ask the model a question with no tools, laid out as a world's opening is (the
+  shared system prompt, then the task's data closed by a breakpoint) so that it
+  shares the worlds' cache on the same model: -> the JSON object of its answer."
+  [conn task-text question]
+  (let [out (StringBuilder.)]
+    (ask/chat-stream (assoc conn :messages [{"role" "system" "content" (get @spec "system_prompt")}
+                                            {"role" "user" "content" [{"type" "text" "text" task-text "cache_control" breakpoint}
+                                                                      {"type" "text" "text" question}]}])
+                     (fn [[kind payload]] (when (= kind "content") (.append out (str payload)))))
+    (let [t (str out) a (str/index-of t "{") b (str/last-index-of t "}")]
+      (or (when (and a b (< a b)) (try (json/read-str (subs t a (inc b))) (catch Exception _ nil)))
+          (fail "the orchestrator's model gave no JSON answer: " (subs t 0 (min 400 (count t))))))))
+
+(defn pick
+  "The frames to try: of the candidates whose gates pass, those the orchestrator's
+  model finds most relevant, at most `n`; one candidate is taken without asking.
+  -> {:frames [stereotype] :why text}."
+  [{:keys [conn task-text candidates n]}]
+  (if (<= (count candidates) 1)
+    {:frames (vec candidates) :why "the only frame whose gates pass"}
+    (let [sp     @spec
+          listed (apply str (for [st candidates]
+                              (fill-in (get sp "pick_candidate")
+                                       {:id (get st "id") :title (get st "title") :doc (get st "doc")
+                                        :when (or (get-in st ["applies" "text"]) "(not said)")})))
+          answer (ask-json conn task-text (fill-in (get sp "pick_prompt") {:n n :candidates listed}))
+          by-id  (into {} (map (juxt #(get % "id") identity) candidates))
+          ids    (distinct (filter by-id (map str (get answer "frames"))))]
+      (when (empty? ids) (fail "the orchestrator picked none of the candidates: " (json/write-str answer)))
+      {:frames (mapv by-id (take n ids)) :why (str (get answer "why" ""))})))
+
+(defn judge
+  "Which world's frame to apply, as the orchestrator's model judges: -> {:choice stem
+  :why text :runner-up stem-or-nil}. One world is chosen without asking."
+  [{:keys [conn task-text worlds]}]
+  (if (= 1 (count worlds))
+    {:choice (:stem (first worlds)) :why "the only world" :runner-up nil}
+    (let [sp      @spec
+          stems   (set (map :stem worlds))
+          listed  (apply str (for [{:keys [stem st world]} worlds]
+                               (fill-in (get sp "judge_world") {:stem stem :summary (summary-md st world)})))
+          answer  (ask-json conn task-text (fill-in (get sp "judge_prompt") {:worlds listed}))
+          choice  (str (get answer "choice"))]
+      (when-not (stems choice) (fail "the judge chose no world of this task: " (json/write-str answer)))
+      {:choice choice :why (str (get answer "why" ""))
+       :runner-up (let [r (get answer "runner_up")] (when (stems (str r)) (str r)))})))
+
+(defn orchestrate
+  "Pick the frames for a task, run a world of each, judge them: the orchestrator's
+  model (`conn`) picks and judges, the worlds ask `world-conn`. The first world
+  starts alone and the others once its first request is answered. The judgment is
+  filed beside the worlds. -> {:dir :id :choice stem :ref ... }."
+  [{:keys [conn model world-conn world-model task docs n max-steps log] :or {n 3 max-steps 12 log (fn [_])}}]
+  (let [task-text  (render-task task docs)
+        candidates (filterv #(:applies? (applies % task docs)) (stereotypes))
+        _          (when (empty? candidates) (fail "no stereotype's gates pass for this task (see frame candidates)"))
+        {:keys [frames] picked-why :why} (pick {:conn conn :task-text task-text :candidates candidates :n n})
+        _          (log (str "picked " (str/join ", " (map #(get % "id") frames)) ": " picked-why))
+        go         (fn [st on-first]
+                     (future (let [r (run-task {:conn world-conn :model world-model :st st :task task :docs docs
+                                                :max-steps max-steps :on-first-call on-first})]
+                               (log (str "world " (:stem r) ": " (count (get-in r [:world "fills"])) "/"
+                                         (count (get st "slots")) " filled"
+                                         (when-let [e (get-in r [:world "error"])] (str "; error: " e))))
+                               (assoc r :st st))))
+        warm       (promise)
+        first-w    (go (first frames) #(deliver warm true))
+        _          (deref warm)
+        runs       (into [@first-w] (map deref (doall (for [st (rest frames)] (go st (fn []))))))
+        id         (:id (first runs))
+        dir        (:dir (first runs))
+        verdict    (judge {:conn conn :task-text task-text
+                           :worlds (for [r runs] {:stem (:stem r) :st (:st r) :world (:world r)})})
+        ref        (str (.getPath (io/file "scratch" "frames" "tasks" id (:choice verdict))) ".md")]
+    (spit (io/file dir (str "judgment-" (:choice verdict) ".json"))
+          (with-out-str (json/pprint {"task" id "orchestrator" model "world_model" world-model
+                                      "picked" (mapv #(get % "id") frames) "picked_why" picked-why
+                                      "worlds" (mapv :stem runs) "choice" (:choice verdict)
+                                      "why" (:why verdict) "runner_up" (:runner-up verdict)})))
+    (log (str "chose " (:choice verdict) ": " (:why verdict)))
+    {:dir dir :id id :choice (:choice verdict) :ref ref :picked frames :verdict verdict}))
+
+(defn- connection
+  "A models.json id -> the options a world or the orchestrator asks it with."
+  [model]
+  (when (str/blank? (str model))
+    (fail "choose the model to ask: --model ID (one of: "
+          (str/join ", " (keep #(get % "id") (get (models/load-models) "models"))) ")"))
+  (let [conn (models/ask-options model)]
+    (when (false? (:use-tools conn)) (fail "model '" model "' takes no tools"))
+    (merge {:max-tokens 8000 :temperature 0.2}
+           (into {} (remove (comp nil? val))
+                 (select-keys conn [:api-base :model :api-key :provider :extra-body :max-tokens :temperature])))))
 
 ;; ------------------------------------------------------------------- the CLI
 
@@ -389,6 +488,13 @@
     ["candidates"  {:doc "the stereotypes that might suit a task: each with its words on when it applies and how its gates come out"
                     :positionals [{:name "TASK" :required true :doc "what the task is, in words"}]
                     :options [{:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about (repeatable)"}]}]
+    ["orchestrate" {:doc "pick the frames for a task, run a world of each, judge them; prints the chosen world's ref"
+                    :positionals [{:name "TASK" :required true :doc "what the task is, in words"}]
+                    :options [{:long "--model" :key :model :arg "ID" :doc "the orchestrator's model, which picks and judges (a models.json id); required"}
+                              {:long "--world-model" :key :world-model :arg "ID" :doc "the model the worlds ask (the orchestrator's unless given)"}
+                              {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about (repeatable)"}
+                              {:long "--frames" :key :frames :arg "N" :type :long :default 3 :doc "how many frames to try at most"}
+                              {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
     ["run"         {:doc "one world: fill stereotype ID for the task described, beside the task's other worlds"
                     :positionals [{:name "STEREOTYPE" :required true :doc "the frame to try (a stereotype id)"}
                                   {:name "TASK" :required true :doc "what the task is, in words"}]
@@ -423,23 +529,28 @@
          (when (empty? rows) (println "no stereotypes in scratch/frames/stereotypes/"))
          0)
 
+       "orchestrate"
+       (let [model (:model opts)
+             wm    (or (:world-model opts) model)
+             conn  (connection model)
+             wconn (if (= wm model) conn (connection wm))
+             {:keys [ref]} (orchestrate {:conn conn :model model :world-conn wconn :world-model wm
+                                         :task (first pos) :docs (mapv doc-for (:data opts))
+                                         :n (max 1 (:frames opts)) :max-steps (:max-steps opts)
+                                         :log #(binding [*out* *err*] (println %))})]
+         (println ref)
+         0)
+
        "run"
        (let [[sid task] pos
-             model (:model opts)]
-         (when (str/blank? (str model))
-           (fail "choose the model the world asks: --model ID (one of: "
-                 (str/join ", " (keep #(get % "id") (get (models/load-models) "models"))) ")"))
-         (let [st   (stereotype sid)
-               conn (models/ask-options model)
-               _    (when (false? (:use-tools conn)) (fail "model '" model "' takes no tools"))
+             model (:model opts)
+             st   (stereotype sid)
+               conn (connection model)
                docs (mapv doc-for (:data opts))
                {:keys [applies? gates]} (applies st task docs)
                _    (when-not applies?
                       (fail "stereotype '" sid "' does not apply to this task: its gate "
                             (str/join ", " (for [[g ok] gates :when (not ok)] (json/write-str g))) " fails"))
-               conn (merge {:max-tokens 8000 :temperature 0.2}
-                           (into {} (remove (comp nil? val))
-                                 (select-keys conn [:api-base :model :api-key :provider :extra-body :max-tokens :temperature])))
                {:keys [dir id stem world]} (run-task {:conn conn :model model :st st :task task :docs docs
                                                       :max-steps (:max-steps opts)})
                calls (get world "calls")
@@ -450,4 +561,4 @@
                          (when-let [e (get world "error")] (str "; error: " e))))
            (println (str "task " id " in " (.getPath ^java.io.File dir) "; its worlds so far: "
                          (str/join ", " (worlds-of dir))))
-           0))))))
+           0)))))
