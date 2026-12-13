@@ -10,7 +10,9 @@
   not been given an environment sees none.
 
   Names and values are strings, as in the process environment."
-  (:refer-clojure :exclude [get]))
+  (:refer-clojure :exclude [get])
+  (:require [clojure.java.io :as io]
+            [clojure.string :as str]))
 
 (defonce ^:private vars (atom {}))
 
@@ -33,3 +35,26 @@
   "A variable's value; nil (or `default`) when it is unset or empty."
   ([name] (get name nil))
   ([name default] (or (not-empty (clojure.core/get @vars (str name))) default)))
+
+(defn read-file
+  "KEY=VALUE lines of a file such as a knowledge base's .env (the one serve.sh
+  sources) -> {name value}: an `export` before a name is allowed, a quoted value
+  loses its quotes as in a shell, anything else is skipped. {} when there is no such
+  file. Nothing is set."
+  [path]
+  (let [f (io/file path)]
+    (if-not (.isFile f)
+      {}
+      (into {}
+            (for [line (str/split-lines (slurp f))
+                  :let [[_ k v] (re-matches #"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*" line)]
+                  :when k]
+              [k (let [[_ double single] (re-matches #"\"(.*)\"|'(.*)'" v)] (or double single v))])))))
+
+(defn under!
+  "Lay variables under the environment: each is set only where it is not already
+  (the process's own win) -> the names that were set."
+  [m]
+  (let [new (into {} (for [[k v] (strings m) :when (nil? (get k)) :when (not= "" v)] [k v]))]
+    (swap! vars merge new)
+    (sort (keys new))))

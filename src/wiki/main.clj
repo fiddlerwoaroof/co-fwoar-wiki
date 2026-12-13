@@ -151,6 +151,11 @@
                     (str "  " name (when (seq args) (str " " args)) "\n      " doc
                          (when plug (str "  [plugin: " plug "]")) "\n")))))
 
+(def ^:dynamic *dotenv*
+  "Lay the knowledge base's .env under the environment (`-main`'s run; not a run
+  called from a test, whose environment is what it was given)."
+  false)
+
 (defn run
   "Run a command line; -> exit code."
   [args]
@@ -162,6 +167,10 @@
     ;; set for every thread (the server's workers included), not just this one
     (when root
       (alter-var-root #'nss/*root* (constantly (.getCanonicalFile (io/file root)))))
+    ;; the knowledge base's .env (its model keys, as serve.sh sources them), under what
+    ;; the process was given: a variable set in the shell wins
+    (when *dotenv*
+      (env/under! (env/read-file (io/file nss/*root* ".env"))))
     ;; the knowledge base's plugins add their commands before one is looked up
     (when (.isDirectory nss/*root*)
       (plugin/ensure-loaded!))
@@ -228,10 +237,10 @@
 
 (defn -main
   "The entry point: the one place the process's environment is read (wiki.env
-  holds it from here on)."
+  holds it from here on), with the knowledge base's .env under it."
   [& args]
   (env/init! (System/getenv))
-  (let [code (run args)]
+  (let [code (binding [*dotenv* true] (run args))]
     (flush)
     (shutdown-agents)
     (System/exit code)))

@@ -447,7 +447,7 @@ the stereotype; a frame's version is the transaction that last changed it
   `ASK_MODEL`, `ASK_API_KEY`) or flags; the query vector comes from `EMBED_API_BASE`. Its
   prompts and tool definitions are data in `libs/wiki/resources/wiki/ask.json`. The same engine powers
   the viewer's **Ask** box (`POST /api/ask`, SSE) with model swapping from `models.json`
-  (`GET /api/models`; keys from each entry's `key_env` in `.env`, sourced by serve.sh), an
+  (`GET /api/models`; keys from each entry's `key_env` in `.env`, sourced by serve.sh and read by `bin/wiki` beneath the shell's environment), an
   `ask_gemma` delegation tool, per-backend `extra_body`, and **save to wiki ↓** (`POST
   /api/file-answer`: writes `wiki/<ref>.md` with a provenance `the author's instruction`). See
   [[semantic-embeddings]], [[viewer]].

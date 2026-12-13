@@ -745,7 +745,12 @@ configuration can be seen, and passed in: `(user/go {:env {"SOME_API_KEY" "…"}
 map over the process's environment for that run. Values that used to be read when a
 namespace loaded (the default model server, the embedding server) are now functions,
 read when asked, since the entry point sets the environment after the code is loaded.
-Under test there is no environment unless a test supplies one, and a test fails if any
+**The CLI reads the knowledge base's `.env` too** (the author's instruction): `wiki.main/-main` lays
+it under the process's environment once the root is known (`wiki.env/read-file`,
+`wiki.env/under!`), so a command, `frame` among them, has the model keys `serve.sh` gives
+the server, and a variable set in the shell wins over the file's. `user/load-env!` reads
+the file with the same reader, laid over instead. Under test there is no environment unless
+a test supplies one (a test calls `wiki.main/run`, which reads no `.env`), and a test fails if any
 other source file mentions `System/getenv`. (git, run for the viewer's saves, inherits
 the process's environment as any child process does.)
 
