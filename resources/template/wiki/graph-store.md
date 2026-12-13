@@ -539,6 +539,7 @@ other) and read the operator's notes into the graph.
 
 - [[graph-views]] — catalog views as live query blocks
 - [[viewer]], [[semantic-embeddings]]
+- frame-store-harness-for-llm-agents — a proposal to grow this store into a frame store for LLM agents: worlds as branches, frames and slots as records, promotion through the review queue
 
 ## What a query may call
 

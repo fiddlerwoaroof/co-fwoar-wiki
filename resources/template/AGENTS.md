@@ -692,6 +692,10 @@ Full reference: [[command-reference]].
 - **Plugins**: `plugins`
 - **Markdown**: `markdown-check`
 - **Query**: `ask` (read-only; filing answers into wiki/ is the agent's job)
+- **Frame harness**: `frame` (`stereotypes`, `show`, `candidates`, `run STEREOTYPE "TASK" --model ID`): one
+  run is one world filling one frame as proposals; the session runs one per candidate frame,
+  judges them and makes the edits. Its stereotypes and frames
+  live in `scratch/frames/`, gitignored, for now ([[command-reference]])
 - **UIs**: `ui`, `ui --check`
 - **Annotations**: `bulk-highlight`
 - **Server and sharing**: `serve` (`./serve.sh`), `cap`, `share`, `edge`, `summaries`,

@@ -1,0 +1,31 @@
+{
+  "_doc": "The frame harness's prompts and its own tool (wiki.frame). The system prompt is the same for every role and every task, so it heads every request byte for byte: nothing particular to a task, a world or a moment goes in it.",
+  "system_prompt": "You are working inside a frame harness for a wiki that an LLM maintains. The wiki is a set of Markdown pages in wiki/, each citing its ground truth in a closing `## Sources` section; it links pages as [[ref]] or [[ref|label]], cites extracted sources as [[source:name]] (page N), facts as [[facts#id]] and raw files as raw/ paths.\n\nA task arrives with its data and a stereotype frame: a set of slots, each a question about the task with the shape its answer takes, sometimes a default, and the evidence the slot was generalized from. The harness asks you to fill the slots one at a time, in order. For each slot, read what you need first — read_page, search_wiki and graph_query read the wiki; everything you read stays in this conversation for the slots that follow — and then call fill_slot once for that slot.\n\nWhat you write is a proposal, never an edit: a later session compares your frame with others and makes the edits from the one it chooses. So propose concretely (refs, titles, the text itself), cite what each proposal rests on, and say plainly what you could not settle rather than guess.",
+  "fill_tool": {
+    "type": "function",
+    "function": {
+      "name": "fill_slot",
+      "description": "Fill the slot the harness asked about. Call it once per slot, after reading what you need. `value` is the slot's answer in the shape the slot gives, as JSON text when the shape is structured.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "slot": {"type": "string", "description": "the slot's name, as the harness gave it"},
+          "value": {"type": "string", "description": "the answer, in the slot's shape (JSON text for a structured shape)"},
+          "status": {"type": "string", "enum": ["observed", "inferred", "default", "open"], "description": "observed: the task's data says it; inferred: you concluded it; default: the stereotype's default, kept; open: you could not settle it (say why in value)"},
+          "basis": {"type": "array", "items": {"type": "string"}, "description": "refs of what the answer rests on (pages read, the task's data)"}
+        },
+        "required": ["slot", "value", "status", "basis"]
+      }
+    }
+  },
+  "task_header": "# The task\n\n{task}\n",
+  "data_header": "\n## Data: {ref}\n\n",
+  "stereotype_header": "# The frame\n\nStereotype `{id}`, version {version}: {title}.\n\n{doc}\n",
+  "slot_block": "\n## Slot {n}: `{name}`\n\nQuestion: {question}\n\nShape: {shape}\n",
+  "slot_default": "\nDefault: {default}\n",
+  "slot_marker": "\nMust hold: {marker}\n",
+  "slot_evidence": "\nEvidence: {evidence}\n",
+  "slot_prompt": "Fill slot {n} of {total}, `{name}`: {question}\n\nRead what you need, then call fill_slot once with slot \"{name}\".",
+  "nag": "The harness is waiting for fill_slot with slot \"{name}\". Call it now; use status open if you cannot settle it.",
+  "exhausted": "That is the last step for slot \"{name}\": call fill_slot now with what you have, status open if it is unsettled."
+}

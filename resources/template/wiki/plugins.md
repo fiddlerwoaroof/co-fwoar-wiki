@@ -185,7 +185,7 @@ catalogue, lets the session `ask` when there is a model, and has `POST /api/ui-p
 | Plugin | Provider | Speaks for |
 |---|---|---|
 | `local.clj` | `local` (the default) | an OpenAI-compatible chat server with nothing particular about it: llama.cpp and the like. It asks an unnamed server which model it has and counts tokens with `/tokenize`. |
-| `anthropic.clj` | `anthropic` | Anthropic's Messages API, by the official Java SDK (`api_base` `https://api.anthropic.com`, or `anthropic+<url>`) |
+| `anthropic.clj` | `anthropic` | Anthropic's Messages API, by the official Java SDK (`api_base` `https://api.anthropic.com`, or `anthropic+<url>`): the system prompt marked cacheable; a cache breakpoint the caller puts on a part of a user message kept where it is, and the conversation's end made one when the caller asks (`:cache-tail`); its usage says how much of the prompt the cache gave (`prompt_tokens_details.cached_tokens`) and how much was written to it (`cache_creation_input_tokens`) |
 | `openrouter.clj` | `openrouter` | OpenRouter (`api_base` containing `openrouter`): the system prompt marked cacheable, usage and reasoning asked for in the stream |
 
 `local` and `openrouter` are thin: the protocol they share is a helper for plugins,

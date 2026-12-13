@@ -135,6 +135,28 @@ PyYAML, is in pyproject.toml).
   is drafted (exit 0 where a selector asked for the listing, 2 where only refs were
   given) — `ticket:44aab663`, the author's instruction.
 
+**The frame harness** (a stereotype frame filled by a confined world, as proposals)
+
+- `bin/wiki frame [stereotypes]` — list the stereotypes in `scratch/frames/stereotypes/`, each
+  with its version (made from its content); `bin/wiki frame show ID` prints one as a world
+  reads it.
+- `bin/wiki frame candidates "TASK" [--data DOC]…` — every stereotype with its words on when
+  it applies and how each of its gates comes out for the task, those that apply first. A gate
+  is a map of one kind: `data_min`, `data_max`, `data_namespace`, `data_suffix` or
+  `task_mentions`; a kind not known fails.
+- `bin/wiki frame run STEREOTYPE "TASK" --model ID [--data DOC]… [--max-steps N]` — one
+  world: the stereotype's slots filled for the task, by the model named, which must be given.
+  It is refused when one of the stereotype's gates fails. The world is one conversation that
+  is only added to: the task and its documents (`source:`, `raw:` or wiki refs, or paths of
+  UTF-8 text), the stereotype, then for each slot the harness's question, the world's reads
+  (`read_page`, `search_wiki`, `graph_query`) and its `fill_slot` call. To try several frames
+  on a task, run it once for each with the same description and data: their worlds are filed
+  together under `scratch/frames/tasks/<task>/`, the task's id made from its text and data, as
+  `<stereotype>-<version>.json` (the whole log, with what each request read from the cache and
+  wrote to it) and `.md` (for reading). Picking the candidates, judging the worlds and making
+  the edits are for the session that runs it (the author's instruction, the author's instruction,
+  the author's instruction).
+
 **Moldable UIs**
 
 - `bin/wiki ui [NAME [--state JSON] [--panes] | NAME --prompt TEXT [--model ID] [--write]] | --check |

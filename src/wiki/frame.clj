@@ -1,0 +1,453 @@
+(ns wiki.frame
+  "The frame harness: a task's worlds fill a stereotype frame's slots, as proposals,
+  for the session that runs the harness to judge and apply ([[frame-store-harness-for-llm-agents]]).
+
+  A stereotype is a JSON file under scratch/frames/stereotypes/ (the operator keeps
+  the frame store in scratch for now): an id, a title, a doc, the evidence it was
+  generalized from, and its slots in the order they are asked — each a name, a
+  question, the shape of its answer, and perhaps a default, a marker and evidence.
+  Its version is made from its content.
+
+  A world is one conversation with a model, and its log is that conversation: the
+  task's data, the stereotype, then for each slot the harness's question, the reads
+  the world made and its fill (operator's decisions: the log carries the reads as well
+  as the fills). It is only ever added to, so every request is the last one plus what
+  happened since, and the prompt is laid out for the prefix cache, most shared first:
+
+    1. the tools (the wiki's read tools and fill_slot, by name) and the one system
+       prompt every role shares;
+    2. the task's data — a breakpoint after it;
+    3. the stereotype, written the same way every time — a breakpoint after it;
+    4. the conversation so far, whose end is a moving breakpoint (`:cache-tail`);
+    5. the question about the current slot.
+
+  A run is one world: one frame tried on a task. The point of worlds is not to commit
+  to a frame too early, so the invoking session runs the harness once for each
+  candidate frame on the same task description (the operator's decision); the task's
+  id is made from its text and data, so those worlds are filed side by side under
+  scratch/frames/tasks/<task>/, and since the task's data comes before the stereotype
+  they share the cache up to it (start one, then the others). A world reads only the
+  wiki (scratch/ is no namespace of it), never another world. Judging the worlds and
+  making the edits is the invoking session's."
+  (:require [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [wiki.ask :as ask]
+            [wiki.cli :as cli]
+            [wiki.models :as models]
+            [wiki.namespaces :as nss]
+            [wiki.text :as text])
+  (:import (java.security MessageDigest)))
+
+(def spec
+  "The harness's prompts and its tool (resources/wiki/frame.json)."
+  (delay (json/read-str (slurp (io/resource "wiki/frame.json")))))
+
+(defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
+
+(defn- fill-in
+  "A template with each {key} replaced by its value."
+  [template m]
+  (reduce-kv (fn [s k v] (str/replace s (str "{" (name k) "}") (str v))) template m))
+
+;; ---------------------------------------------------------------- the scratch
+
+(defn scratch
+  "The harness's scratch directory: scratch/frames/ (gitignored)."
+  ^java.io.File []
+  (io/file nss/*root* "scratch" "frames"))
+
+(defn- sha256 [^String s]
+  (let [d (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8"))]
+    (apply str (map #(format "%02x" (bit-and % 0xff)) d))))
+
+(defn- canonical
+  "A JSON value with its objects' keys sorted, as text: the same value, the same bytes."
+  [v]
+  (cond (map? v)        (str "{" (str/join "," (for [k (sort (keys v))] (str (json/write-str (str k)) ":" (canonical (get v k))))) "}")
+        (sequential? v) (str "[" (str/join "," (map canonical v)) "]")
+        :else           (json/write-str v)))
+
+(defn version
+  "A stereotype's version: made from its content, the same wherever it is read."
+  [stereotype]
+  (subs (sha256 (canonical stereotype)) 0 12))
+
+(defn stereotypes
+  "The stereotypes in the scratch, by file name."
+  []
+  (let [dir (io/file (scratch) "stereotypes")]
+    (vec (for [f (sort-by #(.getName ^java.io.File %) (.listFiles dir))
+               :when (str/ends-with? (.getName ^java.io.File f) ".json")]
+           (json/read-str (slurp f))))))
+
+(defn stereotype
+  "The stereotype named `id` (scratch/frames/stereotypes/<id>.json)."
+  [id]
+  (let [f (io/file (scratch) "stereotypes" (str id ".json"))]
+    (when-not (.isFile f)
+      (fail "no stereotype '" id "' in " (.getPath (io/file "scratch" "frames" "stereotypes"))))
+    (let [s (json/read-str (slurp f))]
+      (when-not (seq (get s "slots")) (fail "stereotype '" id "' has no slots"))
+      (when-let [dups (seq (for [[n c] (frequencies (map #(get % "name") (get s "slots"))) :when (> c 1)] n))]
+        (fail "stereotype '" id "' names a slot twice: " (str/join ", " dups)))
+      s)))
+
+;; ------------------------------------------------------------- when it applies
+
+;; A stereotype says when it applies (the operator's decision): in words, under
+;; "applies" "text", for whoever picks the frames, and by deterministic gates,
+;; "applies" "gates", checked against the task — each gate a map of one kind:
+;;
+;;   {"data_min": n} {"data_max": n}      how many documents the task is given
+;;   {"data_namespace": ["source" "raw"]} every document's ref in one of these
+;;                                        namespaces ("wiki" for a page)
+;;   {"data_suffix": [".md" ".txt"]}      every document's ref ending so
+;;   {"task_mentions": ["ingest" "add"]}  the task's text has one of these words
+;;
+;; A frame applies when every gate passes; a gate of a kind not known fails.
+
+(defn- ref-namespace [ref]
+  (let [i (str/index-of ref ":")] (if i (subs ref 0 i) "wiki")))
+
+(defn- words [s] (set (remove str/blank? (str/split (str/lower-case (str s)) #"[^\p{L}\p{N}]+"))))
+
+(defn gate-passes?
+  "Does one gate pass for a task (its text) and its documents ([{:ref}])?"
+  [gate task docs]
+  (let [[kind arg] (first gate)
+        refs (map :ref docs)]
+    (and (= 1 (count gate))
+         (case kind
+           "data_min"       (>= (count refs) arg)
+           "data_max"       (<= (count refs) arg)
+           "data_namespace" (every? #(contains? (set arg) (ref-namespace %)) refs)
+           "data_suffix"    (every? (fn [r] (some #(str/ends-with? r %) arg)) refs)
+           "task_mentions"  (boolean (some (words task) (map str/lower-case arg)))
+           false))))
+
+(defn applies
+  "How a stereotype's gates come out for a task: {:applies? bool :gates [[gate pass?] ...]
+  :text the words for whoever picks}."
+  [st task docs]
+  (let [gs (vec (for [g (get-in st ["applies" "gates"])] [g (gate-passes? g task docs)]))]
+    {:applies? (every? second gs) :gates gs :text (get-in st ["applies" "text"])}))
+
+;; ------------------------------------------------------------------ the prompt
+
+(defn render-stereotype
+  "The stereotype as the world reads it: the same bytes for the same version."
+  [st]
+  (let [sp @spec]
+    (apply str
+           (fill-in (get sp "stereotype_header")
+                    {:id (get st "id") :version (version st) :title (get st "title") :doc (get st "doc")})
+           (for [[i slot] (map-indexed vector (get st "slots"))]
+             (str (fill-in (get sp "slot_block") {:n (inc i) :name (get slot "name")
+                                                  :question (get slot "question") :shape (get slot "shape")})
+                  (when-let [d (get slot "default")] (fill-in (get sp "slot_default") {:default d}))
+                  (when-let [m (get slot "marker")] (fill-in (get sp "slot_marker") {:marker m}))
+                  (when-let [e (get slot "evidence")] (fill-in (get sp "slot_evidence") {:evidence e})))))))
+
+(defn render-task
+  "The task and its data: its text, then each document under its ref."
+  [task docs]
+  (let [sp @spec]
+    (apply str (fill-in (get sp "task_header") {:task task})
+           (for [{:keys [ref text]} docs]
+             (str (fill-in (get sp "data_header") {:ref ref}) text "\n")))))
+
+(defn- slot-prompt [st i]
+  (let [slot (nth (get st "slots") i)]
+    (fill-in (get @spec "slot_prompt") {:n (inc i) :total (count (get st "slots"))
+                                        :name (get slot "name") :question (get slot "question")})))
+
+(def ^:private breakpoint {"type" "ephemeral"})
+
+(defn first-messages
+  "A world's opening: the shared system prompt, then one user message whose parts
+  are the task's data and the stereotype, each closed by a cache breakpoint, and
+  the first slot's question after them."
+  [task-text stereotype-text first-question]
+  [{"role" "system" "content" (get @spec "system_prompt")}
+   {"role" "user" "content" [{"type" "text" "text" task-text "cache_control" breakpoint}
+                             {"type" "text" "text" stereotype-text "cache_control" breakpoint}
+                             {"type" "text" "text" first-question}]}])
+
+(defn- tool-name [t] (get-in t ["function" "name"]))
+
+(defn tools
+  "The tools every world has, the same for every slot and in one order: the wiki's
+  read tools and fill_slot."
+  []
+  (vec (sort-by tool-name (conj (vec (get @ask/spec "tools")) (get @spec "fill_tool")))))
+
+;; ------------------------------------------------------------------- a world
+
+(defn- assemble-calls
+  "Tool calls from a stream's toolcall deltas (by index: an id, a name, the
+  arguments' pieces)."
+  [deltas]
+  (let [by (reduce (fn [m {:strs [index id function]}]
+                     (let [i (or index 0)]
+                       (cond-> (update-in m [i :args] str (get function "arguments" ""))
+                         (seq id) (assoc-in [i :id] id)
+                         (seq (get function "name")) (assoc-in [i :name] (get function "name")))))
+                   (sorted-map) deltas)]
+    (vec (for [[i {:keys [id name args]}] by :when name]
+           {"id" (or id (str "call_" i)) "type" "function"
+            "function" {"name" name "arguments" (if (str/blank? args) "{}" args)}}))))
+
+(defn- call-model
+  "One request: -> {:message assistant-message :usage {...}}."
+  [conn messages]
+  (let [content (StringBuilder.) calls (atom []) usage (atom nil)]
+    (ask/chat-stream (assoc conn :messages messages :tools (tools) :cache-tail true)
+                     (fn [[kind payload]]
+                       (case kind
+                         "content"  (.append content (str payload))
+                         "toolcall" (swap! calls into payload)
+                         "usage"    (reset! usage payload)
+                         nil)))
+    (let [tool-calls (assemble-calls @calls)]
+      {:message (cond-> {"role" "assistant" "content" (str content)}
+                  (seq tool-calls) (assoc "tool_calls" tool-calls))
+       :usage   (let [u @usage]
+                  {"prompt" (get u "prompt_tokens" 0)
+                   "cache_read" (get-in u ["prompt_tokens_details" "cached_tokens"] 0)
+                   "cache_written" (get u "cache_creation_input_tokens" 0)
+                   "output" (get u "completion_tokens" 0)})})))
+
+(defn- arguments [call]
+  (let [a (get-in call ["function" "arguments"])]
+    (if (map? a) a (try (json/read-str (str a)) (catch Exception _ {})))))
+
+(defn- parse-value
+  "A fill's value: the JSON it holds, else its text."
+  [v]
+  (if (string? v)
+    (let [t (str/trim v)]
+      (if (or (str/starts-with? t "{") (str/starts-with? t "["))
+        (try (json/read-str t) (catch Exception _ v))
+        v))
+    v))
+
+(defn run-world
+  "Fill every slot of `st` in one world. `on-first-call` is called once its first
+  request has been answered (or has failed). -> the world's record."
+  [{:keys [conn st task-text world max-steps on-first-call]
+    :or {max-steps 12 on-first-call (fn [])}}]
+  (let [stereotype-text (render-stereotype st)
+        slots    (get st "slots")
+        messages (atom (first-messages task-text stereotype-text (slot-prompt st 0)))
+        record   (atom {"world" world "fills" [] "open" [] "reads" [] "calls" []})
+        first?   (atom true)
+        ask!     (fn [slot-name]
+                   (let [{:keys [message usage]}
+                         (try (call-model conn @messages)
+                              (finally (when @first? (reset! first? false) (on-first-call))))]
+                     (swap! messages conj message)
+                     (swap! record update "calls" conj (assoc usage "slot" slot-name))
+                     message))]
+    (try
+      (doseq [[i slot] (map-indexed vector slots)
+              :let [slot-name (get slot "name")]]
+        (when (pos? i) (swap! messages conj {"role" "user" "content" (slot-prompt st i)}))
+        (loop [step 1]
+          (let [message (ask! slot-name)
+                calls   (get message "tool_calls")
+                filled  (atom false)]
+            (doseq [call calls
+                    :let [name (tool-name call) args (arguments call)
+                          result
+                          (if (= name "fill_slot")
+                            (cond
+                              @filled "error: this slot is filled already; the harness will ask the next one"
+                              (not= slot-name (get args "slot"))
+                              (str "error: the harness asked for slot \"" slot-name "\", not \"" (get args "slot") "\"")
+                              :else
+                              (do (reset! filled true)
+                                  (swap! record update "fills" conj
+                                         {"slot" slot-name "status" (get args "status" "inferred")
+                                          "basis" (vec (get args "basis" [])) "value" (parse-value (get args "value"))
+                                          "step" step})
+                                  "recorded"))
+                            (let [r (ask/execute-tool name args {:per-doc-chars 10000})]
+                              (swap! record update "reads" conj {"slot" slot-name "tool" name "arguments" args
+                                                                 "chars" (count r)})
+                              r))]]
+              (swap! messages conj {"role" "tool" "tool_call_id" (get call "id") "name" name "content" result}))
+            (cond
+              @filled nil
+              (>= step max-steps)
+              (swap! record update "open" conj {"slot" slot-name "why" (str "not filled in " max-steps " steps")})
+              :else
+              ;; reads go on unprompted; a turn that called nothing is reminded,
+              ;; and the last step is said
+              (let [last? (= step (dec max-steps))]
+                (when (or last? (empty? calls))
+                  (swap! messages conj
+                         {"role" "user"
+                          "content" (fill-in (get @spec (if last? "exhausted" "nag")) {:name slot-name})}))
+                (recur (inc step)))))))
+      (catch Exception e
+        (swap! record assoc "error" (or (ex-message e) (str e)))))
+    (assoc @record "messages" @messages)))
+
+;; -------------------------------------------------------------------- a task
+
+(defn- doc-for
+  "A document of the task's data, by ref or by a path under the knowledge base."
+  [arg]
+  (let [root  (.getCanonicalPath (io/file nss/*root*))
+        f     (io/file arg)
+        f     (if (.isAbsolute f) f (io/file nss/*root* arg))
+        rel   (when (.isFile f)
+                (let [p (.getCanonicalPath f)]
+                  (when (str/starts-with? p (str root "/")) (subs p (inc (count root))))))
+        ref   (or (when rel (nss/ref-for-path rel)) arg)
+        file  (or (nss/readable-file ref) (fail "no document " arg " (a ref, or a path under the knowledge base)"))
+        text  (text/read-text-strict file)]
+    (when-not text (fail arg " is not UTF-8 text: extract it first (bin/wiki extract)"))
+    {:ref ref :text text}))
+
+(defn- pretty [v] (with-out-str (json/pprint v)))
+
+(defn summary-md
+  "A world's record as Markdown, for the judge to read."
+  [st rec]
+  (let [usage (get rec "calls")
+        tot   (fn [k] (reduce + (map #(get % k 0) usage)))]
+    (str "# World " (get rec "world") " — " (get st "title") " (" (get st "id") " " (version st) ")\n\n"
+         (when-let [e (get rec "error")] (str "**Stopped by an error:** " e "\n\n"))
+         (count (get rec "fills")) " of " (count (get st "slots")) " slots filled; "
+         (count (get rec "reads")) " reads; " (count usage) " requests: "
+         (tot "prompt") " prompt tokens, of them " (tot "cache_read") " read from the cache and "
+         (tot "cache_written") " written to it; " (tot "output") " output.\n"
+         (apply str
+                (for [{:strs [slot status basis value]} (get rec "fills")]
+                  (str "\n## " slot " (" status ")\n\n"
+                       (when (seq basis) (str "Basis: " (str/join ", " basis) "\n\n"))
+                       (if (string? value) value (str "```json\n" (pretty value) "```")) "\n")))
+         (when (seq (get rec "open"))
+           (str "\n## Open\n\n" (apply str (for [{:strs [slot why]} (get rec "open")] (str "- " slot ": " why "\n"))))))))
+
+(defn task-id
+  "A task's id: made from its text and its data, so every world run on the same
+  task, whichever frame it instantiates, is filed beside the others."
+  [task-text]
+  (subs (sha256 task-text) 0 12))
+
+(defn- world-file
+  "Where a world of stereotype `st` is filed in `dir`: <id>-<version>, numbered on
+  when that frame has been tried on the task before."
+  [dir st]
+  (let [base (str (get st "id") "-" (version st))]
+    (first (for [n (iterate inc 1)
+                 :let [stem (if (= n 1) base (str base "-" n))]
+                 :when (not (.exists (io/file dir (str stem ".json"))))]
+             stem))))
+
+(defn worlds-of
+  "The worlds filed for a task so far: their file stems, in order."
+  [dir]
+  (vec (sort (for [f (.listFiles (io/file dir)) :let [n (.getName ^java.io.File f)]
+                   :when (and (str/ends-with? n ".json") (not= n "task.json"))]
+               (subs n 0 (- (count n) 5))))))
+
+(defn run-task
+  "Run one world of stereotype `st` on a task: one frame tried. Worlds of other
+  frames on the same task are other runs (the operator's decision: a task is not
+  committed to one frame too early), filed beside it. -> {:dir :id :stem :world}."
+  [{:keys [conn model st task docs max-steps] :or {max-steps 12}}]
+  (let [task-text (render-task task docs)
+        id        (task-id task-text)
+        dir       (io/file (scratch) "tasks" id)
+        rec       (run-world {:conn conn :st st :task-text task-text :world (get st "id") :max-steps max-steps})]
+    (.mkdirs dir)
+    (when-not (.exists (io/file dir "task.json"))
+      (spit (io/file dir "task.json")
+            (with-out-str (json/pprint {"task" id "text" task "data" (mapv :ref docs)}))))
+    (let [stem (world-file dir st)]
+      (spit (io/file dir (str stem ".json"))
+            (with-out-str (json/pprint (assoc rec "task" id "model" model
+                                              "stereotype" {"id" (get st "id") "version" (version st)}))))
+      (spit (io/file dir (str stem ".md")) (summary-md st rec))
+      {:dir dir :id id :stem stem :world rec})))
+
+;; ------------------------------------------------------------------- the CLI
+
+(def cli-spec
+  "Structured CLI specification for `wiki frame`."
+  {:doc "the frame harness: a world fills one stereotype's slots as proposals for a task; run it once per candidate frame, and the session that runs it judges"
+   :subcommands
+   [["stereotypes" {:default? true
+                    :doc "list the stereotypes (scratch/frames/stereotypes/)"
+                    :positionals [] :options []}]
+    ["show"        {:doc "print a stereotype as a world reads it"
+                    :positionals [{:name "ID" :required true}] :options []}]
+    ["candidates"  {:doc "the stereotypes that might suit a task: each with its words on when it applies and how its gates come out"
+                    :positionals [{:name "TASK" :required true :doc "what the task is, in words"}]
+                    :options [{:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about (repeatable)"}]}]
+    ["run"         {:doc "one world: fill stereotype ID for the task described, beside the task's other worlds"
+                    :positionals [{:name "STEREOTYPE" :required true :doc "the frame to try (a stereotype id)"}
+                                  {:name "TASK" :required true :doc "what the task is, in words"}]
+                    :options [{:long "--model" :key :model :arg "ID" :doc "the model the world asks (a models.json id); required"}
+                              {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about: a source:, raw: or wiki ref, or a path (repeatable)"}
+                              {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]]})
+
+(defn run
+  "wiki frame — see `cli-spec`."
+  [args]
+  (cli/handle!
+   "frame" cli-spec args
+   (fn [{:keys [sub pos opts]}]
+     (case sub
+       "stereotypes"
+       (let [ss (stereotypes)]
+         (doseq [s ss]
+           (println (str (get s "id") "  " (version s) "  " (get s "title") " — " (count (get s "slots")) " slots")))
+         (when (empty? ss) (println "no stereotypes in scratch/frames/stereotypes/"))
+         0)
+
+       "show" (do (print (render-stereotype (stereotype (first pos)))) (flush) 0)
+
+       "candidates"
+       (let [task (first pos)
+             docs (mapv doc-for (:data opts))
+             rows (for [st (stereotypes)] [st (applies st task docs)])]
+         (doseq [[st {:keys [applies? gates text]}] (sort-by (comp not :applies? second) rows)]
+           (println (str (if applies? "applies  " "gated    ") (get st "id") "  " (version st) "  " (get st "title")))
+           (when text (println (str "    when: " text)))
+           (doseq [[g ok] gates] (println (str "    " (if ok "pass " "FAIL ") (json/write-str g)))))
+         (when (empty? rows) (println "no stereotypes in scratch/frames/stereotypes/"))
+         0)
+
+       "run"
+       (let [[sid task] pos
+             model (:model opts)]
+         (when (str/blank? (str model))
+           (fail "choose the model the world asks: --model ID (one of: "
+                 (str/join ", " (keep #(get % "id") (get (models/load-models) "models"))) ")"))
+         (let [st   (stereotype sid)
+               conn (models/ask-options model)
+               _    (when (false? (:use-tools conn)) (fail "model '" model "' takes no tools"))
+               docs (mapv doc-for (:data opts))
+               {:keys [applies? gates]} (applies st task docs)
+               _    (when-not applies?
+                      (fail "stereotype '" sid "' does not apply to this task: its gate "
+                            (str/join ", " (for [[g ok] gates :when (not ok)] (json/write-str g))) " fails"))
+               conn (merge {:max-tokens 8000 :temperature 0.2}
+                           (into {} (remove (comp nil? val))
+                                 (select-keys conn [:api-base :model :api-key :provider :extra-body :max-tokens :temperature])))
+               {:keys [dir id stem world]} (run-task {:conn conn :model model :st st :task task :docs docs
+                                                      :max-steps (:max-steps opts)})
+               calls (get world "calls")
+               tot   #(reduce + (map (fn [c] (get c % 0)) calls))]
+           (println (str stem ": " (count (get world "fills")) "/" (count (get st "slots"))
+                         " filled, " (count (get world "reads")) " reads, " (count calls) " requests; prompt "
+                         (tot "prompt") " (cache read " (tot "cache_read") ", written " (tot "cache_written") ")"
+                         (when-let [e (get world "error")] (str "; error: " e))))
+           (println (str "task " id " in " (.getPath ^java.io.File dir) "; its worlds so far: "
+                         (str/join ", " (worlds-of dir))))
+           0))))))

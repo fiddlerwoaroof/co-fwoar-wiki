@@ -50,8 +50,9 @@ The file an agent is given is `libs/wiki-remote/AGENT-SETUP.md`; the operator's 
 ## Limits
 
 - It needs `wiki serve --iroh` running, which only the operator starts.
-- **Not yet run against a live server**: its framing, parsing and arguments are tested, and it
-  reads the ticket `bin/wiki device ticket` prints, but no connection has been made with it.
+- **Run against a live server, read-only**: an agent elsewhere used it in read-only mode to read
+  this wiki and write frame-store-harness-for-llm-agents (the author's instruction); its framing,
+  parsing and arguments are tested, and it reads the ticket `bin/wiki device ticket` prints.
 - It needs to reach Iroh's relays; an environment that allows only named hosts must allow
   them. Not yet tried from a cloud environment.
 - Rust 1.91 or later to build.
