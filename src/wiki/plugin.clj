@@ -23,6 +23,9 @@
          :run  (fn [[name]] (println \"hello,\" (or name \"world\")) 0)})
 
     command!   a `wiki <name>` command: {:run (fn [args] -> exit code) :args :doc}
+    script!    a script a frame may name (wiki.frame): {:run (fn [{arg value}] -> a
+               description of what it did) :doc :args [{:name :doc}]}; a world
+               invokes it by name and sees only that description
     provider!  a model provider (co.fwoar.moldable.models/provider!):
                {:api? (fn [api-base] -> bool) :chat-stream (fn [opts on-delta]) …}.
                A models.json entry reaches it by naming it (\"provider\": \"<id>\")
@@ -83,6 +86,22 @@
 
 (defn commands "Every command: name -> {:run :args :doc :plugin}." []
   (into {} (map (juxt :id identity)) (plug/registered :command)))
+
+(defn script!
+  "Register a script a frame may name (wiki.frame): a deterministic function a world
+  invokes by name and never reads. {:doc what it does, as the world is told
+  :args [{:name :doc :required? (default true)}] :run (fn [{name value}] -> text, a
+  description of what the invocation did)}. A world sees only the doc, the
+  arguments and the description of each invocation."
+  [name {:keys [run args doc] :as spec}]
+  (when-not (and (string? name) (re-matches #"[a-z][a-z0-9-]*" name)) (fail "a script's name is lower-case words joined by hyphens: " (pr-str name)))
+  (when-not (ifn? run) (fail "the script " name " has no :run function"))
+  (when (or (not (string? doc)) (some #(not (string? (:name %))) args))
+    (fail "the script " name " needs a :doc and a :name for each of its :args"))
+  (plug/register! :script name spec "script"))
+
+(defn scripts "Every script: name -> {:run :doc :args :plugin}." []
+  (into {} (map (juxt :id identity)) (plug/registered :script)))
 
 (def ^{:doc "Register a model provider (co.fwoar.moldable.models/provider!)."} provider! models/provider!)
 (def ^{:doc "Every provider, in registration order."} providers models/providers)

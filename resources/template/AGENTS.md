@@ -238,7 +238,10 @@ new namespace or federated wiki is added there and nowhere else.**
 - **Frames are graph entities and their inheritance is Datalog rules** (`wiki.frame`,
   frame.json's `rules`; [[facts#190dc653]], [[facts#7a7ee0a3]], [[facts#79dc517b]]): a
   stereotype is a transaction, never a file read beside the graph; what a frame inherits is
-  asked of the rules, never copied into it.
+  asked of the rules, never copied into it. **A deterministic step of a task is a script**
+  (`wiki.plugin/script!`, named by the frame; [[facts#97c3f783]]): a world invokes it by name
+  and is given a description of the invocation, never its code; a script particular to this
+  knowledge base is a plugin's.
 - **The past is read on the JVM only, from a store that keeps its history**
   (`wiki.graph.temporal`; [[graph-store]], "Time travel"): a cut is a commit, never the clock;
   an as-of read is cut down by the same token as a read of now; the portable sides hold the

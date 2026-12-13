@@ -52,6 +52,7 @@
             [wiki.graph.store :as store]
             [wiki.models :as models]
             [wiki.namespaces :as nss]
+            [wiki.plugin :as plugin]
             [wiki.text :as text])
   (:import (java.security MessageDigest)))
 
@@ -121,11 +122,33 @@
         (:tx/file t)   (assoc "file" (:tx/file t))
         (:tx/commit t) (assoc "commit" (:tx/commit t))))))
 
+(defn- chain
+  "A frame's entity and its prototypes', nearest first."
+  [db fe]
+  (loop [f fe out []]
+    (if (or (nil? f) (some #{f} out))
+      out
+      (recur (ffirst (d/q '[:find ?p :in $ ?f :where [?f :frame/prototype ?p]] db f)) (conj out f)))))
+
+(defn- gates-of
+  "A frame's gates, as canonical JSON: the gates of a kind are the nearest frame's in
+  its chain that has one of that kind — its own, else its prototype's (as a slot's
+  filler is) — so a sub-stereotype narrows its prototype with gates of kinds of its
+  own and changes one of its prototype's by giving that kind again."
+  [db fe]
+  (let [kind (fn [g] (ffirst (json/read-str g)))]
+    (sort (reduce (fn [acc gs]
+                    (let [have (set (map kind acc))]
+                      (into acc (remove #(have (kind %)) gs))))
+                  []
+                  (for [f (chain db fe)]
+                    (sort (map first (d/q '[:find ?g :in $ ?f :where [?f :frame/gate ?g]] db f))))))))
+
 (defn frame-map
   "A frame as the harness reads it, every attribute and slot through the frame rules
   (so an instance shows its stereotype's defaults where it has none of its own):
   {\"id\" \"ref\" \"kind\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"} \"evidence\"
-  \"prototype\" \"slots\" [{\"name\" \"question\" \"shape\" \"default\" \"marker\"
+  \"prototype\" \"scripts\" \"slots\" [{\"name\" \"question\" \"shape\" \"default\" \"marker\"
   \"evidence\" \"value\" \"status\" \"from\"}] \"changed_in\"}, or nil when there is no such frame."
   [db ref]
   (when-let [fe (d/entid db [:node/ref ref])]
@@ -154,9 +177,9 @@
                             "status" status
                             "from" (when (and v (not own?)) (refof from))}))
             proto  (first (attr-of db fe :frame/prototype))
-            ;; gates are every frame's in the chain: a sub-stereotype narrows its prototype
-            gates  (sort (map first (d/q '[:find ?g :in $ % ?f :where (frame-chain ?f ?p) [?p :frame/gate ?g]]
-                                         db (rules) fe)))
+            gates  (gates-of db fe)
+            scripts (sort (map first (d/q '[:find ?s :in $ % ?f :where (frame-chain ?f ?p) [?p :frame/script ?s]]
+                                          db (rules) fe)))
             ev     (one :frame/evidence)]
         (into (sorted-map)
               (remove (comp nil? second))
@@ -168,6 +191,7 @@
                              (seq gates) (assoc "gates" (mapv json/read-str gates))))
                "evidence" (when ev (try (json/read-str ev) (catch Exception _ ev)))
                "prototype" (when proto (refof (if (map? proto) (:db/id proto) proto)))
+               "scripts" (when (seq scripts) (vec scripts))
                "slots" (vec (sort-by (fn [s] [(or (get s "order") Long/MAX_VALUE) (get s "name")]) slots))
                "changed_in" (changed-in db fe)})))))
 
@@ -196,10 +220,10 @@
 
 (defn stereotype-tx
   "A stereotype written as JSON — {\"id\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"}
-  \"evidence\" \"prototype\" \"slots\" [{\"name\" \"question\" \"shape\" \"default\" \"marker\"
-  \"evidence\"}]} — as tx-data in the LLM layer's form: the frame, then a node for each
+  \"evidence\" \"prototype\" \"scripts\" [names] \"slots\" [{\"name\" \"question\" \"shape\"
+  \"default\" \"marker\" \"evidence\"}]} — as tx-data in the LLM layer's form: the frame, then a node for each
   slot, its default its filler. -> JSON-shaped items."
-  [{:strs [id title doc applies evidence prototype slots]}]
+  [{:strs [id title doc applies evidence prototype scripts slots]}]
   (when (str/blank? (str id)) (fail "a stereotype needs an id"))
   (when-not (seq slots) (fail "stereotype '" id "' has no slots"))
   (when-let [dups (seq (for [[n c] (frequencies (map #(get % "name") slots)) :when (> c 1)] n))]
@@ -211,6 +235,7 @@
                   [":frame/applies" (get applies "text")]
                   [":frame/gate" (when (seq (get applies "gates")) (mapv canonical (get applies "gates")))]
                   [":frame/evidence" (when evidence (canonical evidence))]
+                  [":frame/script" (when (seq scripts) (vec scripts))]
                   [":frame/prototype" (when prototype (lookup (frame-ref (id-of prototype))))]])]
           (map-indexed (fn [i {:strs [name question shape default marker evidence order]}]
                          (ordered-map
@@ -236,8 +261,10 @@
 ;;   {"task_mentions": ["ingest" "add"]}  the task's text has one of these words
 ;;   {"task_lacks": ["recipe"]}           the task's text has none of these words
 ;;
-;; The gates of a frame are those of every frame in its chain: a sub-stereotype
-;; narrows its prototype, and adds gates of its own to its prototype's.
+;; The gates of a frame are inherited by kind, as a slot's filler is: a frame's
+;; own gates of a kind, else its prototype's of that kind, up the chain. A
+;; sub-stereotype narrows its prototype with gates of new kinds, and changes one of
+;; its prototype's by giving its kind again ({"data_min": 0} over {"data_min": 1}).
 ;;
 ;; A frame applies when every gate passes; a gate of a kind not known fails.
 
@@ -270,6 +297,45 @@
 
 ;; ------------------------------------------------------------------ the prompt
 
+(defn render-scripts
+  "The scripts a frame names, as its world is told of them: what each does and its
+  arguments, from what registered it (wiki.plugin/script!) — never its code."
+  [st]
+  (let [sp @spec reg (plugin/scripts)]
+    (when (seq (get st "scripts"))
+      (apply str (get sp "scripts_header")
+             (for [n (get st "scripts") :let [{:keys [doc args]} (get reg n)]]
+               (if-not doc
+                 (fill-in (get sp "script_missing") {:name n})
+                 (str (fill-in (get sp "script_block") {:name n :doc doc})
+                      (apply str (for [{a :name ad :doc req :required?} args]
+                                   (fill-in (get sp "script_arg")
+                                            {:name a :doc (str ad (when (false? req) " (optional)"))}))))))))))
+
+(defn run-script
+  "Invoke a script the frame `st` names, with a world's arguments -> the description
+  of the invocation (what the script did, or why it was not run), as text."
+  [st {:strs [script arguments]}]
+  (let [{:keys [run args] :as reg} (get (plugin/scripts) script)
+        given (cond (map? arguments) arguments
+                    (string? arguments) (try (json/read-str arguments) (catch Exception _ nil))
+                    (nil? arguments) {}
+                    :else nil)
+        names (set (map :name args))
+        missing (when (map? given)
+                  (for [{:keys [name required?]} args :when (not (false? required?))
+                        :when (str/blank? (str (get given name)))] name))
+        unknown (when (map? given) (remove names (keys given)))]
+    (cond
+      (not (some #{script} (get st "scripts")))
+      (str "error: this frame names no script \"" script "\"; it names: " (str/join ", " (get st "scripts")))
+      (nil? reg) (str "error: the script \"" script "\" is not available here")
+      (not (map? given)) "error: give the arguments as an object, name -> value"
+      (seq unknown) (str "error: \"" script "\" takes no argument " (str/join ", " unknown))
+      (seq missing) (str "error: \"" script "\" needs " (str/join ", " missing))
+      :else (try (str (run (into {} (for [[k v] given] [k (str v)]))))
+                 (catch Exception e (str "error: " (or (ex-message e) (str e))))))))
+
 (defn render-stereotype
   "The stereotype as the world reads it: the same bytes for the same version."
   [st]
@@ -284,6 +350,7 @@
                   (when-let [d (get slot "default")] (fill-in (get sp "slot_default") {:default d}))
                   (when-let [m (get slot "marker")] (fill-in (get sp "slot_marker") {:marker m}))
                   (when-let [e (get slot "evidence")] (fill-in (get sp "slot_evidence") {:evidence e})))))
+     (render-scripts st)
      (get sp "rules_note"))))
 
 (defn render-task
@@ -318,10 +385,11 @@
 (defn- tool-name [t] (get-in t ["function" "name"]))
 
 (defn tools
-  "The tools every world has, the same for every slot and in one order: the wiki's
-  read tools and fill_slot."
+  "The tools every world has, the same for every slot and every frame, in one order:
+  the wiki's read tools, fill_slot and run_script (which runs only what the frame
+  names), so that worlds of different frames share the cache up to the stereotype."
   []
-  (vec (sort-by tool-name (conj (vec (get @ask/spec "tools")) (get @spec "fill_tool")))))
+  (vec (sort-by tool-name (conj (vec (get @ask/spec "tools")) (get @spec "fill_tool") (get @spec "script_tool")))))
 
 ;; ------------------------------------------------------------------- a world
 
@@ -435,7 +503,7 @@
   (let [stereotype-text (render-stereotype st)
         slots    (get st "slots")
         messages (atom (first-messages task-text stereotype-text (slot-prompt st 0 instance)))
-        record   (atom {"world" world "fills" [] "open" [] "reads" [] "calls" [] "staged" []})
+        record   (atom {"world" world "fills" [] "open" [] "reads" [] "scripts" [] "calls" [] "staged" []})
         first?   (atom true)
         ask!     (fn [slot-name]
                    (let [{:keys [message usage]}
@@ -455,7 +523,8 @@
             (doseq [call calls
                     :let [name (tool-name call) args (arguments call)
                           result
-                          (if (= name "fill_slot")
+                          (cond
+                            (= name "fill_slot")
                             (cond
                               @filled "error: this slot is filled already; the harness will ask the next one"
                               (not= slot-name (get args "slot"))
@@ -470,6 +539,12 @@
                                 (swap! record update "fills" conj (cond-> fill (seq warn) (assoc "warnings" warn)))
                                 (when tx (swap! record update "staged" into tx))
                                 "recorded"))
+                            (= name "run_script")
+                            (let [r (run-script st args)]
+                              (swap! record update "scripts" conj {"slot" slot-name "script" (get args "script")
+                                                                   "arguments" (get args "arguments") "description" r})
+                              r)
+                            :else
                             (let [r (if (and reading (= name "graph_query"))
                                       (graph-read reading args)
                                       (ask/execute-tool name args {:per-doc-chars 10000}))]
@@ -523,9 +598,13 @@
     (str "# World " (get rec "world") " — " (get st "title") " (" (get st "id") " " (version st) ")\n\n"
          (when-let [e (get rec "error")] (str "**Stopped by an error:** " e "\n\n"))
          (count (get rec "fills")) " of " (count (get st "slots")) " slots filled; "
-         (count (get rec "reads")) " reads; " (count usage) " requests: "
+         (count (get rec "reads")) " reads; " (count (get rec "scripts")) " scripts run; " (count usage) " requests: "
          (tot "prompt") " prompt tokens, of them " (tot "cache_read") " read from the cache and "
          (tot "cache_written") " written to it; " (tot "output") " output.\n"
+         (when (seq (get rec "scripts"))
+           (str "\n## Scripts run\n\n"
+                (apply str (for [{:strs [slot script arguments description]} (get rec "scripts")]
+                             (str "- " script " " (json/write-str arguments) " (slot " slot "): " description "\n")))))
          (apply str
                 (for [{:strs [slot status basis value]} (get rec "fills")]
                   (str "\n## " slot " (" status ")\n\n"

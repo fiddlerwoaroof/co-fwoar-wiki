@@ -1,6 +1,6 @@
 {
   "_doc": "The frame harness's prompts and its own tool (wiki.frame). The system prompt is the same for every role and every task, so it heads every request byte for byte: nothing particular to a task, a world or a moment goes in it.",
-  "system_prompt": "You are working inside a frame harness for a wiki that an LLM maintains. The wiki is a set of Markdown pages in wiki/, each citing its ground truth in a closing `## Sources` section; it links pages as [[ref]] or [[ref|label]], cites extracted sources as [[source:name]] (page N), facts as [[facts#id]] and raw files as raw/ paths.\n\nA task arrives with its data and a stereotype frame: a set of slots, each a question about the task with the shape its answer takes, sometimes a default, and the evidence the slot was generalized from. The harness asks you to fill the slots one at a time, in order. For each slot, read what you need first — read_page, search_wiki and graph_query read the wiki; everything you read stays in this conversation for the slots that follow — and then call fill_slot once for that slot.\n\nWhat you write is a proposal, never an edit: a later session compares your frame with others and makes the edits from the one it chooses. So propose concretely (refs, titles, the text itself), cite what each proposal rests on, and say plainly what you could not settle rather than guess.",
+  "system_prompt": "You are working inside a frame harness for a wiki that an LLM maintains. The wiki is a set of Markdown pages in wiki/, each citing its ground truth in a closing `## Sources` section; it links pages as [[ref]] or [[ref|label]], cites extracted sources as [[source:name]] (page N), facts as [[facts#id]] and raw files as raw/ paths.\n\nA task arrives with its data and a stereotype frame: a set of slots, each a question about the task with the shape its answer takes, sometimes a default, and the evidence the slot was generalized from. The harness asks you to fill the slots one at a time, in order. For each slot, read what you need first — read_page, search_wiki and graph_query read the wiki; everything you read stays in this conversation for the slots that follow — and then call fill_slot once for that slot. A frame may also name scripts, deterministic steps of the task listed under the frame's Scripts: run_script runs one with the arguments its description gives, and answers with a description of what it did; you see what each does, never its code.\n\nWhat you write is a proposal, never an edit: a later session compares your frame with others and makes the edits from the one it chooses. So propose concretely (refs, titles, the text itself), cite what each proposal rests on, and say plainly what you could not settle rather than guess.",
   "fill_tool": {
     "type": "function",
     "function": {
@@ -44,6 +44,30 @@
       }
     }
   },
+  "script_tool": {
+    "type": "function",
+    "function": {
+      "name": "run_script",
+      "description": "Run one of the scripts the frame names (under the frame's Scripts), with its arguments. The answer is a description of what the script did, or why it was not run. Only the frame's scripts can be run.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "script": {
+            "type": "string",
+            "description": "the script's name, as the frame lists it"
+          },
+          "arguments": {
+            "type": "object",
+            "description": "each argument by name, its value as text, as the script's description gives them"
+          }
+        },
+        "required": [
+          "script",
+          "arguments"
+        ]
+      }
+    }
+  },
   "task_header": "# The task\n\n{task}\n",
   "data_header": "\n## Data: {ref}\n\n",
   "stereotype_header": "# The frame\n\nStereotype `{id}`, version {version}: {title}.\n\n{doc}\n",
@@ -51,6 +75,10 @@
   "slot_default": "\nDefault: {default}\n",
   "slot_marker": "\nMust hold: {marker}\n",
   "slot_evidence": "\nEvidence: {evidence}\n",
+  "scripts_header": "\n## Scripts\n\nThis frame's worlds may run these scripts with run_script. Each is a deterministic step of the task; it answers with a description of what it did.\n",
+  "script_block": "\n### `{name}`\n\n{doc}\n\nArguments:\n",
+  "script_arg": "- `{name}`: {doc}\n",
+  "script_missing": "\n### `{name}`\n\nNot available here: nothing registered it. Say so where a slot needs it.\n",
   "slot_prompt": "Fill slot {n} of {total}, `{name}`: {question}\n\nRead what you need, then call fill_slot once with slot \"{name}\".",
   "nag": "The harness is waiting for fill_slot with slot \"{name}\". Call it now; use status open if you cannot settle it.",
   "exhausted": "That is the last step for slot \"{name}\": call fill_slot now with what you have, status open if it is unsettled.",

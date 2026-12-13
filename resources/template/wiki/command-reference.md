@@ -152,7 +152,9 @@ the stereotype; a frame's version is the transaction that last changed it
   `applies` with its words and gates, its evidence, perhaps a `prototype`, and its slots, each
   a name, a question, a shape and perhaps a default, a marker, evidence and an `order`). A
   sub-stereotype names its `prototype`: its slots are laid over the prototype's, a slot it
-  does not give keeps the prototype's place, and its gates are added to the prototype's.
+  does not give keeps the prototype's place, and its gates are inherited by kind (one of a
+  kind the prototype has replaces the prototype's). `"scripts"` names the scripts its worlds
+  may run (`wiki.plugin/script!`).
 - `bin/wiki frame candidates "TASK" [--data DOC]…` — every stereotype with its words on when
   it applies and how each of its gates (its own and its prototypes') comes out for the task,
   those that apply first. A gate is a map of one kind: `data_min`, `data_max`,
@@ -162,7 +164,8 @@ the stereotype; a frame's version is the transaction that last changed it
   It is refused when one of the stereotype's gates fails. The world is one conversation that
   is only added to: the task and its documents (`source:`, `raw:` or wiki refs, or paths of
   UTF-8 text), the stereotype, then for each slot the harness's question, the world's reads
-  (`read_page`, `search_wiki`, `graph_query`) and its `fill_slot` call. It fills its frame in a
+  (`read_page`, `search_wiki`, `graph_query`), the scripts it ran (`run_script`: only the
+  frame's, each answered with a description of what it did) and its `fill_slot` call. It fills its frame in a
   reading of its own: the graph with its task and instance laid over it and each fill as it is
   made, so its `graph_query` (given the frame rules where its query takes `%`) sees its own
   fills and no other world's. When it ends, the task, the instance and its fills are staged.

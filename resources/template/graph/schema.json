@@ -1161,6 +1161,11 @@
     ":graph/layer": "llm",
     ":graph/doc": "A deterministic gate a stereotype's task must pass, as a JSON object of one kind (data_min, data_max, data_namespace, data_suffix, task_mentions)."
   },
+  ":frame/script": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a frame: a script (wiki.plugin/script!) its worlds may invoke, by name. A frame's scripts are those of every frame in its chain."
+  },
   ":frame/task": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "llm",
