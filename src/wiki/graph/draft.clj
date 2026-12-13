@@ -184,19 +184,22 @@
         (and (sequential? item) (>= (count item) 2) (sequential? (second item)) (= 2 (count (second item))))
         (second (second item))))
 
-(defn- next-number []
+(defn next-number
+  "The number the next graph/llm transaction file takes."
+  []
   (inc (reduce max -1 (keep #(some-> (re-find #"^(\d{4})-" %) second parse-long) (files/children "graph/llm")))))
 
-(defn- slugify [s]
+(defn slugify [s]
   (let [slug (text/cp-take (text/strip-chars (str/replace (str/lower-case s) #"[^a-z0-9]+" "-") "-") 48)]
     (if (= slug "") "review" slug)))
 
-(defn- dry-run
+(defn dry-run
   "Lay a candidate transaction over the graph as it is (graph/db.json, the present: wiki
   draft-graph-tx reads the graph, so what is pending was applied first) -> [ok?
   report-lines]: its own warnings and its datom count, writing nothing."
-  [rel tx]
-  (let [db       (or (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
+  ([rel tx] (dry-run rel tx nil))
+  ([rel tx db]
+  (let [db       (or db (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
         schema   (json/read-str (slurp (nss/file "graph" "schema.json")))
         conn     (overlay/laid db)
         {:keys [warnings report]} (g/apply-llm! conn (g/vocabulary schema)
@@ -206,7 +209,7 @@
      (conj (mapv #(str "warning: " %) warnings)
            (if report
              (str rel ": " (:datoms report) " datoms, " (:minted report) " minted, " (count warnings) " warning(s)")
-             (str rel ": not applied")))]))
+             (str rel ": not applied")))])))
 
 (defn run
   "The draft-graph-tx command (see the namespace docstring). -> exit code."

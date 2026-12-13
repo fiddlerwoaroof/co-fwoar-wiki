@@ -1124,5 +1124,130 @@
   ":memory/text": {
     ":graph/layer": "pipeline",
     ":graph/doc": "What a memory says: a lesson or a ruling an agent saved in a project's tracker, in its words. Its ref is memory:<its key>."
+  },
+  ":frame/kind": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "stereotype",
+      "instance"
+    ],
+    ":graph/doc": "What a frame is: a stereotype (a frame for a kind of task, its slots' fillers the defaults) or an instance (a world's frame for one task, filled as proposals)."
+  },
+  ":frame/prototype": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "The frame this one inherits from: a slot it does not fill reads through to this one's, and so on up the chain (wiki page frame-store-harness-for-llm-agents).",
+    ":graph/label": "prototype",
+    ":graph/inverse": "inherited by"
+  },
+  ":frame/title": {
+    ":graph/layer": "llm",
+    ":graph/doc": "A frame's name, in words."
+  },
+  ":frame/doc": {
+    ":graph/layer": "llm",
+    ":graph/doc": "What a frame is for, as the world reads it."
+  },
+  ":frame/applies": {
+    ":graph/layer": "llm",
+    ":graph/doc": "When a stereotype applies, in words, for whoever picks the frames for a task."
+  },
+  ":frame/evidence": {
+    ":graph/layer": "llm",
+    ":graph/doc": "What a stereotype was generalized from, as a JSON object (the method, the counts, what it cites)."
+  },
+  ":frame/gate": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "A deterministic gate a stereotype's task must pass, as a JSON object of one kind (data_min, data_max, data_namespace, data_suffix, task_mentions)."
+  },
+  ":frame/task": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "The task an instance frame was filled for.",
+    ":graph/label": "task",
+    ":graph/inverse": "framed by"
+  },
+  ":frame/model": {
+    ":graph/layer": "llm",
+    ":graph/doc": "The model a world asked to fill an instance frame (a models.json id)."
+  },
+  ":frame/verdict": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "chosen",
+      "runner-up",
+      "passed-over"
+    ],
+    ":graph/doc": "A judge's verdict on an instance frame among its task's: chosen, runner-up or passed over."
+  },
+  ":frame/why": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Why the judge gave an instance frame its verdict."
+  },
+  ":task/text": {
+    ":graph/layer": "llm",
+    ":graph/doc": "A task's description, in words, as the session gave it."
+  },
+  ":task/data": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "The documents a task is about.",
+    ":graph/label": "data",
+    ":graph/inverse": "task of"
+  },
+  ":slot/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "The frame a slot belongs to.",
+    ":graph/label": "slot of",
+    ":graph/inverse": "slots"
+  },
+  ":slot/name": {
+    ":graph/layer": "llm",
+    ":graph/doc": "A slot's name within its frame; a slot of a prototype and one of its instance with the same name are the same terminal."
+  },
+  ":slot/order": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Where a slot comes in its frame: slots are asked in this order (a number)."
+  },
+  ":slot/question": {
+    ":graph/layer": "llm",
+    ":graph/doc": "What a slot asks, as the world reads it: the terminal as a question."
+  },
+  ":slot/shape": {
+    ":graph/layer": "llm",
+    ":graph/doc": "The shape a slot's filler takes, in words or as a JSON sketch."
+  },
+  ":slot/marker": {
+    ":graph/layer": "llm",
+    ":graph/doc": "What a filler must satisfy to be accepted in a slot (Minsky's marker), in words."
+  },
+  ":slot/evidence": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Why a stereotype has this slot: what past work it was generalized from."
+  },
+  ":slot/value": {
+    ":graph/layer": "llm",
+    ":graph/doc": "A slot's filler, as text. On a stereotype it is the default; an instance's slot that has none reads through to its prototype's."
+  },
+  ":slot/status": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "observed",
+      "inferred",
+      "default",
+      "open"
+    ],
+    ":graph/doc": "How a filler was got: observed, inferred, default or open (nothing could fill it)."
+  },
+  ":slot/basis": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "What a filler rests on: pages, sources or facts the world read.",
+    ":graph/label": "basis",
+    ":graph/inverse": "basis of"
   }
 }

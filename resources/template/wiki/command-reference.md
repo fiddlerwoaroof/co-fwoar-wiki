@@ -137,25 +137,59 @@ PyYAML, is in pyproject.toml).
 
 **The frame harness** (a stereotype frame filled by a confined world, as proposals)
 
-- `bin/wiki frame [stereotypes]` — list the stereotypes in `scratch/frames/stereotypes/`, each
-  with its version (made from its content); `bin/wiki frame show ID` prints one as a world
-  reads it.
+The frames are in the graph: a stereotype and a world's instance are both `frame:<id>` nodes,
+their slots `frame:<id>/<name>`, an instance naming its stereotype with `:frame/prototype`
+(the author's instruction, the author's instruction). A frame is read through the frame rules: a slot's
+value is the frame's own filler, else its prototype's up the chain; a default is a filler on
+the stereotype; a frame's version is the transaction that last changed it
+(the author's instruction). What is not committed is on the stage (`stage`, below).
+
+- `bin/wiki frame [stereotypes]` — list the stereotypes in the graph (the stage laid over),
+  each with a fingerprint of what it says and the transaction file that last changed it.
+- `bin/wiki frame show FRAME` — a stereotype as a world reads it, or an instance slot by slot:
+  its own filler, or what it inherits and from which frame.
+- `bin/wiki frame import FILE` — stage a stereotype written as JSON (an id, a title, a doc,
+  `applies` with its words and gates, its evidence, perhaps a `prototype`, and its slots, each
+  a name, a question, a shape and perhaps a default, a marker, evidence and an `order`). A
+  sub-stereotype names its `prototype`: its slots are laid over the prototype's, a slot it
+  does not give keeps the prototype's place, and its gates are added to the prototype's.
 - `bin/wiki frame candidates "TASK" [--data DOC]…` — every stereotype with its words on when
-  it applies and how each of its gates comes out for the task, those that apply first. A gate
-  is a map of one kind: `data_min`, `data_max`, `data_namespace`, `data_suffix` or
-  `task_mentions`; a kind not known fails.
+  it applies and how each of its gates (its own and its prototypes') comes out for the task,
+  those that apply first. A gate is a map of one kind: `data_min`, `data_max`,
+  `data_namespace`, `data_suffix`, `task_mentions` or `task_lacks`; a kind not known fails.
 - `bin/wiki frame run STEREOTYPE "TASK" --model ID [--data DOC]… [--max-steps N]` — one
   world: the stereotype's slots filled for the task, by the model named, which must be given.
   It is refused when one of the stereotype's gates fails. The world is one conversation that
   is only added to: the task and its documents (`source:`, `raw:` or wiki refs, or paths of
   UTF-8 text), the stereotype, then for each slot the harness's question, the world's reads
-  (`read_page`, `search_wiki`, `graph_query`) and its `fill_slot` call. To try several frames
-  on a task, run it once for each with the same description and data: their worlds are filed
-  together under `scratch/frames/tasks/<task>/`, the task's id made from its text and data, as
-  `<stereotype>-<version>.json` (the whole log, with what each request read from the cache and
-  wrote to it) and `.md` (for reading). Picking the candidates, judging the worlds and making
-  the edits are for the session that runs it (the author's instruction, the author's instruction,
-  the author's instruction).
+  (`read_page`, `search_wiki`, `graph_query`) and its `fill_slot` call. It fills its frame in a
+  reading of its own: the graph with its task and instance laid over it and each fill as it is
+  made, so its `graph_query` (given the frame rules where its query takes `%`) sees its own
+  fills and no other world's. When it ends, the task, the instance and its fills are staged.
+  To try several frames on a task, run it once for each with the same description and data:
+  their logs are filed together under `scratch/frames/tasks/<task>/`, the task's id made from
+  its text and data, as `<stereotype>-<fingerprint>.json` (the whole conversation, with what
+  each request read from the cache and wrote to it) and `.md` (for reading). Picking the
+  candidates, judging the worlds and making the edits are for the session that runs it
+  (the author's instruction, the author's instruction, the author's instruction).
+- `bin/wiki frame orchestrate "TASK" --model ID [--world-model ID] [--data DOC]… [--frames N]
+  [--max-steps N]` — the same three steps done by a model: of the stereotypes whose gates
+  pass, the orchestrator's model picks the most relevant (at most N), a world of each is run
+  (the first alone, the rest once its first request is answered, so they find the cache
+  warm), and the model judges which world's frame to apply. The verdicts are staged on the
+  instances; it prints the chosen frame's ref (the author's instruction).
+
+**The stage** (facts laid over the graph before a commit; the author's instruction)
+
+- `bin/wiki stage [show]` — print what is staged: `graph/stage.json`, a transaction outside
+  git that every reading lays over the graph after the working tree's transaction files, so
+  what is staged is in the graph a command, the server or a world reads, and no store is
+  written (the author's instruction).
+- `bin/wiki stage add FILE` — stage the tx-data of a JSON file (in the LLM layer's form).
+- `bin/wiki stage commit --cite facts#ID… [--label T] [--slug S] [--basis REF]…` — file what is
+  staged as the next `graph/llm/` transaction, after a dry run over the graph, and empty the
+  stage; then commit that file to git with the change.
+- `bin/wiki stage clear` — empty the stage.
 
 **Moldable UIs**
 

@@ -116,10 +116,12 @@
 
 (defn local-state
   "A hash of what the graph is derived from that git does not hold: the ingest queue
-  (wiki.ingest, gitignored local state the pipeline loads)."
+  (wiki.ingest, gitignored local state the pipeline loads) and the stage
+  (wiki.graph.stage, laid over every reading)."
   []
-  (let [d (nss/file ingest/state-dir "queue")]
-    (sha1 (stamp d d))))
+  (let [d (nss/file ingest/state-dir "queue")
+        s (nss/file overlay/stage)]
+    (sha1 (str (stamp d d) "\n" (if (.isFile s) (str (.length s) " " (.lastModified s)) "")))))
 
 (defn store-place
   "The directory the clone's stores are in (wiki.graph.branches/place, asked without
@@ -370,7 +372,8 @@
   [schema namespaces]
   (let [txs   (pipeline/build)
         times (into {} (pipeline/llm-times))
-        files (for [rel (pipeline/llm-files)]
+        ;; the stage last, laid over as it is over a store (wiki.graph.stage)
+        files (for [rel (cond-> (vec (pipeline/llm-files)) (.isFile (nss/file overlay/stage)) (conj overlay/stage))]
                 (try {:file rel :data (read-json rel) :committed (times rel)}
                      (catch Exception e {:warning (str rel ": invalid JSON (" (ex-message e) ") — skipped")})))
         {:keys [db warnings]} (g/build-db {:schema schema :namespaces namespaces :pipeline txs

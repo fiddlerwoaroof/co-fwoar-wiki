@@ -213,20 +213,21 @@
                  (print-table db result limit))))))
 
 (defn query-text
-  "Run a Datalog query for a tool call -> TSV (header + rows, at most `limit`)
+  "Run a Datalog query for a tool call (over `db`, the snapshot unless given) -> TSV (header + rows, at most `limit`)
   followed by \"(N rows)\", or \"error: ...\". `may-read?` (ref -> bool, the
   caller's capability) bounds the functions granted to the query — `wiki/search`
   drops what the caller may not read."
-  [q inputs limit may-read?]
+  ([q inputs limit may-read?] (query-text q inputs limit may-read? nil))
+  ([q inputs limit may-read? db]
   (try
-    (let [db     (snapshot)
+    (let [db     (or db (snapshot))
           result (binding [mg/*granted* (search/grant may-read?)]
                    (g/execute db q inputs))
           err    (java.io.StringWriter.)
           table  (binding [*err* err] (with-out-str (print-table db result limit)))]
       (str/trim (str (str/trimr table) "\n(" (str/trim (str err)) ")")))
     (catch Exception e
-      (str "error: " (if (:exit (ex-data e)) (ex-message e) (str "query error: " (ex-message e)))))))
+      (str "error: " (if (:exit (ex-data e)) (ex-message e) (str "query error: " (ex-message e))))))))
 
 (def ^:private mark {"error" "ERROR" "warn" "warn " "info" "info "})
 

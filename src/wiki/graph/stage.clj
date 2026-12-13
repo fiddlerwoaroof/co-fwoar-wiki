@@ -1,0 +1,135 @@
+(ns wiki.graph.stage
+  "The stage: a scratch transaction, facts staged on the graph before a commit (wiki
+  page frame-store-harness-for-llm-agents, facts#f53c4373).
+
+  It is one file, graph/stage.json, outside git: a JSON array of tx-data in the LLM
+  layer's form (entity maps keyed by \":node/ref\", lookup refs as values), with no
+  tx-metadata entity of its own. Nothing of it reaches a store: like a transaction file
+  not committed, it is laid over every reading (wiki.graph.overlay, after the working
+  tree's files), so what is staged is in the graph a command, the server or a world
+  reads ([[facts#9278b8bc]]). Committing it files its statements as the next
+  graph/llm/NNNN transaction, by the ordinary path, and empties it.
+
+  Writes are serialized (a lock on graph/stage.lock, and within the JVM a monitor) and
+  written whole, so worlds running at once can each add their frame."
+  (:require [clojure.java.io :as io]
+            [clojure.string :as str]
+            [wiki.graph.draft :as draft]
+            [wiki.namespaces :as nss]
+            [wiki.pyjson :as pyjson]
+            [wiki.text :as text]
+            [wiki.cli :as cli])
+  (:import (java.nio.channels FileChannel)
+           (java.nio.file OpenOption StandardOpenOption)
+           (java.time LocalDate)))
+
+(def rel "The stage's path in the knowledge base." "graph/stage.json")
+
+(defn file ^java.io.File [] (nss/file "graph" "stage.json"))
+
+(defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
+
+(defn- meta? [x] (and (map? x) (= "datomic.tx" (get x ":db/id"))))
+
+(defn items
+  "What is staged: the tx-data, JSON-shaped (`ordered`: key order kept), without the
+  stage's own tx-metadata. [] when the stage is empty or absent."
+  []
+  (let [f (file)]
+    (if (and (.isFile f) (pos? (.length f)))
+      (let [data (draft/parse-changes (slurp f))]
+        (when-not (sequential? data) (fail rel ": must be a JSON array of tx-data"))
+        (vec (remove meta? data)))
+      [])))
+
+(defn text-of
+  "The stage's text as a transaction file would have it."
+  [xs]
+  (str "[\n" (str/join ",\n" (map pyjson/ordered xs)) "\n]\n"))
+
+(def ^:private monitor (Object.))
+
+(defn- with-lock [f]
+  (locking monitor
+    (let [lock (nss/file "graph" "stage.lock")]
+      (io/make-parents lock)
+      (with-open [ch (FileChannel/open (.toPath lock)
+                                       (into-array OpenOption [StandardOpenOption/CREATE StandardOpenOption/WRITE]))]
+        (let [l (.lock ch)]
+          (try (f) (finally (.release l))))))))
+
+(defn add!
+  "Stage tx-data (JSON-shaped items): appended to what is staged. Nothing is checked
+  here; a reading reports what it could not apply, as for any transaction file.
+  -> the count staged."
+  [xs]
+  (with-lock
+    #(let [all (into (vec (items)) (remove meta? xs))]
+       ;; the stage's own tx-metadata last, so what it states is said to be the stage's
+       (text/spit-whole! (file) (text-of (conj all (array-map ":db/id" "datomic.tx" ":tx/label" "the stage"))))
+       (count all))))
+
+(defn clear!
+  "Empty the stage."
+  []
+  (with-lock #(let [f (file)] (when (.exists f) (io/delete-file f)) nil)))
+
+(defn commit!
+  "File what is staged as the next graph/llm transaction, with its metadata (`label`,
+  `cites`: fact ids, `basis`: refs of the pages read), after a dry run over the graph
+  as it is (`db`, the snapshot unless given); then empty the stage. -> the file's path,
+  relative to the root."
+  [{:keys [label slug cites basis db]}]
+  (with-lock
+    #(let [xs (items)]
+       (when (empty? xs) (fail "nothing is staged"))
+       (when (empty? cites) (fail "a commit of the stage cites what asked for it: --cite facts#ID"))
+       (let [label (or label "staged facts")
+             tx    (conj xs (array-map ":db/id" "datomic.tx" ":tx/label" label
+                                       ":tx/date" (str (LocalDate/now)) ":tx/cites" (vec cites)
+                                       ":tx/basis" (mapv (fn [r] [":node/ref" r]) basis)))
+             rel   (str "graph/llm/" (format "%04d" (draft/next-number)) "-" (or slug (draft/slugify label)) ".json")
+             [ok? report] (draft/dry-run rel tx db)]
+         (binding [*out* *err*] (run! println report))
+         (when-not ok? (fail "not committed: the dry run reported warnings or failed (see above); the stage is as it was"))
+         (io/make-parents (nss/file rel))
+         (spit (nss/file rel) (text-of tx))
+         (io/delete-file (file))
+         rel))))
+
+;; ------------------------------------------------------------------------- the CLI
+
+(def cli-spec
+  "Structured CLI specification for `wiki stage`."
+  {:doc "the stage: facts laid over the graph before a commit (graph/stage.json, outside git)"
+   :subcommands
+   [["show"   {:default? true :doc "print what is staged" :positionals [] :options []}]
+    ["add"    {:doc "stage the tx-data of a JSON file (a JSON array, as a transaction file has it)"
+               :positionals [{:name "FILE" :required true}] :options []}]
+    ["commit" {:doc "file what is staged as the next graph/llm transaction, and empty the stage"
+               :positionals []
+               :options [{:long "--label" :key :label :arg "TEXT" :doc "the transaction's label"}
+                         {:long "--slug" :key :slug :arg "SLUG" :doc "its file name's slug (from the label unless given)"}
+                         {:long "--cite" :key :cite :arg "facts#ID" :repeat true :doc "what asked for it (repeatable; required)"}
+                         {:long "--basis" :key :basis :arg "REF" :repeat true :doc "a page read for it (repeatable)"}]}]
+    ["clear"  {:doc "empty the stage" :positionals [] :options []}]]})
+
+(defn run
+  "wiki stage — see `cli-spec`."
+  [args]
+  (cli/handle!
+   "stage" cli-spec args
+   (fn [{:keys [sub pos opts]}]
+     (case sub
+       "show"   (let [xs (items)]
+                  (if (empty? xs) (println "(nothing is staged)") (print (text-of xs)))
+                  (flush) 0)
+       "add"    (let [data (draft/parse-changes (slurp (first pos)))]
+                  (println (str (count data) " item(s) staged; " (add! data) " on the stage — laid over the next reading"))
+                  0)
+       "commit" (let [cites (mapv #(str/replace % #"^\[\[|\]\]$" "") (:cite opts))]
+                  (println (str "committed the stage as " (commit! {:label (:label opts) :slug (:slug opts)
+                                                                    :cites cites :basis (:basis opts)})
+                                " — commit it to git with the change"))
+                  0)
+       "clear"  (do (clear!) (println "the stage is empty") 0)))))

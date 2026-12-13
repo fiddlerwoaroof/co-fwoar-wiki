@@ -230,6 +230,15 @@ new namespace or federated wiki is added there and nowhere else.**
   sources do not settle goes to the review queue ([[graph-store]], "Merging"). **An entity
   or transaction number is an id only with the store's id and its commit**; nothing of a
   store is committed to git.
+- **Facts not yet committed are staged** (`graph/stage.json`, outside git; `wiki.graph.stage`;
+  [[facts#f53c4373]], [[facts#9278b8bc]]): every reading lays the stage over the graph after
+  the working tree's transaction files — the fold and the overlay alike — and no store is
+  written. It is committed only by `stage commit`, which files it as the next `graph/llm/`
+  transaction (cited, dry-run first) and empties it.
+- **Frames are graph entities and their inheritance is Datalog rules** (`wiki.frame`,
+  frame.json's `rules`; [[facts#190dc653]], [[facts#7a7ee0a3]], [[facts#79dc517b]]): a
+  stereotype is a transaction, never a file read beside the graph; what a frame inherits is
+  asked of the rules, never copied into it.
 - **The past is read on the JVM only, from a store that keeps its history**
   (`wiki.graph.temporal`; [[graph-store]], "Time travel"): a cut is a commit, never the clock;
   an as-of read is cut down by the same token as a read of now; the portable sides hold the
@@ -692,10 +701,12 @@ Full reference: [[command-reference]].
 - **Plugins**: `plugins`
 - **Markdown**: `markdown-check`
 - **Query**: `ask` (read-only; filing answers into wiki/ is the agent's job)
-- **Frame harness**: `frame` (`stereotypes`, `show`, `candidates`, `run STEREOTYPE "TASK" --model ID`): one
-  run is one world filling one frame as proposals; the session runs one per candidate frame,
-  judges them and makes the edits. Its stereotypes and frames
-  live in `scratch/frames/`, gitignored, for now ([[command-reference]])
+- **Frame harness**: `frame` (`stereotypes`, `show`, `import`, `candidates`, `run STEREOTYPE "TASK"
+  --model ID`, `orchestrate "TASK" --model ID`): one run is one world filling one frame as
+  proposals; the session runs one per candidate frame, or the orchestrator picks, runs and
+  judges them. The frames are in the graph, staged until committed; the worlds' logs are in
+  `scratch/frames/`, gitignored ([[command-reference]])
+- **Stage**: `stage` (`show`, `add`, `commit --cite facts#ID`, `clear`)
 - **UIs**: `ui`, `ui --check`
 - **Annotations**: `bulk-highlight`
 - **Server and sharing**: `serve` (`./serve.sh`), `cap`, `share`, `edge`, `summaries`,

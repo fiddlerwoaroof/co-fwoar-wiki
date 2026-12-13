@@ -71,12 +71,24 @@
                          ["wiki" "sources" "raw" "annotations" "facts" "log" "embeddings" "graph" "ui"
                           "namespaces.json" "index.md"]))))
 
+(def stage
+  "The stage's path: a scratch transaction outside git, laid over every reading after the
+  working tree's transaction files (wiki.graph.stage)."
+  "graph/stage.json")
+
+(defn- staged?
+  "Is anything staged? (an empty array is nothing)"
+  []
+  (let [f (nss/file stage)]
+    (and (.isFile f) (not (re-matches #"(?s)\s*\[\s*\]\s*" (slurp f))))))
+
 (defn dirty?
   "Does the working tree differ from HEAD in what the graph is derived from (a file changed,
-  added or removed; ignored ones apart)? A file elsewhere — the program's own, a scratch
-  file — is not a reason to derive the graph again."
+  added or removed; ignored ones apart), or is anything staged? A file elsewhere — the
+  program's own, a scratch file — is not a reason to derive the graph again."
   []
-  (not (str/blank? (apply git "status" "--porcelain" "--" (derived-from)))))
+  (or (not (str/blank? (apply git "status" "--porcelain" "--" (derived-from))))
+      (staged?)))
 
 (defn- blob-hash
   "The name git gives a blob of these bytes."
@@ -87,7 +99,8 @@
     (apply str (map #(format "%02x" %) (.digest md)))))
 
 (defn uncommitted
-  "The transaction files of the working tree that are not what `line` last has of them:
+  "The transaction files of the working tree that are not what `line` last has of them,
+  and the stage when anything is staged:
   {:entries [as the line's, under the commit `working-tree`] :texts {hash text}}. A file
   the working tree no longer has is not an entry: what it stated stands."
   [line]
@@ -98,7 +111,12 @@
                       :let [bytes (java.nio.file.Files/readAllBytes (.toPath (nss/file file)))
                             hash  (blob-hash bytes)]
                       :when (not= hash (last-of file))]
-                  [{:commit working-tree :date now :file file :hash hash} (String. bytes "UTF-8")])]
+                  [{:commit working-tree :date now :file file :hash hash} (String. bytes "UTF-8")])
+        ;; the stage last, as if it were the newest file (nothing a commit has: always laid over)
+        found   (cond-> (vec found)
+                  (staged?) (conj (let [bytes (java.nio.file.Files/readAllBytes (.toPath (nss/file stage)))]
+                                    [{:commit working-tree :date now :file stage :hash (blob-hash bytes)}
+                                     (String. bytes "UTF-8")])))]
     {:entries (mapv first found)
      :texts   (into {} (map (fn [[e text]] [(:hash e) text])) found)}))
 

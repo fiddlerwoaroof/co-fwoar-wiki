@@ -2,11 +2,18 @@
   "The frame harness: a task's worlds fill a stereotype frame's slots, as proposals,
   for the session that runs the harness to judge and apply ([[frame-store-harness-for-llm-agents]]).
 
-  A stereotype is a JSON file under scratch/frames/stereotypes/ (the operator keeps
-  the frame store in scratch for now): an id, a title, a doc, the evidence it was
-  generalized from, and its slots in the order they are asked — each a name, a
-  question, the shape of its answer, and perhaps a default, a marker and evidence.
-  Its version is made from its content.
+  **The frames are in the graph** (the operator's decisions: stereotypes are Datalog
+  transactions; the point is to transact against the live database and make the
+  prototype features queries). A frame is a node `frame:<id>` with :frame/kind
+  (stereotype or instance), its slots nodes `frame:<id>/<name>` with :slot/of it; an
+  instance names its stereotype with :frame/prototype. What is not committed is staged
+  (wiki.graph.stage, graph/stage.json) and laid over every reading; `frame import`
+  stages a stereotype written as JSON, and `stage commit` files the stage as a
+  transaction. **Inheritance is the frame rules** (frame.json's `rules`): a slot's value
+  is the frame's own filler, else its prototype's, up the chain (KR's is-a); a default
+  is a filler on the stereotype; a frame's version is the transaction that last changed
+  it (`changed-in`). The harness reads every frame through them (`frame-map`), and a
+  world's graph_query is given them.
 
   A world is one conversation with a model, and its log is that conversation: the
   task's data, the stereotype, then for each slot the harness's question, the reads
@@ -21,27 +28,41 @@
     4. the conversation so far, whose end is a moving breakpoint (`:cache-tail`);
     5. the question about the current slot.
 
+  A world fills its frame in a reading of its own: the graph as it is (the stage laid
+  over), with the world's task and instance transacted into it and each fill as it is
+  made, so its queries see what it has filled and no sibling's. When it ends its frame
+  is staged; the log is filed under scratch/frames/tasks/<task>/.
+
   A run is one world: one frame tried on a task. The point of worlds is not to commit
   to a frame too early, so the invoking session runs the harness once for each
-  candidate frame on the same task description (the operator's decision); the task's
-  id is made from its text and data, so those worlds are filed side by side under
-  scratch/frames/tasks/<task>/, and since the task's data comes before the stereotype
-  they share the cache up to it (start one, then the others). A world reads only the
-  wiki (scratch/ is no namespace of it), never another world. Judging the worlds and
-  making the edits is the invoking session's."
+  candidate frame on the same task description (the operator's decision), or has the
+  orchestrator pick, run and judge them; the task's id is made from its text and data,
+  so its worlds are filed side by side and share the cache up to the stereotype."
   (:require [clojure.data.json :as json]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [co.fwoar.moldable.db :as d]
             [wiki.ask :as ask]
             [wiki.cli :as cli]
+            [wiki.graph.commands :as graph]
+            [wiki.graph.core :as g]
+            [wiki.graph.overlay :as overlay]
+            [wiki.graph.stage :as stage]
+            [wiki.graph.store :as store]
             [wiki.models :as models]
             [wiki.namespaces :as nss]
             [wiki.text :as text])
   (:import (java.security MessageDigest)))
 
 (def spec
-  "The harness's prompts and its tool (resources/wiki/frame.json)."
+  "The harness's prompts, its tool and the frame rules (resources/wiki/frame.json)."
   (delay (json/read-str (slurp (io/resource "wiki/frame.json")))))
+
+(defn rules
+  "The frame rules, as Datalog (frame.json's `rules`)."
+  []
+  (edn/read-string (get @spec "rules")))
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
 
@@ -50,10 +71,8 @@
   [template m]
   (reduce-kv (fn [s k v] (str/replace s (str "{" (name k) "}") (str v))) template m))
 
-;; ---------------------------------------------------------------- the scratch
-
 (defn scratch
-  "The harness's scratch directory: scratch/frames/ (gitignored)."
+  "Where the worlds' logs are filed: scratch/frames/ (gitignored)."
   ^java.io.File []
   (io/file nss/*root* "scratch" "frames"))
 
@@ -69,29 +88,140 @@
         :else           (json/write-str v)))
 
 (defn version
-  "A stereotype's version: made from its content, the same wherever it is read."
-  [stereotype]
-  (subs (sha256 (canonical stereotype)) 0 12))
+  "A fingerprint of what a frame says (its map, `frame-map`, without where it was read
+  from): a world's file is named by it, and the same frame read anywhere has the same."
+  [st]
+  (subs (sha256 (canonical (dissoc st "ref" "changed_in"))) 0 12))
+
+;; ---------------------------------------------------------------- the frames
+
+(defn frame-ref "The ref of frame `id`." [id] (str "frame:" id))
+
+(defn- id-of [ref] (if (str/starts-with? ref "frame:") (subs ref 6) ref))
+
+(defn- attr-of
+  "A frame's attribute `a` through the rules: its own, else its prototype's up the
+  chain. -> its values (a set; one for an attribute of one value)."
+  [db fe a]
+  (set (map first (d/q '[:find ?v :in $ % ?f ?a :where (frame-attr ?f ?a ?v _)] db (rules) fe a))))
+
+(defn changed-in
+  "A frame's version: the transaction that last changed it, its slots or its
+  prototypes' — said as the file it came from and the commit that has it, where one does
+  ([[facts#79dc517b]]). -> {\"tx\" n \"file\" path \"commit\" sha} or nil."
+  [db fe]
+  (when-let [tx (ffirst (d/q '[:find (max ?tx) :in $ % ?f
+                               :where (frame-chain ?f ?p)
+                               (or-join [?p ?tx] [?p _ _ ?tx] (and [?s :slot/of ?p] [?s _ _ ?tx]))
+                               ;; what a file said, not what was derived from it
+                               [?tx :tx/file _]]
+                             db (rules) fe))]
+    (let [t (d/entity db tx)]
+      (cond-> {"tx" tx}
+        (:tx/file t)   (assoc "file" (:tx/file t))
+        (:tx/commit t) (assoc "commit" (:tx/commit t))))))
+
+(defn frame-map
+  "A frame as the harness reads it, every attribute and slot through the frame rules
+  (so an instance shows its stereotype's defaults where it has none of its own):
+  {\"id\" \"ref\" \"kind\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"} \"evidence\"
+  \"prototype\" \"slots\" [{\"name\" \"question\" \"shape\" \"default\" \"marker\"
+  \"evidence\" \"value\" \"status\" \"from\"}] \"changed_in\"}, or nil when there is no such frame."
+  [db ref]
+  (when-let [fe (d/entid db [:node/ref ref])]
+    (when (seq (attr-of db fe :frame/kind))
+      (let [one    (fn [a] (first (sort (attr-of db fe a))))
+            names  (map first (d/q '[:find ?n :in $ % ?f :where (frame-slot ?f ?n)] db (rules) fe))
+            sattr  (fn [n a] (first (d/q '[:find ?v ?from :in $ % ?f ?n ?a :where (slot-attr ?f ?n ?a ?v ?from)]
+                                         db (rules) fe n a)))
+            refof  (fn [e] (:node/ref (d/entity db e)))
+            kind   (one :frame/kind)
+            slots  (for [n names
+                         :let [[v from] (sattr n :slot/value)
+                               own?     (= from fe)
+                               status   (when own? (first (sattr n :slot/status)))]]
+                     (into (sorted-map)
+                           (remove (comp nil? second))
+                           {"name" n
+                            "order" (first (sattr n :slot/order))
+                            "question" (first (sattr n :slot/question))
+                            "shape" (first (sattr n :slot/shape))
+                            "marker" (first (sattr n :slot/marker))
+                            "evidence" (first (sattr n :slot/evidence))
+                            ;; a stereotype's own filler is its default; an instance's, a proposal
+                            "default" (when (and v (or (not own?) (= kind "stereotype"))) v)
+                            "value" (when (and v own? (not= kind "stereotype")) v)
+                            "status" status
+                            "from" (when (and v (not own?)) (refof from))}))
+            proto  (first (attr-of db fe :frame/prototype))
+            ;; gates are every frame's in the chain: a sub-stereotype narrows its prototype
+            gates  (sort (map first (d/q '[:find ?g :in $ % ?f :where (frame-chain ?f ?p) [?p :frame/gate ?g]]
+                                         db (rules) fe)))
+            ev     (one :frame/evidence)]
+        (into (sorted-map)
+              (remove (comp nil? second))
+              {"id" (id-of ref) "ref" ref "kind" kind
+               "title" (one :frame/title) "doc" (one :frame/doc)
+               "applies" (when (or (one :frame/applies) (seq gates))
+                           (cond-> {}
+                             (one :frame/applies) (assoc "text" (one :frame/applies))
+                             (seq gates) (assoc "gates" (mapv json/read-str gates))))
+               "evidence" (when ev (try (json/read-str ev) (catch Exception _ ev)))
+               "prototype" (when proto (refof (if (map? proto) (:db/id proto) proto)))
+               "slots" (vec (sort-by (fn [s] [(or (get s "order") Long/MAX_VALUE) (get s "name")]) slots))
+               "changed_in" (changed-in db fe)})))))
 
 (defn stereotypes
-  "The stereotypes in the scratch, by file name."
-  []
-  (let [dir (io/file (scratch) "stereotypes")]
-    (vec (for [f (sort-by #(.getName ^java.io.File %) (.listFiles dir))
-               :when (str/ends-with? (.getName ^java.io.File f) ".json")]
-           (json/read-str (slurp f))))))
+  "The stereotypes in the graph (the stage laid over), by id."
+  [db]
+  (vec (sort-by #(get % "id")
+                (keep #(frame-map db %)
+                      (map first (d/q '[:find ?r :where [?f :frame/kind "stereotype"] [?f :node/ref ?r]] db))))))
 
 (defn stereotype
-  "The stereotype named `id` (scratch/frames/stereotypes/<id>.json)."
-  [id]
-  (let [f (io/file (scratch) "stereotypes" (str id ".json"))]
-    (when-not (.isFile f)
-      (fail "no stereotype '" id "' in " (.getPath (io/file "scratch" "frames" "stereotypes"))))
-    (let [s (json/read-str (slurp f))]
-      (when-not (seq (get s "slots")) (fail "stereotype '" id "' has no slots"))
-      (when-let [dups (seq (for [[n c] (frequencies (map #(get % "name") (get s "slots"))) :when (> c 1)] n))]
-        (fail "stereotype '" id "' names a slot twice: " (str/join ", " dups)))
-      s)))
+  "The stereotype `id` (or a frame:<id> ref), read through the rules."
+  [db id]
+  (let [st (frame-map db (frame-ref (id-of id)))]
+    (when-not (and st (= "stereotype" (get st "kind")))
+      (fail "no stereotype '" id "' in the graph (frame stereotypes lists them; frame import stages one)"))
+    (when-not (seq (get st "slots")) (fail "stereotype '" id "' has no slots"))
+    st))
+
+(defn- lookup [ref] [":node/ref" ref])
+
+(defn- ordered-map
+  "An array-map of the pairs `xform` keeps, in order (key order is written out)."
+  [xform pairs]
+  (apply array-map (mapcat identity (sequence xform pairs))))
+
+(defn stereotype-tx
+  "A stereotype written as JSON — {\"id\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"}
+  \"evidence\" \"prototype\" \"slots\" [{\"name\" \"question\" \"shape\" \"default\" \"marker\"
+  \"evidence\"}]} — as tx-data in the LLM layer's form: the frame, then a node for each
+  slot, its default its filler. -> JSON-shaped items."
+  [{:strs [id title doc applies evidence prototype slots]}]
+  (when (str/blank? (str id)) (fail "a stereotype needs an id"))
+  (when-not (seq slots) (fail "stereotype '" id "' has no slots"))
+  (when-let [dups (seq (for [[n c] (frequencies (map #(get % "name") slots)) :when (> c 1)] n))]
+    (fail "stereotype '" id "' names a slot twice: " (str/join ", " dups)))
+  (let [ref (frame-ref id)]
+    (into [(ordered-map
+                 (remove (comp nil? second))
+                 [[":node/ref" ref] [":frame/kind" "stereotype"] [":frame/title" title] [":frame/doc" doc]
+                  [":frame/applies" (get applies "text")]
+                  [":frame/gate" (when (seq (get applies "gates")) (mapv canonical (get applies "gates")))]
+                  [":frame/evidence" (when evidence (canonical evidence))]
+                  [":frame/prototype" (when prototype (lookup (frame-ref (id-of prototype))))]])]
+          (map-indexed (fn [i {:strs [name question shape default marker evidence order]}]
+                         (ordered-map
+                               (remove (comp nil? second))
+                               [[":node/ref" (str ref "/" name)] [":slot/of" (lookup ref)] [":slot/name" name]
+                                ;; a sub-stereotype's slot keeps its prototype's place unless it says
+                                ;; one; a slot new to it comes after the prototype's
+                                [":slot/order" (or order (when-not prototype (inc i)))] [":slot/question" question] [":slot/shape" shape]
+                                [":slot/value" (when (some? default) (if (string? default) default (canonical default)))]
+                                [":slot/marker" marker] [":slot/evidence" evidence]]))
+                       slots))))
 
 ;; ------------------------------------------------------------- when it applies
 
@@ -104,6 +234,10 @@
 ;;                                        namespaces ("wiki" for a page)
 ;;   {"data_suffix": [".md" ".txt"]}      every document's ref ending so
 ;;   {"task_mentions": ["ingest" "add"]}  the task's text has one of these words
+;;   {"task_lacks": ["recipe"]}           the task's text has none of these words
+;;
+;; The gates of a frame are those of every frame in its chain: a sub-stereotype
+;; narrows its prototype, and adds gates of its own to its prototype's.
 ;;
 ;; A frame applies when every gate passes; a gate of a kind not known fails.
 
@@ -124,6 +258,7 @@
            "data_namespace" (every? #(contains? (set arg) (ref-namespace %)) refs)
            "data_suffix"    (every? (fn [r] (some #(str/ends-with? r %) arg)) refs)
            "task_mentions"  (boolean (some (words task) (map str/lower-case arg)))
+           "task_lacks"     (not (some (words task) (map str/lower-case arg)))
            false))))
 
 (defn applies
@@ -139,7 +274,8 @@
   "The stereotype as the world reads it: the same bytes for the same version."
   [st]
   (let [sp @spec]
-    (apply str
+    (str
+     (apply str
            (fill-in (get sp "stereotype_header")
                     {:id (get st "id") :version (version st) :title (get st "title") :doc (get st "doc")})
            (for [[i slot] (map-indexed vector (get st "slots"))]
@@ -147,7 +283,8 @@
                                                   :question (get slot "question") :shape (get slot "shape")})
                   (when-let [d (get slot "default")] (fill-in (get sp "slot_default") {:default d}))
                   (when-let [m (get slot "marker")] (fill-in (get sp "slot_marker") {:marker m}))
-                  (when-let [e (get slot "evidence")] (fill-in (get sp "slot_evidence") {:evidence e})))))))
+                  (when-let [e (get slot "evidence")] (fill-in (get sp "slot_evidence") {:evidence e})))))
+     (get sp "rules_note"))))
 
 (defn render-task
   "The task and its data: its text, then each document under its ref."
@@ -157,10 +294,14 @@
            (for [{:keys [ref text]} docs]
              (str (fill-in (get sp "data_header") {:ref ref}) text "\n")))))
 
-(defn- slot-prompt [st i]
+(defn- slot-prompt
+  "The question about slot `i`; the first says which frame is the world's."
+  [st i instance]
   (let [slot (nth (get st "slots") i)]
-    (fill-in (get @spec "slot_prompt") {:n (inc i) :total (count (get st "slots"))
-                                        :name (get slot "name") :question (get slot "question")})))
+    (str (when (and instance (zero? i))
+           (fill-in (get @spec "instance_note") {:instance instance :stereotype (get st "ref")}))
+         (fill-in (get @spec "slot_prompt") {:n (inc i) :total (count (get st "slots"))
+                                             :name (get slot "name") :question (get slot "question")}))))
 
 (def ^:private breakpoint {"type" "ephemeral"})
 
@@ -232,15 +373,69 @@
         v))
     v))
 
+(defn- read-json [rel] (json/read-str (slurp (nss/file rel))))
+
+(defn reading
+  "A world's reading: the graph `db` (the stage laid over it), on a connection that
+  writes nothing (wiki.graph.overlay/laid), with what the world transacts laid over in
+  turn. -> {:conn :vocab :namespaces}."
+  [db]
+  {:conn (overlay/laid db)
+   :vocab (g/vocabulary (read-json "graph/schema.json"))
+   :namespaces (read-json "namespaces.json")})
+
+(defn- transact!
+  "Lay tx-data (JSON-shaped) over a world's reading, as a transaction file would be
+  applied. -> its warnings."
+  [{:keys [conn vocab namespaces]} items]
+  (let [{:keys [warnings error]} (g/apply-llm! conn vocab namespaces
+                                               {:file overlay/stage :committed nil
+                                                :data (conj (vec items) {":db/id" "datomic.tx" ":tx/label" "a world's frame"})})]
+    (cond-> (vec warnings) error (conj error))))
+
+(defn- with-rules
+  "A graph_query's inputs with the frame rules put first where its :in takes % and no
+  rules were given."
+  [q inputs]
+  (let [qd  (try (edn/read-string q) (catch Exception _ nil))
+        in  (when (vector? qd) (take-while #(not (keyword? %)) (rest (drop-while #(not= :in %) qd))))
+        in  (remove #(and (symbol? %) (str/starts-with? (name %) "$")) in)]
+    (if (and (= '% (first in))
+             (not (and (string? (first inputs)) (re-find #"^\s*\[\s*\[" (first inputs)))))
+      (into [(get @spec "rules")] inputs)
+      (vec inputs))))
+
+(defn- graph-read
+  "A graph_query in a world's reading: its own frame's fills seen, the rules given."
+  [{:keys [conn]} args]
+  (let [q      (text/strip (str (get args "query" "")))
+        inputs (let [i (get args "inputs")] (mapv str (cond (nil? i) [] (sequential? i) i :else [i])))]
+    (if (= q "")
+      "error: missing 'query'"
+      (graph/query-text q (with-rules q inputs) 60 (constantly true) @conn))))
+
+(defn fill-tx
+  "A fill as tx-data: the instance's slot node, its value as text, its status, and the
+  basis it names that the reading knows (the rest is kept in the world's log only)."
+  [{:keys [conn]} instance {:strs [slot status basis value]}]
+  (let [db    @conn
+        known (filter #(and (string? %) (d/entid db [:node/ref %])) basis)]
+    [(ordered-map
+           (remove (comp nil? second))
+           [[":node/ref" (str instance "/" slot)] [":slot/of" (lookup instance)] [":slot/name" slot]
+            [":slot/value" (if (string? value) value (canonical value))]
+            [":slot/status" status]
+            [":slot/basis" (when (seq known) (mapv lookup known))]])]))
+
 (defn run-world
   "Fill every slot of `st` in one world. `on-first-call` is called once its first
   request has been answered (or has failed). -> the world's record."
-  [{:keys [conn st task-text world max-steps on-first-call]
+  [{:keys [conn st task-text world max-steps on-first-call reading instance]
     :or {max-steps 12 on-first-call (fn [])}}]
   (let [stereotype-text (render-stereotype st)
         slots    (get st "slots")
-        messages (atom (first-messages task-text stereotype-text (slot-prompt st 0)))
-        record   (atom {"world" world "fills" [] "open" [] "reads" [] "calls" []})
+        messages (atom (first-messages task-text stereotype-text (slot-prompt st 0 instance)))
+        record   (atom {"world" world "fills" [] "open" [] "reads" [] "calls" [] "staged" []})
         first?   (atom true)
         ask!     (fn [slot-name]
                    (let [{:keys [message usage]}
@@ -252,7 +447,7 @@
     (try
       (doseq [[i slot] (map-indexed vector slots)
               :let [slot-name (get slot "name")]]
-        (when (pos? i) (swap! messages conj {"role" "user" "content" (slot-prompt st i)}))
+        (when (pos? i) (swap! messages conj {"role" "user" "content" (slot-prompt st i instance)}))
         (loop [step 1]
           (let [message (ask! slot-name)
                 calls   (get message "tool_calls")
@@ -266,13 +461,18 @@
                               (not= slot-name (get args "slot"))
                               (str "error: the harness asked for slot \"" slot-name "\", not \"" (get args "slot") "\"")
                               :else
-                              (do (reset! filled true)
-                                  (swap! record update "fills" conj
-                                         {"slot" slot-name "status" (get args "status" "inferred")
+                              (let [fill {"slot" slot-name "status" (get args "status" "inferred")
                                           "basis" (vec (get args "basis" [])) "value" (parse-value (get args "value"))
-                                          "step" step})
-                                  "recorded"))
-                            (let [r (ask/execute-tool name args {:per-doc-chars 10000})]
+                                          "step" step}
+                                    tx   (when reading (fill-tx reading instance fill))
+                                    warn (when tx (transact! reading tx))]
+                                (reset! filled true)
+                                (swap! record update "fills" conj (cond-> fill (seq warn) (assoc "warnings" warn)))
+                                (when tx (swap! record update "staged" into tx))
+                                "recorded"))
+                            (let [r (if (and reading (= name "graph_query"))
+                                      (graph-read reading args)
+                                      (ask/execute-tool name args {:per-doc-chars 10000}))]
                               (swap! record update "reads" conj {"slot" slot-name "tool" name "arguments" args
                                                                  "chars" (count r)})
                               r))]]
@@ -306,7 +506,9 @@
                 (let [p (.getCanonicalPath f)]
                   (when (str/starts-with? p (str root "/")) (subs p (inc (count root))))))
         ref   (or (when rel (nss/ref-for-path rel)) arg)
-        file  (or (nss/readable-file ref) (fail "no document " arg " (a ref, or a path under the knowledge base)"))
+        file  (nss/readable-file ref)
+        _     (when-not (and file (.isFile (io/file file)))
+                (fail "no document " arg " (a ref, or a path under the knowledge base)"))
         text  (text/read-text-strict file)]
     (when-not text (fail arg " is not UTF-8 text: extract it first (bin/wiki extract)"))
     {:ref ref :text text}))
@@ -356,26 +558,59 @@
                               (not (str/starts-with? n "judgment-")))]
                (subs n 0 (- (count n) 5))))))
 
+(defn- snapshot
+  "The graph as a command reads it (graph/db.json, the stage laid over)."
+  []
+  (or (store/load-db) (fail "graph/db.json missing — run: wiki build-index")))
+
+(defn task-tx
+  "The task as tx-data: its text and the documents it is about."
+  [id task docs]
+  [(ordered-map
+         (remove (comp nil? second))
+         [[":node/ref" (str "task:" id)] [":task/text" task]
+          [":task/data" (when (seq docs) (mapv (comp lookup :ref) docs))]])])
+
+(defn instance-tx
+  "A world's frame as tx-data: an instance of `st` for the task, filled by `model`."
+  [instance st id model]
+  [(array-map ":node/ref" instance ":frame/kind" "instance" ":frame/prototype" (lookup (get st "ref"))
+              ":frame/task" (lookup (str "task:" id)) ":frame/model" (str model)
+              ":frame/title" (str (get st "title") " — a world's frame"))])
+
 (defn run-task
   "Run one world of stereotype `st` on a task: one frame tried. Worlds of other
   frames on the same task are other runs (the operator's decision: a task is not
-  committed to one frame too early), filed beside it. -> {:dir :id :stem :world}."
-  [{:keys [conn model st task docs max-steps on-first-call] :or {max-steps 12 on-first-call (fn [])}}]
+  committed to one frame too early), filed beside it. The world fills its frame in a
+  reading of `db` (the snapshot unless given); when it ends the task, the frame and its
+  fills are staged (unless `stage?` is false). -> {:dir :id :stem :world :instance}."
+  [{:keys [conn model st task docs max-steps on-first-call db stage?]
+    :or {max-steps 12 on-first-call (fn []) stage? true}}]
   (let [task-text (render-task task docs)
         id        (task-id task-text)
         dir       (io/file (scratch) "tasks" id)
+        _         (.mkdirs dir)
+        stem      (locking run-task
+                    (let [stem (world-file dir st)]
+                      (spit (io/file dir (str stem ".json")) "{}")
+                      stem))
+        instance  (str "frame:task-" id "/" stem)
+        rd        (reading (or db (snapshot)))
+        opening   (into (task-tx id task docs) (instance-tx instance st id model))
+        warnings  (transact! rd opening)
         rec       (run-world {:conn conn :st st :task-text task-text :world (get st "id") :max-steps max-steps
-                              :on-first-call on-first-call})]
-    (.mkdirs dir)
+                              :on-first-call on-first-call :reading rd :instance instance})
+        rec       (cond-> (assoc rec "instance" instance) (seq warnings) (assoc "warnings" warnings))]
+    (when stage? (stage/add! (into opening (get rec "staged"))))
     (when-not (.exists (io/file dir "task.json"))
       (spit (io/file dir "task.json")
             (with-out-str (json/pprint {"task" id "text" task "data" (mapv :ref docs)}))))
-    (let [stem (locking run-task (world-file dir st))]
-      (spit (io/file dir (str stem ".json"))
-            (with-out-str (json/pprint (assoc rec "task" id "model" model
-                                              "stereotype" {"id" (get st "id") "version" (version st)}))))
-      (spit (io/file dir (str stem ".md")) (summary-md st rec))
-      {:dir dir :id id :stem stem :world rec})))
+    (spit (io/file dir (str stem ".json"))
+          (with-out-str (json/pprint (assoc rec "task" id "model" model
+                                            "stereotype" {"ref" (get st "ref") "version" (version st)
+                                                          "changed_in" (get st "changed_in")}))))
+    (spit (io/file dir (str stem ".md")) (summary-md st rec))
+    {:dir dir :id id :stem stem :world rec :instance instance}))
 
 ;; --------------------------------------------------------------- orchestrator
 
@@ -432,15 +667,16 @@
   model (`conn`) picks and judges, the worlds ask `world-conn`. The first world
   starts alone and the others once its first request is answered. The judgment is
   filed beside the worlds. -> {:dir :id :choice stem :ref ... }."
-  [{:keys [conn model world-conn world-model task docs n max-steps log] :or {n 3 max-steps 12 log (fn [_])}}]
-  (let [task-text  (render-task task docs)
-        candidates (filterv #(:applies? (applies % task docs)) (stereotypes))
+  [{:keys [conn model world-conn world-model task docs n max-steps log db] :or {n 3 max-steps 12 log (fn [_])}}]
+  (let [db         (or db (snapshot))
+        task-text  (render-task task docs)
+        candidates (filterv #(:applies? (applies % task docs)) (stereotypes db))
         _          (when (empty? candidates) (fail "no stereotype's gates pass for this task (see frame candidates)"))
         {:keys [frames] picked-why :why} (pick {:conn conn :task-text task-text :candidates candidates :n n})
         _          (log (str "picked " (str/join ", " (map #(get % "id") frames)) ": " picked-why))
         go         (fn [st on-first]
                      (future (let [r (run-task {:conn world-conn :model world-model :st st :task task :docs docs
-                                                :max-steps max-steps :on-first-call on-first})]
+                                                :max-steps max-steps :on-first-call on-first :db db})]
                                (log (str "world " (:stem r) ": " (count (get-in r [:world "fills"])) "/"
                                          (count (get st "slots")) " filled"
                                          (when-let [e (get-in r [:world "error"])] (str "; error: " e))))
@@ -453,13 +689,22 @@
         dir        (:dir (first runs))
         verdict    (judge {:conn conn :task-text task-text
                            :worlds (for [r runs] {:stem (:stem r) :st (:st r) :world (:world r)})})
-        ref        (str (.getPath (io/file "scratch" "frames" "tasks" id (:choice verdict))) ".md")]
+        chosen     (first (filter #(= (:choice verdict) (:stem %)) runs))
+        ref        (:instance chosen)]
+    ;; the verdicts are facts about the worlds' frames, staged beside them
+    (stage/add! (for [r runs]
+                  (array-map ":node/ref" (:instance r)
+                             ":frame/verdict" (cond (= r chosen) "chosen"
+                                                    (= (:stem r) (:runner-up verdict)) "runner-up"
+                                                    :else "passed-over")
+                             ":frame/why" (if (= r chosen) (:why verdict) (str "the judge chose " (:choice verdict))))))
     (spit (io/file dir (str "judgment-" (:choice verdict) ".json"))
           (with-out-str (json/pprint {"task" id "orchestrator" model "world_model" world-model
                                       "picked" (mapv #(get % "id") frames) "picked_why" picked-why
                                       "worlds" (mapv :stem runs) "choice" (:choice verdict)
                                       "why" (:why verdict) "runner_up" (:runner-up verdict)})))
-    (log (str "chose " (:choice verdict) ": " (:why verdict)))
+    (log (str "chose " (:choice verdict) ": " (:why verdict) " (its log: "
+              (.getPath (io/file "scratch" "frames" "tasks" id (str (:choice verdict) ".md"))) ")"))
     {:dir dir :id id :choice (:choice verdict) :ref ref :picked frames :verdict verdict}))
 
 (defn- connection
@@ -471,31 +716,52 @@
   (let [conn (models/ask-options model)]
     (when (false? (:use-tools conn)) (fail "model '" model "' takes no tools"))
     (merge {:max-tokens 8000 :temperature 0.2}
-           (into {} (remove (comp nil? val))
+           (into {} (remove (comp nil? second))
                  (select-keys conn [:api-base :model :api-key :provider :extra-body :max-tokens :temperature])))))
 
 ;; ------------------------------------------------------------------- the CLI
+
+(defn render-frame
+  "A frame as `frame show` prints it: a stereotype as a world reads it; an instance
+  slot by slot, each its own filler or what it inherits and from where."
+  [fr]
+  (if (= "stereotype" (get fr "kind"))
+    (render-stereotype fr)
+    (str "# " (get fr "ref") " — " (get fr "title") "\n\n"
+         "An instance of " (get fr "prototype")
+         (when-let [{:strs [file commit]} (get fr "changed_in")]
+           (str "; last changed by " file (when commit (str " at " (subs commit 0 (min 8 (count commit)))))))
+         ".\n"
+         (apply str
+                (for [{:strs [name value status default from]} (get fr "slots")]
+                  (str "\n## " name
+                       (cond value (str " (" (or status "filled") ")\n\n" value)
+                             default (str " (inherited from " from ")\n\n" default)
+                             :else " (open)\n")
+                       "\n"))))))
 
 (def cli-spec
   "Structured CLI specification for `wiki frame`."
   {:doc "the frame harness: a world fills one stereotype's slots as proposals for a task; run it once per candidate frame, and the session that runs it judges"
    :subcommands
    [["stereotypes" {:default? true
-                    :doc "list the stereotypes (scratch/frames/stereotypes/)"
+                    :doc "list the stereotypes in the graph (the stage laid over)"
                     :positionals [] :options []}]
-    ["show"        {:doc "print a stereotype as a world reads it"
-                    :positionals [{:name "ID" :required true}] :options []}]
+    ["show"        {:doc "print a frame: a stereotype as a world reads it, an instance with what it fills and inherits"
+                    :positionals [{:name "FRAME" :required true :doc "a stereotype id, or a frame: ref"}] :options []}]
+    ["import"      {:doc "stage a stereotype written as JSON, as a transaction (stage commit files it)"
+                    :positionals [{:name "FILE" :required true}] :options []}]
     ["candidates"  {:doc "the stereotypes that might suit a task: each with its words on when it applies and how its gates come out"
                     :positionals [{:name "TASK" :required true :doc "what the task is, in words"}]
                     :options [{:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about (repeatable)"}]}]
-    ["orchestrate" {:doc "pick the frames for a task, run a world of each, judge them; prints the chosen world's ref"
+    ["orchestrate" {:doc "pick the frames for a task, run a world of each, judge them; prints the chosen world's frame"
                     :positionals [{:name "TASK" :required true :doc "what the task is, in words"}]
                     :options [{:long "--model" :key :model :arg "ID" :doc "the orchestrator's model, which picks and judges (a models.json id); required"}
                               {:long "--world-model" :key :world-model :arg "ID" :doc "the model the worlds ask (the orchestrator's unless given)"}
                               {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about (repeatable)"}
                               {:long "--frames" :key :frames :arg "N" :type :long :default 3 :doc "how many frames to try at most"}
                               {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
-    ["run"         {:doc "one world: fill stereotype ID for the task described, beside the task's other worlds"
+    ["run"         {:doc "one world: fill stereotype ID for the task described; its frame is staged beside the task's other worlds"
                     :positionals [{:name "STEREOTYPE" :required true :doc "the frame to try (a stereotype id)"}
                                   {:name "TASK" :required true :doc "what the task is, in words"}]
                     :options [{:long "--model" :key :model :arg "ID" :doc "the model the world asks (a models.json id); required"}
@@ -510,23 +776,34 @@
    (fn [{:keys [sub pos opts]}]
      (case sub
        "stereotypes"
-       (let [ss (stereotypes)]
+       (let [ss (stereotypes (snapshot))]
          (doseq [s ss]
-           (println (str (get s "id") "  " (version s) "  " (get s "title") " — " (count (get s "slots")) " slots")))
-         (when (empty? ss) (println "no stereotypes in scratch/frames/stereotypes/"))
+           (println (str (get s "id") "  " (version s) "  " (get s "title") " — " (count (get s "slots")) " slots"
+                         (when-let [f (get-in s ["changed_in" "file"])] (str "  (" f ")")))))
+         (when (empty? ss) (println "no stereotypes in the graph (frame import FILE stages one)"))
          0)
 
-       "show" (do (print (render-stereotype (stereotype (first pos)))) (flush) 0)
+       "show"
+       (let [db (snapshot) arg (first pos)
+             fr (or (frame-map db arg) (frame-map db (frame-ref (id-of arg)))
+                    (fail "no frame '" arg "' in the graph"))]
+         (print (render-frame fr)) (flush) 0)
+
+       "import"
+       (let [items (stereotype-tx (json/read-str (slurp (first pos))))]
+         (println (str (count items) " item(s) staged (" (stage/add! items) " on the stage): "
+                       (get (first items) ":node/ref") " — stage commit files it"))
+         0)
 
        "candidates"
        (let [task (first pos)
              docs (mapv doc-for (:data opts))
-             rows (for [st (stereotypes)] [st (applies st task docs)])]
+             rows (for [st (stereotypes (snapshot))] [st (applies st task docs)])]
          (doseq [[st {:keys [applies? gates text]}] (sort-by (comp not :applies? second) rows)]
            (println (str (if applies? "applies  " "gated    ") (get st "id") "  " (version st) "  " (get st "title")))
            (when text (println (str "    when: " text)))
            (doseq [[g ok] gates] (println (str "    " (if ok "pass " "FAIL ") (json/write-str g)))))
-         (when (empty? rows) (println "no stereotypes in scratch/frames/stereotypes/"))
+         (when (empty? rows) (println "no stereotypes in the graph (frame import FILE stages one)"))
          0)
 
        "orchestrate"
@@ -544,21 +821,21 @@
        "run"
        (let [[sid task] pos
              model (:model opts)
-             st   (stereotype sid)
-               conn (connection model)
-               docs (mapv doc-for (:data opts))
-               {:keys [applies? gates]} (applies st task docs)
-               _    (when-not applies?
-                      (fail "stereotype '" sid "' does not apply to this task: its gate "
-                            (str/join ", " (for [[g ok] gates :when (not ok)] (json/write-str g))) " fails"))
-               {:keys [dir id stem world]} (run-task {:conn conn :model model :st st :task task :docs docs
-                                                      :max-steps (:max-steps opts)})
-               calls (get world "calls")
-               tot   #(reduce + (map (fn [c] (get c % 0)) calls))]
-           (println (str stem ": " (count (get world "fills")) "/" (count (get st "slots"))
-                         " filled, " (count (get world "reads")) " reads, " (count calls) " requests; prompt "
-                         (tot "prompt") " (cache read " (tot "cache_read") ", written " (tot "cache_written") ")"
-                         (when-let [e (get world "error")] (str "; error: " e))))
-           (println (str "task " id " in " (.getPath ^java.io.File dir) "; its worlds so far: "
-                         (str/join ", " (worlds-of dir))))
-           0)))))
+             st    (stereotype (snapshot) sid)
+             conn  (connection model)
+             docs  (mapv doc-for (:data opts))
+             {:keys [applies? gates]} (applies st task docs)
+             _     (when-not applies?
+                     (fail "stereotype '" sid "' does not apply to this task: its gate "
+                           (str/join ", " (for [[g ok] gates :when (not ok)] (json/write-str g))) " fails"))
+             {:keys [dir stem world instance]} (run-task {:conn conn :model model :st st :task task :docs docs
+                                                             :max-steps (:max-steps opts)})
+             calls (get world "calls")
+             tot   #(reduce + (map (fn [c] (get c % 0)) calls))]
+         (println (str instance ": " (count (get world "fills")) "/" (count (get st "slots"))
+                       " filled, " (count (get world "reads")) " reads, " (count calls) " requests; prompt "
+                       (tot "prompt") " (cache read " (tot "cache_read") ", written " (tot "cache_written") ")"
+                       (when-let [e (get world "error")] (str "; error: " e))))
+         (println (str "staged; its log " stem " in " (.getPath ^java.io.File dir) "; the task's worlds so far: "
+                       (str/join ", " (worlds-of dir))))
+         0)))))

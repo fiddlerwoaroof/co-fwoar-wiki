@@ -1030,6 +1030,27 @@ changes. A mark doubles the transactions of a commit that changes one thing; the
 mark only the commits that changed the graph, since a commit is looked for along the line
 and the newest marked one before it serves.
 
+### The stage: facts staged before a commit
+
+The stage is a scratch transaction, `graph/stage.json`, outside git (the author's instruction). Facts
+are put on it before they are committed: the frame harness's stereotypes and the worlds'
+frames (frame-store-harness-for-llm-agents). Uncommitted facts are included as extra
+facts, and persistent storage is never modified to integrate them into the graph for a query
+(the author's instruction):
+
+- **Laid over every reading.** The overlay takes it as the last of the working tree's
+  transaction files (`wiki.graph.overlay/uncommitted`), and the fold, where there is no
+  store, takes it after `graph/llm/`. A non-empty stage makes the checkout dirty, and its size
+  and time are part of the snapshot key's `local`, so a command reading `graph/db.json` lays
+  it over again when it changes.
+- **Written whole, one writer at a time.** `wiki.graph.stage/add!` appends under a lock
+  (`graph/stage.lock`) and writes the file whole. Its tx-metadata entity says the statements
+  are the stage's, so what it says is found by its `:tx/file`.
+- **Committed by the ordinary path.** `stage commit` files the statements as the next
+  `graph/llm/` transaction, with its label, citations and basis, after the same dry run as
+  `draft-graph-tx`, and empties the stage. Only then do they reach a store, when the commit is
+  applied.
+
 ## Merging: main's order is the history
 
 A merge is one more commit of a line, and a store follows its line through it

@@ -494,6 +494,27 @@
         "record"
       ],
       "doc": "A lesson or a ruling an agent saved in a project's tracker."
+    },
+    "frame": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A frame of the frame harness: a stereotype for a kind of task, or a world's instance of one for a task (wiki page frame-store-harness-for-llm-agents).",
+      "when": "[:find ?f :where [?f :frame/kind _]]"
+    },
+    "slot": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A slot of a frame: a terminal a world fills, or that reads through to its prototype's.",
+      "when": "[:find ?s :where [?s :slot/of _]]"
+    },
+    "task": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A task the frame harness was given: its description and the documents it is about.",
+      "when": "[:find ?t :where [?t :task/text _]]"
     }
   }
 }

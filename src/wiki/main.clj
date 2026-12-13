@@ -29,6 +29,7 @@
             [wiki.graph.commands :as graph]
             [wiki.graph.store-command :as store-command]
             [wiki.graph.draft :as draft]
+            [wiki.graph.stage :as stage]
             [wiki.journal :as journal]
             [wiki.lint :as lint]
             [wiki.markdown-check :as markdown-check]
@@ -109,6 +110,7 @@
    "split-journals"   (assoc journal/split-spec :run journal/split-command)
    "graph-query"      (assoc graph/query-spec :run graph/query :graph? true)
    "draft-graph-tx"   (assoc draft/cli-spec :run draft/run :graph? true)
+   "stage"            (assoc stage/cli-spec :run stage/run)
    "frame"            (assoc frame/cli-spec :run frame/run :graph? true)
    "graph-check"      (assoc graph/check-spec :run graph/check :graph? true)
    "ask"              (assoc ask/cli-spec :run ask/run :graph? true)
