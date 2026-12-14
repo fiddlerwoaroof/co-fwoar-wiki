@@ -186,7 +186,7 @@ the stereotype; a frame's version is the transaction that last changed it
 - `bin/wiki frame candidates "TASK" [--data DOC]…` — every stereotype with its words on when
   it applies and how each of its gates (its own and its prototypes') comes out for the task,
   those that apply first. A gate is a map of one kind: `data_min`, `data_max`,
-  `data_namespace`, `data_suffix`, `task_mentions` or `task_lacks`; a kind not known fails.
+  `data_namespace`, `data_suffix`, `task_mentions` or `task_lacks` (the task's words), `mentions` or `lacks` (the task's words or the first 1500 characters of any of its documents — frontmatter, title, opening — so a recipe given to "Ingest this" is still a recipe; ticket:430d5c61); a kind not known fails.
   It writes nothing: a document of raw/ that is not text is gated by the `source:` ref of its
   extraction, made or not.
 - `bin/wiki frame run STEREOTYPE "TASK" --model ID [--data DOC]… [--max-steps N]` — one

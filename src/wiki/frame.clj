@@ -909,6 +909,13 @@
 ;;   {"data_suffix": [".md" ".txt"]}      every document's ref ending so
 ;;   {"task_mentions": ["ingest" "add"]}  the task's text has one of these words
 ;;   {"task_lacks": ["recipe"]}           the task's text has none of these words
+;;   {"mentions": ["recipe" "dish"]}      the task's text, or the head of one of its
+;;                                        documents (frontmatter, title, opening:
+;;                                        head-chars), has one of these words
+;;   {"lacks": ["recipe"]}                neither has any of them
+;;
+;; "mentions" and "lacks" are for what the data is, which the task's words may not say
+;; ("Ingest this" with a recipe given; ticket:430d5c61).
 ;;
 ;; The gates of a frame are inherited by kind, as a slot's filler is: a frame's
 ;; own gates of a kind, else its prototype's of that kind, up the chain. A
@@ -922,8 +929,19 @@
 
 (defn- words [s] (set (remove str/blank? (str/split (str/lower-case (str s)) #"[^\p{L}\p{N}]+"))))
 
+(def head-chars
+  "How much of a document's beginning a \"mentions\" or \"lacks\" gate reads: its
+  frontmatter, title and opening, where what kind of document it is is said."
+  1500)
+
+(defn- said
+  "The words of a task's text and of the heads of its documents."
+  [task docs]
+  (apply into (words task) (for [{:keys [text]} docs :when text]
+                             (words (subs text 0 (min head-chars (count text)))))))
+
 (defn gate-passes?
-  "Does one gate pass for a task (its text) and its documents ([{:ref}])?"
+  "Does one gate pass for a task (its text) and its documents ([{:ref :text}])?"
   [gate task docs]
   (let [[kind arg] (first gate)
         refs (map :ref docs)]
@@ -935,6 +953,8 @@
            "data_suffix"    (every? (fn [r] (some #(str/ends-with? r %) arg)) refs)
            "task_mentions"  (boolean (some (words task) (map str/lower-case arg)))
            "task_lacks"     (not (some (words task) (map str/lower-case arg)))
+           "mentions"       (boolean (some (said task docs) (map str/lower-case arg)))
+           "lacks"          (not (some (said task docs) (map str/lower-case arg)))
            false))))
 
 (defn applies
