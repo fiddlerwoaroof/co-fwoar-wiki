@@ -1316,7 +1316,19 @@
   },
   ":slot/order": {
     ":graph/layer": "llm",
-    ":graph/doc": "Where a slot comes in its frame: slots are asked in this order (a number)."
+    ":graph/doc": "Where a slot comes in its frame (a number): the stereotype lists its slots in this order, and it is the agenda's last key, so slots that rank alike are asked in it."
+  },
+  ":slot/mandatory": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a slot: true when it must be filled — a world that leaves it open (or never fills it) is incomplete. Unset or false, the slot is optional. The agenda asks mandatory slots first, and of them those without a default first (a missing default mandates attention). Inherited through :frame/prototype; a sub-stereotype's slot overrides it."
+  },
+  ":slot/critical": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a slot: how critical it is to the task, 0-9: among slots alike in being mandatory, the higher is asked first (Fahlman: ask critical, cheap slots first). Unset, the slot is unranked and comes after those that say one. Inherited like every slot attribute."
+  },
+  ":slot/cost": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a slot: what it costs to fill, 0-9: among slots alike in the agenda's earlier keys, the cheaper is asked first. Unset, the slot is unranked and comes after those that say one. Inherited like every slot attribute."
   },
   ":slot/question": {
     ":graph/layer": "llm",

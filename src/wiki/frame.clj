@@ -154,7 +154,9 @@
   (so an instance shows its stereotype's defaults where it has none of its own):
   {\"id\" \"ref\" \"kind\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"} \"evidence\"
   \"prototype\" \"scripts\" \"slots\" [{\"name\" \"question\" \"shape\" \"default\" \"marker\"
-  \"reads\" \"makes\" \"evidence\" \"value\" \"status\" \"from\"}] \"changed_in\"}, or nil when there is no such frame."
+  \"reads\" \"makes\" \"evidence\" \"mandatory\" \"critical\" \"cost\" \"value\" \"status\" \"from\"}]
+  \"changed_in\"}, or nil when there is no such frame. The slots are in :slot/order;
+  `agenda` ranks them as a world is asked them."
   [db ref]
   (when-let [fe (d/entid db [:node/ref ref])]
     (when (seq (attr-of db fe :frame/kind))
@@ -180,6 +182,10 @@
                             "reads" (not-empty (sattrs n :slot/reads))
                             "makes" (first (sattr n :slot/makes))
                             "evidence" (first (sattr n :slot/evidence))
+                            ;; the agenda's keys (SCH-2): unset, optional and unranked
+                            "mandatory" (first (sattr n :slot/mandatory))
+                            "critical" (first (sattr n :slot/critical))
+                            "cost" (first (sattr n :slot/cost))
                             ;; a stereotype's own filler is its default; an instance's, a proposal
                             "default" (when (and v (or (not own?) (= kind "stereotype"))) v)
                             "value" (when (and v own? (not= kind "stereotype")) v)
@@ -239,6 +245,51 @@
     (when-not (seq (get st "slots")) (fail "stereotype '" id "' has no slots"))
     st))
 
+;; ------------------------------------------------------------------ the agenda
+;;
+;; A world is asked its frame's slots in the order the agenda ranks them (SCH-2 of
+;; [[frame-store-harness-spec]], from Fahlman: ask mandatory, critical, cheap slots
+;; first), lexicographically:
+;;
+;;   1. mandatory before optional                    :slot/mandatory
+;;   2. of the mandatory, one with no default first  (a missing default mandates attention)
+;;   3. higher critical first; an unset one last     :slot/critical, 0-9
+;;   4. lower cost first; an unset one last          :slot/cost, 0-9
+;;   5. the frame's own order                        :slot/order, then the name
+;;
+;; Every key is inherited through the frame rules. A stereotype that sets none of them
+;; is asked in its :slot/order, as before them; key 2 is the mandatory slots' alone, so
+;; a default on an optional slot moves nothing.
+
+(defn agenda
+  "The slots of a frame (`frame-map`'s) in the order a world is asked them."
+  [st]
+  (->> (get st "slots")
+       (map-indexed (fn [i s]
+                      (let [m? (true? (get s "mandatory"))]
+                        [[(if m? 0 1)
+                          (if (and m? (some? (get s "default"))) 1 0)
+                          (- (or (get s "critical") -1))
+                          (or (get s "cost") 10)
+                          i]
+                         s])))
+       (sort-by first)
+       (mapv second)))
+
+(defn mandatory-open
+  "The mandatory slots a world left open: never filled, or filled with status open.
+  `fills` are a world's record's fills; without them, `st` is an instance read through
+  the rules and its own fillers are what it filled. -> slot names, in the agenda's order."
+  ([fr] (vec (for [s (agenda fr)
+                   :when (and (true? (get s "mandatory"))
+                              (or (nil? (get s "value")) (= "open" (get s "status"))))]
+               (get s "name"))))
+  ([st fills]
+   (let [settled (set (keep #(when (not= "open" (get % "status")) (get % "slot")) fills))]
+     (vec (for [s (agenda st)
+                :when (and (true? (get s "mandatory")) (not (settled (get s "name"))))]
+            (get s "name"))))))
+
 (defn- lookup [ref] [":node/ref" ref])
 
 (defn- ordered-map
@@ -249,13 +300,20 @@
 (defn stereotype-tx
   "A stereotype written as JSON — {\"id\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"}
   \"evidence\" \"prototype\" \"scripts\" [names] \"phase\" \"order\" \"slots\" [{\"name\" \"question\" \"shape\"
-  \"default\" \"marker\" \"reads\" [fields] \"makes\" \"evidence\"}]} — as tx-data in the LLM layer's form: the frame, then a node for each
+  \"default\" \"marker\" \"reads\" [fields] \"makes\" \"evidence\" \"order\" \"mandatory\" true|false
+  \"critical\" 0-9 \"cost\" 0-9}]} — as tx-data in the LLM layer's form: the frame, then a node for each
   slot, its default its filler. -> JSON-shaped items."
   [{:strs [id title doc applies evidence prototype scripts phase order slots]}]
   (when (str/blank? (str id)) (fail "a stereotype needs an id"))
   (when-not (seq slots) (fail "stereotype '" id "' has no slots"))
   (when-let [dups (seq (for [[n c] (frequencies (map #(get % "name") slots)) :when (> c 1)] n))]
     (fail "stereotype '" id "' names a slot twice: " (str/join ", " dups)))
+  (doseq [{:strs [name mandatory critical cost]} slots]
+    (when-not (or (nil? mandatory) (boolean? mandatory))
+      (fail "stereotype '" id "', slot " name ": mandatory is true or false"))
+    (doseq [[k v] [["critical" critical] ["cost" cost]]]
+      (when-not (or (nil? v) (and (integer? v) (<= 0 v 9)))
+        (fail "stereotype '" id "', slot " name ": " k " is a whole number from 0 to 9"))))
   (let [ref (frame-ref id)]
     (into [(ordered-map
                  (remove (comp nil? second))
@@ -267,7 +325,7 @@
                   [":frame/phase" phase]
                   [":frame/order" order]
                   [":frame/prototype" (when prototype (lookup (frame-ref (id-of prototype))))]])]
-          (map-indexed (fn [i {:strs [name question shape default marker reads makes evidence order]}]
+          (map-indexed (fn [i {:strs [name question shape default marker reads makes evidence order mandatory critical cost]}]
                          (ordered-map
                                (remove (comp nil? second))
                                [[":node/ref" (str ref "/" name)] [":slot/of" (lookup ref)] [":slot/name" name]
@@ -277,7 +335,8 @@
                                 [":slot/value" (when (some? default) (if (string? default) default (canonical default)))]
                                 [":slot/marker" marker]
                                 [":slot/reads" (when (seq reads) (vec reads))] [":slot/makes" makes]
-                                [":slot/evidence" evidence]]))
+                                [":slot/evidence" evidence]
+                                [":slot/mandatory" mandatory] [":slot/critical" critical] [":slot/cost" cost]]))
                        slots))))
 
 ;; ------------------------------------------------------------- when it applies
@@ -378,6 +437,7 @@
                     {:id (get st "id") :version (version st) :title (get st "title") :doc (get st "doc")})
            (for [[i slot] (map-indexed vector (get st "slots"))]
              (str (fill-in (get sp "slot_block") {:n (inc i) :name (get slot "name")
+                                                  :mandatory (if (true? (get slot "mandatory")) (get sp "slot_mandatory") "")
                                                   :question (get slot "question") :shape (get slot "shape")})
                   (when-let [d (get slot "default")] (fill-in (get sp "slot_default") {:default d}))
                   (when-let [m (get slot "marker")] (fill-in (get sp "slot_marker") {:marker m}))
@@ -402,12 +462,14 @@
                     text "\n"))))))
 
 (defn- slot-prompt
-  "The question about slot `i`; the first says which frame is the world's."
-  [st i instance]
-  (let [slot (nth (get st "slots") i)]
+  "The question about `slot`, the `i`th the agenda asks; it is called by its number in
+  the stereotype's text (which lists the slots in :slot/order, the same for every
+  world of the stereotype). The first question says which frame is the world's."
+  [st slot i instance]
+  (let [n (inc (count (take-while #(not= (get slot "name") (get % "name")) (get st "slots"))))]
     (str (when (and instance (zero? i))
            (fill-in (get @spec "instance_note") {:instance instance :stereotype (get st "ref")}))
-         (fill-in (get @spec "slot_prompt") {:n (inc i) :total (count (get st "slots"))
+         (fill-in (get @spec "slot_prompt") {:n n :total (count (get st "slots"))
                                              :name (get slot "name") :question (get slot "question")}))))
 
 (def ^:private breakpoint {"type" "ephemeral"})
@@ -712,13 +774,15 @@
     (catch clojure.lang.ExceptionInfo e {:error (str "error: " (ex-message e))})))
 
 (defn run-world
-  "Fill every slot of `st` in one world. `on-first-call` is called once its first
-  request has been answered (or has failed). -> the world's record."
+  "Fill every slot of `st` in one world, in the order the agenda ranks them.
+  `on-first-call` is called once its first request has been answered (or has failed).
+  -> the world's record; \"complete\" false and \"mandatory_open\" the names where a
+  mandatory slot was left open."
   [{:keys [conn st task-text images world max-steps on-first-call reading instance]
     :or {max-steps 12 on-first-call (fn [])}}]
   (let [stereotype-text (render-stereotype st)
-        slots    (get st "slots")
-        messages (atom (first-messages task-text (vec images) stereotype-text (slot-prompt st 0 instance)))
+        slots    (agenda st)
+        messages (atom (first-messages task-text (vec images) stereotype-text (slot-prompt st (first slots) 0 instance)))
         shown    (atom (count images))
         record   (atom {"world" world "fills" [] "open" [] "reads" [] "scripts" [] "calls" [] "staged" []})
         first?   (atom true)
@@ -742,7 +806,7 @@
                                       warn (when tx (transact! reading tx))]
                                   (swap! record update "fills" conj (cond-> fill (seq warn) (assoc "warnings" warn)))
                                   (when tx (swap! record update "staged" into tx))))]]
-        (when (pos? i) (swap! messages conj {"role" "user" "content" (slot-prompt st i instance)}))
+        (when (pos? i) (swap! messages conj {"role" "user" "content" (slot-prompt st slot i instance)}))
         (loop [step 1]
           (let [message (ask! slot-name)
                 calls   (get message "tool_calls")
@@ -833,7 +897,10 @@
                 (recur (inc step)))))))
       (catch Exception e
         (swap! record assoc "error" (or (ex-message e) (str e)))))
-    (assoc @record "messages" @messages)))
+    ;; a mandatory slot left open blocks completion
+    (let [open (mandatory-open st (get @record "fills"))]
+      (cond-> (assoc @record "messages" @messages "complete" (empty? open))
+        (seq open) (assoc "mandatory_open" open)))))
 
 ;; -------------------------------------------------------------------- a task
 
@@ -907,6 +974,8 @@
          (count (get rec "reads")) " reads; " (count (get rec "scripts")) " scripts run; " (count usage) " requests: "
          (tot "prompt") " prompt tokens, of them " (tot "cache_read") " read from the cache and "
          (tot "cache_written") " written to it; " (tot "output") " output.\n"
+         (when-let [open (seq (mandatory-open st (get rec "fills")))]
+           (fill-in (get @spec "incomplete") {:slots (str/join ", " (map #(str "`" % "`") open))}))
          (when (seq (get rec "scripts"))
            (str "\n## Scripts run\n\n"
                 (apply str (for [{:strs [slot script arguments description]} (get rec "scripts")]
@@ -1068,6 +1137,8 @@
                                                 :max-steps max-steps :on-first-call on-first :db db})]
                                (log (str "world " (:stem r) ": " (count (get-in r [:world "fills"])) "/"
                                          (count (get st "slots")) " filled"
+                                         (when-let [o (seq (get-in r [:world "mandatory_open"]))]
+                                           (str "; incomplete: mandatory " (str/join ", " o) " open"))
                                          (when-let [e (get-in r [:world "error"])] (str "; error: " e))))
                                (assoc r :st st))))
         warm       (promise)
@@ -1121,9 +1192,11 @@
          (when-let [{:strs [file commit]} (get fr "changed_in")]
            (str "; last changed by " file (when commit (str " at " (subs commit 0 (min 8 (count commit)))))))
          ".\n"
+         (when-let [open (seq (mandatory-open fr))]
+           (str "\n" (fill-in (get @spec "incomplete") {:slots (str/join ", " (map #(str "`" % "`") open))})))
          (apply str
-                (for [{:strs [name value status default from]} (get fr "slots")]
-                  (str "\n## " name
+                (for [{:strs [name value status default from mandatory]} (get fr "slots")]
+                  (str "\n## " name (when (true? mandatory) (get @spec "slot_mandatory"))
                        (cond value (str " (" (or status "filled") ")\n\n" value)
                              default (str " (inherited from " from ")\n\n" default)
                              :else " (open)\n")
@@ -1236,6 +1309,7 @@
          (println (str instance ": " (count (get world "fills")) "/" (count (get st "slots"))
                        " filled, " (count (get world "reads")) " reads, " (count calls) " requests; prompt "
                        (tot "prompt") " (cache read " (tot "cache_read") ", written " (tot "cache_written") ")"
+                       (when-let [o (seq (get world "mandatory_open"))] (str "; incomplete: mandatory " (str/join ", " o) " open"))
                        (when-let [e (get world "error")] (str "; error: " e))))
          (println (str "staged; its log " stem " in " (.getPath ^java.io.File dir) "; the task's worlds so far: "
                        (str/join ", " (worlds-of dir))))
