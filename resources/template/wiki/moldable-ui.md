@@ -3939,9 +3939,10 @@ program's.
   the seeds, and the tool calls as a `:list` drawn by `tool-call-brief` (the tool, what it
   was given, the size and start of what it returned, how long it took, the page it read),
   a view useful by itself. Unlike the queue's, these views have an `:example`: the
-  program ships one invented run (`wiki/ask-example.json`, `ask-run:example`), laid over
-  every reading with the runs recorded here — local state cannot come with `wiki init`,
-  so the example comes with the program. A reader whose capability may not ask is drawn
+  program ships one invented run (`wiki/ask-example.json`, `ask-run:example`): program
+  data, derived into every commit as the program's UI documents are, where the runs
+  recorded here are local state laid over the reading — local state cannot come with
+  `wiki init`, so the example comes with the program. A reader whose capability may not ask is drawn
   the document with no runs: they are cut from the graph it is given. A page's views do
   not list the runs that read it (the author's instruction): the run's references to a page are
   `:graph/quiet` in the schema (`:attr/quiet` on the attribute's entity), and what

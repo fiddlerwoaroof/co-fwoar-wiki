@@ -124,15 +124,18 @@
   (some-> (io/resource "wiki/ask-example.json") slurp json/read-str))
 
 (defn runs
-  "Every run recorded here, and the invented example, oldest first."
-  []
+  "Every run recorded here, and the invented example, oldest first. With `local?` false,
+  the example only: what a commit derives to holds the program's data, never the runs
+  recorded here (local state, laid over the reading)."
+  ([] (runs true))
+  ([local?]
   (let [d (nss/file dir)]
     (->> (concat (keep identity [(example)])
-                 (->> (when (.isDirectory d) (.listFiles d))
+                 (->> (when (and local? (.isDirectory d)) (.listFiles d))
                       (filter #(str/ends-with? (.getName ^File %) ".json"))
                       (keep read-run)))
          (sort-by (juxt #(str (get % "at" "")) #(get % "id")))
-         vec)))
+         vec))))
 
 (def graph-attrs
   "The attributes a run has in the graph, in order."
@@ -160,9 +163,11 @@
   "Every run, and each of its tool calls, as entity maps in the graph's vocabulary:
   [runs calls]. A run's ref is ask-run:<id>, its title its question; a tool call's is
   tool-call:<run id>/<nnn>, in the order it was asked. The pages a run was seeded
-  with and the page a read_page call read are references, kept where they are nodes."
-  []
-  (let [rs (runs)]
+  with and the page a read_page call read are references, kept where they are nodes.
+  With `local?` false, the invented example only (`runs`)."
+  ([] (graph-items true))
+  ([local?]
+  (let [rs (runs local?)]
     [(vec (for [r rs
                 :let [id (get r "id") calls (get r "tool_calls")]]
             (into (array-map ":node/ref" (str "ask-run:" id))
@@ -192,7 +197,7 @@
                    [":tool-call/chars"     (get c "chars")]
                    [":tool-call/preview"   (get c "preview")]
                    [":tool-call/ms"        (get c "ms")]
-                   [":tool-call/reads"     (when page (lookup page))]])))]))
+                   [":tool-call/reads"     (when page (lookup page))]])))])))
 
 ;; ---------------------------------------------------------------- the cut
 

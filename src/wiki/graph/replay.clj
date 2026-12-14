@@ -459,9 +459,11 @@
   its own, \"taken from what was minted\": in one, retracted and asserted again, Datahike
   (0.8) keeps the fact as said by the transaction that said it before.
   23: the UI in the graph has a document and three views more (`asks`, `ask-run-brief`,
-  `ask-run-card`, `tool-call-brief`: the Ask runs as objects — ticket 8d3c15b8). The runs
-  themselves, and the example run the program ships, are local state: laid over a
-  reading, never derived into a commit (pipeline/*local-state*)."
+  `ask-run-card`, `tool-call-brief`: the Ask runs as objects — ticket 8d3c15b8) and the
+  invented example run the program ships (`ask-run:example`, its tool calls): program data,
+  in every commit's derivation as the UI documents are. The runs recorded in
+  .wiki-ingest/asks/ are local state: laid over a reading, never derived into a commit
+  (pipeline/*local-state*)."
   23)
 
 (defn- sha256 [^String s]

@@ -720,7 +720,8 @@ pipeline lays the runs over every reading as objects of the graph, an `ask-run`
 (`ask-run:<id>`) and a `tool-call` (`tool-call:<run id>/<nnn>`) for each call, named in
 the snapshot's key as the queue is ([[graph-store]]) — laid over the reading, never
 derived into a commit a store replays (`wiki.graph.pipeline/*local-state*`, false where a
-commit is derived), the example run included. **Only `ask` reads them**: a token
+commit is derived). The program's invented example run is program data, as its UI documents
+are, and so is in every commit's derivation. **Only `ask` reads them**: a token
 that may not ask is given the graph without the runs and without anything pointing at
 them (`wiki.ask-runs/without`: the drawings, `/api/graph`, `/graph.json`, the MCP
 `graph_query`), a run's ref is a read only `ask` allows, and a share never covers one.

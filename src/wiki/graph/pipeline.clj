@@ -342,11 +342,12 @@
   false)
 
 (def ^:dynamic *local-state*
-  "Whether a build lays over what git does not hold — the ingest queue (wiki.ingest), the
-  Ask runs and the invented example run the program ships (wiki.ask-runs). A build of the
-  working tree does; a commit derived for a store (wiki.graph.replay, wiki.graph.layer)
-  does not: what a commit derives to is its files' and the program's, and local state is
-  laid over the reading instead, never transacted (facts#10c781c7)."
+  "Whether a build lays over what git does not hold — the ingest queue (wiki.ingest) and
+  the Ask runs recorded here (wiki.ask-runs). A build of the working tree does; a commit
+  derived for a store (wiki.graph.replay, wiki.graph.layer) does not: what a commit
+  derives to is its files' and the program's, and local state is laid over the reading
+  instead, never transacted (facts#10c781c7). The invented example run the program ships
+  is the program's data, as its UI documents are: in every commit's derivation."
   true)
 
 ;; ---------------------------------------------------------------------- build
@@ -671,7 +672,7 @@
         (let [reviews (review/items)
               tickets (tickets/tickets)
               uploads (if *local-state* (ingest/graph-items) [])
-              [asks calls] (if *local-state* (ask-runs/graph-items) [[] []])
+              [asks calls] (ask-runs/graph-items *local-state*)
               known   (into (set (keys @nodes))
                             (concat (keep #(get % ":node/ref") records-tx)
                                     (map #(get % ":node/ref") reviews)
