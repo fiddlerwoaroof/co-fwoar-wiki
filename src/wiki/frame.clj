@@ -180,7 +180,7 @@
   (so an instance shows its stereotype's defaults where it has none of its own):
   {\"id\" \"ref\" \"kind\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"} \"evidence\"
   \"prototype\" \"scripts\" \"slots\" [{\"name\" \"question\" \"shape\" \"default\" \"marker\"
-  \"reads\" \"makes\" \"evidence\" \"mandatory\" \"critical\" \"cost\" \"value\" \"status\" \"from\"}]
+  \"reads\" \"makes\" \"evidence\" \"mandatory\" \"critical\" \"cost\" \"after\" \"value\" \"status\" \"from\"}]
   \"changed_in\"}, or nil when there is no such frame. The slots are in :slot/order;
   `agenda` ranks them as a world is asked them."
   [db ref]
@@ -212,6 +212,8 @@
                             "mandatory" (first (sattr n :slot/mandatory))
                             "critical" (first (sattr n :slot/critical))
                             "cost" (first (sattr n :slot/cost))
+                            ;; the slots it is asked after (names; its own, else inherited)
+                            "after" (not-empty (sattrs n :slot/after))
                             ;; a stereotype's own filler is its default; an instance's, a proposal
                             "default" (when (and v (or (not own?) (= kind "stereotype"))) v)
                             "value" (when (and v own? (not= kind "stereotype")) v)
@@ -286,11 +288,20 @@
 ;; Every key is inherited through the frame rules. A stereotype that sets none of them
 ;; is asked in its :slot/order, as before them; key 2 is the mandatory slots' alone, so
 ;; a default on an optional slot moves nothing.
+;;
+;; Above the ranking stand the slots' dependencies (:slot/after, names of slots of the
+;; same frame, ticket:19c2de3d): the agenda is a topological order, a slot never asked
+;; before every slot it names, and among the slots whose dependencies are all asked the
+;; ranking picks the next. So a mandatory slot waits for what it depends on. A frame
+;; with no :slot/after is asked by its ranking alone, as before. A name the frame has no
+;; slot for, or a cycle, is refused at import (`after-problems`); should one reach the
+;; graph by another way, the agenda ignores the unknown name and breaks the cycle at
+;; its best-ranked slot, so that every slot is still asked once.
 
-(defn agenda
-  "The slots of a frame (`frame-map`'s) in the order a world is asked them."
-  [st]
-  (->> (get st "slots")
+(defn- ranked
+  "The slots in the order of the ranking alone (keys 1-5)."
+  [slots]
+  (->> slots
        (map-indexed (fn [i s]
                       (let [m? (true? (get s "mandatory"))]
                         [[(if m? 0 1)
@@ -301,6 +312,46 @@
                          s])))
        (sort-by first)
        (mapv second)))
+
+(defn agenda
+  "The slots of a frame (`frame-map`'s) in the order a world is asked them: each after
+  every slot it names in \"after\", and otherwise by the ranking."
+  [st]
+  (let [slots (ranked (get st "slots"))
+        known (set (map #(get % "name") slots))
+        deps  (fn [s] (filter known (get s "after")))]
+    (loop [left slots asked #{} out []]
+      (if (empty? left)
+        out
+        (let [s (or (first (filter #(every? asked (deps %)) left)) (first left))]
+          (recur (vec (remove #(identical? s %) left)) (conj asked (get s "name")) (conj out s)))))))
+
+(defn after-problems
+  "What is wrong with the slots' dependencies (\"after\"), each slot a map with
+  \"name\" and \"after\": a name no slot has (unless `unknown` is :own, when the slots
+  are not all the frame's and a name outside them cannot be judged), a slot after
+  itself, a cycle. -> messages."
+  ([slots] (after-problems slots :all))
+  ([slots unknown]
+    (let [known (set (map #(get % "name") slots))
+          deps  (into {} (map (juxt #(get % "name") #(set (get % "after")))) slots)
+          cycle (fn [start]
+                  ;; a path from start back to start, through deps, or nil
+                  (loop [stack [[start [start]]] seen #{}]
+                    (when-let [[n path] (peek stack)]
+                      (let [stack (pop stack)
+                            nexts (filter known (get deps n))]
+                        (if-let [back (some #{start} nexts)]
+                          (conj path back)
+                          (recur (into stack (for [m nexts :when (not (seen m))] [m (conj path m)]))
+                                 (conj seen n)))))))]
+      (concat
+       (for [{:strs [name after]} slots, a after :when (and (= :all unknown) (not (known a)))]
+         (str "slot " name " is after " a ", which the frame has no slot for"))
+       (for [{:strs [name after]} slots :when (some #{name} after)]
+         (str "slot " name " is after itself"))
+       (when-let [c (first (keep #(let [c (cycle %)] (when (> (count c) 2) c)) (sort known)))]
+         [(str "the slots' dependencies make a cycle: " (str/join " -> " c))])))))
 
 (defn mandatory-open
   "The mandatory slots a world left open: never filled, or filled with status open.
@@ -447,23 +498,48 @@
   [xform pairs]
   (apply array-map (mapcat identity (sequence xform pairs))))
 
+(defn- check-after!
+  "Refuse a stereotype whose slots' dependencies name no slot of the frame or make a
+  cycle: its own slots laid over its prototype's as `db` reads them (a slot that gives
+  no \"after\" keeping its prototype's). Where the prototype's slots are not known (no
+  `db`, or none there yet), a name outside its own slots is let by."
+  [db id prototype slots]
+  (let [inherited (when (and db prototype)
+                    (get (frame-map db (frame-ref (id-of prototype))) "slots"))
+        merged    (reduce (fn [m {:strs [name] :as s}]
+                            (assoc m name (if (contains? s "after") s (merge (get m name) s))))
+                          (into (sorted-map) (map (juxt #(get % "name") identity)) inherited)
+                          slots)
+        problems  (after-problems (vals merged) (if (and prototype (nil? inherited)) :own :all))]
+    (when (seq problems)
+      (fail "stereotype '" id "': " (str/join "; " problems)))))
+
 (defn stereotype-tx
   "A stereotype written as JSON — {\"id\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"}
   \"evidence\" \"prototype\" \"scripts\" [names] \"phase\" \"order\" \"slots\" [{\"name\" \"question\" \"shape\"
   \"default\" \"marker\" \"reads\" [fields] \"makes\" \"evidence\" \"order\" \"mandatory\" true|false
-  \"critical\" 0-9 \"cost\" 0-9}]} — as tx-data in the LLM layer's form: the frame, then a node for each
-  slot, its default its filler. -> JSON-shaped items."
-  [{:strs [id title doc applies evidence prototype scripts phase order slots]}]
+  \"critical\" 0-9 \"cost\" 0-9 \"after\" [slot names]}]} — as tx-data in the LLM layer's form: the frame,
+  then a node for each slot, its default its filler. -> JSON-shaped items.
+
+  With `db`, a sub-stereotype's \"after\" is checked against its prototype's slots as
+  `db` reads them (their dependencies inherited where it gives none); without, or where
+  `db` has no such prototype, a name not among its own slots cannot be checked and is let
+  by, but its own slots must still make no cycle."
+  ([st] (stereotype-tx st nil))
+  ([{:strs [id title doc applies evidence prototype scripts phase order slots]} db]
   (when (str/blank? (str id)) (fail "a stereotype needs an id"))
   (when-not (seq slots) (fail "stereotype '" id "' has no slots"))
   (when-let [dups (seq (for [[n c] (frequencies (map #(get % "name") slots)) :when (> c 1)] n))]
     (fail "stereotype '" id "' names a slot twice: " (str/join ", " dups)))
-  (doseq [{:strs [name mandatory critical cost]} slots]
+  (doseq [{:strs [name mandatory critical cost after]} slots]
+    (when-not (or (nil? after) (and (sequential? after) (every? string? after)))
+      (fail "stereotype '" id "', slot " name ": after is a list of slot names"))
     (when-not (or (nil? mandatory) (boolean? mandatory))
       (fail "stereotype '" id "', slot " name ": mandatory is true or false"))
     (doseq [[k v] [["critical" critical] ["cost" cost]]]
       (when-not (or (nil? v) (and (integer? v) (<= 0 v 9)))
         (fail "stereotype '" id "', slot " name ": " k " is a whole number from 0 to 9"))))
+  (check-after! db id prototype slots)
   (let [ref (frame-ref id)]
     (into [(ordered-map
                  (remove (comp nil? second))
@@ -475,7 +551,7 @@
                   [":frame/phase" phase]
                   [":frame/order" order]
                   [":frame/prototype" (when prototype (lookup (frame-ref (id-of prototype))))]])]
-          (map-indexed (fn [i {:strs [name question shape default marker reads makes evidence order mandatory critical cost]}]
+          (map-indexed (fn [i {:strs [name question shape default marker reads makes evidence order mandatory critical cost after]}]
                          (ordered-map
                                (remove (comp nil? second))
                                [[":node/ref" (str ref "/" name)] [":slot/of" (lookup ref)] [":slot/name" name]
@@ -486,8 +562,9 @@
                                 [":slot/marker" marker]
                                 [":slot/reads" (when (seq reads) (vec reads))] [":slot/makes" makes]
                                 [":slot/evidence" evidence]
-                                [":slot/mandatory" mandatory] [":slot/critical" critical] [":slot/cost" cost]]))
-                       slots))))
+                                [":slot/mandatory" mandatory] [":slot/critical" critical] [":slot/cost" cost]
+                                [":slot/after" (when (seq after) (vec after))]]))
+                       slots)))))
 
 ;; ------------------------------------------------------------- when it applies
 
@@ -577,6 +654,13 @@
       :else (try (str (run (into {} (for [[k v] given] [k (str v)]))))
                  (catch Exception e (str "error: " (or (ex-message e) (str e))))))))
 
+(defn- after-text
+  "What a slot's heading says of the slots it is asked after, or \"\"."
+  [slot]
+  (if-let [a (seq (get slot "after"))]
+    (fill-in (get @spec "slot_after") {:slots (str/join ", " (map #(str "`" % "`") a))})
+    ""))
+
 (defn render-stereotype
   "The stereotype as the world reads it: the same bytes for the same version."
   [st]
@@ -587,7 +671,8 @@
                     {:id (get st "id") :version (version st) :title (get st "title") :doc (get st "doc")})
            (for [[i slot] (map-indexed vector (get st "slots"))]
              (str (fill-in (get sp "slot_block") {:n (inc i) :name (get slot "name")
-                                                  :mandatory (if (true? (get slot "mandatory")) (get sp "slot_mandatory") "")
+                                                  :mandatory (str (if (true? (get slot "mandatory")) (get sp "slot_mandatory") "")
+                                                                  (after-text slot))
                                                   :question (get slot "question") :shape (get slot "shape")})
                   (when-let [d (get slot "default")] (fill-in (get sp "slot_default") {:default d}))
                   (when-let [m (get slot "marker")] (fill-in (get sp "slot_marker") {:marker m}))
@@ -1433,8 +1518,8 @@
            (str "\n" (fill-in (get @spec "incomplete") {:slots (str/join ", " (map #(str "`" % "`") open))})))
          (when-let [p (get fr "pin")] (str "\n" (pin-text p) "\n"))
          (apply str
-                (for [{:strs [name value status default from mandatory]} (get fr "slots")]
-                  (str "\n## " name (when (true? mandatory) (get @spec "slot_mandatory"))
+                (for [{:strs [name value status default from mandatory] :as slot} (get fr "slots")]
+                  (str "\n## " name (when (true? mandatory) (get @spec "slot_mandatory")) (after-text slot)
                        (cond value (str " (" (or status "filled") ")\n\n" value)
                              default (str " (inherited from " from ")\n\n" default)
                              :else " (open)\n")
@@ -1501,7 +1586,7 @@
          (print (render-frame fr)) (flush) 0)
 
        "import"
-       (let [items (stereotype-tx (json/read-str (slurp (first pos))))]
+       (let [items (stereotype-tx (json/read-str (slurp (first pos))) (snapshot))]
          (println (str (count items) " item(s) staged (" (stage/add! items) " on the stage): "
                        (get (first items) ":node/ref") " — stage commit files it"))
          0)

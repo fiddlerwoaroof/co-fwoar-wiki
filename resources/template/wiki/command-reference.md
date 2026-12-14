@@ -157,7 +157,9 @@ the stereotype; a frame's version is the transaction that last changed it
   — the fields of its fillers that name pages the world must have read — and `makes`: page,
   edit, graph or review, what its fillers are; and the agenda's keys, `mandatory` true or false
   and `critical` and `cost` from 0 to 9, which rank the order the slots are asked in and make
-  a world that leaves a mandatory slot open incomplete). A
+  a world that leaves a mandatory slot open incomplete; and `after`, the names of the slots
+  of the frame it is asked after, which the agenda never asks it before — a name no slot
+  has, or a cycle, is refused). A
   sub-stereotype names its `prototype`: its slots are laid over the prototype's, a slot it
   does not give keeps the prototype's place, and its gates are inherited by kind (one of a
   kind the prototype has replaces the prototype's). `"scripts"` names the scripts its worlds

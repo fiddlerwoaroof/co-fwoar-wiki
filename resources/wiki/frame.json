@@ -102,6 +102,7 @@
   "stereotype_header": "# The frame\n\nStereotype `{id}`, version {version}: {title}.\n\n{doc}\n",
   "slot_block": "\n## Slot {n}: `{name}`{mandatory}\n\nQuestion: {question}\n\nShape: {shape}\n",
   "slot_mandatory": " (mandatory)",
+  "slot_after": " (after {slots})",
   "slot_default": "\nDefault: {default}\n",
   "slot_marker": "\nMust hold: {marker}\n",
   "slot_makes": {

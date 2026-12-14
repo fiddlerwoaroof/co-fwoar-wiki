@@ -1346,6 +1346,11 @@
     ":graph/layer": "llm",
     ":graph/doc": "Of a slot: what it costs to fill, 0-9: among slots alike in the agenda's earlier keys, the cheaper is asked first. Unset, the slot is unranked and comes after those that say one. Inherited like every slot attribute."
   },
+  ":slot/after": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a slot: the name of a slot of the same frame (its own or inherited) that this one is asked after. The agenda is a topological order: a slot is never asked before every slot it names, and among those whose dependencies are asked its ranking (mandatory, no default, critical, cost, order) picks the next. A name, not a ref, so that it means the slot a sub-stereotype overrides as well as its prototype's. Inherited like every slot attribute: a sub-stereotype's slot that says its own replaces its prototype's. A name the frame has no slot for, or a cycle, is refused at import."
+  },
   ":slot/question": {
     ":graph/layer": "llm",
     ":graph/doc": "What a slot asks, as the world reads it: the terminal as a question."
