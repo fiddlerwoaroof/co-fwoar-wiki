@@ -14,12 +14,16 @@
 
   Every page and edit is checked against the extractions it cites (wiki.quotes).
   Without --apply nothing is written: it says what would be, and what is wrong. A
-  proposal may be left out by its ref (--skip). What it does not do is the session's:
-  to read the result, say what applying came to (:frame/applied) and commit."
+  proposal may be left out by its ref (--skip). Once it is written, the world's
+  stereotype's post-apply validators (:validator/when \"applied\") are run over the
+  knowledge base as applied, printed, and their results staged on the world. What it
+  does not do is the session's: to read the result, say what applying came to
+  (:frame/applied) and commit."
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [wiki.frame :as frame]
+            [wiki.graph.present :as present]
             [wiki.graph.stage :as stage]
             [wiki.graph.store :as store]
             [wiki.namespaces :as nss]
@@ -179,10 +183,37 @@
          (str "\n    quotations not found in the extractions it cites (look at them):"
               (apply str (for [q unquoted] (str "\n      \"" q "\"")))))))
 
+(defn after-write
+  "The knowledge base as applied: graph/db.json made again from what the checkout has now
+  (nothing applied to a store: there is no new commit — the pages written are laid over
+  it, or folded with the rest where there is no store; the stage laid over) -> its db."
+  []
+  (or (:db (present/ensure! {:apply? false :quiet? true})) (store/load-db)))
+
+(defn check-applied!
+  "Run the world's stereotype's post-apply validators over `db`, the knowledge base as
+  applied, print them and stage their results on the world -> the results."
+  [db world]
+  (let [rs (frame/applied-checks db world)]
+    (if (empty? rs)
+      (println (str "no validator of its stereotype is run once " world " is applied"))
+      (let [tx (frame/checks-tx db world rs)]
+        (println (str "what was planned, checked over the knowledge base as applied (" (count rs) " validator(s); "
+                      (count tx) " result(s) staged on the world):"))
+        (print (frame/render-checks rs)) (flush)
+        (when (seq tx) (stage/add! tx))
+        (when-let [bad (seq (filter #(= "violated" (get % "outcome")) rs))]
+          (println (str (count bad) " violated: correct what was written, or say on the world why not (:frame/applied); "
+                        "cleanup checks again after the index is rebuilt (frame check " world " --when applied --record)")))))
+    rs))
+
 (defn run
-  "`frame write WORLD [--apply] [--skip REF]…`."
-  [world {:keys [apply? skip]}]
-  (let [{:keys [frame steps]} (plan (or (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
+  "`frame write WORLD [--apply] [--skip REF]…`. With --apply, once it is written, the
+  world's stereotype's post-apply validators are run over the knowledge base as applied
+  (`check-applied!`). `db` and `reading` (the graph before, and a function giving it after
+  the write) are graph/db.json and `after-write` unless given."
+  [world {:keys [apply? skip db reading] :or {reading after-write}}]
+  (let [{:keys [frame steps]} (plan (or db (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
                                     world {:skip (set (map strip-ref skip))})
         bad (count (remove #(empty? (:problems %)) steps))]
     (println (str (get frame "ref") ": " (count steps) " step(s)" (when (pos? bad) (str ", " bad " not to be done"))
@@ -193,6 +224,8 @@
       (println "nothing to write: no slot of this frame says what it makes (:slot/makes), or none is filled"))
     (when apply?
       (let [done (apply! steps)]
-        (println (str "done: " (count done) " step(s). Now read what was written, say what applying came to "
+        (println (str "done: " (count done) " step(s)."))
+        (check-applied! (reading) (get frame "ref"))
+        (println (str "Now read what was written, say what applying came to "
                       "(:frame/applied on " (get frame "ref") ", staged), and clean up after the run."))))
     0))

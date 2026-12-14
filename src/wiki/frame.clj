@@ -1440,6 +1440,32 @@
            (for [v (get st "validators")]
              (one v nil {:db db :world w})))))))
 
+;; Post-apply validators (:validator/when "applied", ticket:f7830d62): whether what a
+;; world planned happened. A stereotype says what its success is; once the session has
+;; applied the world (`frame write --apply`) they are run over the knowledge base as it
+;; then is — the pages written folded into the reading, the stage laid over — and again
+;; in cleanup, once the index is rebuilt (`frame check WORLD --when applied --record`).
+;; Their results are recorded on the world, staged, as the fill-time ones are.
+
+(defn applied-checks
+  "Run the world's stereotype's validators that are run once it is applied over `db`, the
+  knowledge base as applied (`check-world` with :when \"applied\": only those, not the
+  fill-time ones or the built-in ones). -> [result with \"slot\"]."
+  ([db world] (applied-checks db world {}))
+  ([db world opts]
+   (filterv #(and (not (get % "builtin")) (not (#{"skipped" "unjudged"} (get % "outcome"))))
+            (check-world db world (assoc opts :when "applied")))))
+
+(defn checks-tx
+  "`check-world`'s results as tx-data on what they checked: a slot's on the world's slot
+  (`<world>/<slot>`), the frame's on the world. A result of a slot the world's frame has
+  no fill of is not recorded: there is nothing to record it on, and it is n/a."
+  [db world results]
+  (vec (mapcat (fn [[slot rs]]
+                 (let [of (if slot (str world "/" slot) world)]
+                   (when (d/entid db [:node/ref of]) (validation-tx of rs))))
+               (sort-by (comp str key) (group-by #(get % "slot") results)))))
+
 (defn render-checks
   "Results as `frame check` prints them."
   [results]
@@ -2152,7 +2178,8 @@
     ["check"       {:doc "run a stereotype's deterministic validators over a world's frame as the graph has it now (its own stereotype as it is now, unless --stereotype): each outcome — holds, violated with its rows, n/a where the frame has no fill of the slot, unjudged for prose. Exits 1 when a fatal one is violated"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}]
                     :options [{:long "--stereotype" :key :stereotype :arg "ID" :doc "the stereotype whose validators to run (the world's own unless given)"}
-                              {:long "--when" :key :when :arg "WHEN" :default "fill" :doc "the validators run at this time: fill (the default) or applied"}]}]
+                              {:long "--when" :key :when :arg "WHEN" :default "fill" :doc "the validators run at this time: fill (the default) or applied (once the world is applied: whether what it planned happened — cleanup runs it after build-index)"}
+                              {:long "--record" :key :record :doc "stage the results on the world (:validation/*), as frame write --apply does for the applied ones"}]}]
     ["write"       {:doc "write what a world's frame proposes, as it proposed it: its new pages, its exact edits, its graph judgments (staged), its review items; each page's quotations checked against the extractions it cites. A dry run unless --apply"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref, as orchestrate prints it)"}]
                     :options [{:long "--apply" :key :apply :doc "do it (without it, say what would be done and what is wrong)"}
@@ -2183,8 +2210,14 @@
          0)
 
        "check"
-       (let [rs (check-world (snapshot) (first pos) {:stereotype (:stereotype opts) :when (:when opts)})]
+       (let [db (snapshot)
+             rs (check-world db (first pos) {:stereotype (:stereotype opts) :when (:when opts)})]
          (print (render-checks rs)) (flush)
+         (when (:record opts)
+           (when (:stereotype opts) (fail "--record records the world's own stereotype's results: leave out --stereotype"))
+           (let [tx (checks-tx db (first pos) (remove #(or (get % "builtin") (#{"skipped" "unjudged"} (get % "outcome"))) rs))]
+             (println (str (count tx) " result(s) staged on " (first pos)
+                           (when (seq tx) (str " (" (stage/add! tx) " on the stage)"))))))
          (if (some fatal? rs) 1 0))
 
        "stereotypes"

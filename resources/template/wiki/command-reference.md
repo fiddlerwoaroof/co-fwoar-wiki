@@ -220,14 +220,17 @@ the stereotype; a frame's version is the transaction that last changed it
   (the first alone, the rest once its first request is answered, so they find the cache
   warm), and the model judges which world's frame to apply. The verdicts are staged on the
   instances; it prints the chosen frame's ref (the author's instruction).
-- `bin/wiki frame check WORLD [--stereotype ID] [--when fill|applied]` — run a stereotype's
+- `bin/wiki frame check WORLD [--stereotype ID] [--when fill|applied] [--record]` — run a stereotype's
   deterministic validators (Datalog queries, scripts, functions, and the built-in `reads`
   and `makes` checks) over a world's frame as the graph has it now: the world's own
   stereotype as it is now, unless `--stereotype` names another, as an upgrade is evaluated
   (frame-store-harness-for-llm-agents, the author's instruction, the author's instruction). It
   prints each outcome with its grade: holds, violated (with its rows), n/a where the frame
   has no fill of the slot, unjudged for a prose validator, skipped for one run at another
-  time. It exits 1 when a fatal one is violated, and it writes nothing.
+  time. It exits 1 when a fatal one is violated. It writes nothing unless `--record` is
+  given; then it stages the results on the world (`:validation/*`), and `--stereotype` is
+  refused. Cleanup runs `--when applied --record` after `build-index`: the post-apply
+  validators over the knowledge base as applied (ticket:f7830d62).
 - `bin/wiki frame write WORLD [--apply] [--skip REF]…` — what a world's frame proposes,
   written as it proposed it: the apply phase's deterministic part (the author's instruction). Each
   filled slot that says what it `makes` is written its way: new pages to `wiki/<ref>.md`
@@ -238,8 +241,11 @@ the stereotype; a frame's version is the transaction that last changed it
   the extractions it cites (`wiki.quotes`: letters and digits compared, so line breaks,
   hyphenation and an OCR's stray spaces do not count): a quotation not found is shown, to be
   looked at by hand. Without `--apply` it writes nothing and says what it would do and what
-  does not hold; `--skip` leaves out what the session declines. Saying what applying came to
-  (`:frame/applied`) and the cleanup are still the session's. Worlds may run the same
+  does not hold; `--skip` leaves out what the session declines. After `--apply` it makes
+  `graph/db.json` again from the checkout as written (it applies nothing to a store), runs
+  the world's stereotype's post-apply validators (`:validator/when "applied"`) over it,
+  prints them, and stages their results on the world (ticket:f7830d62). Saying what
+  applying came to (`:frame/applied`) and the cleanup are still the session's. Worlds may run the same
   quotation check as the script `check-quotes`.
 
   **A document of the data that is not UTF-8 text is extracted first** (`frame run` and
