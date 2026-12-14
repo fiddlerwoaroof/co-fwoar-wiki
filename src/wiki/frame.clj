@@ -63,6 +63,7 @@
             [wiki.cap :as cap]
             [wiki.cli :as cli]
             [wiki.extract :as extract]
+            [wiki.frame-changelog :as changelog]
             [wiki.frame-rules :as frame-rules]
             [wiki.graph.commands :as graph]
             [wiki.graph.core :as g]
@@ -475,21 +476,107 @@
                 :else
                 (assoc (through-pin fr st e)
                        "changed_in" (changed-in db (:db/id e) true)
-                       "pin" (assoc said "reading" "pin"))))))))))
+                       "pin" (cond-> (assoc said "reading" "pin")
+                               ;; how much it has changed since, for an upgrade (`frame changelog`)
+                               (and now (not= now pinned))
+                               (assoc "changes" (get (changelog/changelog st (frame-map db proto)) "count"))))))))))))
 
 (defn pin-text
   "What a world's frame is pinned to and how it was read, in a sentence (a map's \"pin\")."
-  [{:strs [reading commit version why now]}]
+  [{:strs [reading commit version why now] :as p}]
   (str (cond commit  (str "Pinned to commit " (short-commit commit) " (its stereotype's version " version ")")
              version (str "Not pinned to a commit (its stereotype's version " version ")")
              :else   "Not pinned")
        (if (= "pin" reading) ": read at the pin" (str ": read live — " why))
        (cond (or (nil? now) (nil? version)) ""
              (= now version) "; the stereotype is still that version"
-             (= "pin" reading) (str "; the stereotype has changed since (now version " now ")")
+             (= "pin" reading) (str "; the stereotype has changed since (now version " now
+                                    (when-let [n (get p "changes")]
+                                      (str ": " n " change" (when (not= 1 n) "s") ", which frame changelog lists"))
+                                    ")")
              :else (str "; the stereotype has changed since (now version " now
                         "): what this reading inherits is not what the world saw"))
        "."))
+
+;; ------------------------------------------------------------- the changelog
+;;
+;; A stereotype's changelog (ticket:9fc5c1ac) is the difference between its readings at
+;; two commits (wiki.frame-changelog), each read through the rules as of its commit from
+;; the store that keeps history, as a world's pin is (`at-commit`); now is the graph as a
+;; command reads it. Never stored: computed when asked.
+
+(defn- now? [at] (or (nil? at) (= "now" (str/trim (str at)))))
+
+(defn- read-at
+  "`db` (the graph now) where `at` is now, else the graph as of the commit `at` names ->
+  {:db :moment {\"commit\" \"asked\"}}. Fails, saying why, where the past cannot be read."
+  [db at]
+  (if (now? at)
+    {:db db :moment {}}
+    (let [{pdb :db c :asked why :why}
+          (try (temporal/as-of (temporal/present) at)
+               (catch clojure.lang.ExceptionInfo e {:why (ex-message e)}))]
+      (when why (fail "the graph cannot be read as of " at ": " why))
+      {:db pdb :moment {"commit" c "asked" at}})))
+
+(defn- prototype-chain
+  "The refs of the frames `ref` inherits from as read in `db`, nearest first."
+  [db ref]
+  (loop [r (get (frame-map db ref) "prototype") out []]
+    (if (or (nil? r) (some #{r} out)) out (recur (get (frame-map db r) "prototype") (conj out r)))))
+
+(defn- before-last-change
+  "The commit a changelog of `st` (read at `to`) begins at by default: the parent of the
+  commit of the transaction that last changed its chain (`pin-of`), so the changelog is
+  what that change did; HEAD where the last change is not committed (read now: the stage,
+  a file not yet committed). nil where that commit has no parent: before it, nothing."
+  [st to]
+  (let [c (get (pin-of st) "commit")]
+    (cond
+      c          (git-out "rev-parse" "-q" "--verify" (str c "^"))
+      (now? to)  "HEAD"
+      :else      (fail "the last change of " (get st "ref") " as of " to " names no commit: give FROM"))))
+
+(defn stereotype-changelog
+  "The changelog of the frame `ref` (a stereotype, or any frame) between two moments —
+  `from` and `to`, each a commit, a day or \"now\" (`to` nil: now; `from` nil: before
+  its last change, `before-last-change`) — read in `db`, the graph now: `changelog`'s map,
+  each change marked with the frame of the chain it came from, and {\"ref\" \"from\" \"to\"}
+  (each moment's commit, what was asked, the frame's version then, or \"absent\")."
+  [db ref from to]
+  (let [{tdb :db tm :moment} (read-at db to)
+        new  (or (frame-map tdb ref) (fail "no frame " ref (if (now? to) " in the graph" (str " as of " to))))
+        from (if (some? from) from (before-last-change new to))
+        {fdb :db fm :moment} (when from (read-at db from))
+        old  (when fdb (frame-map fdb ref))
+        up   (distinct (concat (prototype-chain tdb ref) (when fdb (prototype-chain fdb ref))))
+        said (fn [m fr] (merge m (if fr {"version" (version fr)} {"absent" true})))]
+    (assoc (changelog/attribute (changelog/changelog old new) ref
+                                (for [p up] [p (changelog/changelog (when fdb (frame-map fdb p)) (frame-map tdb p))]))
+           "ref" ref
+           "from" (if from (said fm old) {"asked" "before its first commit" "absent" true})
+           "to" (said tm new))))
+
+(defn world-changelog
+  "The changelog of a world's stereotype from the commit its frame is pinned to to `to`
+  (nil: now) — what an upgrade of the world reads (VER-4). `ref` the world's frame. Fails,
+  saying why, where the world has no pin to begin at."
+  [db ref to]
+  (let [e      (d/entity db [:node/ref ref])
+        proto  (get (frame-map db ref) "prototype")
+        commit (:frame/pinned-to e)
+        pinned (:frame/pinned-version e)]
+    (cond
+      (nil? proto)  (fail ref " names no stereotype")
+      (nil? commit) (fail ref " has no commit to begin at: "
+                          (if pinned uncommitted "made before worlds were pinned: no pin is recorded")
+                          " (frame changelog " proto " FROM TO compares two commits)"))
+    (let [log (stereotype-changelog db proto commit to)
+          v   (get-in log ["from" "version"])]
+      (cond-> (assoc log "world" ref)
+        (and pinned v (not= v pinned))
+        (assoc "note" (str "The store's " proto " as of the pin is version " v ", not the version pinned ("
+                           pinned "): the changelog begins at what the store holds."))))))
 
 (defn- lookup [ref] [":node/ref" ref])
 
@@ -1555,6 +1642,11 @@
                     :options [{:long "--model" :key :model :arg "ID" :doc "the model the world asks (a models.json id); required"}
                               {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about: a source:, raw: or wiki ref, or a path (repeatable)"}
                               {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
+    ["changelog"   {:doc "what changed in a stereotype between two commits, slot by slot (read through the rules, so a prototype's changes show); of a world, its stereotype from the world's pin to now"
+                    :positionals [{:name "REF" :required true :doc "a stereotype id or frame: ref, or a world's frame"}
+                                  {:name "FROM" :doc "a commit, a day or now (default: before the stereotype's last change; a world: its pin, and then the one argument is TO)"}
+                                  {:name "TO" :doc "a commit, a day or now (default now)"}]
+                    :options [{:long "--json" :key :json :doc "print the changelog as JSON"}]}]
     ["write"       {:doc "write what a world's frame proposes, as it proposed it: its new pages, its exact edits, its graph judgments (staged), its review items; each page's quotations checked against the extractions it cites. A dry run unless --apply"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref, as orchestrate prints it)"}]
                     :options [{:long "--apply" :key :apply :doc "do it (without it, say what would be done and what is wrong)"}
@@ -1569,6 +1661,20 @@
      (case sub
        "write"
        ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :skip (:skip opts)})
+
+       "changelog"
+       (let [db  (snapshot)
+             [arg a b] pos
+             ref (if (frame-map db arg) arg (frame-ref (id-of arg)))
+             fr  (or (frame-map db ref) (fail "no frame '" arg "' in the graph"))
+             log (if (= "instance" (get fr "kind"))
+                   (do (when b (fail "a world's changelog begins at its pin: give TO alone"))
+                       (world-changelog db ref a))
+                   (stereotype-changelog db ref a b))]
+         (if (:json opts)
+           (println (pretty log))
+           (do (print (changelog/render log)) (flush)))
+         0)
 
        "stereotypes"
        (let [ss (stereotypes (snapshot))]

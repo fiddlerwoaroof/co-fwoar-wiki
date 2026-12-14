@@ -164,6 +164,15 @@ the stereotype; a frame's version is the transaction that last changed it
   does not give keeps the prototype's place, and its gates are inherited by kind (one of a
   kind the prototype has replaces the prototype's). `"scripts"` names the scripts its worlds
   may run (`wiki.plugin/script!`).
+- `bin/wiki frame changelog REF [FROM] [TO] [--json]` — what changed in a stereotype between
+  two moments (a commit, a day or `now`; TO defaults to now), slot by slot: the slots added
+  and removed, each field of a slot that changed, and what the frame says. It is read
+  through the rules, so a prototype's change shows on its sub-stereotypes, marked with the
+  frame it came from. FROM defaults to the parent of the commit that last changed the
+  stereotype's chain, or HEAD where that change is not committed. Given a world's frame, it
+  runs from the world's pin to TO (the one argument): what an upgrade reads. The past is
+  read from a store with history (`wiki.graph.temporal`); without one it fails and says
+  why (`ticket:9fc5c1ac`).
 - `bin/wiki frame candidates "TASK" [--data DOC]…` — every stereotype with its words on when
   it applies and how each of its gates (its own and its prototypes') comes out for the task,
   those that apply first. A gate is a map of one kind: `data_min`, `data_max`,
