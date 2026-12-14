@@ -55,6 +55,8 @@
             [wiki.models :as models]
             [wiki.namespaces :as nss]
             [wiki.plugin :as plugin]
+            ;; loaded for the script it registers, check-quotes, which a frame may name
+            [wiki.quotes]
             [wiki.text :as text])
   (:import (java.security MessageDigest)))
 
@@ -151,7 +153,7 @@
   (so an instance shows its stereotype's defaults where it has none of its own):
   {\"id\" \"ref\" \"kind\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"} \"evidence\"
   \"prototype\" \"scripts\" \"slots\" [{\"name\" \"question\" \"shape\" \"default\" \"marker\"
-  \"evidence\" \"value\" \"status\" \"from\"}] \"changed_in\"}, or nil when there is no such frame."
+  \"reads\" \"makes\" \"evidence\" \"value\" \"status\" \"from\"}] \"changed_in\"}, or nil when there is no such frame."
   [db ref]
   (when-let [fe (d/entid db [:node/ref ref])]
     (when (seq (attr-of db fe :frame/kind))
@@ -159,6 +161,8 @@
             names  (map first (d/q '[:find ?n :in $ % ?f :where (frame-slot ?f ?n)] db (rules) fe))
             sattr  (fn [n a] (first (d/q '[:find ?v ?from :in $ % ?f ?n ?a :where (slot-attr ?f ?n ?a ?v ?from)]
                                          db (rules) fe n a)))
+            sattrs (fn [n a] (vec (sort (map first (d/q '[:find ?v :in $ % ?f ?n ?a :where (slot-attr ?f ?n ?a ?v ?unused4)]
+                                                        db (rules) fe n a)))))
             refof  (fn [e] (:node/ref (d/entity db e)))
             kind   (one :frame/kind)
             slots  (for [n names
@@ -172,6 +176,8 @@
                             "question" (first (sattr n :slot/question))
                             "shape" (first (sattr n :slot/shape))
                             "marker" (first (sattr n :slot/marker))
+                            "reads" (not-empty (sattrs n :slot/reads))
+                            "makes" (first (sattr n :slot/makes))
                             "evidence" (first (sattr n :slot/evidence))
                             ;; a stereotype's own filler is its default; an instance's, a proposal
                             "default" (when (and v (or (not own?) (= kind "stereotype"))) v)
@@ -242,7 +248,7 @@
 (defn stereotype-tx
   "A stereotype written as JSON — {\"id\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"}
   \"evidence\" \"prototype\" \"scripts\" [names] \"phase\" \"order\" \"slots\" [{\"name\" \"question\" \"shape\"
-  \"default\" \"marker\" \"evidence\"}]} — as tx-data in the LLM layer's form: the frame, then a node for each
+  \"default\" \"marker\" \"reads\" [fields] \"makes\" \"evidence\"}]} — as tx-data in the LLM layer's form: the frame, then a node for each
   slot, its default its filler. -> JSON-shaped items."
   [{:strs [id title doc applies evidence prototype scripts phase order slots]}]
   (when (str/blank? (str id)) (fail "a stereotype needs an id"))
@@ -260,7 +266,7 @@
                   [":frame/phase" phase]
                   [":frame/order" order]
                   [":frame/prototype" (when prototype (lookup (frame-ref (id-of prototype))))]])]
-          (map-indexed (fn [i {:strs [name question shape default marker evidence order]}]
+          (map-indexed (fn [i {:strs [name question shape default marker reads makes evidence order]}]
                          (ordered-map
                                (remove (comp nil? second))
                                [[":node/ref" (str ref "/" name)] [":slot/of" (lookup ref)] [":slot/name" name]
@@ -268,7 +274,9 @@
                                 ;; one; a slot new to it comes after the prototype's
                                 [":slot/order" (or order (when-not prototype (inc i)))] [":slot/question" question] [":slot/shape" shape]
                                 [":slot/value" (when (some? default) (if (string? default) default (canonical default)))]
-                                [":slot/marker" marker] [":slot/evidence" evidence]]))
+                                [":slot/marker" marker]
+                                [":slot/reads" (when (seq reads) (vec reads))] [":slot/makes" makes]
+                                [":slot/evidence" evidence]]))
                        slots))))
 
 ;; ------------------------------------------------------------- when it applies
@@ -372,6 +380,9 @@
                                                   :question (get slot "question") :shape (get slot "shape")})
                   (when-let [d (get slot "default")] (fill-in (get sp "slot_default") {:default d}))
                   (when-let [m (get slot "marker")] (fill-in (get sp "slot_marker") {:marker m}))
+                  (when-let [t (get-in sp ["slot_makes" (get slot "makes")])] (fill-in t {}))
+                  (when-let [r (seq (get slot "reads"))]
+                    (fill-in (get sp "slot_reads") {:fields (str/join ", " (map #(str "`" % "`") r))}))
                   (when-let [e (get slot "evidence")] (fill-in (get sp "slot_evidence") {:evidence e})))))
      (render-scripts st)
      (get sp "rules_note"))))
@@ -521,6 +532,102 @@
             [":slot/status" status]
             [":slot/basis" (when (seq known) (mapv lookup known))]])]))
 
+;; ------------------------------------------------------------ what a fill must hold
+;;
+;; A slot may say what its fillers are (:slot/makes) and which of their fields name
+;; pages the world must have read (:slot/reads). The harness checks a fill against
+;; them before it records it, and answers a fill that fails with what is wrong, so the
+;; world reads what it lacks and fills again ([[facts#fda09020]], [[facts#6499c0bf]]):
+;;
+;;   reads  every page a named field names has been read with read_page in this world
+;;   page   a new page: a "ref" no page has, its whole "markdown", with a Sources section
+;;   edit   an exact replacement: "old" occurs once in the page "ref" names, "new" differs
+;;
+;; A list slot may be filled an item at a time (fill_slot's "more"), each item checked
+;; as it comes, so a world reads before each page it writes and no one request has to
+;; hold them all.
+
+(def max-items "Items a list slot may be filled with, an item at a time." 60)
+
+(defn page-file
+  "The file a page reference names — a ref, [[ref]] or [[ref|label]], or a wiki/ path —
+  canonical, or nil where it names no file."
+  [ref]
+  (let [r (-> (str ref) str/trim (str/replace #"^\[\[|\]\]$" "") (str/replace #"\|.*$" "") str/trim)
+        r (if (and (str/starts-with? r "wiki/") (str/ends-with? r ".md")) (subs r 5 (- (count r) 3)) r)]
+    (when-not (str/blank? r)
+      (when-let [f (try (nss/readable-file r) (catch Exception _ nil))]
+        (let [f (io/file f)] (when (.isFile f) (.getCanonicalPath f)))))))
+
+(defn wiki-page?
+  "Is `file` (canonical) a page of wiki/ — the only pages a proposal may edit (a
+  federated cache, a source or a raw file is never written)?"
+  [file]
+  (and file (str/starts-with? (str file) (str (.getCanonicalPath (nss/file "wiki")) "/"))))
+
+(defn- new-page-file
+  "Where a new page `ref` would be written: wiki/<ref>.md, or nil when `ref` is no
+  page's name (a namespace, a path, a space)."
+  [ref]
+  (let [r (str/trim (str ref))]
+    (when (re-matches #"[a-z0-9][a-z0-9._-]*" r)
+      (nss/file "wiki" (str r ".md")))))
+
+(defn- as-items [v] (cond (sequential? v) (vec v) (nil? v) [] :else [v]))
+
+(defn- refs-in [v] (filter #(and (string? %) (not (str/blank? %))) (if (sequential? v) v [v])))
+
+(defn- occurrences [^String text ^String part]
+  (if (= "" part) 0
+      (loop [i 0 n 0] (let [j (.indexOf text part i)] (if (neg? j) n (recur (+ j (count part)) (inc n)))))))
+
+(defn item-problems
+  "What is wrong with one filler of `slot` (a map from `frame-map`) for a world that
+  has read the files `read` (canonical paths) -> [text], empty when it holds."
+  [slot read item]
+  (let [m (when (map? item) item)]
+    (vec
+     (concat
+      (for [field (get slot "reads")
+            ref   (refs-in (get m field))
+            :let  [f (page-file ref)]
+            :when (and f (not (contains? read f)))]
+        (str "read " ref " with read_page before naming it in " field))
+      (case (get slot "makes")
+        "page" (let [{:strs [ref markdown]} m f (new-page-file ref)]
+                 (cond
+                   (nil? m) ["each item is an object with \"ref\" and \"markdown\""]
+                   (nil? f) [(str "\"" ref "\" is no page's name: a lowercase slug")]
+                   (.exists f) [(str ref " is a page already: propose an edit to it instead")]
+                   (str/blank? (str markdown)) [(str "give " ref "'s whole page as \"markdown\"")]
+                   (not (re-find #"(?m)^## Sources\s*$" (str markdown))) [(str ref "'s page has no ## Sources section")]
+                   :else []))
+        "edit" (let [{:strs [ref old new]} m f (page-file ref)]
+                 (cond
+                   (nil? m) ["each item is an object with \"ref\", \"old\" and \"new\""]
+                   (nil? f) [(str "no page " ref)]
+                   (not (wiki-page? f)) [(str ref " is not a page of the wiki: only wiki/ pages are edited")]
+                   (str/blank? (str old)) [(str "give the text of " ref " the edit replaces as \"old\"")]
+                   (= old new) [(str "the edit of " ref " changes nothing")]
+                   :else (let [n (occurrences (slurp f) (str old))]
+                           (when (not= 1 n)
+                             [(str "\"old\" occurs " n " times in " ref ", not once: quote it exactly, with enough around it to be unique")]))))
+        [])))))
+
+(defn fill-problems
+  "What is wrong with a fill's value for `slot`: each item's problems, numbered when
+  there are several."
+  [slot read value]
+  (let [items (if (or (get slot "makes") (sequential? value)) (as-items value) [value])]
+    (vec (for [[i item] (map-indexed vector items)
+               p (item-problems slot read item)]
+           (if (> (count items) 1) (str "item " (inc i) ": " p) p)))))
+
+(defn- read-files
+  "The files a world has read with read_page, from its record's reads."
+  [reads]
+  (set (keep #(when (= "read_page" (get % "tool")) (page-file (get-in % ["arguments" "ref"]))) reads)))
+
 (defn run-world
   "Fill every slot of `st` in one world. `on-first-call` is called once its first
   request has been answered (or has failed). -> the world's record."
@@ -540,12 +647,23 @@
                      message))]
     (try
       (doseq [[i slot] (map-indexed vector slots)
-              :let [slot-name (get slot "name")]]
+              :let [slot-name (get slot "name")
+                    ;; what a list slot has been filled with so far, an item at a time
+                    items     (atom [])
+                    basis     (atom [])
+                    record!   (fn [status value step]
+                                (let [fill {"slot" slot-name "status" status
+                                            "basis" (vec (distinct @basis)) "value" value "step" step}
+                                      tx   (when reading (fill-tx reading instance fill))
+                                      warn (when tx (transact! reading tx))]
+                                  (swap! record update "fills" conj (cond-> fill (seq warn) (assoc "warnings" warn)))
+                                  (when tx (swap! record update "staged" into tx))))]]
         (when (pos? i) (swap! messages conj {"role" "user" "content" (slot-prompt st i instance)}))
         (loop [step 1]
           (let [message (ask! slot-name)
                 calls   (get message "tool_calls")
-                filled  (atom false)]
+                filled  (atom false)
+                fresh   (atom false)]
             (doseq [call calls
                     :let [name (tool-name call) args (arguments call)
                           result
@@ -556,15 +674,26 @@
                               (not= slot-name (get args "slot"))
                               (str "error: the harness asked for slot \"" slot-name "\", not \"" (get args "slot") "\"")
                               :else
-                              (let [fill {"slot" slot-name "status" (get args "status" "inferred")
-                                          "basis" (vec (get args "basis" [])) "value" (parse-value (get args "value"))
-                                          "step" step}
-                                    tx   (when reading (fill-tx reading instance fill))
-                                    warn (when tx (transact! reading tx))]
-                                (reset! filled true)
-                                (swap! record update "fills" conj (cond-> fill (seq warn) (assoc "warnings" warn)))
-                                (when tx (swap! record update "staged" into tx))
-                                "recorded"))
+                              (let [value    (parse-value (get args "value"))
+                                    more?    (contains? #{true "true"} (get args "more"))
+                                    problems (fill-problems slot (read-files (get @record "reads")) value)
+                                    n        (+ (count @items) (count (as-items value)))]
+                                (cond
+                                  (seq problems)
+                                  (fill-in (get @spec "fill_refused") {:problems (str/join "; " problems)})
+                                  (and more? (> n max-items))
+                                  (fill-in (get @spec "items_exhausted") {:max max-items})
+                                  more?
+                                  (do (swap! items into (as-items value))
+                                      (swap! basis into (get args "basis" []))
+                                      (reset! fresh true)
+                                      (fill-in (get @spec "item_recorded") {:n n :name slot-name}))
+                                  :else
+                                  (do (swap! basis into (get args "basis" []))
+                                      (record! (get args "status" "inferred")
+                                               (if (seq @items) (into @items (as-items value)) value) step)
+                                      (reset! filled true)
+                                      "recorded"))))
                             (= name "run_script")
                             (let [r (run-script st args)]
                               (swap! record update "scripts" conj {"slot" slot-name "script" (get args "script")
@@ -580,8 +709,14 @@
               (swap! messages conj {"role" "tool" "tool_call_id" (get call "id") "name" name "content" result}))
             (cond
               @filled nil
+              ;; an item recorded: the next has steps of its own
+              @fresh (recur 1)
               (>= step max-steps)
-              (swap! record update "open" conj {"slot" slot-name "why" (str "not filled in " max-steps " steps")})
+              (do (when (seq @items) (record! "inferred" @items step))
+                  (swap! record update "open" conj
+                         {"slot" slot-name
+                          "why" (str "not filled in " max-steps " steps"
+                                     (when (seq @items) (str " (" (count @items) " items recorded before)")))}))
               :else
               ;; reads go on unprompted; a turn that called nothing is reminded,
               ;; and the last step is said
@@ -899,7 +1034,11 @@
                                   {:name "TASK" :required true :doc "what the task is, in words"}]
                     :options [{:long "--model" :key :model :arg "ID" :doc "the model the world asks (a models.json id); required"}
                               {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about: a source:, raw: or wiki ref, or a path (repeatable)"}
-                              {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]]})
+                              {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
+    ["write"       {:doc "write what a world's frame proposes, as it proposed it: its new pages, its exact edits, its graph judgments (staged), its review items; each page's quotations checked against the extractions it cites. A dry run unless --apply"
+                    :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref, as orchestrate prints it)"}]
+                    :options [{:long "--apply" :key :apply :doc "do it (without it, say what would be done and what is wrong)"}
+                              {:long "--skip" :key :skip :arg "REF" :repeat true :doc "leave out what a proposal of this ref would write (repeatable)"}]}]]})
 
 (defn run
   "wiki frame — see `cli-spec`."
@@ -908,6 +1047,9 @@
    "frame" cli-spec args
    (fn [{:keys [sub pos opts]}]
      (case sub
+       "write"
+       ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :skip (:skip opts)})
+
        "stereotypes"
        (let [ss (stereotypes (snapshot))]
          (doseq [s ss]

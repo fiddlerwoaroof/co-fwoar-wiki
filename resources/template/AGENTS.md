@@ -722,7 +722,8 @@ Full reference: [[command-reference]].
   [[facts#ebd692d5]]): **entry** — `bin/wiki frame orchestrate "TASK" --model ID [--data
   REF]` picks the entry stereotypes that fit, fans them out to worlds and judges them, and
   prints the chosen world's frame; **apply** — the session reads that frame and applies it
-  as `apply-world` says, checking every proposal against its sources (the world proposes,
+  as `apply-world` says: `bin/wiki frame write WORLD` dry, then with `--apply` (`--skip`
+  what it declines), checking every proposal against its sources (the world proposes,
   the session decides what is true) and saying what applying came to on the world
   (`:frame/applied`); **cleanup** — the cleanup stereotypes, in their order (`frame show`
   of the world lists what follows it). **A run is not done until its proposals are applied
@@ -731,6 +732,12 @@ Full reference: [[command-reference]].
   proposals on its own frame, and only the apply and cleanup phases change the wiki
   ([[facts#8ffe3abb]]). The model is the operator's to name (no
   request goes to a model the person was not shown).
+- **A world does the work its frame asks for, and the harness holds it to it**
+  ([[facts#fda09020]], [[facts#6499c0bf]]): a slot that yields pages, edits, judgments or
+  review items says so (`:slot/makes`), and one whose fillers name pages says which must
+  have been read (`:slot/reads`); the harness refuses a fill that does not hold. A new
+  stereotype asks for whole pages and exact edits, never summaries for the session to
+  expand.
 - **What each kind of task involves is its stereotype's, not this file's**: `bin/wiki frame
   stereotypes` lists them (ingest a source, a document, a URL, an Org file, tabular data,
   an upload; query; lint; refine a page; work an annotation; act on a review answer;

@@ -1241,6 +1241,21 @@
     ":graph/layer": "llm",
     ":graph/doc": "What a filler must satisfy to be accepted in a slot (Minsky's marker), in words."
   },
+  ":slot/reads": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "A field of the slot's fillers that names pages (a ref, or a list of refs): the harness refuses a fill naming a page the world has not read with read_page."
+  },
+  ":slot/makes": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "page",
+      "edit",
+      "graph",
+      "review"
+    ],
+    ":graph/doc": "What the slot's fillers are, for the harness's checks and `frame write`: page (a new page, its whole Markdown), edit (an exact replacement in a page), graph (the graph's judgments), review (items for the review queue)."
+  },
   ":slot/evidence": {
     ":graph/layer": "llm",
     ":graph/doc": "Why a stereotype has this slot: what past work it was generalized from."

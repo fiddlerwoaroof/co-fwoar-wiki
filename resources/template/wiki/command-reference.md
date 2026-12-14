@@ -150,7 +150,9 @@ the stereotype; a frame's version is the transaction that last changed it
   its own filler, or what it inherits and from which frame.
 - `bin/wiki frame import FILE` — stage a stereotype written as JSON (an id, a title, a doc,
   `applies` with its words and gates, its evidence, perhaps a `prototype`, and its slots, each
-  a name, a question, a shape and perhaps a default, a marker, evidence and an `order`). A
+  a name, a question, a shape and perhaps a default, a marker, evidence, an `order`, `reads`
+  — the fields of its fillers that name pages the world must have read — and `makes`: page,
+  edit, graph or review, what its fillers are). A
   sub-stereotype names its `prototype`: its slots are laid over the prototype's, a slot it
   does not give keeps the prototype's place, and its gates are inherited by kind (one of a
   kind the prototype has replaces the prototype's). `"scripts"` names the scripts its worlds
@@ -167,7 +169,14 @@ the stereotype; a frame's version is the transaction that last changed it
   is only added to: the task and its documents (`source:`, `raw:` or wiki refs, or paths
   under the knowledge base), the stereotype, then for each slot the harness's question, the world's reads
   (`read_page`, `search_wiki`, `graph_query`), the scripts it ran (`run_script`: only the
-  frame's, each answered with a description of what it did) and its `fill_slot` call. It fills its frame in a
+  frame's, each answered with a description of what it did) and its `fill_slot` call.
+  **A fill is checked before it is recorded** (the author's instruction, the author's instruction): a
+  page a field of `reads` names must have been read with `read_page` in the world; a `page`
+  filler is a new page, whole (a ref no page has, its Markdown with a `## Sources`); an
+  `edit` filler's `old` text occurs exactly once in a page of wiki/. A fill that does not hold
+  is answered with what is wrong, and the world fills again. **A list slot may be filled an
+  item at a time** (`more: true`; at most 60 items), each item with its steps of its own, so a
+  world reads before each page it writes. It fills its frame in a
   reading of its own: the graph with its task and instance laid over it and each fill as it is
   made, so its `graph_query` (given the frame rules where its query takes `%`) sees its own
   fills and no other world's. When it ends, the task, the instance and its fills are staged.
@@ -183,6 +192,19 @@ the stereotype; a frame's version is the transaction that last changed it
   (the first alone, the rest once its first request is answered, so they find the cache
   warm), and the model judges which world's frame to apply. The verdicts are staged on the
   instances; it prints the chosen frame's ref (the author's instruction).
+- `bin/wiki frame write WORLD [--apply] [--skip REF]…` — what a world's frame proposes,
+  written as it proposed it: the apply phase's deterministic part (the author's instruction). Each
+  filled slot that says what it `makes` is written its way: new pages to `wiki/<ref>.md`
+  (never over a page that exists), exact edits of wiki/ pages (each `old` text found once,
+  the edits of one page in order), the graph's judgments staged (the schema's attributes
+  only, a ref attribute's values made lookups; an unknown key or a value the schema does not
+  allow is left out and said), review items filed. Every page and edit is checked against
+  the extractions it cites (`wiki.quotes`: letters and digits compared, so line breaks,
+  hyphenation and an OCR's stray spaces do not count): a quotation not found is shown, to be
+  looked at by hand. Without `--apply` it writes nothing and says what it would do and what
+  does not hold; `--skip` leaves out what the session declines. Saying what applying came to
+  (`:frame/applied`) and the cleanup are still the session's. Worlds may run the same
+  quotation check as the script `check-quotes`.
 
   **A document of the data that is not UTF-8 text is extracted first** (`frame run` and
   `frame orchestrate`; the author's instruction): a document of raw/ (a PDF, a Word file …) is read
