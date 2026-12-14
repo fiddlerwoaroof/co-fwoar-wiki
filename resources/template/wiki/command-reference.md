@@ -150,7 +150,9 @@ the stereotype; a frame's version is the transaction that last changed it
   its own filler, or what it inherits and from which frame. An instance also says what it is
   pinned to: the commit and version of its stereotype when the world ran. It says whether
   it was read at the pin (as of that commit, from a store with history) or live, and why
-  (`ticket:8d2ad4f4`).
+  (`ticket:8d2ad4f4`). Of a task (`frame show task:<id>`), its text and its worlds, each with
+  its stereotype, its verdict and whether it was applied; a retired world is left out and
+  counted, and `--retired` lists it too.
 - `bin/wiki frame import FILE` — stage a stereotype written as JSON (an id, a title, a doc,
   `applies` with its words and gates, its evidence, perhaps a `prototype`, and its slots, each
   a name, a question, a shape and perhaps a default, a marker, evidence, an `order`, `reads`
@@ -294,6 +296,17 @@ the stereotype; a frame's version is the transaction that last changed it
   resolves the item, saying what was done; without, it says what it would do. An item not yet
   answered is left waiting. An answer that begins with neither word is left to be read, and
   the command exits 1.
+- `bin/wiki frame retire [--older-than DAYS] [--stage]` — the pruner, which the cleanup
+  stereotype `cleanup-retire` runs (ticket:2e328aca; frame-store-harness-for-llm-agents,
+  "The workers are cleanup stereotypes"). It lists the unchosen worlds of every task that one
+  of its worlds was chosen for or applied, when the task was first written more than DAYS
+  (default 30) days before today. These are the health check `worlds-to-retire`'s worlds, by
+  the same query, except that the check measures from the graph's newest transaction. With
+  `--stage` it stages `:frame/retired true` on each, which `stage commit --cite facts#ID`
+  files. Without it, it is a dry run. Nothing is deleted: the worlds stay in the graph and
+  their logs stay under `scratch/frames/`. Listings leave a retired world out (`frame show
+  task:<id>`, the inspector's lists of worlds). A world already retired, staged or committed,
+  is not listed again.
 
 **The stage** (facts laid over the graph before a commit; the author's instruction)
 

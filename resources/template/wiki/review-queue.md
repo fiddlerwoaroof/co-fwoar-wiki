@@ -20,7 +20,7 @@ question, so the same question filed twice is one item.
 | `:node/ref` | `review:<id>` — an item has no page; its namespace is its type, `review` (a `record`) |
 | `:review/question` | the question, one line |
 | `:review/detail` | what was found, and where |
-| `:review/kind` | `unsourced`, `contradiction`, `transcription`, `gap`, `question` or `promotion` |
+| `:review/kind` | `unsourced`, `contradiction`, `transcription`, `gap`, `question`, `promotion` or `stereotype` |
 | `:review/promotion` | of a promotion only: the proposal, as JSON (see "Promotions" below) |
 | `:review/about` | the pages (or other things) concerned |
 | `:review/status` | `open` → `answered` → `resolved` |
@@ -70,6 +70,16 @@ answer's fact, for `stage commit`, unless the stereotype has changed since the p
 composed: then it is refused, and the generalizer runs again over the stereotype as it now
 is. A rejected one stages nothing. Either way the item is resolved, saying what was done. An
 answer that begins with neither word is left for the session to read and act on by hand.
+
+## Stereotypes that keep failing
+
+An item of kind `stereotype` is filed by the cleanup `cleanup-validators` for each finding
+of the health check `failing-validators`: a stereotype whose worlds keep failing one of its
+validators, 3 of the last 5 that it judged (frame-store-harness-for-llm-agents, "The
+workers are cleanup stereotypes"; ticket:2e328aca). The item is about the stereotype, the
+validator and the worlds, and asks whether the stereotype, the validator or the worlds are
+at fault. Answering it changes nothing by itself. A change to the stereotype that follows is
+a promotion, and goes through the gate above.
 
 ## The page
 

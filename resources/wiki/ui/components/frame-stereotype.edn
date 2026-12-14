@@ -1,6 +1,6 @@
 ;; A stereotype: the questions its slots ask and the shape each answer takes (its own
 ;; or its prototype's, through the frame rules), its defaults, the sub-stereotypes that
-;; narrow it and the worlds that tried it, with their verdicts.
+;; narrow it and the worlds that tried it, with their verdicts (a retired world left out).
 {:doc      "a stereotype: each slot's question and shape, its defaults, the sub-stereotypes that narrow it, and the worlds that tried it"
  :presents :frame
  :when     [:find ?f . :in $ ?f :where [?f :frame/kind "stereotype"]]
@@ -17,6 +17,7 @@
             :subs      {:query [:find ?s :in $ ?f :where [?s :frame/prototype ?f] [?s :frame/kind "stereotype"]] :inputs [[:prop :object]]}
             :worlds    {:query [:find ?w ?verdict :in $ ?f
                                 :where [?w :frame/prototype ?f] [?w :frame/kind "instance"]
+                                (not [?w :frame/retired true])
                                 [(get-else $ ?w :frame/verdict "not judged") ?verdict]]
                         :inputs [[:prop :object]]}}
  :layout   [:stack

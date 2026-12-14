@@ -353,6 +353,27 @@ errors and warnings in its own run and fails on errors only with `--graph-strict
 - **stale summaries** (info): page summaries written from an older version of the page
   (`:summary/stale`; a human-edited summary is pinned and never stale), or blank.
 - **undeclared types** (warn) and **type cycles** (error): see *Types are in the graph* above.
+- **worlds to retire** (warn): the frame harness's pruner (ticket:2e328aca;
+  frame-store-harness-for-llm-agents, "The workers are cleanup stereotypes"). It lists
+  the unchosen worlds of a settled task, that is, a task one of whose worlds is chosen
+  (`:frame/verdict`) or applied (`:frame/applied`), when neither the world is chosen,
+  applied nor retired already (`:frame/retired`) and the task was first written
+  (the `:tx/date` of its `:task/text`) 30 days or more before the graph's newest
+  transaction date. That date, not the clock, is the check's now, so the check stays a
+  function of the db. `frame retire --stage` stages their retirement.
+- **failing validators** (warn): the consistency checker. It flags a stereotype one of whose
+  validators was violated in at least 3 of the last 5 of its worlds that the validator judged.
+  The results are the recorded `:validation/*` on a world's frame or its slots; the stereotype
+  is the world's `:frame/prototype`; the worlds are ordered by the date and transaction of
+  their `:frame/task`. The finding is about the stereotype, and its detail names the
+  validator and the worlds. The cleanup stereotype `cleanup-validators` files a review item
+  (kind `stereotype`) for each finding and never changes the stereotype.
+
+  Both are Datalog queries held as data (`wiki.graph.checks/retirable-query`,
+  `validation-results-query`), which a frame's validator or a world's graph_query can run as
+  they are (the author's instruction). The checks only order and word the rows: the earliest date
+  for each world, and the last five for each stereotype and validator. Both use only what a
+  query may call (`compare`, `neg?`, `identity`, `get-else`).
 
 **The report is in the graph** (`ticket:b211a3e3`, the author's instruction). When the snapshot
 is built — after the pipeline's and the LLM's layers, and once every object has its

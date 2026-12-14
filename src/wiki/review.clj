@@ -43,7 +43,9 @@
    "gap"           "something missing that only the operator can supply or decide"
    "question"      "anything else the operator should decide"
    ;; filed only by `frame write` of a generalizer's world, with its proposal (ticket:dc107616)
-   "promotion"     "a change to a stereotype a generalizer world proposed: answer accept or reject"})
+   "promotion"     "a change to a stereotype a generalizer world proposed: answer accept or reject"
+   ;; filed by the consistency checker's cleanup (cleanup-validators, ticket:2e328aca)
+   "stereotype"    "a stereotype whose worlds keep failing one of its validators: whether the stereotype, the validator or the worlds are at fault"})
 
 (def graph-attrs
   "The attributes an item's file holds, in file order."

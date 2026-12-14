@@ -1,6 +1,6 @@
 ;; A world's frame: the task it was tried on and its data, the model that filled it,
 ;; the judge's verdict, what applying it came to (a run is done only then), each fill with its status and what it rests on, and the other
-;; worlds of the same task (frame-store-harness-for-llm-agents).
+;; worlds of the same task, a retired one left out (frame-store-harness-for-llm-agents).
 {:doc      "a world's frame: its task and data, the model, the verdict, what applying it came to, each fill with its status and basis, and the task's other worlds"
  :presents :frame
  :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
@@ -22,6 +22,7 @@
                       :inputs [[:prop :object]]}
             :others  {:query [:find ?w ?verdict :in $ ?f
                               :where [?f :frame/task ?t] [?w :frame/task ?t] [(not= ?w ?f)]
+                              (not [?w :frame/retired true])
                               [(get-else $ ?w :frame/verdict "not judged") ?verdict]]
                       :inputs [[:prop :object]]}}
  :layout   [:stack

@@ -825,7 +825,7 @@
   },
   ":review/kind": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "What a review item is about: unsourced, contradiction, transcription, gap, question, or promotion (a change to a stereotype a generalizer world proposed, filed by `frame write` with :review/promotion; answered accept or reject, acted on by `frame promote`)."
+    ":graph/doc": "What a review item is about: unsourced, contradiction, transcription, gap, question, promotion (a change to a stereotype a generalizer world proposed, filed by `frame write` with :review/promotion; answered accept or reject, acted on by `frame promote`), or stereotype (a stereotype whose worlds keep failing one of its validators, filed by the cleanup cleanup-validators from the health check failing-validators; the stereotype is never changed by it)."
   },
   ":review/status": {
     ":graph/layer": "pipeline",
@@ -1314,6 +1314,10 @@
   ":frame/applied": {
     ":graph/layer": "llm",
     ":graph/doc": "Of a chosen world's frame: what applying its proposals came to, in words (the pages written or changed, what was filed, what was not taken and why). A frame run is not done until its chosen world has this (facts#33d43aa7)."
+  },
+  ":frame/retired": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's frame: true once it is retired — an unchosen world of a task judged or applied, old enough to leave out (the pruner, a cleanup stereotype: frame retire, ticket:2e328aca). A retirement is a fact, staged and committed like any other: nothing of the world is changed or deleted, and its log under scratch/frames/ stays. Listings leave a retired world out by default (the inspector's lists of a stereotype's and a task's worlds, frame show of a task); it is still evidence for the workers."
   },
   ":frame/saw": {
     ":db/valueType": ":db.type/ref",

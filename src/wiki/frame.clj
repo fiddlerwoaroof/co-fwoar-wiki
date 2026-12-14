@@ -74,6 +74,7 @@
             [wiki.frame-proposals :as proposals]
             [wiki.frame-rules :as frame-rules]
             [wiki.graph.commands :as graph]
+            [wiki.graph.checks :as checks]
             [wiki.graph.core :as g]
             [wiki.graph.overlay :as overlay]
             [wiki.graph.pipeline :as pipeline]
@@ -87,7 +88,8 @@
             ;; loaded for the script it registers, check-quotes, which a frame may name
             [wiki.quotes]
             [wiki.text :as text])
-  (:import (java.security MessageDigest)))
+  (:import (java.security MessageDigest)
+           (java.time LocalDate)))
 
 (def spec
   "The harness's prompts and its tools (resources/wiki/frame.json)."
@@ -2440,6 +2442,59 @@
            (into {} (remove (comp nil? second))
                  (select-keys conn [:api-base :model :api-key :provider :extra-body :max-tokens :temperature :images])))))
 
+;; ---------------------------------------------------------------- the workers
+;;
+;; The workers are cleanup stereotypes (ticket:2e328aca; spec 8.1 refined by the phases,
+;; facts#afebb807), and what they find is a health check (wiki.graph.checks:
+;; worlds-to-retire, failing-validators) or a review item, never a change to a
+;; stereotype. The pruner retires: a retirement is a fact, :frame/retired, staged here
+;; and committed by `stage commit`; nothing is deleted, the worlds' logs stay, and a
+;; listing leaves a retired world out by default.
+
+(defn retired?
+  "Is the world's frame `ref` retired?"
+  [db ref]
+  (true? (some-> (d/entid db [:node/ref ref]) (->> (d/entity db)) :frame/retired)))
+
+(defn retire-candidates
+  "The worlds to retire whose task is `older-than` days older than `today` (\"YYYY-MM-DD\",
+  the clock's unless given): the health check's query (checks/retirable-query) at that
+  cutoff -> [{:world :task :date}]."
+  [db {:keys [older-than today] :or {older-than checks/retire-days}}]
+  (let [today (or today (str (LocalDate/now)))]
+    (checks/retirable db (or (checks/days-before today older-than) (fail "not a date: " today)))))
+
+(defn retire-tx
+  "The retirements of `candidates` as tx-data: :frame/retired true on each world's frame."
+  [candidates]
+  (mapv (fn [{:keys [world]}] (array-map ":node/ref" world ":frame/retired" true)) candidates))
+
+(defn task-worlds
+  "The worlds of the task `task-ref`, by ref, each {\"ref\" \"stereotype\" \"verdict\"
+  \"applied\" \"retired\"}; a retired one only when `retired?`."
+  [db task-ref {:keys [retired?]}]
+  (vec (for [[w] (sort (d/q '[:find ?r :in $ ?t :where [?te :node/ref ?t] [?w :frame/task ?te] [?w :node/ref ?r]] db task-ref))
+             :let [e (d/entity db [:node/ref w])]
+             :when (or retired? (not (true? (:frame/retired e))))]
+         (into (sorted-map) (remove (comp nil? second))
+               {"ref" w "stereotype" (some-> e :frame/prototype :node/ref) "verdict" (:frame/verdict e)
+                "applied" (some? (:frame/applied e)) "retired" (when (true? (:frame/retired e)) true)}))))
+
+(defn render-task-worlds
+  "A task as `frame show task:<id>` prints it: its text, then its worlds."
+  [db task-ref {:keys [retired?] :as opts}]
+  (let [t      (d/entity db [:node/ref task-ref])
+        shown  (task-worlds db task-ref opts)
+        hidden (- (count (task-worlds db task-ref {:retired? true})) (count shown))]
+    (str "# " task-ref "\n\n" (:task/text t) "\n\n## Worlds\n\n"
+         (if (seq shown)
+           (apply str (for [{:strs [ref stereotype verdict applied retired]} shown]
+                        (str "- " ref " (" (or stereotype "no stereotype") "): " (or verdict "not judged")
+                             (when applied ", applied") (when retired ", retired") "\n")))
+           "none\n")
+         (when (and (pos? hidden) (not retired?))
+           (str "\n" hidden " retired world(s) left out (--retired shows them).\n")))))
+
 ;; ------------------------------------------------------------------- the CLI
 
 (defn render-frame
@@ -2474,8 +2529,13 @@
    [["stereotypes" {:default? true
                     :doc "list the stereotypes in the graph (the stage laid over)"
                     :positionals [] :options []}]
-    ["show"        {:doc "print a frame: a stereotype as a world reads it, an instance with what it fills and inherits"
-                    :positionals [{:name "FRAME" :required true :doc "a stereotype id, or a frame: ref"}] :options []}]
+    ["show"        {:doc "print a frame: a stereotype as a world reads it, an instance with what it fills and inherits; of a task (task:<id>), its worlds, a retired one left out"
+                    :positionals [{:name "FRAME" :required true :doc "a stereotype id, a frame: ref, or a task: ref"}]
+                    :options [{:long "--retired" :key :retired :doc "of a task: list its retired worlds too"}]}]
+    ["retire"      {:doc "the pruner: the unchosen worlds of tasks judged or applied, whose task is older than DAYS, retired — :frame/retired true staged for stage commit, nothing deleted (their logs under scratch/frames/ stay). A dry run unless --stage"
+                    :positionals []
+                    :options [{:long "--older-than" :key :older-than :arg "DAYS" :type :long :default 30 :doc "how old a task is, in days, before its unchosen worlds are retired"}
+                              {:long "--stage" :key :stage :doc "stage the retirements (without it, list what would be retired)"}]}]
     ["import"      {:doc "stage a stereotype written as JSON, or proposal prototypes ({\"proposals\": [...]}, as libs/wiki/resources/wiki/frame-proposals.json ships them), as a transaction (stage commit files it)"
                     :positionals [{:name "FILE" :required true}] :options []}]
     ["candidates"  {:doc "the stereotypes that might suit a task: each with its words on when it applies and how its gates come out"
@@ -2573,12 +2633,27 @@
          (when (empty? ss) (println "no stereotypes in the graph (frame import FILE stages one)"))
          0)
 
+       "retire"
+       (let [db   (snapshot)
+             days (:older-than opts)
+             cs   (retire-candidates db {:older-than days})]
+         (doseq [{:keys [world task date]} cs]
+           (println (str world "  of " task " (" date ")")))
+         (cond
+           (empty? cs) (println (str "no worlds to retire (none unchosen of a judged or applied task older than " days " days)"))
+           (:stage opts) (println (str (count cs) " retirement(s) staged (" (stage/add! (retire-tx cs)) " on the stage): stage commit --cite facts#ID files them"))
+           :else (println (str (count cs) " world(s) to retire: --stage stages their retirement")))
+         0)
+
        "show"
-       (let [db (snapshot) arg (first pos)
-             fr (or (world-map db arg) (world-map db (frame-ref (id-of arg)))
-                    (fail "no frame '" arg "' in the graph"))
-             fr (cond-> fr (= "instance" (get fr "kind")) (assoc "then" (phases db)))]
-         (print (render-frame fr)) (flush) 0)
+       (let [db (snapshot) arg (first pos)]
+         (if (str/starts-with? arg "task:")
+           (do (when-not (d/entid db [:node/ref arg]) (fail "no task '" arg "' in the graph"))
+               (print (render-task-worlds db arg {:retired? (boolean (:retired opts))})) (flush) 0)
+           (let [fr (or (world-map db arg) (world-map db (frame-ref (id-of arg)))
+                        (fail "no frame '" arg "' in the graph"))
+                 fr (cond-> fr (= "instance" (get fr "kind")) (assoc "then" (phases db)))]
+             (print (render-frame fr)) (flush) 0)))
 
        "import"
        (let [j     (json/read-str (slurp (first pos)))

@@ -393,10 +393,172 @@
                        {:ref r :detail (str/join ", " (remove nil? [(when (= "" category) "no category")
                                                                      (when (= "" summary) "no summary")]))})))})
 
+;; ------------------------------------------------------- the frame harness's workers
+;;
+;; The workers of the frame harness (ticket:2e328aca; spec 8.1, refined by the phases,
+;; facts#afebb807) are cleanup stereotypes, and what they find is a health check: a
+;; pruner's candidates (`worlds-to-retire`) and a consistency checker's flags
+;; (`failing-validators`). Each check is a Datalog query, held as data here so that a
+;; frame — a validator, a world's graph_query — can run the same one (facts#d7502551);
+;; the check only orders and words its rows. Ages are measured against the graph's
+;; newest transaction date, not the clock, so a check stays a function of the db.
+
+(defn- civil->days
+  "A date \"YYYY-MM-DD\" -> days since 1970-01-01 (proleptic Gregorian; H. Hinnant's
+  days_from_civil), or nil where it is not one."
+  [s]
+  (let [s (str s)]
+    (when (and (>= (count s) 10) (= \- (nth s 4)) (= \- (nth s 7)))
+      (let [y (parse-long (subs s 0 4)) m (parse-long (subs s 5 7)) d (parse-long (subs s 8 10))]
+        (when (and y m d)
+          (let [y   (if (<= m 2) (dec y) y)
+                era (quot (if (>= y 0) y (- y 399)) 400)
+                yoe (- y (* era 400))
+                doy (+ (quot (+ (* 153 (+ m (if (> m 2) -3 9))) 2) 5) (dec d))
+                doe (+ (* yoe 365) (quot yoe 4) (- (quot yoe 100)) doy)]
+            (+ (* era 146097) doe -719468)))))))
+
+(defn- days->civil
+  "Days since 1970-01-01 -> \"YYYY-MM-DD\" (H. Hinnant's civil_from_days)."
+  [z]
+  (let [z   (+ z 719468)
+        era (quot (if (>= z 0) z (- z 146096)) 146097)
+        doe (- z (* era 146097))
+        yoe (quot (- doe (quot doe 1460) (- (quot doe 36524)) (quot doe 146096)) 365)
+        doy (- doe (- (+ (* 365 yoe) (quot yoe 4)) (quot yoe 100)))
+        mp  (quot (+ (* 5 doy) 2) 153)
+        d   (inc (- doy (quot (+ (* 153 mp) 2) 5)))
+        m   (if (< mp 10) (+ mp 3) (- mp 9))
+        y   (+ yoe (* era 400) (if (<= m 2) 1 0))
+        pad (fn [n w] (let [s (str n)] (str (apply str (repeat (- w (count s)) "0")) s)))]
+    (str (pad y 4) "-" (pad m 2) "-" (pad d 2))))
+
+(defn days-before
+  "The date `n` days before `date` (\"YYYY-MM-DD\"), or nil where it is not a date."
+  [date n]
+  (some-> (civil->days date) (- n) days->civil))
+
+(defn newest-date
+  "The graph's newest transaction date (:tx/date), its \"now\" for the checks; nil when
+  no transaction has one."
+  [db]
+  (let [ds (d/q '[:find [?d ...] :where [_ :tx/date ?d]] db)]
+    (when (seq ds) (last (sort (map str ds))))))
+
+(def retire-days
+  "How old a task's unchosen worlds are, in days, before they are worlds to retire."
+  30)
+
+(def retirable-query
+  "The unchosen worlds of a settled task whose task was first written before ?cutoff (a
+  date): a task is settled once one of its worlds is chosen or applied; a world neither
+  chosen nor applied nor retired already is one to retire. -> rows [?w ?t ?d], ?d a
+  date the task's text was written on (a task written more than once has a row each)."
+  '[:find ?w ?t ?d
+    :in $ ?cutoff
+    :where
+    [?w :frame/kind "instance"]
+    [?w :frame/task ?t]
+    (or-join [?t]
+             (and [?c :frame/task ?t] [?c :frame/verdict "chosen"])
+             (and [?c :frame/task ?t] [?c :frame/applied _]))
+    (not [?w :frame/verdict "chosen"])
+    (not [?w :frame/applied _])
+    (not [?w :frame/retired true])
+    [?t :task/text _ ?tx]
+    [?tx :tx/date ?d]
+    [(compare ?d ?cutoff) ?order]
+    [(neg? ?order)]])
+
+(defn retirable
+  "The worlds to retire whose task was written before `cutoff` (\"YYYY-MM-DD\"), by
+  `retirable-query` -> [{:world :task :date}], the task's first date, oldest first."
+  [db cutoff]
+  (->> (d/q retirable-query db cutoff)
+       (reduce (fn [m [w t dt]]
+                 (update m w (fn [o] (if (or (nil? o) (neg? (compare (str dt) (:date o)))) {:world w :task t :date (str dt)} o))))
+               {})
+       vals
+       (map (fn [{:keys [world task] :as r}]
+              (assoc r :world (:node/ref (d/entity db world)) :task (:node/ref (d/entity db task)))))
+       (sort-by (juxt :date :world))
+       vec))
+
+(defn worlds-to-retire
+  "The pruner's candidates: the unchosen worlds of settled tasks, `retire-days` older
+  than the graph's newest transaction."
+  [db]
+  {:id    "worlds-to-retire"
+   :level "warn"
+   :title (str "worlds to retire: the unchosen worlds of a judged or applied task, its task " retire-days "+ days old")
+   :hint  "the cleanup stereotype cleanup-retire: bin/wiki frame retire --stage, then stage commit (a retirement is a fact, :frame/retired; nothing is deleted)"
+   :items (let [now (newest-date db)]
+            (if-let [cutoff (some-> now (days-before retire-days))]
+              (mapv (fn [{:keys [world task date]}]
+                      {:ref world :detail (str "of " task " (" date "), not chosen; the graph's newest transaction is of " now)})
+                    (retirable db cutoff))
+              []))})
+
+(def failing-k "A validator violated in this many of a stereotype's last `failing-m` worlds is flagged." 3)
+(def failing-m "How many of a stereotype's latest worlds judged by a validator are read." 5)
+
+(def validation-results-query
+  "Every recorded validation of a world's frame or one of its slots (:validation/*), with
+  the stereotype the world instantiates and when the world was filed: the date and the
+  transaction of its :frame/task. -> rows [?st ?v ?w ?outcome ?d ?tx]."
+  '[:find ?st ?v ?w ?outcome ?d ?tx
+    :where
+    [?x :validation/validator ?v]
+    [?x :validation/outcome ?outcome]
+    [?x :validation/of ?of]
+    (or-join [?of ?w]
+             (and [?of :frame/kind "instance"] [(identity ?of) ?w])
+             (and [?of :slot/of ?w] [?w :frame/kind "instance"]))
+    [?w :frame/prototype ?st]
+    [?w :frame/task _ ?tx]
+    [(get-else $ ?tx :tx/date "") ?d]])
+
+(defn failing
+  "The validators that keep failing: for each stereotype and validator, the last `m`
+  worlds of the stereotype with a result of it (latest by the date and transaction of
+  the world's :frame/task), and those where it was violated, when they are `k` or more
+  -> [{:stereotype :validator :worlds [violated refs, latest first] :of n}]."
+  ([db] (failing db {}))
+  ([db {:keys [k m] :or {k failing-k m failing-m}}]
+   (let [ref  #(:node/ref (d/entity db %))
+         rows (d/q validation-results-query db)]
+     (->> rows
+          (reduce (fn [acc [st v w outcome dt tx]]
+                    (update-in acc [[st v] w]
+                               (fn [o] {:key [(str dt) tx (ref w)]
+                                        :violated? (or (:violated? o) (= "violated" outcome))})))
+                  {})
+          (keep (fn [[[st v] by-world]]
+                  (let [last-m (take m (sort-by (comp :key val) #(compare %2 %1) by-world))
+                        bad    (filter (comp :violated? val) last-m)]
+                    (when (>= (count bad) k)
+                      {:stereotype (ref st) :validator (ref v) :of (count last-m)
+                       :worlds (mapv (comp ref key) bad)}))))
+          (sort-by (juxt :stereotype :validator))
+          vec))))
+
+(defn failing-validators
+  "The consistency checker's flags: a stereotype whose worlds keep failing a validator."
+  [db]
+  {:id    "failing-validators"
+   :level "warn"
+   :title (str "stereotypes whose worlds keep failing a validator (" failing-k " of the last " failing-m ")")
+   :hint  "the cleanup stereotype cleanup-validators: a review item (kind stereotype) per stereotype, citing the worlds; the stereotype is changed only by a promotion the operator accepts"
+   :items (mapv (fn [{:keys [stereotype validator worlds of]}]
+                  {:ref stereotype
+                   :detail (str validator " violated in " (count worlds) " of its last " of " worlds: "
+                                (str/join ", " worlds))})
+                (failing db))})
+
 (def all
   [untyped uncatalogued stale hierarchy-cycles type-cycles undeclared-types uncited-facts duplicate-org-ids untyped-notes
    category-mismatch minted works-without-author people-without-dates uningested-raw
-   stale-embeddings stale-summaries])
+   stale-embeddings stale-summaries worlds-to-retire failing-validators])
 
 (def ^:private level-rank {"error" 0 "warn" 1 "info" 2})
 

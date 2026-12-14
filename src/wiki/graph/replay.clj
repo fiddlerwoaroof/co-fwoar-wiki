@@ -465,8 +465,10 @@
   .wiki-ingest/asks/ are local state: laid over a reading, never derived into a commit
   (pipeline/*local-state*). 24: the framework ships a document of its own, `designer` (the
   designer's frame as a UI document — ticket 100782d4), so the moldable UIs a commit derives
-  to include it."
-  24)
+  to include it. 25: the health report has two checks more, `worlds-to-retire` and
+  `failing-validators` (the frame harness's workers — ticket 2e328aca), so every commit
+  derives their check entities."
+  25)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
