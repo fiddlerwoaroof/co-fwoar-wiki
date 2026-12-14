@@ -542,6 +542,13 @@
       "doc": "A validator's result on what it checked — a world's slot or frame: holds, violated (with its rows), not applicable, or an error.",
       "when": "[:find ?c :where [?c :validation/of _]]"
     },
+    "upgrade": {
+      "isa": [
+        "record"
+      ],
+      "doc": "An upgrade of a world's frame to its stereotype's new version: what the rebase did, what the new version's validators found, what needs fixing (frame upgrade --record).",
+      "when": "[:find ?u :where [?u :upgrade/of _]]"
+    },
     "task": {
       "isa": [
         "record"

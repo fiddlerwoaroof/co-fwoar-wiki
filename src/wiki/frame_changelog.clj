@@ -110,10 +110,25 @@
 (defn- from-note [ref origin]
   (when (and origin (not= origin ref)) (str " — from " origin)))
 
+(defn- validator-change
+  "How a slot's or frame's validators changed, as a person reads it: by name, added,
+  removed and changed, each with its grade (what each checks is the stereotype's to show)."
+  [old new]
+  (let [by   (fn [vs] (into (sorted-map) (for [v (when (sequential? vs) vs) :when (map? v)] [(get v "name") v])))
+        o    (by old)
+        n    (by new)
+        name (fn [v] (str (get v "name") " (" (get v "grade") (when-let [w (get v "when")] (str ", " w)) ")"))
+        part (fn [label vs] (when (seq vs) (str label " " (str/join ", " (map name vs)))))]
+    (str/join "; " (remove nil? [(part "added" (for [[k v] n :when (not (contains? o k))] v))
+                                 (part "removed" (for [[k v] o :when (not (contains? n k))] v))
+                                 (part "changed" (for [[k v] n :when (and (contains? o k) (not= v (o k)))] v))]))))
+
 (defn- change-line [ref {:strs [field old new old_from new_from origin]}]
+  (if (and (= "validators" field) (every? #(or (nil? %) (and (sequential? %) (every? map? %))) [old new]))
+    (str "- `validators`: " (validator-change old new) (from-note ref origin) "\n")
   (str "- `" field "`: " (shown old) (when old_from (str " (from " old_from ")"))
        " → " (shown new) (when new_from (str " (from " new_from ")"))
-       (from-note ref origin) "\n"))
+       (from-note ref origin) "\n")))
 
 (defn- moment [{:strs [commit asked version absent]}]
   (str (cond commit (str "commit " (subs commit 0 (min 8 (count commit))))

@@ -220,17 +220,31 @@ the stereotype; a frame's version is the transaction that last changed it
   (the first alone, the rest once its first request is answered, so they find the cache
   warm), and the model judges which world's frame to apply. The verdicts are staged on the
   instances; it prints the chosen frame's ref (the author's instruction).
-- `bin/wiki frame check WORLD [--stereotype ID] [--when fill|applied] [--record]` — run a stereotype's
-  deterministic validators (Datalog queries, scripts, functions, and the built-in `reads`
-  and `makes` checks) over a world's frame as the graph has it now: the world's own
-  stereotype as it is now, unless `--stereotype` names another, as an upgrade is evaluated
-  (frame-store-harness-for-llm-agents, the author's instruction, the author's instruction). It
-  prints each outcome with its grade: holds, violated (with its rows), n/a where the frame
-  has no fill of the slot, unjudged for a prose validator, skipped for one run at another
-  time. It exits 1 when a fatal one is violated. It writes nothing unless `--record` is
-  given; then it stages the results on the world (`:validation/*`), and `--stereotype` is
-  refused. Cleanup runs `--when applied --record` after `build-index`: the post-apply
-  validators over the knowledge base as applied (ticket:f7830d62).
+- `bin/wiki frame check WORLD [--stereotype ID] [--when fill|applied|all] [--now] [--record]` —
+  run a stereotype's deterministic validators (Datalog queries, scripts, functions, and the
+  built-in `reads` and `makes` checks) over a world's frame: the world's own stereotype as
+  it is now, unless `--stereotype` names another, as an upgrade is evaluated
+  (frame-store-harness-for-llm-agents, the author's instruction, the author's instruction). Those run
+  at fill time are judged as of the world's then, the parent of the commit that brought its
+  frame, with the frame laid over it; those run once it is applied are judged as of now. With
+  no store with history, an uncommitted world, or `--now`, all are judged as of now, and it
+  says why. It prints each outcome with its grade and its time: holds, violated (with its
+  rows), n/a where the frame has no fill of the slot, unjudged for a prose validator,
+  skipped for one run at another time. It exits 1 when a fatal one is violated. It writes
+  nothing unless `--record`, which stages the results (`:validation/*`, with
+  `:validation/as-of`); with `--record`, `--stereotype` is refused. Cleanup runs
+  `--when applied --record` after `build-index`: the post-apply validators over the
+  knowledge base as applied (ticket:f7830d62).
+- `bin/wiki frame upgrade WORLD [--to COMMIT|now] [--record] [--json]` — upgrade a world's
+  frame to its stereotype as of TO (default now), in a reading made for the purpose. It
+  prints the changelog from the pin, what the rebase did for each slot (kept, a conflict
+  kept, follows the new default, inherits, added, open, or orphaned), and the new version's
+  validators over the rebased frame, each judged as of its time. Then it prints the fixes
+  they ask for (review items, `refine-page` runs, fills of mandatory slots left open),
+  never applied. The world's fills and pin are not changed. A dry run unless `--record`,
+  which files the serious and fatal fixes as review items and stages an upgrade record
+  (`upgrade:<world>/<from>-<to>`). It needs a store with history, as the pin is read in the
+  past (frame-store-harness-for-llm-agents, the author's instruction, `ticket:29cd28f4`).
 - `bin/wiki frame write WORLD [--apply] [--skip REF]…` — what a world's frame proposes,
   written as it proposed it: the apply phase's deterministic part (the author's instruction). Each
   filled slot that says what it `makes` is written its way: new pages to `wiki/<ref>.md`

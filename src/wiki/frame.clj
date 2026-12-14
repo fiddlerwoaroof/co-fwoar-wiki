@@ -1298,31 +1298,41 @@
           :when (and f (not (contains? read f)))]
       (str "read " ref " with read_page before naming it in " field))))
 
+(defn- on-disk
+  "A file's text as the working tree has it, or nil where there is none."
+  [^java.io.File f]
+  (when (and f (.isFile f)) (slurp f)))
+
 (defn- makes-problems
-  "What is wrong with one filler of `slot` by its :slot/makes."
-  [slot item]
+  "What is wrong with one filler of `slot` by its :slot/makes. `text-of` reads a file's
+  text, nil where there is none: the working tree's (`on-disk`), unless a check judges
+  as of another moment."
+  ([slot item] (makes-problems slot item on-disk))
+  ([slot item text-of]
   (let [m (when (map? item) item)]
     (case (get slot "makes")
         "page" (let [{:strs [ref markdown]} m f (new-page-file ref)]
                  (cond
                    (nil? m) ["each item is an object with \"ref\" and \"markdown\""]
                    (nil? f) [(str "\"" ref "\" is no page's name: a lowercase slug")]
-                   (.exists f) [(str ref " is a page already: propose an edit to it instead")]
+                   (some? (text-of f)) [(str ref " is a page already: propose an edit to it instead")]
                    (str/blank? (str markdown)) [(str "give " ref "'s whole page as \"markdown\"")]
                    (not (re-find #"(?m)^## Sources\s*$" (str markdown))) [(str ref "'s page has no ## Sources section")]
                    :else []))
-        "edit" (let [{:strs [ref old new]} m f (page-file ref)]
+        "edit" (let [{:strs [ref old new]} m
+                     f    (or (page-file ref) (some-> (new-page-file ref) .getCanonicalPath))
+                     text (when f (text-of (io/file f)))]
                  (cond
                    (nil? m) ["each item is an object with \"ref\", \"old\" and \"new\""]
-                   (nil? f) [(str "no page " ref)]
+                   (nil? text) [(str "no page " ref)]
                    (not (wiki-page? f)) [(str ref " is not a page of the wiki: only wiki/ pages are edited")]
                    (str/blank? (str old)) [(str "give the text of " ref " the edit replaces as \"old\"")]
                    (= old new) [(str "the edit of " ref " changes nothing")]
-                   :else (let [n (occurrences (slurp f) (str old))]
+                   :else (let [n (occurrences text (str old))]
                            (when (not= 1 n)
                              [(str "\"old\" occurs " n " times in " ref ", not once: quote it exactly, with enough around it to be unique")]))))
         "promotion" (promotion-problems item)
-        [])))
+        []))))
 
 (defn item-problems
   "What is wrong with one filler of `slot` (a map from `frame-map`) for a world that
@@ -1375,7 +1385,9 @@
 ;; when the fill is whole, over the reading with the fill laid over: a fatal violation
 ;; refuses it; a serious or trivial one is recorded and told to the world. Each result
 ;; is recorded on what it checked (:validation/*, `<slot ref>!<name>`), staged with the
-;; world's frame. `check-world` runs them again over any world's frame, as of now.
+;; world's frame. `check-world` runs them again over any world's frame, in a reading given
+;; it (wiki.frame-upgrade/check-in-time judges each as of its time; `frame upgrade` the new
+;; version's over a frame rebased onto it).
 
 (def ^:private builtin-messages
   {"reads" "every page named in the fields the slot reads has been read with read_page"
@@ -1409,7 +1421,7 @@
 
 (plugin/validator! "makes"
   {:doc "Of a slot with :slot/makes: each item is what the slot makes (a new page with its Sources; an exact edit of a page of the wiki)."
-   :run (fn [{:keys [slot value]}] (numbered (fill-items slot value) #(makes-problems slot %)))})
+   :run (fn [{:keys [slot value text-of]}] (numbered (fill-items slot value) #(makes-problems slot % (or text-of on-disk))))})
 
 
 (defn- row-of
@@ -1567,23 +1579,40 @@
       (when (.isFile f)
         (try (read-files (get (json/read-str (slurp f)) "reads")) (catch Exception _ nil))))))
 
+(defn text-at
+  "A file's text as the commit `commit` has it, or nil where it has none: what a check
+  judging as of that commit reads for a page (the built-in `makes`)."
+  [commit]
+  (let [root (str (.getCanonicalPath (io/file nss/*root*)) "/")]
+    (fn [f]
+      (let [path (.getCanonicalPath (io/file f))]
+        (when (str/starts-with? path root)
+          (let [{:keys [exit out]} (sh/sh "git" "--no-optional-locks" "show" (str commit ":" (subs path (count root)))
+                                          :dir (str nss/*root*))]
+            (when (zero? exit) out)))))))
+
 (defn check-world
-  "Run a stereotype's deterministic validators over a world's frame as the graph has it
-  now: the world's own stereotype (as it is now, not as pinned) unless `stereotype`
-  names another — what an upgrade of a stereotype is evaluated by, over earlier worlds.
-  `when` is fill (the default) or applied. A validator of a slot the world's frame has
-  no fill of (an old world, a slot added since) is not applicable, never holds; a prose
-  one is unjudged; one run at another time is skipped. -> [result with \"slot\" (nil for
-  the frame's own)]."
+  "Run a stereotype's deterministic validators over a world's frame in the reading `db`
+  (the graph as a command has it, now, or another reading made for the purpose): the
+  world's own stereotype as `db` has it (not as pinned) unless `stereotype` names
+  another, or `st` gives one's map as read elsewhere — what an upgrade of a stereotype
+  is evaluated by, over earlier worlds. `when` is fill (the default) or applied. `at`, a
+  commit `db` is the graph as of: a page the built-in `makes` reads is read as that
+  commit has it, not the working tree. A validator of a slot the world's frame has no
+  fill of (an old world, a slot added since) is not applicable, never holds; a prose one
+  is unjudged; one run at another time is skipped. -> [result with \"slot\" (nil for the
+  frame's own)]."
   ([db world] (check-world db world {}))
-  ([db world {st-id :stereotype at :when :or {at "fill"}}]
+  ([db world {st-id :stereotype st-map :st at :when commit :at :or {at "fill"}}]
    (let [fr (frame-map db world)
          _  (when-not (and fr (= "instance" (get fr "kind")))
               (fail "no world's frame '" world "' in the graph (a frame: ref, as orchestrate prints it)"))
-         st (stereotype db (or st-id (get fr "prototype")
-                                          (fail "the frame " world " names no stereotype")))
+         st (or st-map
+                (stereotype db (or st-id (get fr "prototype")
+                                   (fail "the frame " world " names no stereotype"))))
          w  (d/entid db [:node/ref world])
          read (world-reads world)
+         text-of (when commit (text-at commit))
          one (fn [v slot ctx]
                (assoc (result v (cond
                                   (not (deterministic-kinds (get v "kind"))) {"outcome" "unjudged" "why" "a prose validator: a model's to judge"}
@@ -1594,8 +1623,9 @@
      (vec (concat
            (for [slot (get st "slots")
                  :let [s   (d/q '[:find ?s . :in $ ?w ?n :where [?s :slot/of ?w] [?s :slot/name ?n]] db w (get slot "name"))
-                       ctx (when s {:db db :world w :slot-entity s :slot slot :read read
-                                    :value (parse-value (:slot/value (d/entity db s)))})]
+                       ctx (when s (cond-> {:db db :world w :slot-entity s :slot slot :read read
+                                                :value (parse-value (:slot/value (d/entity db s)))}
+                                         text-of (assoc :text-of text-of)))]
                  v (concat (builtin-validators slot) (get slot "validators"))]
              (one v slot ctx))
            (for [v (get st "validators")]
@@ -2336,14 +2366,20 @@
                                   {:name "FROM" :doc "a commit, a day or now (default: before the stereotype's last change; a world: its pin, and then the one argument is TO)"}
                                   {:name "TO" :doc "a commit, a day or now (default now)"}]
                     :options [{:long "--json" :key :json :doc "print the changelog as JSON"}]}]
-    ["check"       {:doc "run a stereotype's deterministic validators over a world's frame as the graph has it now (its own stereotype as it is now, unless --stereotype): each outcome — holds, violated with its rows, n/a where the frame has no fill of the slot, unjudged for prose. Exits 1 when a fatal one is violated"
+    ["check"       {:doc "run a stereotype's deterministic validators over a world's frame (its own stereotype as it is now, unless --stereotype): those run at fill time as of the world's then (the parent of the commit that brought its frame, where a store with history can read it), the applied ones as of now; each outcome — holds, violated with its rows, n/a where the frame has no fill of the slot, unjudged for prose. Exits 1 when a fatal one is violated"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}]
                     :options [{:long "--stereotype" :key :stereotype :arg "ID" :doc "the stereotype whose validators to run (the world's own unless given)"}
-                              {:long "--when" :key :when :arg "WHEN" :default "fill" :doc "the validators run at this time: fill (the default) or applied (once the world is applied: whether what it planned happened — cleanup runs it after build-index)"}
-                              {:long "--record" :key :record :doc "stage the results on the world (:validation/*), as frame write --apply does for the applied ones"}]}]
+                              {:long "--when" :key :when :arg "WHEN" :default "all" :doc "the validators run at this time: fill, applied or all (the default)"}
+                              {:long "--now" :key :now :doc "judge every validator as of now, the world's then not read"}
+                              {:long "--record" :key :record :doc "stage the results, each on what it checked (:validation/*, with the commit it was judged as of)"}]}]
     ["promote"     {:doc "act on the operator's answer to a promotion (a review item frame write filed): an answer beginning accept stages its tx-data citing the answer, unless the stereotype has changed since; one beginning reject stages nothing; either is resolved. A dry run unless --apply"
                     :positionals [{:name "ITEM" :required true :doc "the review item (review:<id>)"}]
                     :options [{:long "--apply" :key :apply :doc "do it: stage, and resolve the item"}]}]
+    ["upgrade"     {:doc "upgrade a world's frame to its stereotype's new version, in a reading made for the purpose: the stereotype at the world's pin and at TO, their changelog, the world's frame rebased (its own fillers kept; a slot added open or its default; a filler taken as the old default follows the new one; a fill of a slot removed kept), the new version's validators run over it (fill-time ones as of the world's then, applied ones as of now), and the fixes they ask for proposed, never applied. The world's fills and pin are not changed. A dry run unless --record"
+                    :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}]
+                    :options [{:long "--to" :key :to :arg "COMMIT" :default "now" :doc "the version to upgrade to: a commit, a day or now (the default)"}
+                              {:long "--record" :key :record :doc "stage the upgrade record and file the fixes graded serious or fatal as review items"}
+                              {:long "--json" :key :json :doc "print the report as JSON"}]}]
     ["write"       {:doc "write what a world's frame proposes, as it proposed it: its new pages, its exact edits, its graph judgments (staged), its review items, its promotions (filed in the review queue, never staged); each page's quotations checked against the extractions it cites. A dry run unless --apply"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref, as orchestrate prints it)"}]
                     :options [{:long "--apply" :key :apply :doc "do it (without it, say what would be done and what is wrong)"}
@@ -2377,15 +2413,24 @@
          0)
 
        "check"
-       (let [db (snapshot)
-             rs (check-world db (first pos) {:stereotype (:stereotype opts) :when (:when opts)})]
-         (print (render-checks rs)) (flush)
+       (let [db   (snapshot)
+             w    (first pos)
+             {rs :results then :then} ((requiring-resolve 'wiki.frame-upgrade/check-in-time)
+                                       db w {:stereotype (:stereotype opts) :when (:when opts) :now? (boolean (:now opts))})]
+         (println (if-let [c (get then "commit")]
+                    (str "Fill-time validators judged as of " (short-commit c) " (the world's then); applied ones as of now.")
+                    (str "Judged as of now: " (get then "why") ".")))
+         (doseq [r rs] (print (str "[" (get r "as_of") "] " (render-checks [r]))))
          (when (:record opts)
            (when (:stereotype opts) (fail "--record records the world's own stereotype's results: leave out --stereotype"))
-           (let [tx (checks-tx db (first pos) (remove #(or (get % "builtin") (#{"skipped" "unjudged"} (get % "outcome"))) rs))]
-             (println (str (count tx) " result(s) staged on " (first pos)
-                           (when (seq tx) (str " (" (stage/add! tx) " on the stage)"))))))
+           (let [tx ((requiring-resolve 'wiki.frame-upgrade/check-tx) db w rs (get then "commit"))]
+             (println (str (count tx) " result(s) staged (" (stage/add! tx) " on the stage): stage commit files them"))))
+         (flush)
          (if (some fatal? rs) 1 0))
+
+       "upgrade"
+       ((requiring-resolve 'wiki.frame-upgrade/run) (snapshot) (first pos)
+        {:to (:to opts) :record? (boolean (:record opts)) :json? (boolean (:json opts))})
 
        "stereotypes"
        (let [ss (stereotypes (snapshot))]

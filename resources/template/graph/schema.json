@@ -1561,5 +1561,61 @@
   ":validation/why": {
     ":graph/layer": "llm",
     ":graph/doc": "Of a validation not applicable or in error: why."
+  },
+  ":validation/as-of": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a validation judged again over a world's frame (frame check --record, frame upgrade --record): the commit of the graph it was judged in — a validator run at fill time is judged as of the world's then, the parent of the commit that brought its frame (ticket:29cd28f4). None: as of now."
+  },
+  ":upgrade/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an upgrade record (frame upgrade --record, ticket:29cd28f4): the world's frame upgraded — read through its stereotype's new version and judged by that version's validators (facts#f96e1709). The world's own fills and its pin are never changed: the record says what the rebase did and what needs fixing.",
+    ":graph/label": "upgrade of",
+    ":graph/inverse": "upgrades"
+  },
+  ":upgrade/from": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an upgrade record: the commit the world was pinned to (its :frame/pinned-to), the stereotype's version it read: the commit of the transaction that last changed the stereotype's chain (facts#79dc517b), in full."
+  },
+  ":upgrade/to": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an upgrade record: the commit of the version upgraded to — of the transaction that last changed the stereotype's chain as of the moment asked, in full."
+  },
+  ":upgrade/version": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an upgrade record: the fingerprint of the version upgraded to (wiki.frame/version), as :frame/pinned-version is of the pin's."
+  },
+  ":upgrade/then": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an upgrade record: the commit the validators run at fill time were judged as of — the world's then, the parent of the commit that brought its frame. None where the world's frame is not committed, or the past could not be read: judged as of now."
+  },
+  ":upgrade/outcome": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "clean",
+      "needs-fixing"
+    ],
+    ":graph/doc": "How an upgrade came out: clean (the new version's validators find nothing to fix) or needs-fixing (its fixes are proposed: review items, refine-page runs, fills)."
+  },
+  ":upgrade/conflicts": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an upgrade record: how each conflict of the rebase was settled (the spec's VER-5), a line each — a world's own filler kept over a changed default or marker, a fill of a slot the new version lacks kept."
+  },
+  ":upgrade/validations": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an upgrade record: the new version's validators' results over the rebased frame (:validation/* entities, <upgrade ref>!<slot>!<name>).",
+    ":graph/label": "judged",
+    ":graph/inverse": "judged in"
+  },
+  ":upgrade/review": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an upgrade record: the review items it filed for what needs fixing (never fixed silently).",
+    ":graph/label": "filed",
+    ":graph/inverse": "filed by"
   }
 }
