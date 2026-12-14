@@ -39,6 +39,12 @@ capability" is the agent showing its id and the operator pairing it:
    credential;
 3. `wiki-remote status` then lists the tools.
 
+An agent that is to be a world of the frame harness is paired with `world` as well
+(`--allow mcp,read,embed,world`). The tools then include a world's five, `frame_instantiate`
+to `frame_call` ([[command-reference]], frame-store-harness-for-llm-agents;
+ticket:b4dbca50). Its reads are checked against its endpoint as every request of a device
+is, under its token narrowed to the world.
+
 Nothing secret passes through the conversation. An unpaired endpoint is told exactly that
 command, with its id filled in. Two other ways exist for an environment that can hold
 secrets: a pairing code as `WIKI_REMOTE_PAIR`, or a capability token as `WIKI_TOKEN`. The

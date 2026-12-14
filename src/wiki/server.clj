@@ -28,7 +28,10 @@
     POST /mcp                  MCP over Streamable HTTP (JSON-RPC): four read-only
                                tools — ask_wiki, search, read_page, graph_query;
                                `mcp` opens it, and each call reads only what the
-                               token's `read` (and ask/embed) allow
+                               token's `read` (and ask/embed) allow. And a world's
+                               tools (wiki.frame-world: frame_instantiate,
+                               frame_agenda, frame_read, frame_fill, frame_call), each
+                               needing `world`, whose writes are proposals on the stage
 
   Static resolution: the viewer's own files are served from the root (/app.js,
   /style.css, /fonts/...), then knowledge-base files (/wiki/x.md,
@@ -138,6 +141,8 @@
             [wiki.edit :as edit]
             [wiki.embed :as e]
             [wiki.fetch :as fetch]
+            [wiki.frame :as frame]
+            [wiki.frame-world :as frame-world]
             [wiki.graph.commands :as graph]
             [wiki.graph.derived :as derived]
             [wiki.graph.present :as present]
@@ -961,6 +966,19 @@
                                       (:db ((:whole-graph authority))))]
           (mcp-result out (str/starts-with? out "error:")))))
 
+    ("frame_instantiate" "frame_agenda" "frame_read" "frame_fill" "frame_call")
+    (let [{:keys [answer text image error?]}
+          ((case name
+             "frame_instantiate" frame-world/instantiate!
+             "frame_agenda"      frame-world/agenda
+             "frame_read"        frame-world/read-frame
+             "frame_fill"        frame-world/fill!
+             "frame_call"        frame-world/call!)
+           (:world authority) args)
+          result (mcp-result (or text (json/write-str answer :escape-slash false :escape-unicode false)) error?)]
+      (cond-> result
+        image (update "content" conj {"type" "image" "mimeType" (first image) "data" (second image)})))
+
     (mcp-result (str "unknown tool: " name) true)))
 
 (defn- mcp-dispatch
@@ -991,11 +1009,31 @@
         (catch Exception exc ; never let one message take down the endpoint
           (err -32603 (or (ex-message exc) (str exc))))))))
 
+(defn- world-caller
+  "What a world's tools are given of a request (wiki.frame-world): the id of its token
+  (a world answers only the token that opened it), whether it may do `world` on a
+  world's frame (on none, to open one), what it may read of a task's data, and the
+  world's authority as its token narrowed to the world (wiki.frame/world-token) — made
+  here, so no token leaves the server's own code. A request with no token opens no world
+  where tokens are checked: a world's capability is its caller's, narrowed."
+  [request]
+  (let [token (presented-token request)]
+    {:caller     (some-> token cap/decode :id)
+     :may-world? (fn [ref]
+                   (boolean (and (or token (not (:enabled @auth)))
+                                 (permitted? request "world" (when ref {:ref ref})))))
+     :may-read?  (:may-read? (read-authority request))
+     :authorize  (fn [instance task-id]
+                   (cap/authority (frame/world-token token instance task-id)
+                                  {:endpoint (request-endpoint request)}))
+     :db         (fn [] (:db (whole-graph request)))}))
+
 (defn- mcp
   "POST /mcp: dispatch a JSON-RPC message (or batch); 202 for notifications. Tool
-  calls read only what the request's capability allows (read-authority)."
+  calls read only what the request's capability allows (read-authority); a world's,
+  what its capability does (world-caller)."
   [request req]
-  (let [dispatch (partial mcp-dispatch (read-authority request))
+  (let [dispatch (partial mcp-dispatch (assoc (read-authority request) :world (world-caller request)))
         out      (if (sequential? req) (vec (keep dispatch req)) (dispatch req))]
     (if (or (nil? out) (and (sequential? out) (empty? out)))
       {:status 202}

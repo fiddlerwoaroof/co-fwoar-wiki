@@ -52,7 +52,12 @@
   to a frame too early, so the invoking session runs the harness once for each
   candidate frame on the same task description (the operator's decision), or has the
   orchestrator pick, run and judge them; the task's id is made from its text and data,
-  so its worlds are filed side by side and share the cache up to the stereotype."
+  so its worlds are filed side by side and share the cache up to the stereotype.
+
+  A world's model loop (`run-world`) drives it through steps an agent elsewhere drives
+  too, over MCP (wiki.frame-world, ticket:b4dbca50): `open-world`, `next-slot` and
+  `slot-question`, `world-read!`, `fill-slot!` — one implementation of the checks, the
+  record and what is laid over the reading, whoever fills the frame."
   (:require [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -920,7 +925,7 @@
             (reset! cut [db made])
             made))))))
 
-(defn- transact!
+(defn transact!
   "Lay tx-data (JSON-shaped) over a world's reading, as a transaction file would be
   applied. -> its warnings."
   [{:keys [conn vocab namespaces]} items]
@@ -1159,20 +1164,179 @@
     (when (seq known)
       [(array-map ":node/ref" instance ":frame/saw" (mapv lookup known))])))
 
+;; ------------------------------------------------------------- a world's steps
+;;
+;; A world is driven a step at a time — by the harness's own model loop (`run-world`),
+;; or by an agent elsewhere over MCP (wiki.frame-world, ticket:b4dbca50): it is opened
+;; (`open-world`), asked what to fill next (`next-slot`, `slot-question`), reads through
+;; its tools (`world-read!`) and fills (`fill-slot!`, `give-up-slot!`). The steps are one
+;; implementation for both: the same checks, the same record, the same tx-data laid over
+;; the world's reading. A world `w` is a map: its stereotype :st, its frame :instance,
+;; its :reading (whose :authority is what its token may read), the task's :task-text and
+;; :images, and its :record, an atom of the record its log keeps.
+
+(defn settled-slots
+  "The slots a world's record has done with: filled, or given up (its \"open\")."
+  [rec]
+  (into (set (map #(get % "slot") (get rec "fills"))) (map #(get % "slot") (get rec "open"))))
+
+(defn next-slot
+  "The slot a world is asked now: the first of the agenda it has not done with ->
+  [i slot] (`i` its place in the agenda), or nil once it has done with them all."
+  [st rec]
+  (let [done (settled-slots rec)]
+    (first (keep-indexed (fn [i s] (when-not (done (get s "name")) [i s])) (agenda st)))))
+
+(defn slot-question
+  "The question about `slot`, the `i`th the agenda asks, as the world is asked it."
+  [w i slot]
+  (slot-prompt (:st w) slot i (:instance w)))
+
+(defn- current-name [w] (some-> (next-slot (:st w) @(:record w)) second (get "name")))
+
+(def fill-statuses "The statuses a fill may have." #{"observed" "inferred" "default" "open"})
+
+(defn- record-fill!
+  "Record a fill of `slot` in the world: its fill-tx laid over the reading, the fill in
+  the record with the basis gathered for it. -> the tx-data."
+  [{:keys [reading instance record]} slot status value step]
+  (let [fill (cond-> {"slot" (get slot "name") "status" status
+                      "basis" (vec (distinct (get-in @record ["pending" "basis"] []))) "value" value}
+               step (assoc "step" step))
+        tx   (fill-tx reading instance fill slot)
+        warn (transact! reading tx)]
+    (swap! record (fn [r] (-> r
+                              (update "fills" conj (cond-> fill (seq warn) (assoc "warnings" warn)))
+                              (update "staged" into tx)
+                              (dissoc "pending"))))
+    tx))
+
+(defn fill-slot!
+  "A fill of the slot the world is asked now (`args` as fill_slot takes them: slot,
+  value, status, basis, more), checked as every fill is (`fill-problems`: what a slot
+  makes and must have read; a list's items at most `max-items`) -> {:result the answer's
+  text, :filled? true and :tx its tx-data where it was recorded, :more? where an item
+  was kept for a list still being filled}. A fill refused records nothing."
+  [w args step]
+  (let [{:keys [st record]} w
+        [_ slot]  (next-slot st @record)
+        slot-name (get slot "name")]
+    (cond
+      (nil? slot) {:result "error: every slot of this frame has been filled or given up"}
+      (not= slot-name (get args "slot"))
+      {:result (str "error: the harness asked for slot \"" slot-name "\", not \"" (get args "slot") "\"")}
+      (not (fill-statuses (get args "status" "inferred")))
+      {:result (str "error: a fill's status is one of " (str/join ", " (sort fill-statuses))
+                    ", not \"" (get args "status") "\"")}
+      :else
+      (let [value    (parse-value (get args "value"))
+            more?    (contains? #{true "true"} (get args "more"))
+            pending  (get @record "pending")
+            items    (get pending "items" [])
+            basis    (into (get pending "basis" []) (let [b (get args "basis")] (cond (sequential? b) b (nil? b) [] :else [b])))
+            problems (fill-problems slot (read-files (get @record "reads")) value)
+            n        (+ (count items) (count (as-items value)))]
+        (cond
+          (seq problems)
+          {:result (fill-in (get @spec "fill_refused") {:problems (str/join "; " problems)})}
+          (and more? (> n max-items))
+          {:result (fill-in (get @spec "items_exhausted") {:max max-items})}
+          more?
+          (do (swap! record assoc "pending" {"items" (into items (as-items value)) "basis" basis})
+              {:result (fill-in (get @spec "item_recorded") {:n n :name slot-name}) :more? true})
+          :else
+          (do (swap! record assoc "pending" {"items" items "basis" basis})
+              {:result "recorded" :filled? true
+               :tx (record-fill! w slot (get args "status" "inferred")
+                                 (if (seq items) (into items (as-items value)) value) step)}))))))
+
+(defn give-up-slot!
+  "The slot the world is asked now, given up when it was not filled in `max-steps`:
+  the items it recorded first are filled (inferred), and the slot is open. -> the
+  tx-data of that fill, or nil."
+  [w max-steps step]
+  (let [{:keys [st record]} w
+        [_ slot] (next-slot st @record)
+        items    (get-in @record ["pending" "items"])
+        tx       (when (seq items) (record-fill! w slot "inferred" items step))]
+    (swap! record update "open" conj
+           {"slot" (get slot "name")
+            "why" (str "not filled in " max-steps " steps"
+                       (when (seq items) (str " (" (count items) " items recorded before)")))})
+    tx))
+
+(defn images-shown
+  "How many images a world has been shown: the task's, and those view_page showed."
+  [w]
+  (+ (count (:images w)) (count (filter #(true? (get % "image")) (get @(:record w) "reads")))))
+
+(defn world-read!
+  "One of a world's read tools (view_page, run_script, read_page, search_wiki,
+  graph_query), under what its token may read, recorded under `slot` (the slot asked
+  now unless given) -> {:result text, :image [what data-url] where view_page showed one,
+  :saw the refs it showed the world that it had not been shown before}. `images?` false:
+  the world is shown no images."
+  [w name args {:keys [images? slot] :or {images? true}}]
+  (let [{:keys [st record reading]} w
+        slot-name (or slot (current-name w))
+        authority (:authority reading)
+        saw!      (fn [refs]
+                    (let [before (set (get @record "saw"))]
+                      (swap! record update "saw" #(vec (distinct (into % refs))))
+                      (vec (distinct (remove before refs)))))]
+    (cond
+      (= name "view_page")
+      (let [{:keys [what url error] viewed :ref}
+            (cond (not images?) {:error (get @spec "images_refused")}
+                  (>= (images-shown w) max-images) {:error (fill-in (get @spec "images_exhausted") {:max max-images})}
+                  :else (view-page args (:may-read? authority)))]
+        (swap! record update "reads" conj {"slot" slot-name "tool" name "arguments" args
+                                           "chars" 0 "image" (boolean url)})
+        (if url
+          {:result (fill-in (get @spec "image_shown") {:what what}) :image [what url] :saw (saw! [viewed])}
+          {:result error :saw []}))
+
+      (= name "run_script")
+      (let [r (run-script st args)]
+        (swap! record update "scripts" conj {"slot" slot-name "script" (get args "script")
+                                             "arguments" (get args "arguments") "description" r})
+        {:result r :saw []})
+
+      :else
+      (let [r (if (= name "graph_query")
+                (graph-read reading args)
+                (ask/execute-tool name args (merge {:per-doc-chars 10000}
+                                                   (select-keys authority [:may-read? :may-graph? :may-embed?]))))]
+        (swap! record update "reads" conj {"slot" slot-name "tool" name "arguments" args "chars" (count r)})
+        {:result r :saw (saw! (shown-refs name args r))}))))
+
+(defn world-status
+  "Where a world stands: \"complete\" (no mandatory slot open) and, where one is,
+  \"mandatory_open\"."
+  [w]
+  (let [open (mandatory-open (:st w) (get @(:record w) "fills"))]
+    (cond-> {"complete" (empty? open)} (seq open) (assoc "mandatory_open" open))))
+
+(defn finish-world!
+  "A world's end: what it was shown laid on its frame (`saw-tx`), and where it stands.
+  -> its record."
+  [{:keys [reading instance record] :as w}]
+  (when-let [tx (saw-tx reading instance (get @record "saw"))]
+    (let [warn (transact! reading tx)]
+      (swap! record update "staged" into tx)
+      (when (seq warn) (swap! record update "warnings" (fnil into []) warn))))
+  (merge (dissoc @record "pending") (world-status w)))
+
 (defn run-world
-  "Fill every slot of `st` in one world, in the order the agenda ranks them.
-  `on-first-call` is called once its first request has been answered (or has failed).
-  -> the world's record; \"complete\" false and \"mandatory_open\" the names where a
-  mandatory slot was left open."
-  [{:keys [conn st task-text images world max-steps on-first-call reading instance]
-    :or {max-steps 12 on-first-call (fn [])}}]
-  (let [stereotype-text (render-stereotype st)
-        slots    (agenda st)
-        messages (atom (first-messages task-text (vec images) stereotype-text (slot-prompt st (first slots) 0 instance)))
-        shown    (atom (count images))
-        record   (atom {"world" world "fills" [] "open" [] "reads" [] "saw" [] "scripts" [] "calls" [] "staged" []})
-        authority (or (:authority reading) {:may-read? (constantly true) :may-graph? true :may-embed? true})
-        saw!     (fn [refs] (swap! record update "saw" #(vec (distinct (into % refs)))))
+  "Fill every slot of world `w` (`open-world`'s) by asking the model `conn`, in the
+  order the agenda ranks them, a step at a time. `on-first-call` is called once its
+  first request has been answered (or has failed). -> the world's record, with the
+  conversation; \"complete\" false and \"mandatory_open\" the names where a mandatory
+  slot was left open."
+  [w {:keys [conn max-steps on-first-call] :or {max-steps 12 on-first-call (fn [])}}]
+  (let [{:keys [st task-text images record]} w
+        messages (atom (first-messages task-text (vec images) (render-stereotype st)
+                                       (let [[i slot] (next-slot st @record)] (slot-question w i slot))))
         first?   (atom true)
         ask!     (fn [slot-name]
                    (let [{:keys [message usage]}
@@ -1182,121 +1346,58 @@
                      (swap! record update "calls" conj (assoc usage "slot" slot-name))
                      message))]
     (try
-      (doseq [[i slot] (map-indexed vector slots)
-              :let [slot-name (get slot "name")
-                    ;; what a list slot has been filled with so far, an item at a time
-                    items     (atom [])
-                    basis     (atom [])
-                    record!   (fn [status value step]
-                                (let [fill {"slot" slot-name "status" status
-                                            "basis" (vec (distinct @basis)) "value" value "step" step}
-                                      tx   (when reading (fill-tx reading instance fill slot))
-                                      warn (when tx (transact! reading tx))]
-                                  (swap! record update "fills" conj (cond-> fill (seq warn) (assoc "warnings" warn)))
-                                  (when tx (swap! record update "staged" into tx))))]]
-        (when (pos? i) (swap! messages conj {"role" "user" "content" (slot-prompt st slot i instance)}))
-        (loop [step 1]
-          (let [message (ask! slot-name)
-                calls   (get message "tool_calls")
-                filled  (atom false)
-                fresh   (atom false)
-                ;; the images this turn asked to see, given after its tool results
-                seen    (atom [])]
-            (doseq [call calls
-                    :let [name (tool-name call) args (arguments call)
-                          result
-                          (cond
-                            (= name "fill_slot")
-                            (cond
-                              @filled "error: this slot is filled already; the harness will ask the next one"
-                              (not= slot-name (get args "slot"))
-                              (str "error: the harness asked for slot \"" slot-name "\", not \"" (get args "slot") "\"")
-                              :else
-                              (let [value    (parse-value (get args "value"))
-                                    more?    (contains? #{true "true"} (get args "more"))
-                                    problems (fill-problems slot (read-files (get @record "reads")) value)
-                                    n        (+ (count @items) (count (as-items value)))]
-                                (cond
-                                  (seq problems)
-                                  (fill-in (get @spec "fill_refused") {:problems (str/join "; " problems)})
-                                  (and more? (> n max-items))
-                                  (fill-in (get @spec "items_exhausted") {:max max-items})
-                                  more?
-                                  (do (swap! items into (as-items value))
-                                      (swap! basis into (get args "basis" []))
-                                      (reset! fresh true)
-                                      (fill-in (get @spec "item_recorded") {:n n :name slot-name}))
-                                  :else
-                                  (do (swap! basis into (get args "basis" []))
-                                      (record! (get args "status" "inferred")
-                                               (if (seq @items) (into @items (as-items value)) value) step)
-                                      (reset! filled true)
-                                      "recorded"))))
-                            (= name "view_page")
-                            (let [{:keys [what url error] viewed :ref}
-                                  (cond (false? (:images conn)) {:error (get @spec "images_refused")}
-                                        (>= @shown max-images) {:error (fill-in (get @spec "images_exhausted") {:max max-images})}
-                                        :else (view-page args (:may-read? authority)))]
-                              (swap! record update "reads" conj {"slot" slot-name "tool" name "arguments" args
-                                                                 "chars" 0 "image" (boolean url)})
-                              (if url
-                                (do (swap! shown inc) (swap! seen conj [what url])
-                                    (saw! [viewed])
-                                    (fill-in (get @spec "image_shown") {:what what}))
-                                error))
-                            (= name "run_script")
-                            (let [r (run-script st args)]
-                              (swap! record update "scripts" conj {"slot" slot-name "script" (get args "script")
-                                                                   "arguments" (get args "arguments") "description" r})
-                              r)
-                            :else
-                            (let [r (if (and reading (= name "graph_query"))
-                                      (graph-read reading args)
-                                      (ask/execute-tool name args (merge {:per-doc-chars 10000}
-                                                                         (select-keys authority [:may-read? :may-graph? :may-embed?]))))]
-                              (swap! record update "reads" conj {"slot" slot-name "tool" name "arguments" args
-                                                                 "chars" (count r)})
-                              (saw! (shown-refs name args r))
-                              r))]]
-              (swap! messages conj {"role" "tool" "tool_call_id" (get call "id") "name" name "content" result}))
-            ;; a tool's answer carries text only (OpenAI's shape): the images follow it
-            (when (seq @seen)
-              (swap! messages conj
-                     {"role" "user"
-                      "content" (vec (mapcat (fn [[what url]]
-                                               [{"type" "text" "text" (fill-in (get @spec "image_note") {:what what})}
-                                                (image-part url)])
-                                             @seen))}))
-            (cond
-              @filled nil
-              ;; an item recorded: the next has steps of its own
-              @fresh (recur 1)
-              (>= step max-steps)
-              (do (when (seq @items) (record! "inferred" @items step))
-                  (swap! record update "open" conj
-                         {"slot" slot-name
-                          "why" (str "not filled in " max-steps " steps"
-                                     (when (seq @items) (str " (" (count @items) " items recorded before)")))}))
-              :else
-              ;; reads go on unprompted; a turn that called nothing is reminded,
-              ;; and the last step is said
-              (let [last? (= step (dec max-steps))]
-                (when (or last? (empty? calls))
+      (loop []
+        (when-let [[i slot] (next-slot st @record)]
+          (let [slot-name (get slot "name")]
+            (when (pos? i) (swap! messages conj {"role" "user" "content" (slot-question w i slot)}))
+            (loop [step 1]
+              (let [message (ask! slot-name)
+                    calls   (get message "tool_calls")
+                    filled  (atom false)
+                    fresh   (atom false)
+                    ;; the images this turn asked to see, given after its tool results
+                    seen    (atom [])]
+                (doseq [call calls
+                        :let [name (tool-name call) args (arguments call)
+                              result
+                              (if (= name "fill_slot")
+                                (if @filled
+                                  "error: this slot is filled already; the harness will ask the next one"
+                                  (let [{:keys [result filled? more?]} (fill-slot! w args step)]
+                                    (when filled? (reset! filled true))
+                                    (when more? (reset! fresh true))
+                                    result))
+                                (let [{:keys [result image]} (world-read! w name args {:images? (not (false? (:images conn)))
+                                                                                       :slot slot-name})]
+                                  (when image (swap! seen conj image))
+                                  result))]]
+                  (swap! messages conj {"role" "tool" "tool_call_id" (get call "id") "name" name "content" result}))
+                ;; a tool's answer carries text only (OpenAI's shape): the images follow it
+                (when (seq @seen)
                   (swap! messages conj
                          {"role" "user"
-                          "content" (fill-in (get @spec (if last? "exhausted" "nag")) {:name slot-name})}))
-                (recur (inc step)))))))
+                          "content" (vec (mapcat (fn [[what url]]
+                                                   [{"type" "text" "text" (fill-in (get @spec "image_note") {:what what})}
+                                                    (image-part url)])
+                                                 @seen))}))
+                (cond
+                  @filled nil
+                  ;; an item recorded: the next has steps of its own
+                  @fresh (recur 1)
+                  (>= step max-steps) (give-up-slot! w max-steps step)
+                  :else
+                  ;; reads go on unprompted; a turn that called nothing is reminded,
+                  ;; and the last step is said
+                  (let [last? (= step (dec max-steps))]
+                    (when (or last? (empty? calls))
+                      (swap! messages conj
+                             {"role" "user"
+                              "content" (fill-in (get @spec (if last? "exhausted" "nag")) {:name slot-name})}))
+                    (recur (inc step))))))
+            (recur))))
       (catch Exception e
         (swap! record assoc "error" (or (ex-message e) (str e)))))
-    ;; what it was shown, on its frame
-    (when-let [tx (when reading (saw-tx reading instance (get @record "saw")))]
-      (let [warn (transact! reading tx)]
-        (swap! record update "staged" into tx)
-        (when (seq warn) (swap! record update "warnings" (fnil into []) warn))))
-    ;; a mandatory slot left open blocks completion
-    (let [open (mandatory-open st (get @record "fills"))]
-      (cond-> (assoc @record "messages" @messages "complete" (empty? open))
-        (seq open) (assoc "mandatory_open" open)))))
+    (assoc (finish-world! w) "messages" @messages)))
 
 ;; -------------------------------------------------------------------- a task
 
@@ -1314,7 +1415,7 @@
                                                   (str "(an image, " (count (get-in p ["image_url" "url"])) " characters of data: not kept in the log)"))
                                         p)))))))))
 
-(defn- doc-for
+(defn doc-for
   "A document of the task's data, by ref or by a path under the knowledge base ->
   {:ref :text}. A document of raw/ that is not UTF-8 text is read in its extraction:
   the one in sources/ if there is one (never made again), else one `extract` makes now
@@ -1434,6 +1535,54 @@
       [":frame/title" (str (get st "title") " — a world's frame")]
       [":frame/pinned-to" commit] [":frame/pinned-version" version]])]))
 
+(def ^:private world-files "The monitor a world's file is claimed under." (Object.))
+
+(defn open-world
+  "Open a world of stereotype `st` on a task: its task-id (from the task's text and
+  data, `docs`), its file in the task's directory claimed (`world-file`), its frame
+  `frame:task-<id>/<stem>`, its reading of `db` under the authority `authorize` gives
+  for it ((fn [instance task-id]) -> wiki.cap/authority of its token), the task and its
+  frame — pinned to the stereotype as it read it — laid over that reading, and its
+  record begun. `model` is who fills it (a models.json id, or the agent elsewhere).
+  -> the world (see `run-world`), with :id :dir :stem :opening (the opening's tx-data)
+  and :pin."
+  [{:keys [st task docs model db authorize]}]
+  (let [task-text (render-task task docs)
+        id        (task-id task-text)
+        dir       (io/file (scratch) "tasks" id)
+        _         (.mkdirs dir)
+        stem      (locking world-files
+                    (let [stem (world-file dir st)]
+                      (spit (io/file dir (str stem ".json")) "{}")
+                      stem))
+        instance  (str "frame:task-" id "/" stem)
+        authority (authorize instance id)
+        rd        (reading (or db (snapshot)) (dissoc authority :id))
+        pin       (pin-of st)
+        opening   (into (task-tx id task docs) (instance-tx instance st id model pin))
+        warnings  (transact! rd opening)]
+    {:st st :task task :docs docs :task-text task-text :images (vec (keep :image docs))
+     :id id :dir dir :stem stem :instance instance :reading rd :opening opening :pin pin :model model
+     :record (atom (cond-> {"world" (get st "id") "fills" [] "open" [] "reads" [] "saw" [] "scripts" []
+                            "calls" [] "staged" [] "instance" instance "token_id" (:id authority)
+                            "pin" (if (get pin "commit") (assoc pin "reading" "pin")
+                                      (assoc pin "reading" "live" "why" uncommitted))}
+                     (seq warnings) (assoc "warnings" warnings)))}))
+
+(defn file-world!
+  "File a world's log under its task's directory: the task (once), the record `rec` as
+  JSON (its conversation's images left out) and as Markdown for the judge."
+  [{:keys [dir stem st task docs model]} rec]
+  (when-not (.exists (io/file dir "task.json"))
+    (spit (io/file dir "task.json")
+          (with-out-str (json/pprint {"task" (.getName ^java.io.File dir) "text" task "data" (mapv :ref docs)}))))
+  (text/spit-whole! (io/file dir (str stem ".json"))
+                    (with-out-str (json/pprint (assoc (cond-> rec (get rec "messages") (update "messages" without-images))
+                                                      "task" (.getName ^java.io.File dir) "model" model
+                                                      "stereotype" {"ref" (get st "ref") "version" (version st)
+                                                                    "changed_in" (get st "changed_in")}))))
+  (text/spit-whole! (io/file dir (str stem ".md")) (summary-md st rec)))
+
 (defn run-task
   "Run one world of stereotype `st` on a task: one frame tried. Worlds of other
   frames on the same task are other runs (the operator's decision: a task is not
@@ -1446,37 +1595,12 @@
     :or {max-steps 12 on-first-call (fn []) stage? true}}]
   ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
   (plugin/ensure-loaded!)
-  (let [task-text (render-task task docs)
-        id        (task-id task-text)
-        dir       (io/file (scratch) "tasks" id)
-        _         (.mkdirs dir)
-        stem      (locking run-task
-                    (let [stem (world-file dir st)]
-                      (spit (io/file dir (str stem ".json")) "{}")
-                      stem))
-        instance  (str "frame:task-" id "/" stem)
-        authority (cap/authority (world-token token instance id))
-        rd        (reading (or db (snapshot)) (dissoc authority :id))
-        pin       (pin-of st)
-        opening   (into (task-tx id task docs) (instance-tx instance st id model pin))
-        warnings  (transact! rd opening)
-        rec       (run-world {:conn conn :st st :task-text task-text :images (keep :image docs)
-                              :world (get st "id") :max-steps max-steps
-                              :on-first-call on-first-call :reading rd :instance instance})
-        rec       (cond-> (assoc rec "instance" instance "token_id" (:id authority)
-                                 "pin" (if (get pin "commit") (assoc pin "reading" "pin")
-                                           (assoc pin "reading" "live" "why" uncommitted)))
-                    (seq warnings) (update "warnings" (fnil into []) warnings))]
-    (when stage? (stage/add! (into opening (get rec "staged"))))
-    (when-not (.exists (io/file dir "task.json"))
-      (spit (io/file dir "task.json")
-            (with-out-str (json/pprint {"task" id "text" task "data" (mapv :ref docs)}))))
-    (spit (io/file dir (str stem ".json"))
-          (with-out-str (json/pprint (assoc (update rec "messages" without-images) "task" id "model" model
-                                            "stereotype" {"ref" (get st "ref") "version" (version st)
-                                                          "changed_in" (get st "changed_in")}))))
-    (spit (io/file dir (str stem ".md")) (summary-md st rec))
-    {:dir dir :id id :stem stem :world rec :instance instance}))
+  (let [w   (open-world {:st st :task task :docs docs :model model :db db
+                         :authorize (fn [instance id] (cap/authority (world-token token instance id)))})
+        rec (run-world w {:conn conn :max-steps max-steps :on-first-call on-first-call})]
+    (when stage? (stage/add! (into (:opening w) (get rec "staged"))))
+    (file-world! w rec)
+    {:dir (:dir w) :id (:id w) :stem (:stem w) :world rec :instance (:instance w)}))
 
 ;; --------------------------------------------------------------- orchestrator
 

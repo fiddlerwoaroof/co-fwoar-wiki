@@ -640,10 +640,25 @@ the stereotype; a frame's version is the transaction that last changed it
   namespace for `graph_query`, `ask` for `ask_wiki`, `embed` for semantic search; the Ask
   engine (MCP and `/api/ask`) reads only what the caller may (`wiki.server/read-authority`).
   So mint MCP tokens as `cap mint --allow mcp,read,ask,embed` (narrow with `--ns`).
+  Beside them, **a world's tools** (`wiki.frame-world`, ticket:b4dbca50), each needing the
+  operation `world`: an agent elsewhere fills a frame of the harness as a world does
+  (frame-store-harness-for-llm-agents). `frame_instantiate {stereotype, task, data?,
+  agent?, request_id}` opens one and answers its frame (`frame:task-<id>/<stem>`), pin,
+  agenda and first question. `frame_agenda {world}` says what is asked now and where every
+  slot stands. `frame_read {world, slot?}` reads the frame through its pin. `frame_fill
+  {world, slot, value, status, basis, more?, request_id}` is fill_slot, with the same checks.
+  `frame_call {world, tool, arguments}` runs a world's read tool: read_page, search_wiki,
+  graph_query, view_page (answered as an image) or run_script. Each call reads under the
+  request's token narrowed to that world (`wiki.frame/world-token`), and a world answers
+  only the token that opened it. Its writes go to the stage, and its log is
+  `scratch/frames/tasks/<task>/`. A write sent again under the same `request_id` gets its
+  first answer and writes nothing. An error answers `{code, error}` (`E_BAD_REQUEST`,
+  `E_NOT_VISIBLE`, `E_UNKNOWN_REF`, `E_GATED`; a fill refused, `E_REFUSED`). Mint such a
+  token as `cap mint --allow mcp,read,embed,world`.
 - `bin/wiki cap mint|attenuate|inspect|revoke [TOKEN] [--allow OPS] [--ns NAMES] [--model
   IDS] [--ref REFS] [--expires WHEN] [--note TEXT]` — the macaroon tokens (caveats `allow`, `ns`,
   `model`, `ref`, `before`, `endpoint`, `once`; operations read, embed, fetch, ask, mcp, annotate,
-  edit, file, share, design, ingest, pair, change); the root secret is the gitignored, never-served `.wiki-secret` — never
+  edit, file, share, design, ingest, pair, change, world); the root secret is the gitignored, never-served `.wiki-secret` — never
   commit, print or log it or a token. Rewriting the secret signs every browser out (their
   cookies no longer verify). See [[clojure-backend]].
 - `bin/wiki serve --iroh` also serves the handler over Iroh ([[moldable-native]]): an endpoint

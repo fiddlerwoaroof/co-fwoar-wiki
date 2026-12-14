@@ -94,6 +94,170 @@
     ],
     "additionalProperties": false
    }
+  },
+  {
+   "name": "frame_instantiate",
+   "description": "Be a world of the frame harness: open a world of a stereotype frame on a task. The world fills the frame's slots, one at a time in the agenda's order, as proposals on the stage (the session that runs the harness judges and applies them); it reads through frame_call, under a capability narrowed to it, which keeps every other world's frame from it. Answers the world's frame ref, its task, its pin, the agenda and the slot asked first with its question. Needs the `world` operation.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "stereotype": {
+      "type": "string",
+      "description": "the stereotype to instantiate (an id: `wiki frame stereotypes` lists them)"
+     },
+     "task": {
+      "type": "string",
+      "description": "what the task is, in words"
+     },
+     "data": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "refs of the documents the task is about (source:, raw: with an extraction, or a wiki page)"
+     },
+     "agent": {
+      "type": "string",
+      "description": "who fills the world (recorded as its frame's model), e.g. 'claude-code'"
+     },
+     "request_id": {
+      "type": "string",
+      "description": "a writer-made id for this write: the same id sent again gets the first answer and writes nothing"
+     }
+    },
+    "required": [
+     "stereotype",
+     "task",
+     "request_id"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "frame_agenda",
+   "description": "Where a world stands: the slot asked now, with its question, shape and what it makes or must have read; every slot in the agenda's order with what it has come to; whether a mandatory slot is still open.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "world": {
+      "type": "string",
+      "description": "the world's frame, as frame_instantiate answered (frame:task-<id>/<stem>)"
+     }
+    },
+    "required": [
+     "world"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "frame_read",
+   "description": "Read a world's frame through its pin: each slot's own filler, or what it inherits and from where; or one slot of it.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "world": {
+      "type": "string",
+      "description": "the world's frame, as frame_instantiate answered (frame:task-<id>/<stem>)"
+     },
+     "slot": {
+      "type": "string",
+      "description": "one slot's name (all of them if left out)"
+     }
+    },
+    "required": [
+     "world"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "frame_fill",
+   "description": "Fill the slot the world is asked now, as the harness's fill_slot: `value` in the slot's shape (JSON text for a structured shape), its status and basis. The fill is checked first — what the slot makes (a new page whole, with a Sources section; an exact edit) and the pages it must have read with frame_call read_page — and refused, recording nothing, when it does not hold; send it again under a new request_id once mended. A list slot may be filled an item at a time (more: true until the last).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "world": {
+      "type": "string",
+      "description": "the world's frame, as frame_instantiate answered (frame:task-<id>/<stem>)"
+     },
+     "slot": {
+      "type": "string",
+      "description": "the slot asked now"
+     },
+     "value": {
+      "type": "string",
+      "description": "the answer, in the slot's shape (JSON text for a structured shape)"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "observed",
+       "inferred",
+       "default",
+       "open"
+      ],
+      "description": "observed: the task's data says it; inferred: concluded; default: the stereotype's default, kept; open: it could not be settled (say why in value)"
+     },
+     "basis": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "refs of what the answer rests on"
+     },
+     "more": {
+      "type": "boolean",
+      "description": "true when the value is some items of a list slot and more follow"
+     },
+     "request_id": {
+      "type": "string",
+      "description": "a writer-made id for this write: the same id sent again gets the first answer and writes nothing"
+     }
+    },
+    "required": [
+     "world",
+     "slot",
+     "value",
+     "status",
+     "basis",
+     "request_id"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "frame_call",
+   "description": "One of a world's read tools, read under the world's capability and recorded on the world (a slot that must have read a page checks these reads): read_page {ref}, search_wiki {query}, graph_query {query, inputs} (over the world's reading, its own fills seen and the frame rules given), view_page {ref, page} (a PDF page or an image, answered as an image), run_script {script, arguments} (a script the frame names).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "world": {
+      "type": "string",
+      "description": "the world's frame, as frame_instantiate answered (frame:task-<id>/<stem>)"
+     },
+     "tool": {
+      "type": "string",
+      "enum": [
+       "read_page",
+       "search_wiki",
+       "graph_query",
+       "view_page",
+       "run_script"
+      ]
+     },
+     "arguments": {
+      "type": "object",
+      "description": "the tool's arguments, as the world's own tool takes them"
+     }
+    },
+    "required": [
+     "world",
+     "tool",
+     "arguments"
+    ],
+    "additionalProperties": false
+   }
   }
  ],
  "site_desc": "a personal memex — a scholarly LLM wiki."

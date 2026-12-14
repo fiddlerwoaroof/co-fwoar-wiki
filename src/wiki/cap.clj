@@ -47,6 +47,11 @@
     share     make share links from the viewer (wiki.share)
     change    change one attribute of the object a view presents (always asked of
               the token narrowed to that object: co.fwoar.moldable.change)
+    world     be a world over MCP (wiki.frame-world): open one on a task, fill its
+              frame, read through its tools (each call also needs `mcp`); a world
+              answers only the token that opened it (by its id), reads under that
+              token narrowed to it (wiki.frame/world-token), and writes only
+              proposals on the stage
 
   The root secret is $WIKI_SECRET (hex), else the hidden file .wiki-secret in the
   knowledge base, created on first use; the server never serves hidden files. A
@@ -69,7 +74,7 @@
 ;; are the framework's (co.fwoar.moldable.cap). Here is what makes them the wiki's:
 ;; its operations, its prefix, and where its secret and revocations are kept.
 
-(def ops ["read" "embed" "fetch" "ask" "mcp" "annotate" "edit" "file" "share" "design" "ingest" "pair" "change"])
+(def ops ["read" "embed" "fetch" "ask" "mcp" "annotate" "edit" "file" "share" "design" "ingest" "pair" "change" "world"])
 (def ^:private prefix "wk1_")
 
 (defn secret
@@ -131,19 +136,22 @@
   asked as a `read` of it (its namespace and ref in the context), an Ask run only
   under `ask`; the whole graph only where no caveat keeps any page back; `:id` is
   the token's identifier, which may be recorded where the token may not. A token
-  that is not authentic may read nothing."
-  [token]
-  (let [t  (decode token)
-        ok (boolean (and t (authentic? t)))
-        may (fn [op ctx] (boolean (and ok (permits? t (assoc ctx :op op)))))]
-    {:may-read?  (fn [ref]
-                   (let [ref (text/strip (str ref))]
-                     (if (ask-runs/ref? ref)
-                       (may "ask" nil)
-                       (may "read" {:ns (:name (first (nss/split-ref ref))) :ref ref}))))
-     :may-graph? (may "read" {:ns "*"})
-     :may-embed? (may "embed" nil)
-     :id         (:id t)}))
+  that is not authentic may read nothing. `base` is what the request it reads for
+  says of itself in every check: its :endpoint, for a token bound to one (a paired
+  device's, and a world's narrowed from it)."
+  ([token] (authority token nil))
+  ([token base]
+   (let [t  (decode token)
+         ok (boolean (and t (authentic? t)))
+         may (fn [op ctx] (boolean (and ok (permits? t (merge base ctx {:op op})))))]
+     {:may-read?  (fn [ref]
+                    (let [ref (text/strip (str ref))]
+                      (if (ask-runs/ref? ref)
+                        (may "ask" nil)
+                        (may "read" {:ns (:name (first (nss/split-ref ref))) :ref ref}))))
+      :may-graph? (may "read" {:ns "*"})
+      :may-embed? (may "embed" nil)
+      :id         (:id t)})))
 
 (defn revoke!
   "Revoke a token by its identifier (a token spent: a pairing token, used once)."
