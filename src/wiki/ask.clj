@@ -34,6 +34,7 @@
             [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [wiki.ask-runs :as runs]
             [wiki.cli :as cli]
             [wiki.embed :as e]
             [wiki.embeddings :as embeddings]
@@ -622,6 +623,8 @@
                              (conj {"role" "user"
                                     "content" (get @spec (if (and review? has-submit?) "last_step_review" "last_step"))})))))))))))))
 
+(declare ask*)
+
 (defn ask
   "Run the Query operation, calling `emit` with each event (see the namespace
   docstring). Options: :api-base :api-key :model :top :per-doc-chars :max-tokens
@@ -632,7 +635,21 @@
   The caller's authority bounds every read the engine makes on its behalf — the
   seeds, the catalog, and the model's tools: :may-read? (ref -> bool), :may-graph?
   and :may-embed? (default: everything, for the operator's own CLI; the server
-  passes what the request's capability allows)."
+  passes what the request's capability allows).
+
+  Every run is recorded (wiki.ask-runs): its question, the model, the answer and each
+  tool call, written whole when it ends, as local state laid over the graph. :via
+  says where it was asked (ask box, command line, mcp tool); :record? false records nothing."
+  [question {:keys [via record?] :or {record? true} :as opts} emit]
+  (if-not record?
+    (ask* question opts emit)
+    (let [{rec-emit :emit finish! :finish!} (runs/record question via emit)]
+      (try (ask* question opts rec-emit)
+           (finish! nil)
+           (catch Throwable t (finish! t) (throw t))))))
+
+(defn- ask*
+  "The Query itself (`ask`), unrecorded."
   [question {:keys [api-base api-key model provider top per-doc-chars max-tokens temperature max-tool-steps
                     use-tools use-schema prefer-wiki draft prior-model instruction extra-body
                     delegate allowed-tools draft-ref may-read? may-graph? may-embed?]
@@ -791,7 +808,7 @@
             notes   (StringBuilder.)
             got?    (atom false)
             failed  (atom false)]
-        (ask question opts
+        (ask question (assoc opts :via "command line")
              (fn [ev]
                (case (get ev "type")
                  "meta" (do (note! (str "[ask] " (get ev "api_base") "  model=" (get ev "model")

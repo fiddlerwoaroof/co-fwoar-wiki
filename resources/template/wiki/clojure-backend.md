@@ -91,7 +91,7 @@ An unknown caveat fails closed. The operations, and the routes that need them:
 | `read` | every GET: pages, files, listings, page source, the model list, `/api/search`, `/api/graph`, `/api/neighbours` (what is like a document, from the committed vectors: nothing is embedded — [[moldable-ui]], `ticket:e48e9848`, the author's instruction); over every namespace, also the POSTs that only read the graph (`/api/ui-applicable`, `/api/ui-attributes`, `/api/ui-draft`); and the drawings that are posted for, cut down to the reader as a GET's is (`/api/ui-panes`, `/api/ui-records`, and `/api/ui-view` — one view's data, `ticket:c9519085`, [[moldable-ui]]) |
 | `fetch` | fetching a federated page that is not cached yet |
 | `embed` | `/api/embed-query`, and the semantic side of `/api/search` |
-| `ask` | `/api/ask`, `/api/ui-prompt`, `/api/ui-explain` (the `model` caveat applies) |
+| `ask` | `/api/ask`, `/api/ui-prompt`, `/api/ui-explain` (the `model` caveat applies); and reading the recorded Ask runs and their tool calls, wherever the graph is read — a token without it is given the graph without them ([[viewer]], "Every run is recorded"; the author's instruction) |
 | `mcp` | `/mcp` — opens the endpoint, grants no reads: each tool call needs `read` (below) |
 | `annotate` | creating, editing and trashing annotations |
 | `edit` | `/api/save-page` (the `ns` caveat applies) |
@@ -478,6 +478,7 @@ Phase 6:
 | File | What it is |
 |---|---|
 | `libs/wiki/src/wiki/ask.clj` | the Query engine (`ask`, which reports its session through an event callback) and the `ask` command |
+| `libs/wiki/src/wiki/ask_runs.clj` | every run of the engine recorded (`.wiki-ingest/asks/`, local state), the runs as the graph's entities, and the graph without them for a reader that may not ask |
 | `libs/wiki/src/wiki/models.clj` | the model registry (`models.json`) |
 | `libs/wiki/resources/wiki/ask.json` | the engine's prompts and tool definitions, extracted verbatim from `ask_lib.py` |
 | `libs/wiki/src/wiki/graph/draft.clj` | the `draft-graph-tx` command (its system prompt is `libs/wiki/resources/wiki/draft.json`) |

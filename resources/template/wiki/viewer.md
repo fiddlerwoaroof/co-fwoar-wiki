@@ -706,6 +706,36 @@ editing (it refuses to overwrite an existing page, except when a refined page is
 llama.cpp `--jinja`; the default chat endpoint/model are still env-configurable (`ASK_API_BASE` /
 `ASK_MODEL` / `ASK_API_KEY`) for the CLI, while the viewer routes through `models.json`.
 
+**Every run is recorded** (the author's instruction, `ticket:8d3c15b8`). Each question put to the
+engine — from the Ask box, `bin/wiki ask` or the MCP tool `ask_wiki` — is kept as a run:
+one file, `.wiki-ingest/asks/<id>.json`, written whole when the run ends (`wiki.ask-runs`,
+around `wiki.ask/ask`). It holds the question, the model asked (by the name the engine
+asked it by), where it was asked (`ask box`, `command line`, `mcp tool`), the time and
+how long it took, how it ended (`answered`, `unanswered`, `failed` with what ended it),
+the answer, the pages retrieval seeded it with, and each tool call — its name, its
+arguments, the size of its result and its first characters, how long it took. Nothing
+of the request's authority goes in it: no token, no key, no server's address. The file
+is **local state, never committed** — gitignored beside the [[ingest-queue]]'s — and the
+pipeline lays the runs over every reading as objects of the graph, an `ask-run`
+(`ask-run:<id>`) and a `tool-call` (`tool-call:<run id>/<nnn>`) for each call, named in
+the snapshot's key as the queue is ([[graph-store]]) — laid over the reading, never
+derived into a commit a store replays (`wiki.graph.pipeline/*local-state*`, false where a
+commit is derived), the example run included. **Only `ask` reads them**: a token
+that may not ask is given the graph without the runs and without anything pointing at
+them (`wiki.ask-runs/without`: the drawings, `/api/graph`, `/graph.json`, the MCP
+`graph_query`), a run's ref is a read only `ask` allows, and a share never covers one.
+They are shown at `/ui/asks` — the runs in a table and an inspector — through the views
+`ask-run-brief`, `ask-run-card` (the brief, the answer, the seeds, and each tool call by
+`tool-call-brief`; [[moldable-ui]]). **Every run is kept** — they are small; deleting a
+file forgets one. The program ships one invented run (`wiki/ask-example.json`,
+`ask-run:example`), laid over with the rest, as the views' example. `:record? false`
+asks without recording. **A page does not list the runs** (the author's instruction): the two
+references a run holds of a page — the seeds (`seeded an Ask run`) and what a tool
+call read (`read by a tool call`) — are marked `":graph/quiet": true` in the schema, and
+a page's panels leave out a quiet reference pointing at it: the graph panel (its
+groups and its neighbourhood) and the Facts view's "Pointed at by". The run keeps
+them: its card lists its seeds and what its calls read, and `/ui/asks` is unchanged.
+
 **MCP endpoint.** The wiki is exposed to MCP clients (Claude Code/Desktop, &c.) at `POST /mcp` — a
 stateless JSON-RPC **Model Context Protocol** server over the Streamable HTTP transport
 (`initialize` / `tools/list` / `tools/call`; notifications get `202`, a `GET` gets `405`). Four

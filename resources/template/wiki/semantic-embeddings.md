@@ -171,8 +171,14 @@ fresh embedding of the same text.
   vector is whatever the shared embedding server answers that time, and fusion by
   rank turns a small difference in a cosine into a different place in the list;
   and when the server does not answer, hybrid is the lexical ranking alone (it says
-  so in `lexical_only`). Whether the server answers one query with different vectors
-  has not been measured.
+  so in `lexical_only`. **Measured** (2026-12-13, `ticket:3ca3f6e4`, the server serving
+  the manifest's model, nomic-embed-text-v2-moe q8_0): the same query asked one request
+  at a time came back bit-identical every time (60 requests, six queries), but asked
+  four at a time it did not (up to 0.004 in one component, cosine to the first as low as
+  0.9996), and a query embedded in a batch of five differs from its own single request
+  at the same size — the server's batching changes the numbers, so a vector depends on
+  what else was in flight. With such vectors, two of five single-vector queries gave a
+  different top ten. No request exceeded the 5 s bound (median 56 ms, slowest 1.6 s).
 - **Query operation (read-only)** — `bin/wiki ask "question"`
   implements the wiki's Query workflow on top of this layer: the conventions and the
   catalog (index.md) are fed first as a cacheable prefix; hybrid retrieval **seeds a ranked

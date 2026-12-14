@@ -34,6 +34,7 @@
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson]
             [wiki.graph.records :as records]
+            [wiki.ask-runs :as ask-runs]
             [wiki.ingest :as ingest]
             [wiki.markdown.wiki :as markdown]
             [wiki.review :as review]
@@ -339,6 +340,14 @@
   derived fails the build, which the replay records against the commit, instead of being
   passed over with a word on stderr as a build of the working tree does."
   false)
+
+(def ^:dynamic *local-state*
+  "Whether a build lays over what git does not hold — the ingest queue (wiki.ingest), the
+  Ask runs and the invented example run the program ships (wiki.ask-runs). A build of the
+  working tree does; a commit derived for a store (wiki.graph.replay, wiki.graph.layer)
+  does not: what a commit derives to is its files' and the program's, and local state is
+  laid over the reading instead, never transacted (facts#10c781c7)."
+  true)
 
 ;; ---------------------------------------------------------------------- build
 
@@ -656,16 +665,20 @@
         ;; its namespace its type. What it refers to (the pages it is about, the
         ;; facts that answer it, the tickets it waits on) is a reference, kept only
         ;; where the thing is a node
-        ;; and the ingest queue (wiki.ingest): the operator's uploads, local state
-        [review-tx ticket-tx ingest-tx]
+        ;; and the ingest queue (wiki.ingest): the operator's uploads, local state;
+        ;; and the Ask runs with their tool calls (wiki.ask-runs), local state too
+        [review-tx ticket-tx ingest-tx ask-tx]
         (let [reviews (review/items)
               tickets (tickets/tickets)
-              uploads (ingest/graph-items)
+              uploads (if *local-state* (ingest/graph-items) [])
+              [asks calls] (if *local-state* (ask-runs/graph-items) [[] []])
               known   (into (set (keys @nodes))
                             (concat (keep #(get % ":node/ref") records-tx)
                                     (map #(get % ":node/ref") reviews)
                                     (map #(get % ":node/ref") tickets)
-                                    (map #(get % ":node/ref") uploads)))
+                                    (map #(get % ":node/ref") uploads)
+                                    (map #(get % ":node/ref") asks)
+                                    (map #(get % ":node/ref") calls)))
               ref?    (fn [v] (and (vector? v) (seq v)
                                    (or (= ":node/ref" (first v))
                                        (every? #(and (vector? %) (= ":node/ref" (first %))) v))))
@@ -687,7 +700,10 @@
                                 m))))]
           [(items reviews "review" review/graph-attrs)
            (items tickets "ticket" tickets/graph-attrs)
-           (items uploads "ingest" ingest/graph-attrs)])
+           (items uploads "ingest" ingest/graph-attrs)
+           ;; every run and call first, then their references: a run's points at its calls
+           (let [es (concat (items asks "ask-run" ask-runs/graph-attrs) (items calls "tool-call" ask-runs/call-attrs))]
+             (vec (concat (filter #(contains? % ":node/ns") es) (remove #(contains? % ":node/ns") es))))])
 
         ;; ---- the type hierarchy: graph/types.json, one entity per type
         types-tx
@@ -736,6 +752,7 @@
                            ["review queue" review-tx]
                            ["tickets" ticket-tx]
                            ["ingest queue" ingest-tx]
+                           ["ask runs" ask-tx]
                            ["types" types-tx]]
                :when (seq tx)]
            (conj (vec tx) (tx-meta label))))))

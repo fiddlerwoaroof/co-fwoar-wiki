@@ -6,7 +6,9 @@
 ;; shows up without this file changing. A number is not a link even when it
 ;; happens to equal some entity's id (:node/commits 1 is not "entity 1"): only a
 ;; reference attribute's value is shown as one. Links and citations have their
-;; own view (page-links); bookkeeping about embeddings and summaries is left out.
+;; own view (page-links); bookkeeping about embeddings and summaries is left out,
+;; and so is a quiet reference pointing at the object (:attr/quiet: an Ask run's
+;; seed), which the object holding it lists.
 {:doc      "every fact about an object: its attributes, what it points at, what points at it"
  :presents :entity
  :title    "Facts"
@@ -40,6 +42,7 @@
                              [?s :attr/ident ?rel]
                              [?s :attr/kind "ref"]
                              (not [?s :attr/sensitive true])
+                             (not [?s :attr/quiet true]) ; listed by what holds it, not here
                              (not [(contains? #{:node/links-to :node/cites} ?rel)])]
                     :inputs [[:prop :object]]}}
  :layout   [:stack

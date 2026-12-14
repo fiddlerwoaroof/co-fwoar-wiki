@@ -721,6 +721,10 @@
     ":graph/layer": "meta",
     ":graph/doc": "true on an attribute the schema marks :graph/writable: one a view may change, a value at a time, by the change command."
   },
+  ":attr/quiet": {
+    ":graph/layer": "meta",
+    ":graph/doc": "true on a reference attribute the schema marks :graph/quiet: what it points at does not list it — a page's panels (in the graph, what points at it) leave it out — while the object that holds it still shows it (facts#baf0fa20)."
+  },
   ":attr/values": {
     ":db/cardinality": ":db.cardinality/many",
     ":graph/layer": "meta",
@@ -1029,6 +1033,91 @@
     ":graph/doc": "The raw files an upload was filed as.",
     ":graph/label": "uploaded",
     ":graph/inverse": "uploaded in"
+  },
+  ":ask/question": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The question an Ask run put to the wiki. A run is a file of .wiki-ingest/asks/<id>.json (written by wiki.ask-runs when the run ends — local state, never committed); it has no page, its ref is ask-run:<id>, its :node/ns its type, ask-run, and its :node/title its question in one line. Only a capability that may ask reads one (facts#10c781c7)."
+  },
+  ":ask/model": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The model an Ask run asked, by the name the engine asked it by."
+  },
+  ":ask/via": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where an Ask run was asked: \"ask box\" (the viewer's), \"command line\" (wiki ask) or \"mcp tool\" (ask_wiki)."
+  },
+  ":ask/mode": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "How an Ask run answered: answer, or review (a draft grounded and improved)."
+  },
+  ":ask/at": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When an Ask run began."
+  },
+  ":ask/ms": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "How long an Ask run took, in milliseconds."
+  },
+  ":ask/status": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "How an Ask run ended: answered, unanswered (it ended with no answer) or failed (an error ended it)."
+  },
+  ":ask/answer": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The answer an Ask run gave, as Markdown."
+  },
+  ":ask/error": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What ended an Ask run that failed."
+  },
+  ":ask/seed": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The pages retrieval seeded an Ask run with, before the model read anything.",
+    ":graph/label": "seeded with",
+    ":graph/inverse": "seeded an Ask run",
+    ":graph/quiet": true
+  },
+  ":ask/call": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The tool calls an Ask run's model made, each an object of its own (tool-call:<run id>/<nnn>).",
+    ":graph/label": "tool calls",
+    ":graph/inverse": "a call of"
+  },
+  ":tool-call/name": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The tool a model called in an Ask run: read_page, search_wiki, graph_query, ask_gemma or submit_answer."
+  },
+  ":tool-call/order": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where a tool call stands among its Ask run's: 1 for the first asked."
+  },
+  ":tool-call/arguments": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The arguments a tool call was given, as JSON text."
+  },
+  ":tool-call/chars": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "How many characters a tool call's result had: its size."
+  },
+  ":tool-call/preview": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The first characters of a tool call's result, on one line."
+  },
+  ":tool-call/ms": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "How long a tool call took, in milliseconds."
+  },
+  ":tool-call/reads": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The page a read_page call read.",
+    ":graph/label": "read",
+    ":graph/inverse": "read by a tool call",
+    ":graph/quiet": true
   },
   ":record/of": {
     ":db/valueType": ":db.type/ref",

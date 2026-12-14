@@ -1,0 +1,21 @@
+;; An Ask run in full: the brief (ask-run-brief), the answer drawn as Markdown, what
+;; ended it if it failed, the pages retrieval seeded it with, and its tool calls in the
+;; order they were asked, each through its own brief view (tool-call-brief).
+{:doc      "an Ask run in full: the brief, the answer, what ended it if it failed, the pages it was seeded with, and each tool call"
+ :presents :ask-run
+ :title    "Ask run in full"
+ :order    1
+ :props    {:object {:type :object :required true :doc "the Ask run"}}
+ :example  {:object "ask-run:example"}
+ :sources  {:answer {:query [:find ?a :in $ ?r :where [?r :ask/answer ?a]] :inputs [[:prop :object]]}
+            :error  {:query [:find ?e :in $ ?r :where [?r :ask/error ?e]] :inputs [[:prop :object]]}
+            :seeds  {:query [:find ?p :in $ ?r :where [?r :ask/seed ?p]] :inputs [[:prop :object]]}
+            :calls  {:query [:find ?c ?o :in $ ?r :where [?r :ask/call ?c] [?c :tool-call/order ?o]]
+                     :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:ask-run-brief {:object [:prop :object]}]
+            [:section {:title "The answer"}
+             [:markdown {:source :answer}]]
+            [:list {:source :error :title "What ended it"}]
+            [:list {:source :seeds :title "Seeded with"}]
+            [:list {:source :calls :view "tool-call-brief" :title "Tool calls"}]]}

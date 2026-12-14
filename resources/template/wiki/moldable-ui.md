@@ -3348,7 +3348,9 @@ runs a command when what the view holds changes:
 - **Its props**: `:is`, the kind of value (what the view is found by, as a property's
   `:is` and an argument's kind); `:value`, the value as it stands, as written, or
   `[:state slot]` for what a slot holds; `:command` (required), run with the new value
-  as its last argument, a plain value; `:label`. It takes no children.
+  as its last argument, a plain value; `:label`. It takes no children — or one, a node
+  named with `:as`, which is then its view: the value is what that node holds, read
+  under its name (`[:edit {:command c} [:field {:as :typed}]]`; `ticket:b1b723be`).
 - **Made whole when the document is expanded** (`expand`, where the views are at
   hand): its child becomes the view that edits the kind
   (`co.fwoar.moldable.ui/editing`), an instance named so that the node holding the
@@ -3362,7 +3364,14 @@ runs a command when what the view holds changes:
   one listener, on a `change` from the element inside it that carries that live name
   (a field or menu when it is left or chosen, a grid's own box when a cell, a row
   added or a row taken out changes it), issues the command with what the element now
-  holds, tagged a plain value (`{"value" text}`). No component adds a listener. The UI
+  holds, tagged a plain value (`{"value" text}`). No component adds a listener.
+  **Written with its view there is no wrapper** (`ticket:b1b723be`, the operator's
+  decision: an element around the view would disturb the layout it stands in): the
+  expansion marks the node `:bare`, and the two attributes are put on the element that
+  holds the value under the live name — the view's own markup, and nothing around it (a
+  `:label` goes before it). The listener finds the command on the nearest element that
+  carries it, the changed element itself included, so it reads both forms alike; a
+  port's pane says the same `"edits"` and `"changed"`. The UI
   is then drawn again from the state as any command leaves it, by difference: a field
   keeps its element and the focus, a grid's rows are put in again from the slot.
 - **As a pane** it is a container whose child is the view's panes, and it says
@@ -3918,6 +3927,25 @@ program's.
   extractions, the pages that cite them, and the files the health check still finds no
   page reaching — a query across the two. These two views have no `:example`: the queue
   is local state, so none can come with the program.
+- **The Ask runs** (`ticket:8d3c15b8`, the author's instruction). Each question put to the
+  Query is recorded in `.wiki-ingest/asks/<id>.json` and loaded as an entity
+  (`ask-run:<id>`, type `ask-run`), each of its tool calls one of its own
+  (`tool-call:<id>/<nnn>`, type `tool-call`), the pages it was seeded with and the page a
+  `read_page` call read references ([[viewer]], "Every run is recorded"). The document
+  `asks` (`/ui/asks`) is the runs in a table and an inspector; `ask-run-brief` (status,
+  model, where and when it was asked, how long it took, how many calls, the question)
+  heads `ask-run-card`, which adds the answer drawn as Markdown, what ended a failed run,
+  the seeds, and the tool calls as a `:list` drawn by `tool-call-brief` (the tool, what it
+  was given, the size and start of what it returned, how long it took, the page it read),
+  a view useful by itself. Unlike the queue's, these views have an `:example`: the
+  program ships one invented run (`wiki/ask-example.json`, `ask-run:example`), laid over
+  every reading with the runs recorded here — local state cannot come with `wiki init`,
+  so the example comes with the program. A reader whose capability may not ask is drawn
+  the document with no runs: they are cut from the graph it is given. A page's views do
+  not list the runs that read it (the author's instruction): the run's references to a page are
+  `:graph/quiet` in the schema (`:attr/quiet` on the attribute's entity), and what
+  lists what points at an object — the graph panel, `entity-facts`' "Pointed at by" —
+  joins on that to leave them out, naming no attribute.
 
 Not done from that ticket, and why:
 
@@ -3928,10 +3956,10 @@ Not done from that ticket, and why:
   at all. Both have views now (`ticket:cf14e603`, below: "A fact and a log entry have
   views"); `/facts` and `/log` are still drawn from the month's file, and `/ui/facts` is
   still the wiki's document, for the reasons given there.
-- **Ask runs and tool traces** are kept nowhere: an answer is streamed to the page and
-  is gone with it. Making them objects needs a decision first — whether a run is
-  recorded at all, where (the graph's files, or local state as the ingest queue is), and
-  who may read one.
+- **Ask runs and tool traces** were kept nowhere: an answer was streamed to the page and
+  gone with it. Making them objects needed a decision first, which the operator has made
+  (the author's instruction): a run is local state, as the ingest queue is, and only `ask`
+  reads one. They are objects now (`ticket:8d3c15b8`, above: "The Ask runs").
 - **Nearest neighbours as a capability and an inspector tab**, **`/graph`'s script
   retired** for `/ui/query`, `/ui/schema` and `/ui/health`, and **start, done, drop and
   resolve as commands** of the tickets' and the review queue's documents: not begun.
@@ -5210,22 +5238,67 @@ other gadget's are run by**.
   runs `design-set-prop` when the view's value changes, as it does for any `:edit`. So
   `draw-editors!` (a request to `/api/ui-editor` for each such property after each
   drawing of the pane) and the designer's own reading of the changed value are gone.
+- **Every property is drawn through `:edit`** (`ticket:b1b723be`). The ones no view
+  edits — text, numbers, EDN, and the menus of the sources, the slots and the views of a
+  type — come in the draft's answer too, `"fields" {path {property html}}`
+  (`co.fwoar.moldable.store/property-fields`), each the node `[:edit {:command
+  [:design-set-prop "<property>"]} [:property-field {:as :property-<name> …}]]`: an `:edit`
+  written with its view, the code component **`:property-field`**
+  (`co.fwoar.moldable.designing`, `property-html`), which draws the pane's labelled row
+  as the browser drew it — the label, then the field or the menu with its id and
+  `data-prop` — its control holding the value under the `:edit`'s live name where it had
+  a command of its own (`data-value-command`). There is no wrapper: the control itself
+  carries the `:edit`'s `data-edit-live` and `data-edit-command` (the `:bare` form, above),
+  so the row is the old markup with those attributes. The server works out what the browser did for
+  them: the menus' choices and the one held, and the views of a type that fit what a
+  node's object slot holds (its type, through the draft's table). A change runs
+  `design-set-prop` as any `:edit`'s command; a number is read as one from the control
+  the `:edit` holds. So the pane draws no control and reads no value: the designer's
+  `field` places the row, or the label and the editor.
+- **The panes are drawn from the working copy's relations** (`ticket:a35ff427`). The
+  relations are seven now — `:keys` (the interaction's parts as EDN: commands,
+  translators, types, each with its text) and `:types` (the presentation types the
+  copy's table knows) beside the five; `:slots` keeps the document's order and says
+  too whether a slot's type is fixed (a view's object) and the object it is drawn on
+  (the one the designer was opened on). The Component pane where nothing is selected,
+  Sources and State are drawn from those rows by portable functions
+  (`designing/problems-html`, `sources-html`, `slots-html`, `keys-html`), the markup
+  the designer wrote from its own state; what the designer still says is only what it
+  has chosen (the source shown).
+- **The panes follow the relations on the pane's own element** (`ticket:a35ff427`).
+  While a pane drawn from a relation is shown, `#ud-pane` itself is its follower — no
+  element is put around what it holds: the Component pane with nothing selected follows
+  `designer/problems` (`data-rows="design-problems"`), Sources `designer/sources`
+  (`design-sources`, and `data-shown`, the source shown), State `designer/slots`
+  (`design-state`, reading the parts and the types by the names its `data-keys` and
+  `data-types` say). Showing another pane sets those attributes or takes them off
+  (`follow!`); a pane drawn otherwise follows none. `live/publish!` draws the pane again
+  from the rows by its difference, and the designer publishes the relations a follower
+  reads beside its own before the one it follows (`:slots` last).
+- **A designer's chrome can be a document's** (`ticket:a35ff427`): the components are
+  there. **`:working-copy`** is invisible and provides the relations, live (named
+  `:designer`, its names are the ones the designer publishes: `designer/outline` …),
+  and `:kinds`, the kinds of component in the palette's order. A follower of each —
+  **`:design-outline`**, **`:design-palette`**, **`:design-problems`**,
+  **`:design-sources`** (`:shown`), **`:design-slots`** (`:types`, the relation of what
+  a slot may hold) and **`:design-keys`** — draws its hook (`designing/follower-html`:
+  `data-follows`, `data-rows`) holding what the function draws of its rows, on a
+  server as in the browser, and the browser draws it again from the rows published
+  (`live/drawer!` for each kind). The designer writes its outline's and palette's
+  hooks with the same function.
 - **Saving says its warnings** (`ticket:d0eb211b`): `POST /api/ui-save` answers
   `"warnings"` beside `"problems"` (`co.fwoar.moldable.ui/warnings`, as `ui --check`
   counts them apart), and the status line reads *saved, with 1 warning(s)* — or *saved,
   with 2 problem(s), 1 warning(s)*; only problems are shown as an error.
-- **Not built.** *The chrome is still no UI document.* The bar's parts, the outline and
-  the palette are followers that a component could draw as they are, but the frame they
-  stand in, the canvas, and the panes of the right side (the property fields that no
-  view edits — text, numbers, the menus of sources, slots and views — Sources, Dig,
-  State, EDN) are HTML the designer writes; their gadgets name commands, but the panes
-  are drawn from the designer's own state, not from the live relations (`:problems`,
-  `:sources` and `:slots` are published and nothing follows them yet). What a document
-  needs for it: a `:working-copy` component that provides those relations to a document
-  (with the vocabulary of kinds for the menus), components for each pane with these
-  functions as their `:html`, and an `:edit` for the plain properties whose markup is
-  the pane's (a field through `:edit` is drawn as `.ui-edit > label.ui-field`, not as
-  the pane's labelled row). *Of the toolbar*: the server still draws a gated item hidden
+- **Not built.** *The chrome is still no UI document.* The components a document would
+  be made of are there (`:working-copy` and its followers, `ticket:a35ff427`; every
+  property through `:edit`, `ticket:b1b723be`), but the designer does not draw itself
+  from one: the frame, the bar, the tabs and the canvas are HTML it writes, and its
+  right side is one place (`#ud-pane`) it fills with the pane chosen. Nor are these
+  drawn from relations, and they follow none: the Component pane of a node selected (its spec's doc, the text,
+  the rows and editors of the draft's `"fields"` and `"editors"`, the moves), Dig (what
+  `/api/ui-attributes` answered, not the working copy) and EDN (the text). *Of the
+  toolbar*: the server still draws a gated item hidden
   (the frame is drawn once for everyone, with no session's operations: `wiki.server`
   binds `*operations*` nil for it); *refine* where no model is registered waits on the
   operator (a command's `:when` cannot see the registry); an item is not drawn with its

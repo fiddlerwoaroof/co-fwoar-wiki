@@ -1,0 +1,27 @@
+;; A tool call of an Ask run in brief: the tool, what it was given, how much it returned
+;; and how long it took, the start of what it returned, and the page it read. Useful on
+;; its own (a tab of the inspector) and as each item of ask-run-card's list of calls.
+{:doc      "a tool call of an Ask run in brief: the tool, its arguments, the size of its result and how long it took, the start of the result, the page it read"
+ :presents :tool-call
+ :title    "Tool call"
+ :order    20
+ :props    {:object {:type :object :required true :doc "the tool call"}}
+ :example  {:object "tool-call:example/001"}
+ :sources  {:name      {:query [:find ?n . :in $ ?c :where [?c :tool-call/name ?n]] :inputs [[:prop :object]]}
+            :order     {:query [:find ?o . :in $ ?c :where [?c :tool-call/order ?o]] :inputs [[:prop :object]]}
+            :chars     {:query [:find ?n . :in $ ?c :where [?c :tool-call/chars ?n]] :inputs [[:prop :object]]}
+            :ms        {:query [:find ?ms . :in $ ?c :where [?c :tool-call/ms ?ms]] :inputs [[:prop :object]]}
+            :arguments {:query [:find ?a :in $ ?c :where [?c :tool-call/arguments ?a]] :inputs [[:prop :object]]}
+            :preview   {:query [:find ?p :in $ ?c :where [?c :tool-call/preview ?p]] :inputs [[:prop :object]]}
+            :reads     {:query [:find ?p :in $ ?c :where [?c :tool-call/reads ?p]] :inputs [[:prop :object]]}
+            :run       {:query [:find ?r :in $ ?c :where [?r :ask/call ?c]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row
+             [:stat {:source :name :label "tool"}]
+             [:stat {:source :order :label "call"}]
+             [:stat {:source :chars :label "chars returned"}]
+             [:stat {:source :ms :label "ms"}]]
+            [:list {:source :arguments :title "Given"}]
+            [:list {:source :preview :title "It returned"}]
+            [:list {:source :reads :title "Read"}]
+            [:list {:source :run :title "A call of"}]]}

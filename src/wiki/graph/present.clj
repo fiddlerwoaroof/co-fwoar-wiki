@@ -39,6 +39,7 @@
             [wiki.env :as env]
             [wiki.log]
             [wiki.graph.pipeline :as pipeline]
+            [wiki.ask-runs :as ask-runs]
             [wiki.ingest :as ingest]
             [wiki.namespaces :as nss])
   (:import (java.io File RandomAccessFile)
@@ -115,12 +116,16 @@
 
 (defn local-state
   "A hash of what the graph is derived from that git does not hold: the ingest queue
-  (wiki.ingest, gitignored local state the pipeline loads) and the stage
-  (wiki.graph.stage, laid over every reading)."
+  (wiki.ingest, gitignored local state the pipeline loads), the Ask runs
+  (wiki.ask-runs, local state beside it) and the stage (wiki.graph.stage, laid over
+  every reading)."
   []
   (let [d (nss/file ingest/state-dir "queue")
+        a (nss/file ask-runs/dir)
         s (nss/file overlay/stage)]
-    (sha1 (str (stamp d d) "\n" (if (.isFile s) (str (.length s) " " (.lastModified s)) "")))))
+    (sha1 (str (stamp d d) "\n" (if (.isFile s) (str (.length s) " " (.lastModified s)) "")
+               ;; (said only where there are runs: a key made before them is the same)
+               (let [runs (stamp a a)] (when (seq runs) (str "\nasks\n" runs)))))))
 
 (defn store-place
   "The directory the clone's stores are in (wiki.graph.branches/place, asked without

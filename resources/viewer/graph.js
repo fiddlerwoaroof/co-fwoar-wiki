@@ -1,5 +1,6 @@
-/* Graph store views — the /graph Datalog explorer (table + force-graph views),
-   the per-page "in the graph" panel, and live ```datalog blocks inside pages.
+/* Graph store views — the /graph Datalog explorer (table + force-graph views)
+   and live ```datalog blocks inside pages. (A page's "in the graph" panel and
+   the search results' type facets are the UI framework's now.)
 
    Data: the graph store (see the [[graph-store]] wiki page), queried on the
    server: GET /api/graph?fn=NAME&args=[JSON...] runs one of wiki.web/graph-call's
@@ -17,11 +18,11 @@
    explorer the same HTML is fetched. This file only hydrates it: re-sorting a
    table (by asking again, sorted), entity clicks, and dragging / panning /
    zooming a graph from the server's layout with d3-force (vendor/d3/*, loaded on
-   demand). The entity overview, health list and page panel are still built here,
+   demand). The explorer's entity overview and health list are still built here,
    from entities described in one batched call (ensureInfo). */
 
-/* global WIKI_BASE, wikiPath, $, state, escapeHtml, NS, drawArticle, markActive, revalidatedLoad */
-/* exported showGraph, datalogBlockHtml, hydrateDatalogBlocks, takeSsrBlocks, renderGraphPanel, addTypeFacets */
+/* global WIKI_BASE, $, state, escapeHtml, NS, drawArticle, markActive, revalidatedLoad */
+/* exported showGraph, hydrateView, renderInto, hydrateDatalogBlocks, takeSsrBlocks */
 
 function loadScriptOnce(src) {
   loadScriptOnce.cache = loadScriptOnce.cache || new Map();
@@ -637,20 +638,6 @@ async function showGraph() {
 
 /* ---------------- ```datalog blocks inside pages ---------------- */
 
-/* Rendered by app.js's marked `code` renderer for ```datalog / ```datalog graph
-   fences, and for a fence named by its view alone (```table, ```graph, ```tree,
-   ```timeline) that holds a query: a placeholder hydrated after the page renders. A query whose :in is
-   `$ ?page` gets the current page's ref bound automatically, so one block can be
-   pasted into any page ("what cites this page", "works by this author"). */
-function datalogBlockHtml(src, lang) {
-  const view =
-    VIEWS.find((v) => new RegExp(`\\b${v}\\b`).test(lang || "")) || "table";
-  return `<figure class="dl-block" data-view="${view}" data-q="${escapeHtml(src)}">
-    <div class="dl-out"><span class="mono g-status">querying the graph…</span></div>
-    <figcaption class="mono"><details><summary>datalog</summary><pre><code>${escapeHtml(src)}</code></pre></details><a class="dl-open" href="#">open in explorer →</a></figcaption>
-  </figure>`;
-}
-
 /* Blocks the server prerendered into this tab's first article (data-ssr),
    keyed by view and query: adopted by the first render instead of querying
    again. Taken once, at boot (app.js), and used up by that first page. */
@@ -734,99 +721,6 @@ async function renderHealth(box, g) {
       .join("") || `<p class="g-empty">All checks pass.</p>`;
 }
 
-/* ---------------- entity-type facets on search results ---------------- */
-
-/* After a search renders, group its result cards by the linked page's entity
-   type (non-wiki hits by namespace) and offer filter chips. Loads the graph on
-   demand — search is already the heavy path, and a facet is only shown when
-   there are at least two groups. */
-async function addTypeFacets(root) {
-  const cards = [...root.querySelectorAll(".result-card")];
-  if (cards.length < 3) {
-    return;
-  }
-  let g;
-  try {
-    g = await ensureGraph();
-  } catch (_e) {
-    return;
-  }
-  if (!cards[0].isConnected) {
-    return; // the view changed while the graph loaded
-  }
-  const eidOf = (card) => {
-    const a = card.querySelector(".r-title a");
-    try {
-      const ref = decodeURIComponent(
-        wikiPath(a.getAttribute("href") || "").slice(1),
-      ).split("#")[0];
-      return ref ? g.refIndex.get(ref) : undefined;
-    } catch (_e) {
-      return undefined;
-    }
-  };
-  const eids = cards.map(eidOf);
-  const known = eids.filter((e) => e !== undefined);
-  let types;
-  try {
-    [types] = await Promise.all([
-      gcall(
-        "q",
-        "[:find ?e ?t :in $ [?e ...] :where [?e :entity/type ?t]]",
-        known,
-      ).then((rows) => new Map(rows)),
-      ensureInfo(g, known),
-    ]);
-  } catch (_e) {
-    return;
-  }
-  if (!cards[0].isConnected) {
-    return;
-  }
-  const groups = new Map();
-  for (const [i, card] of cards.entries()) {
-    const eid = eids[i];
-    let group = "other";
-    if (eid !== undefined) {
-      group = types.get(eid) || entityInfo(g, eid).ns || "other";
-    } else if (card.classList.contains("ann-result")) {
-      group = "ann";
-    }
-    card.dataset.facet = group;
-    groups.set(group, (groups.get(group) || 0) + 1);
-  }
-  if (groups.size < 2) {
-    return;
-  }
-  const bar = document.createElement("div");
-  bar.className = "g-facets mono";
-  bar.innerHTML =
-    `<button class="active" data-facet="">all ${cards.length}</button>` +
-    [...groups]
-      .sort((a, b) => b[1] - a[1])
-      .map(
-        ([k, n]) =>
-          `<button data-facet="${escapeHtml(k)}">${escapeHtml(k)} ${n}</button>`,
-      )
-      .join("");
-  bar.addEventListener("click", (ev) => {
-    const b = ev.target.closest("button");
-    if (!b) {
-      return;
-    }
-    bar
-      .querySelectorAll("button")
-      .forEach((x) => x.classList.toggle("active", x === b));
-    for (const c of cards) {
-      c.hidden = !!b.dataset.facet && c.dataset.facet !== b.dataset.facet;
-    }
-  });
-  const head = root.querySelector(".results-head");
-  (head || cards[0]).after(bar);
-}
-
-/* ---------------- per-page "in the graph" panel ---------------- */
-
 /* Entity links sorted by title (natural order, so "q. 9" < "q. 24"); groups
    longer than 10 fold the rest behind a <details> toggle. */
 const RELS_SHOWN = 10;
@@ -844,181 +738,4 @@ function relChips(g, eids) {
     links.slice(0, RELS_SHOWN).join("") +
     `<details class="gp-more"><summary class="mono">+${links.length - RELS_SHOWN} more</summary>${links.slice(RELS_SHOWN).join("")}</details>`
   );
-}
-
-const PANEL_SKIP = [
-  ":node/links-to",
-  ":node/cites",
-  ":tx/basis",
-  ":ann/on",
-  ":log/mentions",
-];
-
-/* Shown under "cited by" on wiki pages: the LLM layer's typed relations (both
-   directions, labelled from schema :graph/label / :graph/inverse), the page's
-   vital statistics from the pipeline, its ingest history from log.md, and a
-   1-hop ego graph. Loads lazily when scrolled near. */
-function renderGraphPanel(ref) {
-  const box = $("#graph-panel");
-  box.innerHTML = "";
-  if (!ref) {
-    return;
-  }
-  box.innerHTML = `<div class="bl-label">in the graph</div><div class="gp-body mono g-status">…</div>`;
-  const load = async () => {
-    let g;
-    try {
-      g = await ensureGraph();
-    } catch (_e) {
-      box.innerHTML = "";
-      return;
-    }
-    if (!state.current || state.current.ref !== ref) {
-      return;
-    }
-    const { schema } = g;
-    let eid, rels, p, counts, history;
-    try {
-      ({ eid, rels } = await gcall("relations", ref, { skip: PANEL_SKIP }));
-      if (eid === null) {
-        box.innerHTML = "";
-        return;
-      }
-      [p, counts, history] = await Promise.all([
-        gcall("pull", eid),
-        gcall(
-          "q",
-          "[:find ?a (count ?x) :in $ ?e :where (or [?e ?a ?x] [?x ?a ?e]) [(contains? #{:node/cites :ann/on} ?a)]]",
-          eid,
-        ),
-        gcall(
-          "q",
-          "[:find ?seq ?date ?op ?title :in $ ?e :where [?l :log/mentions ?e] [?l :log/seq ?seq] [?l :log/date ?date] [?l :log/op ?op] [?l :log/title ?title]]",
-          eid,
-        ),
-        ensureInfo(
-          g,
-          rels.map((r) => r.eid),
-        ),
-      ]);
-    } catch (_e) {
-      box.innerHTML = "";
-      return;
-    }
-    if (!state.current || state.current.ref !== ref) {
-      return;
-    }
-    const groups = new Map();
-    for (const r of rels) {
-      const spec = schema[r.attr] || {};
-      const label =
-        r.dir === "out"
-          ? spec[":graph/label"] || r.attr
-          : spec[":graph/inverse"] || `← ${r.attr}`;
-      if (!groups.has(label)) {
-        groups.set(label, []);
-      }
-      groups.get(label).push(r.eid);
-    }
-    const facts = [];
-    const v = (a) => p[a];
-    if (v(":entity/type")) {
-      facts.push(
-        `<span class="gp-type">${escapeHtml(v(":entity/type"))}</span>`,
-      );
-    }
-    if (v(":entity/role")) {
-      facts.push(escapeHtml([].concat(v(":entity/role")).join(", ")));
-    }
-    if (v(":person/born") || v(":person/died")) {
-      facts.push(`${v(":person/born") ?? "?"}–${v(":person/died") ?? "?"}`);
-    }
-    if (v(":work/year")) {
-      facts.push(String(v(":work/year")));
-    }
-    if (v(":entity/aliases")) {
-      facts.push(
-        `<em>${escapeHtml([].concat(v(":entity/aliases")).join(" · "))}</em>`,
-      );
-    }
-    const stats = [
-      v(":node/category"),
-      v(":node/words") && `${v(":node/words")} words`,
-      v(":node/created") && `created ${v(":node/created")}`,
-      v(":node/modified") && `modified ${v(":node/modified")}`,
-      v(":node/commits") && `${v(":node/commits")} commits`,
-    ].filter(Boolean);
-    // citations first (a query's rows come in no order of their own)
-    counts.sort(
-      (x, y) => (x[0] === ":node/cites" ? 0 : 1) - (y[0] === ":node/cites" ? 0 : 1),
-    );
-    for (const [a, n] of counts) {
-      stats.push(a === ":node/cites" ? `${n} citations` : `${n} annotations`);
-    }
-    history = history.sort((a, b) => b[0] - a[0]).slice(0, 6);
-    // Only ref-typed attributes: with a variable ?rel, an integer value like
-    // :node/words 294 would otherwise pass for entity 294.
-    const egoAttrs = Object.entries(schema)
-      .filter(
-        ([a, s]) =>
-          s[":db/valueType"] === ":db.type/ref" &&
-          !PANEL_SKIP.includes(a) &&
-          a !== ":source/extracted-from",
-      )
-      .map(([a]) => a)
-      .concat([":node/links-to"]);
-    const egoQ = `[:find ?a ?rel ?b
- :in $ ?page
- :where
- [?p :node/ref ?page]
- (or (and [?p ?rel ?b] [(identity ?p) ?a])
-     (and [?a ?rel ?p] [(identity ?p) ?b]))
- [(contains? #{${egoAttrs.join(" ")}} ?rel)]
- [?a :node/ns "wiki"]
- [?b :node/ns "wiki"]]`;
-    box.innerHTML =
-      `<div class="bl-label">in the graph</div>` +
-      (facts.length ? `<div class="gp-facts">${facts.join(" · ")}</div>` : "") +
-      (groups.size
-        ? `<dl class="gp-rels">${[...groups]
-            .map(
-              ([label, eids]) =>
-                `<dt>${escapeHtml(label)}</dt><dd>${relChips(g, eids)}</dd>`,
-            )
-            .join("")}</dl>`
-        : `<p class="gp-none">No typed relations yet — the LLM layer hasn't described this page (<code>graph/llm/</code>).</p>`) +
-      `<div class="gp-stats mono">${stats.map(escapeHtml).join(" · ")}</div>` +
-      (history.length
-        ? `<div class="gp-history mono">${history
-            .map(
-              ([, date, op, title]) =>
-                `<div><span class="gp-date">${escapeHtml(date)}</span> ${escapeHtml(op)} · ${escapeHtml(title)}</div>`,
-            )
-            .join("")}</div>`
-        : "") +
-      `<div class="gp-ego"></div>` +
-      `<a class="dl-open mono" href="${graphHref(egoQ, { inputs: [ref], view: "graph" })}">explore neighbourhood →</a>`;
-    if (groups.size) {
-      renderInto(box.querySelector(".gp-ego"), {
-        src: egoQ,
-        inputs: [ref],
-        view: "graph",
-        opts: { height: 300, focus: ref, distance: 90, labels: true },
-      }).catch(() => {});
-    }
-  };
-  if ("IntersectionObserver" in window) {
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          io.disconnect();
-          load();
-        }
-      },
-      { rootMargin: "600px" },
-    );
-    io.observe(box);
-  } else {
-    load();
-  }
 }

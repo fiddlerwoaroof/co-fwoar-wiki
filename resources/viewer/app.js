@@ -22,7 +22,7 @@
 
 /* Shared page-global scope (classic scripts, no modules). Borrowed from
    siblings; lent to them. wtf comes from a vendored UMD script. */
-/* global NS, WIKI_BASE, wikiPath, showRefineSetupView, showAskView, syncShellModels, drawArticle, readSession, anchorQuote, countOccurrenceForSelection, stripFrontmatter, datalogBlockHtml, hydrateDatalogBlocks, takeSsrBlocks, renderGraphPanel, hidePreview, addTypeFacets */
+/* global NS, WIKI_BASE, wikiPath, showRefineSetupView, showAskView, syncShellModels, drawArticle, readSession, anchorQuote, countOccurrenceForSelection, stripFrontmatter, hydrateDatalogBlocks, takeSsrBlocks, hidePreview */
 /* exported revalidatedLoad, annotationHref, scrollToFragment, ensureEditor */
 
 const state = {

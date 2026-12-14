@@ -49,6 +49,7 @@
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
+            [wiki.ask-runs :as ask-runs]
             [wiki.cap :as cap]
             [wiki.cli :as cli]
             [wiki.edge :as edge]
@@ -373,7 +374,9 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
   (when snapshot
     (let [k [(vec pages) (:built snapshot)]]
       (or (get @scoped-dbs k)
-          (let [small (cut-down (:db snapshot) pages)
+          ;; (an Ask run or a tool call is never covered: no share reads one —
+          ;; wiki.ask-runs, facts#10c781c7)
+          (let [small (cut-down (:db snapshot) (remove ask-runs/ref? pages))
                 ;; its version is what it holds: the same share after a rebuild that
                 ;; did not touch it is the same graph, and its mirror need not pull it
                 built (content-version small)

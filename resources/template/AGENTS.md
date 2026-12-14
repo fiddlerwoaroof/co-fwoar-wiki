@@ -217,7 +217,7 @@ new namespace or federated wiki is added there and nowhere else.**
   files meanwhile. A command that reads `graph/db.json` says so (`:graph? true` in its
   spec) and never applies by hand; the `store` commands work on the store itself. The hooks
   write `graph/db.json` and nothing tracked, one at a time. What git does not hold (the
-  ingest queue) and what the program derives (its UIs, its code, the plugins) are laid over
+  ingest queue, the Ask runs) and what the program derives (its UIs, its code, the plugins) are laid over
   every reading and named in the snapshot's key. Nothing waits on another process's run
   unless asked (`--wait`): it lays over instead. **Nothing
   transacts into a store but inside `wiki.graph.branches/write!`** (the store's lock held,
@@ -650,6 +650,9 @@ a graph attribute they query.
   request's behalf it reads through functions made from that request's token (`may-read?`, a
   snapshot cut down to it); a share's reads ask the share token. Code that draws never takes a
   list of pages as its permission, and never reads a file a token was not asked about.
+  **An Ask run is recorded as local state and read only under `ask`** (`wiki.ask-runs`;
+  [[viewer]], "Every run is recorded"; [[facts#10c781c7]]): never committed, cut from the
+  graph of a token that may not ask, and never in a share.
 - **No request waits for a rebuild of the graph** ([[viewer]], "A rebuild under way"): a
   drawing is made over the graph as it is and says one is under way (`"rebuilding"`), and a
   port that was told so draws again when it has ended. What a rebuild writes it writes whole

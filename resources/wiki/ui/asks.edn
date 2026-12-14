@@ -1,0 +1,22 @@
+;; The Ask runs: each question put to the wiki (the viewer's Ask box, `wiki ask`, the
+;; MCP tool ask_wiki), and an inspector beside them. A run is local state
+;; (.wiki-ingest/asks/, never committed: wiki.ask-runs), read only under the `ask`
+;; operation: a reader whose capability may not ask is drawn this with no runs.
+{:ui/title "Ask runs"
+ :ui/doc   "The questions put to the wiki — from the Ask box, the command line and the MCP tool — with how each ended. Click one to read its answer and every tool call its model made: what it was given, how much it returned, how long it took."
+ :ui/exemplifies [:ask-run-card :ask-run-brief :tool-call-brief]
+ :ui/state {:run nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:run {:type :ask-run}}
+ :ui/sources
+ {:runs
+  {:query [:find ?r ?status ?at
+           :where [?r :entity/isa "ask-run"] [?r :ask/status ?status] [?r :ask/at ?at]]}}
+ :ui/commands
+ {:show {:doc "Read this Ask run: its answer and its tool calls", :args [[:run :entity]], :do [[:set :run :run]]}}
+ :ui/translators [{:from :ask-run, :gesture :select, :command [:show :object]}]
+ :ui/layout
+ [:row
+  {:ratio [2 3] :min "13rem"}
+  [:table {:source :runs, :title "Asked"}]
+  [:inspector {:slot :run, :empty "Click a run to read its answer and its tool calls."}]]}

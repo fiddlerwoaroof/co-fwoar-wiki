@@ -458,6 +458,18 @@
       "doc": "An upload not yet ingested: pending, or being ingested.",
       "when": "[:find ?r :where [?r :ingest/status ?s] [(contains? #{\"pending\" \"ingesting\"} ?s)]]"
     },
+    "ask-run": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A question put to the wiki's Query (Ask), with its answer and its tool calls: local state, read only under the ask operation."
+    },
+    "tool-call": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A tool a model called in an Ask run: what it was given, how much it returned, how long it took."
+    },
     "check": {
       "isa": [
         "entity"

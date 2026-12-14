@@ -474,7 +474,8 @@ the stereotype; a frame's version is the transaction that last changed it
 - `bin/wiki ask "question" [--model ID] [--list-models] [--draft REF|FILE] [--instruction T]
   [--prior-model L] [-n N] [--per-doc-chars C] [--max-tool-steps K] [--max-tokens M]
   [--api-base URL] [--api-key K] [--no-tools] [--no-schema] [--no-stream] [--hide-reasoning]`
-  — the **Query** operation (read-only). `--model` takes a `models.json` id (shared with the
+  — the **Query** operation (read-only; each run is recorded in `.wiki-ingest/asks/`, local
+  state laid over the graph as an `ask-run` — [[viewer]], "Every run is recorded", the author's instruction). `--model` takes a `models.json` id (shared with the
   viewer; `--list-models` shows them), carrying the endpoint, key, tuning, tools toggle,
   extra_body and delegate, or a raw slug with `--api-base`/`--api-key`. `--draft REF|FILE`
   runs **review/handoff mode**: a (deeper) model grounds and improves a draft against the

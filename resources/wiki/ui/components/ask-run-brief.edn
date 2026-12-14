@@ -1,0 +1,29 @@
+;; An Ask run in brief: the question, how it ended, the model, where it was asked, when
+;; and how long it took. Useful on its own (a tab of the inspector) and as the head of
+;; ask-run-card.
+;;
+;; A run is local state (.wiki-ingest/asks/, never committed: wiki.ask-runs), read only
+;; under the `ask` operation. Its example is the invented run the program ships
+;; (wiki/ask-example.json), laid over every reading with the runs recorded here.
+{:doc      "an Ask run in brief: the question, how it ended, the model asked, where and when it was asked and how long it took"
+ :presents :ask-run
+ :title    "Ask run"
+ :order    20
+ :props    {:object {:type :object :required true :doc "the Ask run"}}
+ :example  {:object "ask-run:example"}
+ :sources  {:question {:query [:find ?q :in $ ?r :where [?r :ask/question ?q]] :inputs [[:prop :object]]}
+            :status   {:query [:find ?s . :in $ ?r :where [?r :ask/status ?s]] :inputs [[:prop :object]]}
+            :model    {:query [:find ?m . :in $ ?r :where [?r :ask/model ?m]] :inputs [[:prop :object]]}
+            :via      {:query [:find ?v . :in $ ?r :where [?r :ask/via ?v]] :inputs [[:prop :object]]}
+            :at       {:query [:find ?t . :in $ ?r :where [?r :ask/at ?t]] :inputs [[:prop :object]]}
+            :ms       {:query [:find ?ms . :in $ ?r :where [?r :ask/ms ?ms]] :inputs [[:prop :object]]}
+            :calls    {:query [:find (count ?c) . :in $ ?r :where [?r :ask/call ?c]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row
+             [:stat {:source :status :label "status"}]
+             [:stat {:source :model :label "model"}]
+             [:stat {:source :via :label "asked in"}]
+             [:stat {:source :at :label "asked"}]
+             [:stat {:source :ms :label "ms"}]
+             [:stat {:source :calls :label "tool calls"}]]
+            [:list {:source :question :title "The question"}]]}

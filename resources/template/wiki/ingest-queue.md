@@ -92,6 +92,10 @@ checkout that has its file, and in no share. A running server notices `ingest-qu
 and `done` from the command line as it notices a ticket's ([[tickets]]): the queue's
 directory is one of those whose time it compares with the graph's.
 
+The same local state holds the Ask runs, `.wiki-ingest/asks/` (the author's instruction): each question put
+to the Query, recorded and laid over the graph the same way, and read only under `ask`
+([[viewer]], "Every run is recorded").
+
 ```
 bin/wiki ingest-queue                  # what is pending or being ingested
 bin/wiki ingest-queue list --all       # every request

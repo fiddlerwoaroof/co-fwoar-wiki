@@ -1,0 +1,17 @@
+{
+ "_comment": "An invented Ask run, asked by nobody, which the program ships (wiki.ask-runs/example): the example the views of a run and of a tool call show in any knowledge base, which records its own runs in .wiki-ingest/asks/. It is about the invented example pages only.",
+ "id": "example",
+ "question": "(An invented example run, asked by nobody.) Who wrote On Slow Reading, and when?",
+ "model": "example-model",
+ "via": "ask box",
+ "mode": "answer",
+ "at": "2026-01-01T00:00:00+00:00",
+ "ms": 4200,
+ "status": "answered",
+ "answer": "*On Slow Reading* was written by [[example-author|Mara Venn]] in 1950 [[example-work]].",
+ "seeds": ["example-work", "example-author"],
+ "tool_calls": [
+  {"id": "call_0_0", "name": "read_page", "arguments": {"ref": "example-work"}, "chars": 612, "preview": "# On Slow Reading (an example) > **An invented example.** Nothing on this page is about a real person, work or dish.", "ms": 12},
+  {"id": "call_1_0", "name": "search_wiki", "arguments": {"query": "Mara Venn"}, "chars": 48, "preview": "[[example-author]] — Mara Venn (an example)", "ms": 30}
+ ]
+}

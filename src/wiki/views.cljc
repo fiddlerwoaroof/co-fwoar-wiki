@@ -443,7 +443,11 @@
                                  (= ":db.type/ref" (get spec ":db/valueType")))]
                   a)
         panel-skip (into panel-skip (sort derived))
-        {:keys [eid rels]} (g/relations db ref {:skip (map g/kw panel-skip)})]
+        ;; a quiet reference (the schema's :graph/quiet: an Ask run's seed, what a tool
+        ;; call read) is listed by what holds it, never by what it points at
+        quiet (set (for [[a spec] schema :when (true? (get spec ":graph/quiet"))] (g/kw a)))
+        {:keys [eid rels]} (-> (g/relations db ref {:skip (map g/kw panel-skip)})
+                               (update :rels (fn [rs] (into [] (remove #(and (= "in" (:dir %)) (quiet (:attr %)))) rs))))]
     (when eid
       (let [ctx    (context db schema)
             p      (d/pull db [:entity/type :entity/role :person/born :person/died :work/year :entity/aliases
@@ -477,6 +481,7 @@
             ego-attrs (-> (for [[a s] schema
                                 :when (and (= ":db.type/ref" (get s ":db/valueType"))
                                            (not (some #{a} panel-skip))
+                                           (not (quiet (g/kw a)))
                                            (not= a ":source/extracted-from"))]
                             a)
                           sort vec (conj ":node/links-to"))

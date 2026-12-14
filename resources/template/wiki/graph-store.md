@@ -175,7 +175,10 @@ what a translator's specificity (the last tie-break of its ranking; see [[moldab
 **The schema's attributes are entities as well** (the author's instruction): the snapshot first asserts one
 per attribute of `graph/schema.json` — `:attr/ident` (the attribute, as a keyword),
 `:attr/kind` (`ref` or `value`), `:attr/layer`, `:attr/doc`, and `:attr/sensitive` for one
-the schema marks `":graph/sensitive": true` (money). A query joins on it:
+the schema marks `":graph/sensitive": true` (money), and `:attr/quiet` for a reference
+it marks `":graph/quiet": true` — one the object it points at does not list (an Ask
+run's seeds; the author's instruction): a page's panels leave it out, the holder's views show it.
+A query joins on it:
 
 ```
 [:find ?rel ?x :in $ ?e

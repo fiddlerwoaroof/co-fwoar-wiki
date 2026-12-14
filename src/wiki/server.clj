@@ -125,6 +125,7 @@
             [nrepl.server :as nrepl]
             [wiki.ask :as ask]
             [co.fwoar.moldable.change :as change]
+            [co.fwoar.moldable.db :as d]
             [co.fwoar.moldable.interact :as interact]
             [co.fwoar.moldable.store :as mstore]
             [co.fwoar.moldable.ui :as mui]
@@ -142,6 +143,7 @@
             [wiki.graph.present :as present]
             [wiki.graph.temporal :as temporal]
             [wiki.index :as index]
+            [wiki.ask-runs :as ask-runs]
             [wiki.ingest :as ingest]
             [wiki.models :as models]
             [wiki.namespaces :as nss]
@@ -283,6 +285,8 @@
   (when (permitted? request "share" nil)
     (fn [ref depth] (share/preview (str ref) depth))))
 
+(declare whole-graph)
+
 (defn- read-authority
   "What the engines that read on a request's behalf (the MCP tools, Ask) may read.
   Never ambient: reaching /mcp or /api/ask grants no reads of its own. Each page is
@@ -293,25 +297,37 @@
   [request]
   {:may-read?  (fn [ref]
                  (let [ref (text/strip (str ref))]
-                   (permitted? request "read" {:ns (:name (first (nss/split-ref ref))) :ref ref})))
+                   (if (ask-runs/ref? ref)
+                     ;; an Ask run, or one of its tool calls: only `ask` reads one (facts#10c781c7)
+                     (permitted? request "ask" nil)
+                     (permitted? request "read" {:ns (:name (first (nss/split-ref ref))) :ref ref}))))
    :may-graph? (permitted? request "read" {:ns "*"})
    :may-embed? (permitted? request "embed" nil)
    :may-ask?   (fn [model]
-                 (permitted? request "ask" {:model model}))})
+                 (permitted? request "ask" {:model model}))
+   ;; the whole graph as it may read it, for a query no page can be cut from
+   :whole-graph (fn [] (whole-graph request))})
+
+(defn- whole-graph
+  "The whole graph as a request may read it: the snapshot, less the Ask runs and their
+  tool calls where the request's capability may not ask (wiki.ask-runs/without) —
+  they are local state only `ask` reads (facts#10c781c7)."
+  [request]
+  (let [snapshot (web/load-snapshot)]
+    (if (permitted? request "ask" nil) snapshot (ask-runs/without snapshot))))
 
 (defn- reader-snapshot
-  "The graph a request's pages are drawn from: the whole snapshot for a reader
+  "The graph a request's pages are drawn from: the whole snapshot (`whole-graph`) for a reader
   whose capability opens the whole graph, else the snapshot cut down to the
   pages that capability lets it read (wiki.share/readable-db) — so a page is
   drawn by its view for every reader, from what that reader may see and nothing
   more."
   [request]
-  (let [{:keys [may-graph? may-read?]} (read-authority request)
-        snapshot (web/load-snapshot)]
+  (let [{:keys [may-graph? may-read?]} (read-authority request)]
     (if may-graph?
-      snapshot
+      (whole-graph request)
       (share/readable-db (or (presented-token request) [:anonymous (sort (anonymous-ops request))])
-                         may-read? snapshot))))
+                         may-read? (web/load-snapshot)))))
 
 (defn- reader-past
   "The graph's past as a request may read it: {:history (fn [ref-or-reference]) :as-of
@@ -713,9 +729,10 @@
 
 (def ^:private journals
   "The directories of what the command line writes while a server runs (`wiki ticket`,
-  `wiki review`, `wiki ingest-queue`: each a file moved into place, so the directory's
+  `wiki review`, `wiki ingest-queue`, `wiki ask` and the runs it records: each a file
+  moved into place, so the directory's
   own time says when)."
-  [tickets/dir review/dir (str ingest/state-dir "/queue")])
+  [tickets/dir review/dir (str ingest/state-dir "/queue") ask-runs/dir])
 
 (defn- notice-journals!
   "Rebuild when a ticket or a review item was written after the graph was last built
@@ -821,8 +838,8 @@
                                 (catch java.io.IOException _
                                   (throw (ex-info "client went away" {::gone true})))))]
                  (try
-                   (ask/ask q (merge opts (select-keys (read-authority request)
-                                                       [:may-read? :may-graph? :may-embed?]))
+                   (ask/ask q (merge opts {:via "ask box"} (select-keys (read-authority request)
+                                                                        [:may-read? :may-graph? :may-embed?]))
                             frame!)
                    (catch Exception exc
                      (when-not (::gone (ex-data exc))
@@ -842,8 +859,8 @@
                                  (when-not (http/send! ch (str "data: " (json/write-str ev) "\n\n") false)
                                    (throw (ex-info "client went away" {::gone true}))))]
                     (try
-                      (ask/ask q (merge opts (select-keys (read-authority request)
-                                                          [:may-read? :may-graph? :may-embed?]))
+                      (ask/ask q (merge opts {:via "ask box"} (select-keys (read-authority request)
+                                                                           [:may-read? :may-graph? :may-embed?]))
                                frame!)
                       (catch Exception exc ; surface engine failures into the stream
                         (when-not (::gone (ex-data exc))
@@ -888,7 +905,7 @@
         (mcp-result "error: this capability does not allow 'ask' (with the MCP model)" true)
         :else
         (let [parts (StringBuilder.) error (atom nil)]
-          (ask/ask question (merge (models/ask-options (get @config "mcp_model"))
+          (ask/ask question (merge (models/ask-options (get @config "mcp_model")) {:via "mcp tool"}
                                    (select-keys authority [:may-read? :may-graph? :may-embed?]))
                    (fn [ev]
                      (case (get ev "type")
@@ -940,7 +957,8 @@
         (mcp-result "error: this capability does not allow querying the whole graph" true)
         :else
         (let [limit (max 1 (min (let [n (mcp-int (get args "limit") 100)] (if (zero? n) 100 n)) 1000))
-              out   (graph/query-text q (mapv str (or (get args "inputs") [])) limit may-read?)]
+              out   (graph/query-text q (mapv str (or (get args "inputs") [])) limit may-read?
+                                      (:db ((:whole-graph authority))))]
           (mcp-result out (str/starts-with? out "error:")))))
 
     (mcp-result (str "unknown tool: " name) true)))
@@ -1115,7 +1133,9 @@
   listings, neighbours, search and past, each cut down to its authority."
   [request text f]
   (let [{:keys [may-read? may-graph?]} (read-authority request)
-        auth-key (if may-graph? :full [:tok (hash (presented-token request)) (:co.fwoar.moldable/endpoint request)])
+        auth-key (if may-graph?
+                   [:full (permitted? request "ask" nil)]
+                   [:tok (hash (presented-token request)) (:co.fwoar.moldable/endpoint request)])
         grant    (with-meta (search/grant may-read?) {:authority auth-key})
         snapshot (reader-snapshot request)]
     (binding [ui-store/*text* text ui-store/*listing* (page-listing may-read?)
@@ -1256,7 +1276,7 @@
                                ui-store/*models* available-models
                                ui-store/*coverage* (share-coverage request)]
                        ((if (= "panes" (query-param request "format")) ui-store/accept-panes ui-store/accept)
-                        (web/load-snapshot) (query-param request "command") supplied
+                        (whole-graph request) (query-param request "command") supplied
                         ;; the command's signature, where the port sends it: with it a
                         ;; command no view accepts still has a sheet
                         {:specs (ui-store/arg-specs (query-param request "specs"))
@@ -1271,7 +1291,7 @@
     (if-not (:may-graph? (read-authority request))
       (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
       (if-let [out ((if (= "panes" (query-param request "format")) ui-store/editor-panes ui-store/editor)
-                    (or (web/load-snapshot) @no-graph) (query-param request "kind") (not-empty (query-param request "value")))]
+                    (or (whole-graph request) @no-graph) (query-param request "kind") (not-empty (query-param request "value")))]
         (respond-json 200 out)
         (respond-json 404 {"error" "no view edits that kind of value"})))
     (= path "/api/search") (web-search request (read-authority request))
@@ -1298,16 +1318,23 @@
       (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
       (let [f (nss/file "graph" "db.json")]
         (rebuilding?)
-        (if (.isFile f)
+        (cond
+          (not (.isFile f)) (respond-json 404 {"error" "no graph snapshot"})
+          (permitted? request "ask" nil)
           {:status 200 :headers {"Content-Type" "application/json" "Cache-Control" "no-cache"} :body f}
-          (respond-json 404 {"error" "no graph snapshot"}))))
+          ;; without `ask`, the graph less the Ask runs, in the file's shape
+          :else
+          (let [{:keys [db built stats schema]} (whole-graph request)]
+            {:status 200 :headers {"Content-Type" "application/json" "Cache-Control" "no-cache"}
+             :body (json/write-str {"built" built "schema" schema "stats" stats "db" (d/serializable db)}
+                                   :escape-unicode false :escape-slash false)}))))
     (= path "/api/graph")
     (let [{:keys [may-graph? may-read?]} (read-authority request)]
       ;; the graph can't be cut down per caller: it needs read over every namespace
       (if-not may-graph?
         (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
         (do (rebuilding?)
-            (web-graph request (web/load-snapshot) may-read?))))
+            (web-graph request (whole-graph request) may-read?))))
     ;; moldable UIs: their queries read the whole graph, so the same authority
     (or (= path "/api/ui") (str/starts-with? path "/api/ui/"))
     (let [{:keys [may-graph?]} (read-authority request)
@@ -1805,7 +1832,7 @@
         (let [{:keys [may-graph? may-read?]} (read-authority request)]
           (if-not may-graph?
             (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
-            (if-let [out (ui-store/applicable (web/load-snapshot) (str (get req "name" "")) (str (get req "source" ""))
+            (if-let [out (ui-store/applicable (whole-graph request) (str (get req "name" "")) (str (get req "source" ""))
                                               (filter string? (get req "objects")) (search/grant may-read?)
                                               (let [st (get req "state")] (when (map? st) st)))]
               (respond-json 200 out)
@@ -1816,7 +1843,7 @@
         (let [{:keys [may-graph?]} (read-authority request)]
           (if-not may-graph?
             (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
-            (if-let [out (ui-store/attributes (web/load-snapshot) (str (get req "ref" "")))]
+            (if-let [out (ui-store/attributes (whole-graph request) (str (get req "ref" "")))]
               (respond-json 200 out)
               (respond-json 404 {"error" (str "nothing called " (get req "ref" ""))}))))
         ;; the designer's working copy: commands applied and the result drawn, nothing
@@ -1825,7 +1852,7 @@
         (let [{:keys [may-graph? may-read?]} (read-authority request)]
           (if-not may-graph?
             (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
-            (respond-json 200 (ui-store/draft (web/load-snapshot) (str (get req "source" ""))
+            (respond-json 200 (ui-store/draft (whole-graph request) (str (get req "source" ""))
                                               (filter sequential? (get req "commands"))
                                               (let [st (get req "state")] (if (map? st) st {}))
                                               (search/grant may-read?)))))
@@ -1835,7 +1862,7 @@
         (let [{:keys [may-graph? may-read?]} (read-authority request)]
           (if-not may-graph?
             (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
-            (respond-json 200 (ui-store/prompt (web/load-snapshot) (str (get req "source" ""))
+            (respond-json 200 (ui-store/prompt (whole-graph request) (str (get req "source" ""))
                                                {:request  (str (get req "prompt" ""))
                                                 :selected (let [p (get req "selected")] (when (sequential? p) (vec p)))
                                                 :model    (not-empty (str (get req "model" "")))

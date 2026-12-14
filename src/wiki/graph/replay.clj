@@ -294,6 +294,7 @@
     (binding [nss/*root*             (io/file files)
               text/*kept*            kept
               pipeline/*strict*      true
+              pipeline/*local-state* false
               pipeline/*git-history* (fn [dirs]
                                        (let [{:keys [at raw]} @logged
                                              [hist raw] (pipeline/history-since raw at commit dirs repo)]
@@ -456,8 +457,12 @@
   (presentation-types-and-prototypes; facts#66dbe65f, facts#5050573a).
   22: what is said again in the pipeline's name (19) is first taken back in a transaction of
   its own, \"taken from what was minted\": in one, retracted and asserted again, Datahike
-  (0.8) keeps the fact as said by the transaction that said it before."
-  22)
+  (0.8) keeps the fact as said by the transaction that said it before.
+  23: the UI in the graph has a document and three views more (`asks`, `ask-run-brief`,
+  `ask-run-card`, `tool-call-brief`: the Ask runs as objects — ticket 8d3c15b8). The runs
+  themselves, and the example run the program ships, are local state: laid over a
+  reading, never derived into a commit (pipeline/*local-state*)."
+  23)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

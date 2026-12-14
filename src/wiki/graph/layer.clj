@@ -308,7 +308,7 @@
       (git "worktree" "add" "-q" "--detach" (str dir) commit))
     ;; (its namespaces.json is read again: it may be another commit's than when last read)
     (nss/forget-registry! dir)
-    (binding [nss/*root* dir]
+    (binding [nss/*root* dir pipeline/*local-state* false] ; (a commit's: no local state laid over)
       (pipeline/build))))
 
 (defn forget-checkout
