@@ -175,7 +175,8 @@ new namespace or federated wiki is added there and nowhere else.**
 ## Embeddings
 
 - **Always rebuild after modifying pages**: `bin/wiki build-embeddings` (incremental), and
-  commit `embeddings/` with the change.
+  commit `embeddings/` with the change. In a shared checkout name the pages you changed
+  (`build-embeddings PAGE…`, [[facts#63c275c5]]): only those are embedded again.
 - **Check the model before committing `embeddings/`.** The embedding server is shared and
   sometimes serves a different model, and the manifest records only the model *requested*.
   Check `curl $EMBED_API_BASE/v1/models` before building, and before committing compare a

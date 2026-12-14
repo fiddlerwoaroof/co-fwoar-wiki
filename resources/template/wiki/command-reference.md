@@ -505,10 +505,14 @@ the stereotype; a frame's version is the transaction that last changed it
   [--candidates C]` — fuse BM25 and embedding rankings with Reciprocal Rank Fusion (rank-based,
   so the incompatible score scales never meet). The recommended default search; the same
   fusion runs in the viewer's "hybrid" mode.
-- `bin/wiki build-embeddings [--rebuild]` — the embedding index over wiki/, sources/, raw/
+- `bin/wiki build-embeddings [PAGE…] [--rebuild]` — the embedding index over wiki/, sources/, raw/
   text, the federated caches and annotations into `embeddings/` (see [[semantic-embeddings]]).
-  Incremental by content hash; `--rebuild` re-embeds everything. Check the model first (see
-  [[semantic-embeddings]]).
+  Incremental by content hash; `--rebuild` re-embeds everything. Given pages (a wiki page's
+  ref, a namespaced ref or a repo-relative path), only those are embedded again — each where
+  it changed, or always with `--rebuild` — and every other document keeps the vectors the
+  index has, changed or not; a new document not named waits for a run that names it or a
+  run without pages (the author's instruction). In a shared checkout, name the pages you changed.
+  Check the model first (see [[semantic-embeddings]]).
 - `bin/wiki connections [--page REF] [-n N] [--min S] [--unlinked-only] [--sources] [--dot
   PATH] [--discover] [--raw] [--center-n N] [--graph] [--min-hops H]` — per wiki page, the
   most similar other documents by document-vector cosine, flagging similar-but-not-yet-linked

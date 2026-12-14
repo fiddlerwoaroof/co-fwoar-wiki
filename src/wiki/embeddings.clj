@@ -115,9 +115,20 @@
 
 (def build-spec
   "Structured CLI specification for `wiki build-embeddings`."
-  {:doc "build the semantic embedding index (embeddings/); incremental by content hash"
-   :positionals []
-   :options [{:long "--rebuild" :doc "re-embed every document instead of reusing cached vectors"}]})
+  {:doc "build the semantic embedding index (embeddings/); incremental by content hash. Given pages, only those are embedded again (where they changed, or always with --rebuild) and every other document keeps the vectors it has"
+   :positionals [{:name "PAGE" :repeat true :doc "a page to embed: a wiki page's ref, a namespaced ref (source:…, raw:…) or a repo-relative path"}]
+   :options [{:long "--rebuild" :doc "re-embed every document (or every PAGE given) instead of reusing cached vectors"}]})
+
+(defn- chosen
+  "The paths of `docs` the `pages` given name (each a path, a ref, or a wiki page's
+  basename), or nil when none are given. A page no document answers to fails."
+  [docs pages]
+  (when (seq pages)
+    (let [by (into {} (mapcat (fn [{:keys [path]}] [[path path] [(e/ref-of path) path]])) docs)
+          found (for [p pages] [p (or (by p) (by (str "wiki/" p ".md")))])]
+      (when-let [missing (seq (keep (fn [[p f]] (when-not f p)) found))]
+        (throw (ex-info (str "no embeddable document for " (str/join ", " missing)) {})))
+      (set (map second found)))))
 
 (def semantic-spec
   "Structured CLI specification for `wiki semantic-search`."
@@ -184,7 +195,13 @@
   {:documents 50 :ms 60000})
 
 (defn build!
-  "The build-embeddings command: [--rebuild]. -> exit code.
+  "The build-embeddings command: [PAGE...] [--rebuild]. -> exit code.
+
+  Given pages, only they are embedded again ([[facts#63c275c5]]): each where its
+  content changed, or always with --rebuild; every other document keeps what the
+  index holds of it, changed or not, so one session's run embeds only its own
+  pages. A document the index does not yet hold is left out until it is named or
+  a run without pages embeds it.
 
   A run that does not end keeps what it embedded (ticket:4a52e2a0): the index is
   written as the run goes (`*keep-every*`), when a request fails for good, and
@@ -193,10 +210,11 @@
   [args]
   (cli/handle!
    "build-embeddings" build-spec args
-   (fn [{:keys [opts]}]
-     (let [cache  (if (opts "--rebuild") {} (load-cache))
+   (fn [{:keys [opts pos]}]
+     (let [docs   (gather)
+           only   (chosen docs pos)
+           cache  (if (and (opts "--rebuild") (nil? only)) {} (load-cache))
            budget (e/chunk-token-budget)
-           docs   (gather)
            total  (count docs)
            ;; what has been built, the paths gone through, and how much of it is unwritten
            state  (atom {:acc nothing-built :seen #{} :unkept 0 :kept-at (System/currentTimeMillis) :done false})
@@ -213,10 +231,14 @@
        (.addShutdownHook (Runtime/getRuntime) hook)
        (try
          (doseq [[n d] (map-indexed (fn [i d] [(inc i) d]) docs)]
-           (let [h      (e/content-hash (:text d))
-                 cached (get cache (:path d))
-                 reuse? (and cached (= h (:hash cached)) (pos? (:rows (:chunk-vecs cached))))
-                 result (if reuse? cached (embed-document d budget))]
+           (let [cached (get cache (:path d))
+                 named? (or (nil? only) (only (:path d)))
+                 ;; a document not named keeps what the index holds of it, under its hash then
+                 h      (if named? (e/content-hash (:text d)) (:hash cached))
+                 reuse? (and cached (pos? (:rows (:chunk-vecs cached)))
+                             (or (not named?) (and (= h (:hash cached)) (not (and only (opts "--rebuild"))))))
+                 result (cond reuse? cached
+                              named? (embed-document d budget))]
              (when (and result (not reuse?))
                (println (str "[" n "/" total "] embed " (:path d) " (" (count (:chunk-meta result)) " chunks)")))
              (swap! state (fn [s]
