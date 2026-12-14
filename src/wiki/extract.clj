@@ -34,6 +34,8 @@
             [clojure.string :as str]
             [wiki.bplist :as bplist]
             [wiki.cli :as cli]
+            [wiki.namespaces :as nss]
+            [wiki.plugin :as plugin]
             [wiki.text :as text])
   (:import (java.io File)
            (javax.imageio ImageIO)
@@ -520,6 +522,18 @@
     (let [s (String. ^bytes data ^java.nio.charset.Charset (try (java.nio.charset.Charset/forName (str enc)) (catch Exception _ java.nio.charset.StandardCharsets/UTF_8)))]
       (if (#{"text/html" "application/xhtml+xml"} mime) (html-markdown s all?) s))))
 
+(defn document-text
+  "A document's text for sources/, exactly as `extract` prints it: a PDF's pages
+  (first..last), else Markdown and a newline. A gzipped file (`.gz`) is extracted
+  as the document inside it. {:first-page :last-page :all?}"
+  [^File f {:keys [first-page last-page all?]}]
+  (let [f (if (= "gz" (extension f)) (gunzipped f) f)]
+    (case (extension f)
+      "pdf" (pdf-text f (or first-page 1) last-page)
+      "webarchive" (str (webarchive-markdown (java.nio.file.Files/readAllBytes (.toPath f)) (boolean all?)) "\n")
+      ("html" "htm") (str (html-markdown (text/read-text f) (boolean all?)) "\n")
+      (str (tika-markdown f) "\n"))))
+
 (defn run
   "The extract command: FILE [first [last]] -> text on stdout. -> exit code. A gzipped
   file (`.gz`) is extracted as the document inside it."
@@ -527,14 +541,10 @@
   (cli/handle!
    "extract" extract-spec args
    (fn [{:keys [pos opts]}]
-     (let [[path first-page last-page] pos
-           f (existing path)
-           f (if (= "gz" (extension f)) (gunzipped f) f)]
-       (case (extension f)
-         "pdf" (print (pdf-text f (or (some-> first-page parse-long) 1) (some-> last-page parse-long)))
-         "webarchive" (println (webarchive-markdown (java.nio.file.Files/readAllBytes (.toPath f)) (boolean (opts "--all"))))
-         ("html" "htm") (println (html-markdown (text/read-text f) (boolean (opts "--all"))))
-         (println (tika-markdown f)))
+     (let [[path first-page last-page] pos]
+       (print (document-text (existing path) {:first-page (some-> first-page parse-long)
+                                              :last-page  (some-> last-page parse-long)
+                                              :all?       (boolean (opts "--all"))}))
        (flush)
        0))))
 
@@ -549,3 +559,93 @@
        (run! println (pdf-render! (existing path) (io/file outdir)
                                   (or (some-> first-page parse-long) 1) (some-> last-page parse-long) scale))
        0))))
+
+;; ------------------------------------------------------- into sources/, once
+
+(defn- strip-ext [^String n]
+  (let [i (.lastIndexOf n ".")] (if (pos? i) (subs n 0 i) n)))
+
+(defn extraction-paths
+  "Where the extraction of a document under raw/ (its path under raw/) is in sources/,
+  mirroring raw/'s folders: first the path `extract` writes — `<stem>.txt` for a PDF,
+  `<stem>.md` for the rest (a `.gz` is named for the document inside it) — then the
+  other, under which an older extraction may already be (an HTML page extracted as
+  text). -> [path under sources/ ...]."
+  [raw-rel]
+  (let [inner (if (str/ends-with? (str/lower-case raw-rel) ".gz") (subs raw-rel 0 (- (count raw-rel) 3)) raw-rel)
+        stem  (strip-ext inner)
+        pdf?  (str/ends-with? (str/lower-case inner) ".pdf")]
+    (if pdf? [(str stem ".txt") (str stem ".md")] [(str stem ".md") (str stem ".txt")])))
+
+(defn- raw-ref
+  "A raw: ref, or a path under raw/ (`raw/x`, or relative to the root) -> the raw: ref,
+  else nil."
+  [arg]
+  (let [a (text/strip (str arg))]
+    (cond (str/starts-with? a "raw:") a
+          (str/starts-with? a "raw/") (str "raw:" (subs a 4))
+          :else nil)))
+
+(defn- blank-pages?
+  "Is an extraction no more than its page markers (a scan, with no text layer)?"
+  [s]
+  (str/blank? (str/replace s #"(?m)^--- page \d+ ---$" "")))
+
+(defn extract-raw!
+  "Extract a document of raw/ into sources/, unless its extraction is there already —
+  an existing extraction is never regenerated (it is cited by page and line). `arg`
+  is a raw: ref or a path under raw/; nothing else is extracted.
+  -> {:raw raw-ref :source source-ref :file File :made? bool :pages n-or-nil}.
+  A document that is UTF-8 text already has no extraction (it is read as it is):
+  -> {:raw raw-ref :text? true}."
+  [arg]
+  (let [ref  (raw-ref arg)
+        file (when ref (nss/readable-file ref))]
+    (when-not (and ref (str/starts-with? ref "raw:"))
+      (fail "only a document of raw/ is extracted (a raw: ref or a path under raw/), not " (pr-str (str arg))))
+    (when-not (and file (.isFile ^File file))
+      (fail "no document " ref " in raw/"))
+    (let [rel (subs ref 4)]
+      (if (text/read-text-strict (existing (.getPath ^File file)))
+        {:raw ref :text? true}
+        (let [paths (extraction-paths rel)
+              found (first (filter #(.isFile (nss/file "sources" %)) paths))
+              pages (fn [s] (when (str/starts-with? s "--- page ") (count (re-seq #"(?m)^--- page \d+ ---$" s))))]
+          (if found
+            {:raw ref :source (str "source:" found) :file (nss/file "sources" found) :made? false
+             :pages (pages (text/read-text (nss/file "sources" found)))}
+            (let [out (nss/file "sources" (first paths))
+                  s   (document-text file {})]
+              (when (blank-pages? s)
+                (fail ref " has no text layer: render its pages (bin/wiki pdf-render) and transcribe them by hand"))
+              (.mkdirs (.getParentFile out))
+              ;; never over a file that appeared meanwhile
+              (when (.exists out) (fail "sources/" (first paths) " appeared while " ref " was being extracted; not overwritten"))
+              (text/spit-whole! out s)
+              {:raw ref :source (str "source:" (first paths)) :file out :made? true :pages (pages s)})))))))
+
+(defn pages-text "\"1 page\", \"N pages\"." [n] (str n (if (= 1 n) " page" " pages")))
+
+(defn describe-extraction
+  "What `extract-raw!` did, as a script's description."
+  [{:keys [raw source made? pages text?]}]
+  (let [cite (if pages (str "cite it as [[" source "]] (page N)") "cite it by heading, paragraph or line")]
+    (cond
+      text? (str raw " is UTF-8 text already: it has no extraction; read it as " raw " and cite it as [[" raw "]].")
+      made? (str "Extracted " raw " into sources/ as [[" source "]]"
+                 (when pages (str " (" (pages-text pages) ", each after a `--- page N ---` marker)"))
+                 ". Read it with read_page; " cite ".")
+      :else (str raw " is already in sources/ as [[" source "]]; it was not regenerated (an extraction"
+                 " is never made again: it is cited by page and line). Read it with read_page; " cite "."))))
+
+(defn- extract-script
+  "The script `extract`, as a frame's world runs it."
+  [{:strs [path]}]
+  (try (describe-extraction (extract-raw! path))
+       (catch clojure.lang.ExceptionInfo e (str "not run: " (ex-message e)))))
+
+;; the program's own script (registered as this namespace loads: no plugin's)
+(plugin/script! "extract"
+  {:doc  "Extract a document of raw/ (a PDF, an HTML page, a Word file, an EPUB …) into sources/, as `bin/wiki extract` does, mirroring raw/'s folders: sources/<name>.txt for a PDF (a `--- page N ---` marker before each page), sources/<name>.md for the rest. An extraction already in sources/ is used as it is, never made again. It answers with the source's ref. Only documents under raw/ are extracted."
+   :args [{:name "path" :doc "the document: a raw: ref (raw:x.pdf) or a path under raw/ (raw/x.pdf)"}]
+   :run  extract-script})

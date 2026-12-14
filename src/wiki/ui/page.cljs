@@ -40,13 +40,28 @@
   ($ (str "[data-behaviour=\"" behaviour "\"]")))
 
 (defn- soon
-  "f, run at most once a frame however often it is asked for."
+  "f, run at most once a frame however often it is asked for — in flight
+  (`client/busy!`) from when it is asked for to when it has run."
   [f]
   (let [waiting (atom false)]
     (fn [& _]
       (when-not @waiting
         (reset! waiting true)
-        (js/requestAnimationFrame (fn [] (reset! waiting false) (f)))))))
+        (client/busy!
+         (js/Promise.
+          (fn [resolve]
+            (js/requestAnimationFrame
+             (fn [] (reset! waiting false) (try (f) (finally (resolve nil))))))))))))
+
+(defn- animating!
+  "What the page is animating that will end (an article's entrance, a flash) is
+  in flight till it has (`client/busy!`): the notes are placed once it is over."
+  []
+  (doseq [^js a (.getAnimations js/document)
+          ;; (one paused, or with no end, would never say it had ended)
+          :when (and (= "running" (.-playState a))
+                     (js/isFinite (.-endTime (.getComputedTiming (.-effect a)))))]
+    (client/busy! (.-finished a))))
 
 (defn- page-y "Where an element's top is in the page." [el]
   (+ (.-top (.getBoundingClientRect el)) (.-scrollY js/window)))
@@ -273,7 +288,8 @@
 
 (defn trash-note!
   "Move a note to trash/ and load the page again. (The command that issues it
-  asks first: its :confirm.)"
+  asks first: its :confirm.) -> a promise of its end, so the command is in
+  flight till the page is being loaded again."
   [id]
   (-> (post! "/api/trash-annotation" {:id id})
       (.then (fn [[ok? out]]
@@ -302,32 +318,40 @@
 
 (defn- coarse? [] (.-matches (.matchMedia js/window "(pointer: coarse)")))
 
+(defn- raise-toolbar!
+  "The selection's toolbar raised over what is selected in the article, or put
+  away where nothing there is."
+  [toolbar]
+  (let [sel  (.getSelection js/window)
+        text (if sel (str/trim (.toString sel)) "")
+        in?  (and sel (pos? (.-rangeCount sel))
+                  (.contains ($ "#article") (.-commonAncestorContainer (.getRangeAt sel 0))))]
+    (if (or (str/blank? text) (not in?))
+      (set! (.-hidden toolbar) true)
+      (let [range (.getRangeAt sel 0)
+            rect  (.getBoundingClientRect range)]
+        (set! (.. toolbar -style -top)
+              (str (if (coarse?)
+                     (+ (.-scrollY js/window) (.-bottom rect) 12)
+                     (- (+ (.-scrollY js/window) (.-top rect)) 40))
+                   "px"))
+        (set! (.. toolbar -style -left)
+              (str (+ (.-scrollX js/window) (.-left rect) (/ (.-width rect) 2)) "px"))
+        (reset! pending {:text text :range (.cloneRange range)})
+        (set! (.-hidden toolbar) false)))))
+
 (defn- on-selection
   "annotate-selection: text selected in the article raises the toolbar — above
-  it, or under it on a touch screen, where the system's own menu is above."
+  it, or under it on a touch screen, where the system's own menu is above —
+  once the selection has been made (a moment after the event). In flight
+  (`client/busy!`) till then."
   []
   (let [panel ($ "#ann-panel") toolbar ($ "#sel-toolbar")]
     (when (and (asked "annotate-selection") panel toolbar (.-hidden panel))
-      (js/setTimeout
-       (fn []
-         (let [sel  (.getSelection js/window)
-               text (if sel (str/trim (.toString sel)) "")
-               in?  (and sel (pos? (.-rangeCount sel))
-                         (.contains ($ "#article") (.-commonAncestorContainer (.getRangeAt sel 0))))]
-           (if (or (str/blank? text) (not in?))
-             (set! (.-hidden toolbar) true)
-             (let [range (.getRangeAt sel 0)
-                   rect  (.getBoundingClientRect range)]
-               (set! (.. toolbar -style -top)
-                     (str (if (coarse?)
-                            (+ (.-scrollY js/window) (.-bottom rect) 12)
-                            (- (+ (.-scrollY js/window) (.-top rect)) 40))
-                          "px"))
-               (set! (.. toolbar -style -left)
-                     (str (+ (.-scrollX js/window) (.-left rect) (/ (.-width rect) 2)) "px"))
-               (reset! pending {:text text :range (.cloneRange range)})
-               (set! (.-hidden toolbar) false)))))
-       0))))
+      (client/busy!
+       (js/Promise.
+        (fn [resolve]
+          (js/setTimeout (fn [] (try (raise-toolbar! toolbar) (finally (resolve nil)))) 0)))))))
 
 (defn open-panel!
   "What the command note-panel does (its effect; the selection toolbar's two
@@ -452,7 +476,8 @@
     (dom/hydrate-view! box {:src "" :inputs [] :view "graph"}
                        (fn [eid ev] (when-let [f @node-click] (f box eid ev)))))
   (when (and (asked "note-placement") (str/starts-with? (.-hash js/location) "#ann:"))
-    (focus-note! (js/decodeURIComponent (subs (.-hash js/location) 5)))))
+    (focus-note! (js/decodeURIComponent (subs (.-hash js/location) 5))))
+  (animating!))
 
 (defonce ^{:doc "The listeners, installed once; each acts only where a page's behaviours ask for it.
   Generic gadget and presentation events belong to the single root listener on `#shell`

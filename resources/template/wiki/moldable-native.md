@@ -1033,7 +1033,29 @@ order:
     select gesture, a held finger or a right click its menu — with the similarity
     beside it and, for a neighbour, whether the page links it ("not linked"); for an
     uncovered source, the page nearest it. The pane's `empty` line is drawn where there
-    are no items.
+    are no items, and a titled one names what it is of in its heading (`"subject"`, a
+    link: "Pages like *Graph store*").
+  - **Similar pages, in the app** (`ticket:b116279f`, the author's instruction; left from
+    `ticket:111f6829`, [[moldable-ui]]). The command `similar-current` (the palette's
+    *Similar pages*, where the page shown was embedded) and the address
+    `/similar/<ref>` (the route table's `show-similar`) were the browser's: its shell
+    does both effects in its script. **An application's own effect is now the core's to
+    say in the framework's** (`co.fwoar.moldable-native.api/effects!`, over
+    `loop/said-as`: every effect `run` hands back is offered to the application's
+    `(fn [effect state])`, which gives the effects to do in its place, or nil to leave
+    it), so no port writes it again. The wiki's core (`wiki.native/said`) says
+    `similar-current` as `navigate` to `/similar` + the page's address, and
+    `show-similar ref` as `["show-ui" {"value" "similar"} {"of" ref}]`: `show-ui` may
+    now carry the state it is shown in, over the address's query
+    (`Session.perform`). So the session follows the address through the route table,
+    shows `ui/similar.edn` as the browser does, and back and forward and a link to
+    `/similar/<ref>` show it again; offline the view is drawn by the core from the
+    neighbours kept (the view's tree carries `"like"` as any does). Tested:
+    `loop-test/an-applications-effect-is-said-in-the-frameworks`,
+    `wiki.native-test/similar-pages-are-the-cores-to-show` (the address, the effects,
+    and the view drawn offline equal to the server's), and WikiKit's `SimilarTests`
+    (not offered for a page with no embedding; the command, the address, back and
+    forward). *Not looked at on a device.*
   - **`/ui` is the document `uis`** (`ticket:fccecb5d`, the author's instruction), as in the
     browser ([[moldable-ui]]): the app's gallery pane and its `show-ui` handler are
     removed. Which document the address of no UI shows is the core's to say: `run` hands
@@ -1082,7 +1104,12 @@ order:
     (the schema's commit for the issues' records had).
     `clojure -M:test -m wiki.native-fixtures --check` writes nothing and says whether the
     committed fixtures are what the checkout gives (exit 1 if not), which tells the two
-    apart. It was this knowledge base's graph until its
+    apart. Writing them also writes `Fixtures/inputs.stamp`, a hash of what the writer
+    reads of the checkout (the Meta pages the index names, the schema, the types, the
+    namespaces, the program's UI documents and components, and the native bundle's portable
+    code); `check-links` reports the fixtures stale when it no longer matches, as it does a
+    bundle, without the minute `--check` takes (`ticket:59002431`; it does not see a change
+    to the template's graph transactions alone, which `--check` does). It was this knowledge base's graph until its
     log and transaction labels, carried into the library, stopped `publish-libs.sh`
     (the author's instruction)), every request
     failing as an unreachable server's does.
@@ -1955,6 +1982,18 @@ order:
       `/api/facts` and draw what is shown again; a refusal is said. The wiki registers
       its own `describe` and `moldable/explore`, as before: an application's effect still
       comes first.
+    - *A view's `change` is posted.* The one write a view makes — one attribute of the
+      object it presents, from the value it saw to another — is posted as the browser's
+      loop posts it: `POST /api/change`, the object named by the `Moldable-Scope` header
+      (to which the server narrows the transport's token: no token is in the drawing or
+      the body), `{attr old new}` as the core gave them. It goes by
+      `Transport.write(_:_:headers:)`, which `HTTPTransport` sends through its exchange,
+      so over the network and over Iroh alike; a transport that cannot send headers
+      (the copy offline) refuses rather than write without the scope. Done, what is shown
+      is drawn again over the graph as it now is; refused (the object no longer holds the
+      old value, an attribute no view may change), the server's reason is said — "not
+      changed: …" — and nothing is drawn. An `:edit` whose command is `change` (a value
+      edited where it stands) is carried the same way (the author's instruction).
     - *`:fill` and `:grow`.* A `:stack` with `:fill` is as tall as its container (the
       window's scroll; never less than 20 em, as on the web), its rows sharing the height
       by their `:grow` and what is not a row keeping its own (`FillColumn`, a `Layout`);

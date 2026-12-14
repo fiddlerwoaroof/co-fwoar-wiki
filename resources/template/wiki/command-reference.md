@@ -159,11 +159,13 @@ the stereotype; a frame's version is the transaction that last changed it
   it applies and how each of its gates (its own and its prototypes') comes out for the task,
   those that apply first. A gate is a map of one kind: `data_min`, `data_max`,
   `data_namespace`, `data_suffix`, `task_mentions` or `task_lacks`; a kind not known fails.
+  It writes nothing: a document of raw/ that is not text is gated by the `source:` ref of its
+  extraction, made or not.
 - `bin/wiki frame run STEREOTYPE "TASK" --model ID [--data DOC]… [--max-steps N]` — one
   world: the stereotype's slots filled for the task, by the model named, which must be given.
   It is refused when one of the stereotype's gates fails. The world is one conversation that
-  is only added to: the task and its documents (`source:`, `raw:` or wiki refs, or paths of
-  UTF-8 text), the stereotype, then for each slot the harness's question, the world's reads
+  is only added to: the task and its documents (`source:`, `raw:` or wiki refs, or paths
+  under the knowledge base), the stereotype, then for each slot the harness's question, the world's reads
   (`read_page`, `search_wiki`, `graph_query`), the scripts it ran (`run_script`: only the
   frame's, each answered with a description of what it did) and its `fill_slot` call. It fills its frame in a
   reading of its own: the graph with its task and instance laid over it and each fill as it is
@@ -181,6 +183,18 @@ the stereotype; a frame's version is the transaction that last changed it
   (the first alone, the rest once its first request is answered, so they find the cache
   warm), and the model judges which world's frame to apply. The verdicts are staged on the
   instances; it prints the chosen frame's ref (the author's instruction).
+
+  **A document of the data that is not UTF-8 text is extracted first** (`frame run` and
+  `frame orchestrate`; the author's instruction): a document of raw/ (a PDF, a Word file …) is read
+  in its extraction in sources/, the path `extract` writes (mirroring raw/'s folders:
+  `<name>.txt` for a PDF, `<name>.md` for the rest). An extraction already there is used as it
+  is, never made again; otherwise it is made by extract's own code (`wiki.extract/extract-raw!`)
+  and the command says on stderr what it extracted. The worlds are given the extraction's
+  text under its `source:` ref and told the `raw:` ref it came from, so they cite the source by
+  page; the task names both. A scan with no text layer is refused (render and transcribe
+  it), as is a document outside raw/ that is not text. The knowledge base's plugins are
+  loaded before a world is offered its frame's scripts. The orchestrator's own requests (its
+  pick and its judgment) have no tools: only the worlds run scripts.
 
 **The stage** (facts laid over the graph before a commit; the author's instruction)
 
@@ -447,7 +461,7 @@ the stereotype; a frame's version is the transaction that last changed it
   answer to stdout. **Read-only** — filing answers back into wiki/ is the agent's job. Tool
   calls need an OpenAI-compatible chat server (llama.cpp with `--jinja`); `--no-tools`
   answers from the seed and catalog alone. Switch the LLM by env (`ASK_API_BASE`,
-  `ASK_MODEL`, `ASK_API_KEY`) or flags; the query vector comes from `EMBED_API_BASE`. Its
+  `ASK_MODEL`, `ASK_API_KEY`) or flags; the query vector comes from `EMBED_API_BASE` (a request waits `EMBED_QUERY_TIMEOUT` seconds, default 5, then the search is lexical). Its
   prompts and tool definitions are data in `libs/wiki/resources/wiki/ask.json`. The same engine powers
   the viewer's **Ask** box (`POST /api/ask`, SSE) with model swapping from `models.json`
   (`GET /api/models`; keys from each entry's `key_env` in `.env`, sourced by serve.sh and read by `bin/wiki` beneath the shell's environment), an
@@ -457,6 +471,10 @@ the stereotype; a frame's version is the transaction that last changed it
 
 **Sources**
 
+- **`extract` is also a script** (the program's own, `wiki.plugin/script!`): a frame that
+  names it lets its worlds extract a document of raw/ (`path`: a `raw:` ref or a path under
+  raw/) into sources/ at the path above, answered with the source's ref; an extraction already
+  there is not regenerated, and nothing outside raw/ is extracted (the author's instruction).
 - `bin/wiki extract FILE [first [last]] [--all]` — a new document for sources/, on Apache
   Tika. **Extract to Markdown** wherever the format carries structure, so the extracted page
   reads well in the viewer: HTML (the page's main content; `--all` keeps the whole body) and
@@ -717,7 +735,8 @@ the stereotype; a frame's version is the transaction that last changed it
   bundle against the server's trees); WikiKit's offline fixture is written by
   `clojure -M:test -m wiki.native-fixtures`, the same bytes at every run over the same
   checkout; with `--check` it writes nothing and says whether the committed fixtures are
-  what the checkout gives, exit 1 if not (`ticket:c03dc109`, the author's instruction;
+  what the checkout gives, exit 1 if not (`ticket:c03dc109`, the author's instruction; a write also
+  stamps the fixtures' inputs, which `check-links` compares: `ticket:59002431`;
   [[moldable-native]]).
 - `scripts/tlc.sh [-v] [MODEL.cfg ...]` — check the TLA+ specifications under `spec/` with TLC
   ([[sync-spec]]): every `spec/**/*.cfg`, or the ones named. A model's first line says what

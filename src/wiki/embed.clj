@@ -75,6 +75,21 @@
   (ticket:4a52e2a0)."
   [1000 5000 20000])
 
+(def ^:dynamic *request-timeout*
+  "Seconds one request to the embedding server may take to be answered, or nil for
+  the long default (a build's, 180 s). A query is asked under `query-timeout`."
+  nil)
+
+(def default-query-timeout "Seconds a query's embedding may take before it is given up." 5)
+
+(defn query-timeout
+  "Seconds a request that embeds a search query may wait for the server: $EMBED_QUERY_TIMEOUT
+  (a positive number), else `default-query-timeout`."
+  []
+  (let [n (try (some-> (env/get "EMBED_QUERY_TIMEOUT") str/trim not-empty Double/parseDouble)
+               (catch NumberFormatException _ nil))]
+    (if (and n (pos? n)) n default-query-timeout)))
+
 (defn- send-once
   "One request -> its response, or a throwable saying why there is none."
   [^HttpRequest req]
@@ -85,7 +100,9 @@
   "POST JSON; -> the parsed response. Throws ex-info with :status on an HTTP error."
   [path payload]
   (let [req  (-> (HttpRequest/newBuilder (URI/create (str (api-base) path)))
-                 (.timeout (Duration/ofSeconds 180))
+                 (.timeout (if *request-timeout*
+                             (Duration/ofMillis (long (* 1000 *request-timeout*)))
+                             (Duration/ofSeconds 180)))
                  (.header "Content-Type" "application/json")
                  (.POST (HttpRequest$BodyPublishers/ofString (json/write-str payload) StandardCharsets/UTF_8))
                  .build)
@@ -239,8 +256,13 @@
   "Embed a query as one or more vectors ([k, dim]): a long query (a whole page
   seeding review-mode retrieval) is chunked so all of it contributes."
   [s]
-  (let [chunks (mapv first (chunk s (query-token-budget)))]
-    (embed (if (seq chunks) chunks [s]) query-prefix)))
+  ;; A query is asked of by someone waiting: each request is bounded and not asked
+  ;; again, so a server that does not answer fails the search (which then goes
+  ;; lexical) instead of holding it (ticket:6f452056).
+  (binding [*request-timeout* (query-timeout)
+            *retry-delays*    []]
+    (let [chunks (mapv first (chunk s (query-token-budget)))]
+      (embed (if (seq chunks) chunks [s]) query-prefix))))
 
 (defn embed-query
   "Embed a query to a single L2-normalized vector; an over-length query is chunked

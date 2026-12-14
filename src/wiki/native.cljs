@@ -62,6 +62,10 @@
                                        only the server (a store with history) can say
                                        what became of it
 
+  What the wiki's own commands leave to its script in the browser (the similar
+  pages of the page shown, at their address) it says in the framework's effects,
+  for a port to do (`said`, co.fwoar.moldable-native.api/effects!).
+
   The graph's attributes are read from the graph loaded (wiki.views/schema-view).
   What only the server has — a folder's listing, a search, the models — is not
   given, and what needs it draws its absence; so does what is like what, where the
@@ -151,6 +155,42 @@
      "show-page"  (views/shows (views/describe-ref (if (seq page) page "index")))
      "show-graph" {"part" "graph" "kind" "graph"}
      nil)))
+
+(defn- plain-arg
+  "An effect's argument as the loop bound it ({\"value\" text}, a presentation, or a
+  literal) -> its text."
+  [a]
+  (str (if (map? a) (or (get a "value") (get a "object")) a)))
+
+(defn said
+  "The wiki's own effects that are not a port's to know, said as the framework's
+  (co.fwoar.moldable-native.api/effects!) — what the browser's shell does for them
+  in its script (wiki.ui.shell), said once for every port:
+
+    similar-current      the address of what is like the page shown (the slot
+                         `page`), /similar/<its address>, followed (`navigate` to
+                         it): a row of the route table, show-similar, says what
+                         that address shows
+    show-similar ref     the view of the pages most like it, ui/similar.edn, in the
+                         state {of ref} (`show-ui` with that state): drawn by the
+                         server, or here from the neighbours the port kept
+
+  nil for any other effect: the port does it as it is."
+  [[effect & args] state]
+  (case effect
+    "similar-current"
+    (let [shown (get state "page")]
+      (if (seq (plain-arg shown))
+        (let [{:strs [ref href]} (views/describe-ref (plain-arg shown))]
+          [["navigate" {"object" ref "type" (views/fallback-presentation-type ref)
+                        "href" (str "/similar" href)}]])
+        []))
+    "show-similar"
+    (let [{:strs [ref]} (views/describe-ref (plain-arg (first args)))]
+      [["show-ui" {"value" "similar"} {"of" ref}]])
+    nil))
+
+(api/effects! said)
 
 (api/offer! "command-table"
             (fn [] (js/JSON.stringify (clj->js (ui/table {})))))

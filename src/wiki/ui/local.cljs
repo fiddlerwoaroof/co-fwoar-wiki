@@ -294,12 +294,15 @@
                         (-> (fetch-json (str "/api/ui/" (js/encodeURIComponent name)))
                             (.then (fn [^js out] (.-source out)))))]
       (js-await [{:keys [html state regions]} (render source given)]
-        {"name"    name
-         "html"    html
-         "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
-         "state"   (ui/plain (or state {}))
-         "table"   (ui/table (ui/parse source) (:db snapshot) library)
-         "tested"  {"commands" (ui/enabled-commands snapshot (ui/parse source) state library)}}))))
+        (let [table (ui/table (ui/parse source) (:db snapshot) library)]
+          {"name"    name
+           "html"    html
+           "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
+           "state"   (ui/plain (or state {}))
+           "table"   table
+           ;; (and one that asks about the object it is given, for what its gadgets give)
+           "tested"  {"commands" (ui/enabled-commands snapshot (ui/parse source) state library
+                                                      (ui/gadget-objects table [html regions]))}})))))
 
 (defn page-records
   "Incremental record-tree counterpart of `page` -> {\"name\" \"records\"
@@ -311,12 +314,15 @@
                         (-> (fetch-json (str "/api/ui/" (js/encodeURIComponent name)))
                             (.then (fn [^js out] (.-source out)))))]
       (js-await [{:keys [records state regions]} (render-records source given known)]
-        {"name"    name
-         "records" records
-         "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
-         "state"   (ui/plain (or state {}))
-         "table"   (ui/table (ui/parse source) (:db snapshot) library)
-         "tested"  {"commands" (ui/enabled-commands snapshot (ui/parse source) state library)}}))))
+        (let [table (ui/table (ui/parse source) (:db snapshot) library)]
+          {"name"    name
+           "records" records
+           "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
+           "state"   (ui/plain (or state {}))
+           "table"   table
+           ;; (and one that asks about the object it is given, for what its gadgets give)
+           "tested"  {"commands" (ui/enabled-commands snapshot (ui/parse source) state library
+                                                      (ui/gadget-objects table [records regions]))}})))))
 
 (defonce ^:private namespaces* (atom nil)) ; a promise of namespaces.json
 

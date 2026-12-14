@@ -45,6 +45,7 @@
             [co.fwoar.moldable.db :as d]
             [wiki.ask :as ask]
             [wiki.cli :as cli]
+            [wiki.extract :as extract]
             [wiki.frame-rules :as frame-rules]
             [wiki.graph.commands :as graph]
             [wiki.graph.core :as g]
@@ -380,8 +381,11 @@
   [task docs]
   (let [sp @spec]
     (apply str (fill-in (get sp "task_header") {:task task})
-           (for [{:keys [ref text]} docs]
-             (str (fill-in (get sp "data_header") {:ref ref}) text "\n")))))
+           (for [{:keys [ref raw text]} docs]
+             (str (if raw
+                    (fill-in (get sp "data_extracted_header") {:ref ref :raw raw})
+                    (fill-in (get sp "data_header") {:ref ref}))
+                  text "\n")))))
 
 (defn- slot-prompt
   "The question about slot `i`; the first says which frame is the world's."
@@ -594,21 +598,43 @@
 ;; -------------------------------------------------------------------- a task
 
 (defn- doc-for
-  "A document of the task's data, by ref or by a path under the knowledge base."
-  [arg]
-  (let [root  (.getCanonicalPath (io/file nss/*root*))
-        f     (io/file arg)
-        f     (if (.isAbsolute f) f (io/file nss/*root* arg))
-        rel   (when (.isFile f)
-                (let [p (.getCanonicalPath f)]
-                  (when (str/starts-with? p (str root "/")) (subs p (inc (count root))))))
-        ref   (or (when rel (nss/ref-for-path rel)) arg)
-        file  (nss/readable-file ref)
-        _     (when-not (and file (.isFile (io/file file)))
-                (fail "no document " arg " (a ref, or a path under the knowledge base)"))
-        text  (text/read-text-strict file)]
-    (when-not text (fail arg " is not UTF-8 text: extract it first (bin/wiki extract)"))
-    {:ref ref :text text}))
+  "A document of the task's data, by ref or by a path under the knowledge base ->
+  {:ref :text}. A document of raw/ that is not UTF-8 text is read in its extraction:
+  the one in sources/ if there is one (never made again), else one `extract` makes now
+  (wiki.extract/extract-raw!), unless `extract?` is false (`frame candidates`, which
+  writes nothing: it is then named by the ref the extraction would have) -> {:ref the
+  source's ref :raw the raw: ref :text the extraction's}. `log` is told what was
+  extracted or found."
+  ([arg] (doc-for arg {}))
+  ([arg {:keys [extract? log] :or {extract? true log (fn [_])}}]
+   (let [root  (.getCanonicalPath (io/file nss/*root*))
+         f     (io/file arg)
+         f     (if (.isAbsolute f) f (io/file nss/*root* arg))
+         rel   (when (.isFile f)
+                 (let [p (.getCanonicalPath f)]
+                   (when (str/starts-with? p (str root "/")) (subs p (inc (count root))))))
+         ref   (or (when rel (nss/ref-for-path rel)) arg)
+         file  (nss/readable-file ref)
+         _     (when-not (and file (.isFile (io/file file)))
+                 (fail "no document " arg " (a ref, or a path under the knowledge base)"))
+         text  (text/read-text-strict file)]
+     (cond
+       text {:ref ref :text text}
+
+       (not (str/starts-with? ref "raw:"))
+       (fail arg " is not UTF-8 text, and not a document of raw/: extract it first (bin/wiki extract)")
+
+       (not extract?)
+       (let [found (first (filter #(.isFile (nss/file "sources" %)) (extract/extraction-paths (subs ref 4))))]
+         {:ref (str "source:" (or found (first (extract/extraction-paths (subs ref 4))))) :raw ref
+          :text (if found (text/read-text (nss/file "sources" found)) "")})
+
+       :else
+       (let [{:keys [source made? pages] :as x} (extract/extract-raw! ref)]
+         (log (str (if made? "extracted " "the extraction of ") ref
+                   (if made? " into sources/ as " " is in sources/ already, used as it is: ")
+                   source (when pages (str " (" (extract/pages-text pages) ")"))))
+         {:ref source :raw ref :text (text/read-text (:file x))})))))
 
 (defn- pretty [v] (with-out-str (json/pprint v)))
 
@@ -670,7 +696,7 @@
   [(ordered-map
          (remove (comp nil? second))
          [[":node/ref" (str "task:" id)] [":task/text" task]
-          [":task/data" (when (seq docs) (mapv (comp lookup :ref) docs))]])])
+          [":task/data" (when (seq docs) (mapv lookup (mapcat #(keep % [:ref :raw]) docs)))]])])
 
 (defn instance-tx
   "A world's frame as tx-data: an instance of `st` for the task, filled by `model`."
@@ -687,6 +713,8 @@
   fills are staged (unless `stage?` is false). -> {:dir :id :stem :world :instance}."
   [{:keys [conn model st task docs max-steps on-first-call db stage?]
     :or {max-steps 12 on-first-call (fn []) stage? true}}]
+  ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
+  (plugin/ensure-loaded!)
   (let [task-text (render-task task docs)
         id        (task-id task-text)
         dir       (io/file (scratch) "tasks" id)
@@ -769,6 +797,7 @@
   starts alone and the others once its first request is answered. The judgment is
   filed beside the worlds. -> {:dir :id :choice stem :ref ... }."
   [{:keys [conn model world-conn world-model task docs n max-steps log db] :or {n 3 max-steps 12 log (fn [_])}}]
+  (plugin/ensure-loaded!)
   (let [db         (or db (snapshot))
         task-text  (render-task task docs)
         candidates (filterv #(:applies? (applies % task docs)) (entry-stereotypes db))
@@ -902,7 +931,7 @@
 
        "candidates"
        (let [task (first pos)
-             docs (mapv doc-for (:data opts))
+             docs (mapv #(doc-for % {:extract? false}) (:data opts))
              rows (for [st (entry-stereotypes (snapshot))] [st (applies st task docs)])]
          (doseq [[st {:keys [applies? gates text]}] (sort-by (comp not :applies? second) rows)]
            (println (str (if applies? "applies  " "gated    ") (get st "id") "  " (version st) "  " (get st "title")))
@@ -916,10 +945,11 @@
              wm    (or (:world-model opts) model)
              conn  (connection model)
              wconn (if (= wm model) conn (connection wm))
+             log   #(binding [*out* *err*] (println %))
              {:keys [ref]} (orchestrate {:conn conn :model model :world-conn wconn :world-model wm
-                                         :task (first pos) :docs (mapv doc-for (:data opts))
+                                         :task (first pos) :docs (mapv #(doc-for % {:log log}) (:data opts))
                                          :n (max 1 (:frames opts)) :max-steps (:max-steps opts)
-                                         :log #(binding [*out* *err*] (println %))})]
+                                         :log log})]
          (println ref)
          0)
 
@@ -928,7 +958,7 @@
              model (:model opts)
              st    (stereotype (snapshot) sid)
              conn  (connection model)
-             docs  (mapv doc-for (:data opts))
+             docs  (mapv #(doc-for % {:log (fn [m] (binding [*out* *err*] (println m)))}) (:data opts))
              {:keys [applies? gates]} (applies st task docs)
              _     (when-not applies?
                      (fail "stereotype '" sid "' does not apply to this task: its gate "

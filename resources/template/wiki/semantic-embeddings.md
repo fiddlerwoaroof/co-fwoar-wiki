@@ -118,6 +118,12 @@ again. Now:
 - **A dropped request is asked again**: a connection that fails or times out, or a 502, 503
   or 504, is tried again after 1, 5 and 20 seconds (`wiki.embed/*retry-delays*`) before the
   run gives up; connecting has a limit of thirty seconds, a request three minutes as before.
+- **A query's embedding is bounded and not asked again** (ticket:6f452056): a search or Ask
+  retrieval embeds its query under `wiki.embed/*request-timeout*` — `$EMBED_QUERY_TIMEOUT`
+  seconds, default 5 (`wiki.embed/query-timeout`) — with no retry. A server that accepts
+  and never answers (once held the browser run's hybrid search for 81 s) fails the request,
+  and the search takes the lexical fallback it takes when the server refuses
+  (`"lexical_only"` says why). Tested with a socket that accepts and stays silent.
 
 Tested without a server (`test/wiki/embeddings_test.clj`: a failed run, the periodic writes,
 an index whose files disagree, the retry); the interrupt and `TERM` were tried by hand on the

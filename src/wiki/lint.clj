@@ -17,6 +17,7 @@
             [wiki.graph.ledger :as ledger]
             [wiki.graph.present :as present]
             [wiki.graph.store :as store]
+            [wiki.init :as init]
             [wiki.journal :as journal]
             [wiki.markdown.wiki :as wmd]
             [wiki.namespaces :as nss]
@@ -229,6 +230,51 @@
     (str "stale bundle (rebuild with " script "): " bundle
          (if have "" " (no inputs stamp)")))))
 
+;; ---------------------------------------------------------------- stale fixtures
+
+;; WikiKit's offline fixtures (wiki.native-fixtures) take a minute to check by
+;; writing them again, so they carry a stamp, as a bundle does: a hash of what the
+;; writer reads of this checkout. It is written with them; a checkout whose inputs
+;; hash otherwise has left them behind. (The template's LLM-layer transactions are
+;; not hashed: a change there that moves a Meta page's place is seen in index.md,
+;; which names the Meta pages, and `--check` is the exact test.)
+(def fixtures-stamp "libs/wiki-apple/Tests/WikiKitTests/Fixtures/inputs.stamp")
+
+(defn- files-under [dir]
+  (when (.isDirectory (nss/file dir))
+    (for [n (sort (files/children dir))
+          p (let [rel (str dir "/" n)]
+              (if (.isDirectory (nss/file rel)) (files-under rel) [rel]))]
+      p)))
+
+(defn fixture-inputs-hash
+  "The hash the fixtures' stamp holds: sha256 over \"<hex>  <path>\" lines for the
+  Meta pages (the index names them), the schema, the types, the namespaces, the
+  program's UI documents and components, and the portable code the panes are drawn
+  by (the native bundle's inputs)."
+  []
+  (let [metas (map #(str "wiki/" (:ref %) ".md") (init/meta-pages (nss/file ".")))
+        paths (sort (filter exists? (concat metas ["graph/schema.json" "graph/types.json" "namespaces.json"]
+                                            (files-under "libs/wiki/resources/wiki/ui"))))
+        code  (some #(when (= "wiki-native-inputs" (:stamp %)) (bundle-inputs-hash (:src %) %)) bundles)]
+    (sha256-hex
+     (.getBytes ^String
+      (str (apply str (for [p paths]
+                        (str (sha256-hex (java.nio.file.Files/readAllBytes (.toPath (nss/file p)))) "  " p "\n")))
+           "meta " (str/join " " (map #(str "wiki/" (:ref %)) (init/meta-pages (nss/file "."))))
+           "\ncode " code "\n")
+      "UTF-8"))))
+
+(defn stale-fixtures
+  "Problem lines when the fixtures' stamp is missing or from other inputs."
+  []
+  (when (and (exists? "libs/wiki-apple/Tests/WikiKitTests/Fixtures/offline-copy.json")
+             (exists? "graph/schema.json"))
+    (let [have (when (exists? fixtures-stamp) (str/trim (slurp (nss/file fixtures-stamp))))]
+      (when (not= have (fixture-inputs-hash))
+        [(str "stale WikiKit fixtures (write them again: clojure -M:test:datahike -m wiki.native-fixtures): "
+              fixtures-stamp (if have "" " (no inputs stamp)"))]))))
+
 (defn stale-plugins
   "Problem lines for plugins that run in the browser whose bundle is missing, or
   was compiled from other text than their source now holds."
@@ -390,6 +436,7 @@
 
     (run! problem! (stale-bundles))
     (run! problem! (stale-plugins))
+    (run! problem! (stale-fixtures))
 
     (let [[graph-lines graph-errors] (graph-report)]
       {:lines (into @out graph-lines) :problems (count @out) :graph-errors graph-errors})))

@@ -1798,7 +1798,14 @@ once and one in chunks are the same store, and each chunk's end is the fold of i
   `WIKI_GEN_TRIALS=25`): a side branch's store cut from main's, made under a schema with
   `:moldable/address`, and brought on under the side's schema, which lacks it, loses what
   the pipeline says by it, which a build of the side's commit keeps. All four fail on main
-  until mended.
+  until mended. The fifth (`WIKI_GEN_SEED=13`, `WIKI_GEN_TRIALS=25`, Datahike) is
+  `ticket:d220094e`'s: on a side branch main is merged into, a merge whose files equal the
+  commit before it was not derived. The sixth (the same seed, with that mended) is the third
+  and fourth in one commit — a stale `finding:minted` and what `:moldable/address` says lost
+  by a cut — which `unknown` knew only one at a time (`ticket:6bcbd488`). Since then a case
+  is said of one differing fact at a time, and a store that differs from the fold is known
+  when each fact missing or extra is explained by some case; a fact none explains still
+  fails.
 - **What it costs** (2026-12-12, on the operator's laptop): about 2.7 minutes added to the
   Datahike suite (5 random cases in 95 s — two or three stores on disk each, a fold at every
   mark — and the written and found cases), about 2 minutes to `clojure -M:test:run-tests`

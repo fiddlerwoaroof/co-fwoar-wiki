@@ -2504,11 +2504,34 @@ DevTools protocol like every page expression (`awaitPromise`), bounded like ever
 and saying so if it runs out. The framework's test has no time left in it: its ten
 `wait(N)` are `drawn()`. In the wiki's, `tap` and `changed` (a click or a change whose
 command has run — some sixty uses) await it in place of 60 ms, and so do the waits
-that followed a command's own condition; 84 `wait(N)` remain of 112, and they are of
-three kinds, none of them a guess at the server: what the page does in a time of its
-own (a long press, a hover's delay, an animation, a scroll), what `app.js` and the
-annotation code do outside the command loop, and the designer's settling in try mode
-(a graph laid out, a preview drawn), which nobody in the page owns as one event.
+that followed a command's own condition. The designer's settling in try mode is
+counted the same way (`ticket:612623e1`): the draft a designer asks of the server
+(`apply!`, whose answer redraws the canvas) and a graph's layout (`hydrate!` counts
+the promise of the simulation, which settles once the graph's script is loaded and the
+simulation started) are `busy!`, so six more `wait(N)` of the designer's are `drawn()`.
+What remain of the wiki's `wait(N)` are of two kinds, none of them a guess at the
+server: what the page does in a time of its own (a long press, a hover's delay, an
+animation, a scroll), and what `app.js` and the annotation code do outside the command
+loop.
+
+The second of those kinds is now counted too (`ticket:0ec64c6a`), by the wiki through
+the same `client/busy!`. **The viewer's start**: from `ui.js` loading to the end of the
+first route `app.js`'s boot asks for (`window.route`, which `wiki.ui.shell` gives it, the
+end of the start beside `route/dispatch!`) — before it the catalog and the session are
+still being fetched, and a test that awaited `drawn()` on a page just opened would have
+been told at once that nothing was in flight. **The page's behaviours**
+(`wiki.ui.page`): the selection's toolbar, raised a moment after the mouse is let up;
+the notes placed in the margin a frame after they are asked for (`soon`); the
+animations under way when a page's behaviour is attached that will end (the article's
+entrance, a note's flash: `Animation.finished`), after which the notes are placed
+again; and moving a note to the trash, whose command is in flight till the page is
+being loaded again. The rest of the page — routing, the notes' commands, filing a
+passage — already ran through the command loop and was counted. So the waits after a
+page is opened, after a route, and around the notes and the selection's panel are
+`drawn()`, forty-two of them; 41 `wait(N)` remain, each of what nobody counts: a time of
+the page's own (a long press, a hover's delay, a resize), the section being read
+marked a frame after a scroll by the framework's watcher, Ask's answer streaming, a
+page being loaded again, and the designer's try mode (another ticket's).
 
 **A request that is superseded is aborted** (`ticket:078c3b07`, the author's instruction).
 The guards above drop an answer nobody wants when it arrives; the request still ran,
@@ -4163,6 +4186,21 @@ Two things a command could not say, left from the board's buttons (`ticket:44fe1
   next; a toolbar's item for a command about a slot is there where it applies to what
   the slot holds (`interact/disabled` with the state; natively `loop/disabled(table,
   tested, state)`, which `Session` now passes).
+- **The server draws it so too** (`ticket:61dd39a1`). A gadget's own object is known
+  where the gadget is drawn, so the drawing asks `interact/enabled?` of each gadget's
+  command as written, as `enablement!` does: `disabled-commands` gives the drawing,
+  beside the names, a predicate on what a gadget's attribute holds, and one whose
+  command asks about an object is answered for the object it gives (memoized for
+  each command and object) — so such a gadget arrives disabled, not marked a moment
+  after load. The state its answers read is part of a node's cache key with the
+  names. And every drawing's `"tested"` — `store/page`, `page-records`, the
+  designer's, `ui/panes` (so the pane tree the native core makes), the share's
+  `wiki.ui.local` — is answered for **the objects its gadgets give**
+  (`ui/gadget-objects`: the gadgets' attributes in its HTML, a pane tree's islands
+  and its gadgets' `"activate"`, `"value-changed"` and `"file"`), so the browser's
+  first `enablement!`, before `ui-applicable` answers, finds the marks the server
+  made. The server's gadget attributes now include `data-accept-command`, as the
+  browser's do. Tested in `a-command-is-enabled-by-the-object-it-is-given`.
 - **Used**: the board's `start`, `done`, `drop` and the queue's `resolve` say their
   slot (the program's `tickets` and `review` documents), so run from the palette they
   are about the ticket or question being read.
@@ -5260,10 +5298,22 @@ the browser showed one. Now:
   `wiki.ui.local/view-html` is that with the wiki's namespaces bound), else by asking
   the address for the drawing — and put in
   with `dom/draw!`. No address changes, nothing is pushed on the history, the UI is not
-  drawn again. A panel drawn this way is drawn again whenever the UI is
-  (`refresh-panels!`: a fact written or a view molded may have changed what it read; one
-  that is hidden, when its tab is next chosen); a view that fails to come says why in its
-  panel and is asked for again the next time its tab is chosen. In a share, where the
+  drawn again. **What a view was drawn of is kept** (`co.fwoar.moldable.kept`,
+  `ticket:9a8e6616`): every drawing of a UI the store answers says what it was made
+  over — `"basis"`, a hash of the graph's snapshot (`ui/snapshot-token`: its build and
+  its value, so a fact written is another), the document's text, the library and the
+  reader's authority — and the client keeps each view's drawing (a promise of it, so a
+  request on its way is shared) under the UI, the state, the object, the view, a plain
+  value's type and that basis, the newest 32. When the UI is drawn again
+  (`refresh-panels!`), or a tab chosen again, a panel whose key is the same is left as
+  it is, or drawn from what is kept where the drawing put it back empty, and nothing is
+  asked; another graph, object, state or view is another key and is asked for. A
+  drawing that says no basis (a designer's working copy draws itself; a page that
+  arrived drawn, whose `#page-ui` does not carry one, until its first drawing in the
+  browser) keys by which drawing it was instead, so nothing kept outlives it. A view
+  that fails to come says why in its panel, is not kept, and is asked for again the
+  next time its tab is chosen; one whose shared request was aborted for another panel
+  is asked for again at once. In a share, where the
   address is not served, the view is drawn from what the share serves, as its other
   views are.
 - **The native core** has the same: `moldableCore.viewPane(data, state, ref, view,
@@ -5284,9 +5334,12 @@ the whole graph; the frame (the library and the schema, about 100 kB) comes once
 - **A working copy is a whole-graph reader's**: the wiki's `/api/ui-view` draws a
   designer's unsaved `source` only for a reader of the whole graph (as `/api/ui-draft`);
   any other is drawn the saved UI.
-- A view drawn in the browser is asked for again whenever the UI is drawn again while
-  it shows (the server's own drawing of a document is kept by its output records; a
-  view's data is not kept anywhere).
+- A view drawn in the browser is kept only while the basis is the same (`ticket:9a8e6616`,
+  above): what a view reads other than the graph — a page's text, search, neighbours —
+  is taken to change with the snapshot, as it does when a page is written and the graph
+  rebuilt; a file changed by hand with no rebuild is not seen by a kept view until the
+  next. The basis names the snapshot by its value's identity, so a reader whose cut of
+  the graph is made anew for each request keeps nothing (correct, not quicker).
 - An entity reached only by walking from another's attribute (not asked of the engine
   itself) would not be in the data; nothing in the framework or the wiki's components
   reads that way, and the tests compare every shipped view of the example pages.
@@ -5301,7 +5354,10 @@ of the example pages equal drawn directly and from its data; the frame sent once
 reader of part of the graph given nothing beyond it; the address); the native
 conformance test `the-core-makes-a-view-from-its-data`; the framework's own application
 (`moldable-app-test`: the address, the frame sent once, `draw`; `libs/moldable/test/browser.mjs`:
-a tab drawn in its page from the data); and in `test/ui/e2e.mjs` a tab
+a tab drawn in its page from the data; drawn again over the same graph, or its tab chosen
+again, no request to `/api/ui-view`, and one after a fact is written —
+`ticket:9a8e6616`, whose keying `co.fwoar.moldable.kept-test` tests on the JVM and in
+node); and in `test/ui/e2e.mjs` a tab
 chosen in the browser — one request to `/api/ui-view`, none for the graph or the UI,
 the address and the history as they were, the drawing equal to the server's — and the
 tab remembered for the next object of the type.

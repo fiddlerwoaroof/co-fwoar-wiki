@@ -124,7 +124,23 @@
 (when-not (seq js/WIKI_BASE) (plugins/load!))
 
 ;; what the rest of the viewer reaches by name
-(unchecked-set js/window "route" route/dispatch!)
+;; The viewer's start is in flight (`client/busy!`) from this script's loading to the end
+;; of the first route app.js's boot asks for (once the catalog and the session are
+;; here): till then the page is not drawn as it will be, and `client/when-drawn` says so.
+(defonce ^:private booting
+  (let [booted (atom nil)]
+    (client/busy! (js/Promise. (fn [resolve] (reset! booted resolve))))
+    booted))
+
+(defn- route!
+  "What the address names, shown (`route/dispatch!`); the first time, the end of the
+  viewer's start."
+  []
+  (let [p (route/dispatch!)]
+    (when-let [booted @booting] (reset! booting nil) (booted p))
+    p))
+
+(unchecked-set js/window "route" route!)
 (unchecked-set js/window "markActive" route/current!)
 (unchecked-set js/window "drawArticle"
                (fn [html & [reveal?]]
@@ -218,7 +234,7 @@
 (client/effect! "open-note-panel"  (fn [[a] _] (page/open-panel! (str (plain a))) false))
 (client/effect! "close-note-panel" (fn [_ _] (page/close-panel!) false))
 (client/effect! "leave-editor"     (fn [_ _] (edit/discard!) false))
-(client/effect! "trash-and-reload" (fn [[a] _] (page/trash-note! (plain a)) false))
+(client/effect! "trash-and-reload" (fn [[a] _] (.then (page/trash-note! (plain a)) (fn [_] false))))
 ;; a note or record written from a sheet: filed, companions refreshed, and
 ;; updated in place via dom/draw! without reloading the window
 ;; ---- a rebuild of the graph under way. The server waits for none: what it draws

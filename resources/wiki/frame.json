@@ -70,6 +70,7 @@
   },
   "task_header": "# The task\n\n{task}\n",
   "data_header": "\n## Data: {ref}\n\n",
+  "data_extracted_header": "\n## Data: {ref}\n\nThe text of {raw} (not text itself), extracted into sources/ as {ref}. Cite it as [[{ref}]], by page where it has `--- page N ---` markers (else by heading, paragraph or line), and name {raw} as the document it came from.\n\n",
   "stereotype_header": "# The frame\n\nStereotype `{id}`, version {version}: {title}.\n\n{doc}\n",
   "slot_block": "\n## Slot {n}: `{name}`\n\nQuestion: {question}\n\nShape: {shape}\n",
   "slot_default": "\nDefault: {default}\n",

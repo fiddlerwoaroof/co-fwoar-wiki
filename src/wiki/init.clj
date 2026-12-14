@@ -51,7 +51,7 @@
 
 ;; ------------------------------------------------------------ the meta pages
 
-(defn- meta-pages
+(defn meta-pages
   "The pages the index lists under the meta category -> [{:ref :summary}], read
   from index.md (which is written from the graph, and is there in a checkout)."
   [^File root]
