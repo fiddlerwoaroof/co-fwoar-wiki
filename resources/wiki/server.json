@@ -227,6 +227,139 @@
    }
   },
   {
+   "name": "frame_patch",
+   "description": "Fill again a slot the world filled before, as the harness's patch_slot: the whole new value, its status, basis and why the old fill was wrong. It is checked as a fill is (refused, recording nothing, when a fatal check fails), the old fill is kept beside it as superseded, and the checks of the other slots that read it are judged again.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "world": {
+      "type": "string",
+      "description": "the world's frame, as frame_instantiate answered (frame:task-<id>/<stem>)"
+     },
+     "slot": {
+      "type": "string",
+      "description": "the name of the slot filled before"
+     },
+     "value": {
+      "type": "string",
+      "description": "the whole new answer, in the slot's shape (JSON text for a structured shape)"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "observed",
+       "inferred",
+       "default",
+       "open"
+      ],
+      "description": "as fill_slot's"
+     },
+     "basis": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "refs of what the new answer rests on"
+     },
+     "why": {
+      "type": "string",
+      "description": "why the old fill was wrong"
+     },
+     "request_id": {
+      "type": "string",
+      "description": "a writer-made id for this write: the same id sent again gets the first answer and writes nothing"
+     }
+    },
+    "required": [
+     "world",
+     "slot",
+     "value",
+     "status",
+     "basis",
+     "why",
+     "request_id"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "frame_excuse",
+   "description": "Excuse a serious or trivial violation recorded on the world, as the harness's excuse: its result becomes excused, its rows kept, with why (and the kind of misfit). A fatal one is never excused.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "world": {
+      "type": "string",
+      "description": "the world's frame, as frame_instantiate answered (frame:task-<id>/<stem>)"
+     },
+     "validator": {
+      "type": "string",
+      "description": "the check's name, as the harness reported it (in parentheses after its message)"
+     },
+     "slot": {
+      "type": "string",
+      "description": "the slot whose check it is (left out: the one check of that name that was violated)"
+     },
+     "why": {
+      "type": "string",
+      "description": "why the misfit is no fault of the fill"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "occlusion",
+       "functional-variant",
+       "broken",
+       "parasitic-context"
+      ],
+      "description": "occlusion: what would satisfy it is hidden; functional-variant: something else does its job; broken: the thing is damaged; parasitic-context: the setting explains it (a chair too small, among things all too small)"
+     },
+     "request_id": {
+      "type": "string",
+      "description": "a writer-made id for this write: the same id sent again gets the first answer and writes nothing"
+     }
+    },
+    "required": [
+     "world",
+     "validator",
+     "why",
+     "request_id"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "frame_switch",
+   "description": "Say the world's stereotype does not fit the task, as the harness's switch_frame: the world ends, its complaint recorded, following a difference pointer of the stereotype whose condition holds (to the stereotype named, where one is), or else leaving a candidate pointer for the generalizer.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "world": {
+      "type": "string",
+      "description": "the world's frame, as frame_instantiate answered (frame:task-<id>/<stem>)"
+     },
+     "why": {
+      "type": "string",
+      "description": "what in the task the frame does not fit"
+     },
+     "to": {
+      "type": "string",
+      "description": "the id of the stereotype that would fit (leave it out if you know of none)"
+     },
+     "request_id": {
+      "type": "string",
+      "description": "a writer-made id for this write: the same id sent again gets the first answer and writes nothing"
+     }
+    },
+    "required": [
+     "world",
+     "why",
+     "request_id"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "frame_call",
    "description": "One of a world's read tools, read under the world's capability and recorded on the world (a slot that must have read a page checks these reads): read_page {ref}, search_wiki {query}, graph_query {query, inputs} (over the world's reading, its own fills seen and the frame rules given), view_page {ref, page} (a PDF page or an image, answered as an image), run_script {script, arguments} (a script the frame names).",
    "inputSchema": {

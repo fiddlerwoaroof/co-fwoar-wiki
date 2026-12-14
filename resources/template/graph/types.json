@@ -528,6 +528,27 @@
       "doc": "An item of a world's fill: one page, edit or judgment a world proposes, an entity of its own (wiki page frame-store-harness-for-llm-agents).",
       "when": "[:find ?i :where [?i :item/of _]]"
     },
+    "superseded-fill": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A fill a world patched: the value its slot held before, kept beside it with its items (patch_slot; wiki page frame-store-harness-for-llm-agents).",
+      "when": "[:find ?s :where [?s :superseded/of _]]"
+    },
+    "difference-pointer": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A difference pointer of the frame harness: from a stereotype that does not fit to one to switch to, labelled by the difference (Winston's similarity network; wiki page frame-store-harness-for-llm-agents).",
+      "when": "[:find ?d :where [?d :diff/from _]]"
+    },
+    "refinement-link": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A refinement link of the frame harness: from a stereotype that fits to a more specific one, proposed when its condition holds over a world's fills (wiki page frame-store-harness-for-llm-agents).",
+      "when": "[:find ?r :where [?r :refine/from _]]"
+    },
     "validator": {
       "isa": [
         "record"

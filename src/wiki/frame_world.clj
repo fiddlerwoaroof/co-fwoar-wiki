@@ -5,7 +5,7 @@
   `open-world`, `next-slot`, `fill-slot!`, `world-read!`), so a fill is checked, recorded
   and laid over the world's reading one way whoever makes it.
 
-  The server's /mcp offers it as five tools (wiki.server/mcp-tool):
+  The server's /mcp offers it as eight tools (wiki.server/mcp-tool):
 
     frame_instantiate {stereotype, task, data?, agent?, request_id}
                       a world of the stereotype on the task -> its frame's ref, its
@@ -16,6 +16,13 @@
                       or one slot of it
     frame_fill        {world, slot, value, status, basis, more?, request_id} -> what
                       fill_slot answers a world: recorded, an item kept, or refused and why
+    frame_patch       {world, slot, value, status, basis, why, request_id} -> what
+                      patch_slot answers: a slot filled before filled again, its old fill
+                      kept as superseded, the checks that read it judged again
+    frame_excuse      {world, validator, slot?, why, kind?, request_id} -> a serious or
+                      trivial violation recorded on the world, excused
+    frame_switch      {world, why, to?, request_id} -> the world ends: its stereotype does
+                      not fit, by a difference pointer or as a candidate one (ticket:9f2a17e4)
     frame_call        {world, tool, arguments} -> one of the world's read tools
                       (read_page, search_wiki, graph_query, view_page, run_script), read
                       under the world's capability and recorded on the world, as its
@@ -40,7 +47,7 @@
   call). A world is held in memory while the server runs and taken up again from its
   log and the stage after a restart.
 
-  **Idempotence** (the spec's API-1, as [[sync-spec]]): instantiate and fill carry a
+  **Idempotence** (the spec's API-1, as [[sync-spec]]): instantiate and every write (fill, patch, excuse, switch) carry a
   writer-made `request_id`; the first answer to it is recorded in the world's log beside
   the write, and the same id again gets that answer and writes nothing — a refusal
   included, so a fill refused is sent again under a new id."
@@ -96,6 +103,9 @@
         given   (set (map #(get % "slot") (get rec "open")))]
     (merge {"world" instance
             "next" (slot-info w now)
+            ;; the refinements its fills propose now (the spec's 5.4: a follow-up, never a switch)
+            "refinements" (not-empty (vec (for [l (frame/holding-links @(:conn (:reading w)) instance st "refines")]
+                                            (select-keys l ["to" "why" "rank"]))))
             "agenda" (vec (for [s (frame/agenda st) :let [n (get s "name")]]
                             (cond-> {"slot" n
                                      "state" (cond (fills n) "filled" (given n) "given up"
@@ -248,13 +258,16 @@
               {:answer s :error? false}
               (error "E_UNKNOWN_REF" "the frame has no slot \"" slot "\"")))))))
 
-(defn fill!
-  "frame_fill: fill the slot the world is asked now, as fill_slot does."
-  [caller {:strs [world request_id] :as args}]
+(defn- write!
+  "A write to the world `world` under a writer-made `request_id` (API-1): `step` —
+  (fn [w]) -> {:answer :tx} — run once, holding the world's lock, its tx-data staged and
+  its answer recorded in the world's log beside it; the same id again gets that answer
+  and writes nothing. An answer whose result is an error is a refusal (E_REFUSED)."
+  [caller world request_id what step]
   (let [[h refused] (bound caller world)]
     (cond
       refused refused
-      (blank? request_id) (error "E_BAD_REQUEST" "'request_id' is required: a writer-made id, so a fill sent again is not made twice")
+      (blank? request_id) (error "E_BAD_REQUEST" "'request_id' is required: a writer-made id, so a " what " sent again is not made twice")
       :else
       (with-lock h
         (fn []
@@ -262,18 +275,51 @@
                 rid (str request_id)]
             (if-let [seen (get-in @(:record w) ["requests" rid])]
               {:answer seen :error? (contains? seen "code")}
-              (let [w      (under w caller)
-                    slot   (get-in (frame/next-slot (:st w) @(:record w)) [1 "name"])
-                    {:keys [result filled? more? tx]} (frame/fill-slot! w (dissoc args "world" "request_id") nil)
+              (let [w (under w caller)
+                    {:keys [answer tx]} (step w)
                     _      (when (seq tx) (stage/add! tx))
-                    answer (merge {"world" (:instance w) "slot" slot "result" result
-                                   "recorded" (boolean filled?)}
-                                  (when more? {"more" true})
-                                  (when (str/starts-with? (str result) "error:") {"code" "E_REFUSED"})
-                                  (select-keys (agenda-answer w) ["next" "complete" "mandatory_open"]))]
+                    answer (merge {"world" (:instance w)} answer
+                                  (when (str/starts-with? (str (get answer "result")) "error:") {"code" "E_REFUSED"})
+                                  (select-keys (agenda-answer w) ["next" "complete" "mandatory_open" "unresolved" "switched"]))]
                 (swap! (:record w) assoc-in ["requests" rid] answer)
                 (persist! w)
                 {:answer answer :error? (contains? answer "code")}))))))))
+
+(defn fill!
+  "frame_fill: fill the slot the world is asked now, as fill_slot does."
+  [caller {:strs [world request_id] :as args}]
+  (write! caller world request_id "fill"
+          (fn [w]
+            (let [slot (get-in (frame/next-slot (:st w) @(:record w)) [1 "name"])
+                  {:keys [result filled? more? tx]} (frame/fill-slot! w (dissoc args "world" "request_id") nil)]
+              {:answer (merge {"slot" slot "result" result "recorded" (boolean filled?)} (when more? {"more" true}))
+               :tx tx}))))
+
+(defn patch!
+  "frame_patch: fill again a slot the world filled, as patch_slot does (wiki.frame/patch-slot!)."
+  [caller {:strs [world request_id slot] :as args}]
+  (write! caller world request_id "patch"
+          (fn [w]
+            (let [{:keys [result patched? tx]} (frame/patch-slot! w (dissoc args "world" "request_id") nil)]
+              {:answer {"slot" (str slot) "result" result "recorded" (boolean patched?)} :tx tx}))))
+
+(defn excuse!
+  "frame_excuse: excuse a serious or trivial violation recorded on the world, as excuse
+  does (wiki.frame/excuse!)."
+  [caller {:strs [world request_id validator] :as args}]
+  (write! caller world request_id "excuse"
+          (fn [w]
+            (let [{:keys [result excused? tx]} (frame/excuse! w (dissoc args "world" "request_id"))]
+              {:answer {"validator" (str validator) "result" result "recorded" (boolean excused?)} :tx tx}))))
+
+(defn switch!
+  "frame_switch: the world says its stereotype does not fit, as switch_frame does
+  (wiki.frame/switch-world!); it ends."
+  [caller {:strs [world request_id] :as args}]
+  (write! caller world request_id "switch"
+          (fn [w]
+            (let [{:keys [result switched? tx]} (frame/switch-world! w (dissoc args "world" "request_id"))]
+              {:answer {"result" result "recorded" (boolean switched?)} :tx tx}))))
 
 (defn call!
   "frame_call: one of the world's read tools, under its capability -> {:text :error?

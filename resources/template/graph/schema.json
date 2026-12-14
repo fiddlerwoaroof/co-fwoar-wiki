@@ -1331,6 +1331,80 @@
     ":graph/label": "saw",
     ":graph/inverse": "seen by"
   },
+  ":frame/complaint": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's frame: the world's complaint when it switched — why its stereotype does not fit the task (SEM-14, ticket:9f2a17e4). A complaint with no :frame/switched-via is a candidate difference pointer for the generalizer (SEM-17): from the world's stereotype to :frame/switched-to where it named one."
+  },
+  ":frame/switched-to": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's frame that switched: the stereotype it said fits instead, where it named one.",
+    ":graph/label": "switched to",
+    ":graph/inverse": "switched from"
+  },
+  ":frame/switched-via": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's frame that switched: the difference pointer it followed (its condition held over the world's fills). How often a pointer is followed is a query over these, never a count stored (SEM-16).",
+    ":graph/label": "switched via",
+    ":graph/inverse": "followed by"
+  },
+  ":frame/refinement": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's frame: a refinement link of its stereotype whose condition held over its fills when it ended — the more specific stereotype proposed as a follow-up, never switched to by itself (the spec's 5.4, SEM-15).",
+    ":graph/label": "refinement proposed",
+    ":graph/inverse": "proposed by"
+  },
+  ":diff/from": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a difference pointer: the stereotype it leads away from, when a world of it finds it does not fit (Winston's similarity network; the spec's 4.5). It is `<stereotype ref>>diff:<to id>`, inherited by the stereotype's sub-stereotypes.",
+    ":graph/label": "pointer from",
+    ":graph/inverse": "difference pointers"
+  },
+  ":diff/to": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a difference pointer: the stereotype to switch to.",
+    ":graph/label": "pointer to",
+    ":graph/inverse": "pointed to by"
+  },
+  ":diff/when": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a difference pointer: the mismatch that motivates it, as a Datalog query (EDN text, :in $ % ?w as a validator's) whose rows say it holds over the world's frame; unset, it is followed whenever a world names its target."
+  },
+  ":diff/why": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a difference pointer: the difference it labels, in words (Winston: the label is the point)."
+  },
+  ":refine/from": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a refinement link: the stereotype that, fitting, proposes a more specific one as a follow-up (the spec's 4.5). It is `<stereotype ref>>refine:<to id>`, inherited by sub-stereotypes.",
+    ":graph/label": "refinement of",
+    ":graph/inverse": "refinements"
+  },
+  ":refine/to": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a refinement link: the more specific stereotype it proposes.",
+    ":graph/label": "refines to",
+    ":graph/inverse": "refined from"
+  },
+  ":refine/when": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a refinement link: when it is proposed, as a Datalog query (EDN text, :in $ % ?w as a validator's) whose rows say it holds over the world's frame — validators' kin."
+  },
+  ":refine/why": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a refinement link: why the more specific stereotype would serve, in words."
+  },
+  ":refine/rank": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a refinement link: its place among the links proposed together, lowest first."
+  },
   ":task/text": {
     ":graph/layer": "llm",
     ":graph/doc": "A task's description, in words, as the session gave it."
@@ -1429,6 +1503,35 @@
     ":graph/label": "basis",
     ":graph/inverse": "basis of"
   },
+  ":superseded/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a superseded fill: the world's slot it was the fill of, before the world patched it (patch_slot, ticket:9f2a17e4). It is `<slot ref>~<n>`, its items `<slot ref>~<n>#<k>` (their :item/of it); the slot holds the fill that replaced it.",
+    ":graph/label": "superseded fill of",
+    ":graph/inverse": "superseded fills"
+  },
+  ":superseded/order": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a superseded fill: which of the slot's fills it was, from 1 (the first fill the world made)."
+  },
+  ":superseded/value": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a superseded fill: its value, as text, as the slot held it."
+  },
+  ":superseded/status": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "observed",
+      "inferred",
+      "default",
+      "open"
+    ],
+    ":graph/doc": "Of a superseded fill: its status."
+  },
+  ":superseded/why": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a superseded fill: why the world patched it, in its words."
+  },
   ":item/of": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "llm",
@@ -1517,9 +1620,10 @@
     ":graph/values": [
       "trivial",
       "serious",
-      "fatal"
+      "fatal",
+      "off"
     ],
-    ":graph/doc": "How much a validator's violation matters: fatal refuses the fill it is found in; serious and trivial are recorded and told to the world."
+    ":graph/doc": "How much a validator's violation matters: fatal refuses the fill it is found in; serious and trivial are recorded and told to the world. off: a sub-stereotype's validator of an inherited one's name, switching it off: it is never run, shown to a world or recorded, and frame check reports it off (ticket:32562602)."
   },
   ":validator/message": {
     ":graph/layer": "llm",
@@ -1570,9 +1674,10 @@
       "holds",
       "violated",
       "n/a",
-      "error"
+      "error",
+      "excused"
     ],
-    ":graph/doc": "How a validation came out: holds, violated (its rows the violations), n/a (what it checks is not in the frame: never holds), or error (the check could not be run; its why says why)."
+    ":graph/doc": "How a validation came out: holds, violated (its rows the violations), n/a (what it checks is not in the frame: never holds), error (the check could not be run; its why says why), or excused (violated, its rows kept, and the world explained the misfit — its why the world's words, :validation/excuse its kind; only a serious or trivial violation is excused, never a fatal one: ticket:9f2a17e4)."
   },
   ":validation/rows": {
     ":graph/layer": "llm",
@@ -1580,7 +1685,17 @@
   },
   ":validation/why": {
     ":graph/layer": "llm",
-    ":graph/doc": "Of a validation not applicable or in error: why."
+    ":graph/doc": "Of a validation not applicable, in error or excused: why (an excused one's, the world's words)."
+  },
+  ":validation/excuse": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "occlusion",
+      "functional-variant",
+      "broken",
+      "parasitic-context"
+    ],
+    ":graph/doc": "Of an excused validation: the kind of misfit the world gave (Minsky's: occlusion — what would satisfy it is hidden; functional-variant — something else does its job; broken — the thing is damaged; parasitic-context — the setting explains it, as a chair too small among things all too small), where it gave one; its why says the rest (similarity-network, the spec's 5.4)."
   },
   ":validation/as-of": {
     ":graph/layer": "llm",
