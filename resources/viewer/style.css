@@ -288,6 +288,22 @@ body {
 #main:has(> #article > .ui-root) > #margin-notes {
   display: none;
 }
+/* the designer is drawn in the main region (co.fwoar.moldable.designer): it has
+   the whole of it, edge to edge under the toolbar, beside the sidebar — the frame
+   stays as it is around it, and holds the designer's commands in its toolbar */
+#main:has(> #article > .ud),
+#main:has(> #article > .ui-in-place) {
+  padding: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#main:has(> #article > .ud) > :not(#article),
+#main:has(> #article > .ui-in-place) > :not(#article) {
+  display: none;
+}
+#article > .ud,
+#article > .ui-in-place > .ud {
+  border: 0;
+}
 .kicker,
 #article,
 #backlinks {
@@ -984,8 +1000,8 @@ mark.ann.active {
   position: relative;
 }
 /* The toolbar (the frame's :toolbar): the commands in force that name a toolbar
-   group — the page's actions, a shown UI's own, the palette's last — as the
-   designer's bar is: one bar across the top of the whole window, above the sidebar
+   group — the page's actions, a shown UI's own, the designer's while it is shown,
+   the palette's last: one bar across the top of the whole window, above the sidebar
    and the main column alike, and staying there as the page scrolls. It is a row of
    the page's grid (in the flow: it lies over nothing); its look is the framework's
    (.ui-toolbar). The sidebar, which keeps to the window, begins under it. */
@@ -996,7 +1012,7 @@ mark.ann.active {
   grid-column: 1 / -1;
   position: sticky;
   top: 0;
-  z-index: 30; /* under the designer, which takes the window */
+  z-index: 30; /* over what scrolls under it */
   box-sizing: border-box;
   min-height: var(--toolbar-height);
   padding: 0.35rem 1.6rem;

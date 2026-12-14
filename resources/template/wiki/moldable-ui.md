@@ -831,15 +831,16 @@ edits a working copy of a document that is written nowhere until **Save**.
   view being designed into an extremely narrow space … should wrap the whole page … and
   be as compact as possible"; `ticket:882b6671`). It was drawn inside the page's article
   column, between two panels, so the view had a third of the window. Now:
-  - It **takes the window** (`.ud`, fixed over the page, under the menus), and the
-    canvas is everything the sides leave — the width the UI is read at.
-  - **One bar**: what is being designed, undo and redo, *try it*, where the working
-    copy stands, the request to a model (the box, the model, Ask — in the bar, not a
-    row of its own), the two sides' switches, Save, close. It wraps where the window
-    is narrow.
+  - It **has the main region** (`.ud`; at first it was fixed over the whole window,
+    which *The designer in the frame* below undid), and the canvas is everything the
+    sides leave — the width the UI is read at.
+  - **No bar of its own**: undo and redo, *try it*, the sides' switches, Save and close
+    are the frame's toolbar's items while it is shown; what is being designed, where
+    the working copy stands and the request to a model (the box, the model, Ask) are
+    the design view's head line, which wraps where the region is narrow.
   - **The sides fold away**: *outline* (the outline and the components) and
     *properties* (the selected component, sources, dig, state, EDN) are switched from
-    the bar, and how they were left is remembered in the browser. They start shown
+    the toolbar, and how they were left is remembered in the browser. They start shown
     where the window has room beside the canvas (1000px), folded where it has not;
     in a narrow window an opened side lies over the canvas rather than squeezing it
     (a container query on the designer, not on the window).
@@ -4424,11 +4425,61 @@ commands may have changed. The browser test opens a view from `/ui/inspect?query
 changes and saves it, and checks that the same pane element is there afterwards with the
 query, the path and the changed view.
 
+**The designer in the frame** (`ticket:63ce43b4`; the author's instruction). The designer opened
+as a full-window overlay with a bar of its own, though the frame's toolbar had been
+made to bring the page toward the layout the designer needs. Now it takes the frame
+as it is:
+
+- **Its commands are the toolbar's.** While it is shown its mode (`client/mode!`) is in
+  force and the frame's `:toolbar` holds those of its commands that name a group, read
+  by `toolbar/rows` like any other's; they leave with the mode. In the bar's order:
+  *Undo*, *Redo* (`design-edits`); *Try It* or *Design* (`design-try`:
+  `designer-try`, `designer-design`, one applying in each state, so the bar says what
+  a click will do); *Hide Outline* or *Show Outline*, *Hide Properties* or *Show
+  Properties*, *Show the Designer* (`design-view`: `designer-hide-outline` …,
+  `designer-full`, which applies only prompt first); *Save*, *Close* (`design-work`);
+  then the frame's own, *Commands* last. Every one but *Close* is conditional
+  (`"tested"`) and the designer answers for it (`holds`): an item whose command does
+  not apply is not there, as on any frame's bar — Undo appears when there is
+  something to undo, Save when there is something to save. Prompt first, only *Show
+  the Designer*, *Save* and *Close* apply. The sides' and *show the designer*'s
+  hand-drawn buttons (`data-side`, `#ud-full`) and the edits `design-side` and
+  `design-full` are gone, and so is `.ud-bar` with its parts.
+- **What is not a command is the design view's.** The name of what is designed, the
+  status line (`#ud-status`) and the request to a model (`#ud-ask`: the box, the model
+  picker, Ask) are a head line (`.ud-head`) at the top of the design view, above the
+  proposal and the body.
+- **The design view is drawn in the main region** — the article place — by
+  `dom/draw!`, by difference with what is there (`set-content!` where the designer
+  takes the place; the box of molding in place otherwise). The sidebar, the toolbar
+  and the frame stay where they are: `.ud` is in the flow (no `position: fixed`, no
+  `z-index`, no `overflow: hidden` on the page's root, no animation), as tall as the
+  window leaves under the toolbar so its sides and canvas scroll on their own. The
+  wiki's stylesheet gives it the whole main column (no padding, no rail) while it is
+  there; the framework's application gives it its article. Its sides lie over the
+  canvas where *its own box* is narrow (`@container ud`), not the window. What
+  listens on the design view is given it once (a `WeakSet`), since a drawing by
+  difference keeps the element.
+- **Molding in place keeps its returning** (`client/set-aside!`): the UI one was in is
+  kept as it is, its runtime too, but no longer under an overlay — the box the
+  designer is drawn in (`.ui-in-place`, formerly `.ui-over`) is put first in the main
+  region and what follows it, the UI set aside, is not shown (`.ui-in-place ~ *`).
+  Closing, or going back, brings the UI back and draws it again by what differs, as
+  before.
+- The browser checks: the wiki's (`test/ui/e2e.mjs`, *a property edited …*) that the
+  design view is in `#main #article`, static, under the toolbar, the sidebar shown, the
+  root not held from scrolling, the toolbar holding the designer's commands and
+  *Commands* last; that the sides fold by the toolbar's commands, each switch the one
+  that applies; prompt first, that only *Show the Designer*, *Save* and *Close* are
+  there; molding in place, that the inspector's pane is kept but not shown while the
+  designer is there and shown again after. The framework's (`test/browser.mjs`) closes
+  through its frame's toolbar.
+
 **The same from a command, for a port** (`ticket:2240f78f`, the author's instruction). What
 "✎ design this view" does is now also a command of the framework's table: `design-view`
 (view, object; `:ops ["design"]`, so only a session that may design; unlisted), whose
 effect `design` opens the designer on the view with the object in hand. In the browser
-the effect goes to the address the link has — so it opens over the UI showing, as the
+the effect goes to the address the link has — so it opens in the place of the UI showing, as the
 link does, and the link itself is unchanged. An inspector's pane says it for each view
 it shows: `"design"`, a `push-button` gadget whose command is `["design-view" "=<tag>"
 "=<ref>"]`. A native port has no designer of its own: it shows the server's, over what
@@ -4728,9 +4779,9 @@ governs, in the flow); a UI document's commands may go in it, a view's own may n
   buttons), so any frame's bar has it; the wiki's stylesheet only makes it a row of the
   page's grid. It is **in the flow** and lies over nothing (the
   stylesheet's `.doc-actions {position: absolute}` is gone, with
-  the stopgap that hid it under the designer). The designer takes the window
-  (`position: fixed`) and covers the frame's bar; its own bar still ends with
-  *commands*. The framework's application has the bar at the end of its line of links
+  the stopgap that hid it under the designer). The designer took the window
+  (`position: fixed`) and covered the frame's bar; it is now drawn in the main region
+  under it, and the bar holds its commands (*The designer in the frame*). The framework's application has the bar at the end of its line of links
   (`#shell` is a grid of two columns), where its *Commands…* button was placed
   absolutely. The bar wraps where its box is narrow (`flex-wrap`, no query), and its
   items are finger-sized under `pointer: coarse`.
@@ -5174,7 +5225,10 @@ other gadget's are run by**.
   document's own). The mode ends when what is shown is left (`leave!`), when the UI the
   designer was over is brought back, or when the tool says it is no longer what is shown
   (the `lasts` function it gave).
-- **The designer's bar is the toolbar's** (`ticket:d58a77ee`, part 1). *Undo*, *redo*,
+- **The designer's bar is the toolbar's** (`ticket:d58a77ee`, part 1; since
+  `ticket:63ce43b4` it has no bar of its own — the frame's toolbar holds its commands,
+  in the groups `design-edits`, `design-try`, `design-view`, `design-work`: see *The
+  designer in the frame*. What follows is how it was). *Undo*, *redo*,
   *try it*, *Save* and *close* are the commands `designer-undo`, `designer-redo`,
   `designer-try`, `designer-save`, `designer-close` of the designer's mode, each naming a
   group (`design-history`, `design-try`, `design`), and the bar has three **parts** that
@@ -5208,7 +5262,8 @@ other gadget's are run by**.
   `design-set-prop`, `design-set-text`, `design-edit` (an edit command as it is: what a
   drop makes), the panes' (`design-pane`, `design-source…`, `design-dig…`,
   `design-slot…`, `design-key`, `design-edn-apply`), the sides' (`design-side`,
-  `design-full`) and the proposal's (`design-accept`, `design-discard`, `design-ask`).
+  `design-full`: since `ticket:63ce43b4` the toolbar's commands `designer-hide-outline`
+  … and `designer-full`) and the proposal's (`design-accept`, `design-discard`, `design-ask`).
   They are `unlisted` — each acts on what the designer shows, and none is run by name.
   What one does to the document is still an edit command posted with the working text
   (`add-node`, `set-prop` …: unchanged). The canvas, designing, is a picture the loop
@@ -5441,4 +5496,5 @@ tab remembered for the next object of the type.
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
 - the author's instruction, clim-output-records (the operator: plan CLIM output recording and incremental redisplay as a tree of Safari-compatible tickets building on `dom/draw!` instead of Shadow DOM web components)
+- the author's instruction (the designer's commands are new buttons in the existing toolbar and the lower part of the page is redrawn as the design view, with no transition of its own — `ticket:63ce43b4`)
 - [[facts#f9185601]] (this documentation came with the tool)
