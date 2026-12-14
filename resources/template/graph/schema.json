@@ -1274,6 +1274,14 @@
     ":graph/layer": "llm",
     ":graph/doc": "The model a world asked to fill an instance frame (a models.json id)."
   },
+  ":frame/pinned-to": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's frame: the commit its stereotype was read at — the commit of the transaction that last changed the stereotype's chain, its version (facts#79dc517b; ticket:8d2ad4f4). What the frame inherits is read as of this commit, from a store that keeps its history, not from the stereotype as it is now; where the past cannot be read here, or the store's stereotype then is not the version pinned (:frame/pinned-version), it is read live and the reading says so. None where the stereotype was not committed when the world ran."
+  },
+  ":frame/pinned-version": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's frame: its stereotype's fingerprint as the world read it (wiki.frame/version), which a reading through the pin (:frame/pinned-to) is checked against."
+  },
   ":frame/verdict": {
     ":graph/layer": "llm",
     ":graph/values": [

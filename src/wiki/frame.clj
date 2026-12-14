@@ -13,7 +13,9 @@
   is the frame's own filler, else its prototype's, up the chain (KR's is-a); a default
   is a filler on the stereotype; a frame's version is the transaction that last changed
   it (`changed-in`). The harness reads every frame through them (`frame-map`), and a
-  world's graph_query is given them.
+  world's graph_query is given them. A world's frame is pinned to the commit of its
+  stereotype's version, and read through to the stereotype as it was then (`world-map`,
+  ticket:8d2ad4f4).
 
   A world is one conversation with a model, and its log is that conversation: the
   task's data, the stereotype, then for each slot the harness's question, the reads
@@ -41,6 +43,7 @@
   (:require [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
+            [clojure.java.shell :as sh]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
             [wiki.ask :as ask]
@@ -53,6 +56,7 @@
             [wiki.graph.pipeline :as pipeline]
             [wiki.graph.stage :as stage]
             [wiki.graph.store :as store]
+            [wiki.graph.temporal :as temporal]
             [wiki.models :as models]
             [wiki.namespaces :as nss]
             [wiki.plugin :as plugin]
@@ -97,7 +101,7 @@
   "A fingerprint of what a frame says (its map, `frame-map`, without where it was read
   from): a world's file is named by it, and the same frame read anywhere has the same."
   [st]
-  (subs (sha256 (canonical (dissoc st "ref" "changed_in"))) 0 12))
+  (subs (sha256 (canonical (dissoc st "ref" "changed_in" "pin"))) 0 12))
 
 ;; ---------------------------------------------------------------- the frames
 
@@ -114,18 +118,25 @@
 (defn changed-in
   "A frame's version: the transaction that last changed it, its slots or its
   prototypes' — said as the file it came from and the commit that has it, where one does
-  ([[facts#79dc517b]]). -> {\"tx\" n \"file\" path \"commit\" sha} or nil."
-  [db fe]
-  (when-let [tx (ffirst (d/q '[:find (max ?tx) :in $ % ?f
-                               :where (frame-chain ?f ?p)
-                               (or-join [?p ?tx] [?p _ _ ?tx] (and [?s :slot/of ?p] [?s _ _ ?tx]))
-                               ;; what a file said, not what was derived from it
-                               [?tx :tx/file _]]
-                             db (rules) fe))]
-    (let [t (d/entity db tx)]
-      (cond-> {"tx" tx}
-        (:tx/file t)   (assoc "file" (:tx/file t))
-        (:tx/commit t) (assoc "commit" (:tx/commit t))))))
+  ([[facts#79dc517b]]); with `own?`, the frame and its slots alone, not its prototypes.
+  -> {\"tx\" n \"file\" path \"commit\" sha} or nil."
+  ([db fe] (changed-in db fe false))
+  ([db fe own?]
+   (when-let [tx (ffirst (if own?
+                           (d/q '[:find (max ?tx) :in $ ?p
+                                  :where (or-join [?p ?tx] [?p _ _ ?tx] (and [?s :slot/of ?p] [?s _ _ ?tx]))
+                                  [?tx :tx/file _]]
+                                db fe)
+                           (d/q '[:find (max ?tx) :in $ % ?f
+                                  :where (frame-chain ?f ?p)
+                                  (or-join [?p ?tx] [?p _ _ ?tx] (and [?s :slot/of ?p] [?s _ _ ?tx]))
+                                  ;; what a file said, not what was derived from it
+                                  [?tx :tx/file _]]
+                                db (rules) fe)))]
+     (let [t (d/entity db tx)]
+       (cond-> {"tx" tx}
+         (:tx/file t)   (assoc "file" (:tx/file t))
+         (:tx/commit t) (assoc "commit" (:tx/commit t)))))))
 
 (defn- chain
   "A frame's entity and its prototypes', nearest first."
@@ -289,6 +300,130 @@
      (vec (for [s (agenda st)
                 :when (and (true? (get s "mandatory")) (not (settled (get s "name"))))]
             (get s "name"))))))
+
+;; ------------------------------------------------------------------ the pins
+;;
+;; A world's frame records what its stereotype was when the world read it
+;; (ticket:8d2ad4f4): the commit of the transaction that last changed the stereotype's
+;; chain — its version ([[facts#79dc517b]]) — and its fingerprint (`version`). What the
+;; frame inherits is read as of that commit, from a store that keeps its history
+;; (wiki.graph.temporal), never from the stereotype as it is now: a stereotype changed
+;; since does not change what an old world reads (the spec's SEM-4). Where the past
+;; cannot be read — no store with history here, a pin the store cannot reach, a world
+;; with no pin — the frame is read live and the reading says so (`world-map`'s "pin").
+
+(defn- git-out [& args]
+  (try (let [{:keys [exit out]} (apply sh/sh "git" "--no-optional-locks" (concat args [:dir (str nss/*root*)]))]
+         (when (zero? exit) (not-empty (str/trim out))))
+       (catch Exception _ nil)))
+
+(defn- committed-in
+  "The commit that brought the transaction file `file` in, where it is committed and the
+  working tree holds it as committed (a committed file's statements never change): what
+  a graph folded from the files, whose transactions name no commit, pins to."
+  [file]
+  (when (and file (str/starts-with? file "graph/llm/")
+             (git-out "ls-files" "--error-unmatch" "--" file)
+             (nil? (git-out "status" "--porcelain" "--" file)))
+    (git-out "log" "--diff-filter=A" "--format=%H" "-1" "--" file)))
+
+(defn pin-of
+  "The pin a world's frame records for the stereotype `st` (as `frame-map` read it):
+  {\"commit\" the commit of the transaction that last changed its chain, \"version\" its
+  fingerprint}. No commit where that change is not committed (the stage, a file not yet
+  committed): the world is then read live."
+  [st]
+  (let [{:strs [commit file]} (get st "changed_in")
+        c (or commit (committed-in file))]
+    (cond-> {"version" (version st)} c (assoc "commit" c))))
+
+(def ^:private uncommitted
+  "Why a world whose stereotype was not committed is read live."
+  "its stereotype was not committed when the world ran, so it has no commit to be read at")
+
+(defn- short-commit [c] (subs c 0 (min 8 (count c))))
+
+(defn- at-commit
+  "The graph as of `commit`, from the store that keeps its history -> {:db} or {:why}."
+  [commit]
+  (try {:db (:db (temporal/as-of (temporal/present) commit))}
+       (catch clojure.lang.ExceptionInfo e {:why (ex-message e)})))
+
+(def ^:private inherited-attrs
+  "A frame map's keys an instance inherits, and the attributes that would make them its own."
+  {"doc" [:frame/doc] "applies" [:frame/applies :frame/gate] "evidence" [:frame/evidence] "scripts" [:frame/script]})
+
+(defn- through-pin
+  "An instance's map read now (`live`), what it inherits taken instead from `st`, its
+  stereotype's map as of the pin: its own fillers kept (a slot the stereotype then had
+  not, too), every other slot and attribute the stereotype's then. `e` the instance's
+  entity."
+  [live st e]
+  (let [mine   (into {} (for [s (get live "slots") :when (contains? s "value")] [(get s "name") s]))
+        names  (set (map #(get % "name") (get st "slots")))
+        slots  (concat
+                (for [s (get st "slots") :let [m (mine (get s "name"))]]
+                  (if m
+                    (merge (dissoc s "default" "from" "status") (select-keys m ["value" "status"]))
+                    (cond-> (dissoc s "status" "value")
+                      (contains? s "default") (assoc "from" (or (get s "from") (get st "ref"))))))
+                (for [[n m] mine :when (not (names n))] m))]
+    (into (sorted-map)
+          (remove (comp nil? second))
+          (merge live
+                 (into {} (for [[k attrs] inherited-attrs :when (not-any? #(seq (get e %)) attrs)] [k (get st k)]))
+                 {"slots" (vec (sort-by (fn [s] [(or (get s "order") Long/MAX_VALUE) (get s "name")]) slots))}))))
+
+(defn world-map
+  "A frame as `frame-map` reads it, a world's frame read through its pin: what it
+  inherits is its stereotype's chain as of the commit pinned, its own fillers over it.
+  An instance's map says how it was read under \"pin\": {\"reading\" \"pin\" or \"live\",
+  \"commit\" and \"version\" pinned (where they are), \"now\" the stereotype's version
+  now, \"why\" (read live: why)}. It is read live, and says why, where the world has no
+  pin (made before pins), no commit (its stereotype was not committed when it ran), or
+  the past cannot be read here (no store with history), or the store's stereotype as of
+  the commit is not the version pinned."
+  [db ref]
+  (when-let [fr (frame-map db ref)]
+    (let [proto (get fr "prototype")]
+      (if (or (not= "instance" (get fr "kind")) (nil? proto))
+        fr
+        (let [e      (d/entity db [:node/ref (get fr "ref")])
+              commit (:frame/pinned-to e)
+              pinned (:frame/pinned-version e)
+              now    (some-> (frame-map db proto) version)
+              said   (cond-> {} commit (assoc "commit" commit) pinned (assoc "version" pinned) now (assoc "now" now))
+              live   (fn [why] (assoc fr "pin" (assoc said "reading" "live" "why" why)))]
+          (cond
+            (and (nil? commit) (nil? pinned)) (live "made before worlds were pinned: no pin is recorded")
+            (nil? commit) (live uncommitted)
+            :else
+            (let [{pdb :db why :why} (at-commit commit)
+                  st (when pdb (frame-map pdb proto))]
+              (cond
+                why        (live (str "the past cannot be read here: " why))
+                (nil? st)  (live (str "the store holds no " proto " as of " (short-commit commit)))
+                (and pinned (not= pinned (version st)))
+                (live (str "the store's " proto " as of " (short-commit commit) " is version " (version st)
+                           ", not the version pinned"))
+                :else
+                (assoc (through-pin fr st e)
+                       "changed_in" (changed-in db (:db/id e) true)
+                       "pin" (assoc said "reading" "pin"))))))))))
+
+(defn pin-text
+  "What a world's frame is pinned to and how it was read, in a sentence (a map's \"pin\")."
+  [{:strs [reading commit version why now]}]
+  (str (cond commit  (str "Pinned to commit " (short-commit commit) " (its stereotype's version " version ")")
+             version (str "Not pinned to a commit (its stereotype's version " version ")")
+             :else   "Not pinned")
+       (if (= "pin" reading) ": read at the pin" (str ": read live — " why))
+       (cond (or (nil? now) (nil? version)) ""
+             (= now version) "; the stereotype is still that version"
+             (= "pin" reading) (str "; the stereotype has changed since (now version " now ")")
+             :else (str "; the stereotype has changed since (now version " now
+                        "): what this reading inherits is not what the world saw"))
+       "."))
 
 (defn- lookup [ref] [":node/ref" ref])
 
@@ -969,6 +1104,7 @@
   (let [usage (get rec "calls")
         tot   (fn [k] (reduce + (map #(get % k 0) usage)))]
     (str "# World " (get rec "world") " — " (get st "title") " (" (get st "id") " " (version st) ")\n\n"
+         (when-let [p (get rec "pin")] (str (pin-text p) "\n\n"))
          (when-let [e (get rec "error")] (str "**Stopped by an error:** " e "\n\n"))
          (count (get rec "fills")) " of " (count (get st "slots")) " slots filled; "
          (count (get rec "reads")) " reads; " (count (get rec "scripts")) " scripts run; " (count usage) " requests: "
@@ -1026,11 +1162,16 @@
           [":task/data" (when (seq docs) (mapv lookup (mapcat #(keep % [:ref :raw]) docs)))]])])
 
 (defn instance-tx
-  "A world's frame as tx-data: an instance of `st` for the task, filled by `model`."
-  [instance st id model]
-  [(array-map ":node/ref" instance ":frame/kind" "instance" ":frame/prototype" (lookup (get st "ref"))
-              ":frame/task" (lookup (str "task:" id)) ":frame/model" (str model)
-              ":frame/title" (str (get st "title") " — a world's frame"))])
+  "A world's frame as tx-data: an instance of `st` for the task, filled by `model`,
+  pinned to the stereotype as it read it (`pin-of`, unless `pin` is given)."
+  ([instance st id model] (instance-tx instance st id model (pin-of st)))
+  ([instance st id model {:strs [commit version]}]
+   [(ordered-map
+     (remove (comp nil? second))
+     [[":node/ref" instance] [":frame/kind" "instance"] [":frame/prototype" (lookup (get st "ref"))]
+      [":frame/task" (lookup (str "task:" id))] [":frame/model" (str model)]
+      [":frame/title" (str (get st "title") " — a world's frame")]
+      [":frame/pinned-to" commit] [":frame/pinned-version" version]])]))
 
 (defn run-task
   "Run one world of stereotype `st` on a task: one frame tried. Worlds of other
@@ -1052,12 +1193,16 @@
                       stem))
         instance  (str "frame:task-" id "/" stem)
         rd        (reading (or db (snapshot)))
-        opening   (into (task-tx id task docs) (instance-tx instance st id model))
+        pin       (pin-of st)
+        opening   (into (task-tx id task docs) (instance-tx instance st id model pin))
         warnings  (transact! rd opening)
         rec       (run-world {:conn conn :st st :task-text task-text :images (keep :image docs)
                               :world (get st "id") :max-steps max-steps
                               :on-first-call on-first-call :reading rd :instance instance})
-        rec       (cond-> (assoc rec "instance" instance) (seq warnings) (assoc "warnings" warnings))]
+        rec       (cond-> (assoc rec "instance" instance
+                                 "pin" (if (get pin "commit") (assoc pin "reading" "pin")
+                                           (assoc pin "reading" "live" "why" uncommitted)))
+                    (seq warnings) (assoc "warnings" warnings))]
     (when stage? (stage/add! (into opening (get rec "staged"))))
     (when-not (.exists (io/file dir "task.json"))
       (spit (io/file dir "task.json")
@@ -1194,6 +1339,7 @@
          ".\n"
          (when-let [open (seq (mandatory-open fr))]
            (str "\n" (fill-in (get @spec "incomplete") {:slots (str/join ", " (map #(str "`" % "`") open))})))
+         (when-let [p (get fr "pin")] (str "\n" (pin-text p) "\n"))
          (apply str
                 (for [{:strs [name value status default from mandatory]} (get fr "slots")]
                   (str "\n## " name (when (true? mandatory) (get @spec "slot_mandatory"))
@@ -1257,7 +1403,7 @@
 
        "show"
        (let [db (snapshot) arg (first pos)
-             fr (or (frame-map db arg) (frame-map db (frame-ref (id-of arg)))
+             fr (or (world-map db arg) (world-map db (frame-ref (id-of arg)))
                     (fail "no frame '" arg "' in the graph"))
              fr (cond-> fr (= "instance" (get fr "kind")) (assoc "then" (phases db)))]
          (print (render-frame fr)) (flush) 0)

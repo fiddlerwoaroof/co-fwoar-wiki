@@ -139,7 +139,7 @@
   "What `frame write` would do for the world `ref`, in the graph `db` -> {:frame map
   :steps [step]}; each step's :problems, when there are any, keep it from being done."
   [db ref {:keys [skip] :or {skip #{}}}]
-  (let [fr    (or (frame/frame-map db ref) (frame/frame-map db (str "frame:" ref))
+  (let [fr    (or (frame/world-map db ref) (frame/world-map db (str "frame:" ref))
                   (fail "no frame '" ref "' in the graph"))
         _     (when-not (= "instance" (get fr "kind")) (fail (get fr "ref") " is a stereotype, not a world's frame"))
         by    (group-by #(get % "makes") (filter #(and (get % "makes") (some? (get % "value"))) (get fr "slots")))]
@@ -187,6 +187,7 @@
         bad (count (remove #(empty? (:problems %)) steps))]
     (println (str (get frame "ref") ": " (count steps) " step(s)" (when (pos? bad) (str ", " bad " not to be done"))
                   (if apply? "" " — a dry run: --apply does it")))
+    (when-let [p (get frame "pin")] (println (frame/pin-text p)))
     (doseq [s steps] (println (str "- " (describe-step s))))
     (when (empty? steps)
       (println "nothing to write: no slot of this frame says what it makes (:slot/makes), or none is filled"))

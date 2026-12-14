@@ -147,7 +147,10 @@ the stereotype; a frame's version is the transaction that last changed it
 - `bin/wiki frame [stereotypes]` — list the stereotypes in the graph (the stage laid over),
   each with a fingerprint of what it says and the transaction file that last changed it.
 - `bin/wiki frame show FRAME` — a stereotype as a world reads it, or an instance slot by slot:
-  its own filler, or what it inherits and from which frame.
+  its own filler, or what it inherits and from which frame. An instance also says what it is
+  pinned to: the commit and version of its stereotype when the world ran. It says whether
+  it was read at the pin (as of that commit, from a store with history) or live, and why
+  (`ticket:8d2ad4f4`).
 - `bin/wiki frame import FILE` — stage a stereotype written as JSON (an id, a title, a doc,
   `applies` with its words and gates, its evidence, perhaps a `prototype`, and its slots, each
   a name, a question, a shape and perhaps a default, a marker, evidence, an `order`, `reads`
