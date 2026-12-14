@@ -1,0 +1,36 @@
+;; A frame of the frame harness in brief: what kind it is, what it is for, the
+;; prototypes it inherits from, when it applies and the scripts its worlds may run.
+;; Useful on its own (a tab of the inspector) and as the head of frame-card.
+;;
+;; What a frame inherits is asked of the frame rules ([:rules :frame], wiki.frame-rules),
+;; never worked out here. Its example is an invented world's frame (graph/llm/0446),
+;; which the template takes because a view's example names it (wiki.init).
+{:doc      "a frame in brief: its kind, what it is for, its prototypes, when it applies and the scripts its worlds may run"
+ :presents :frame
+ :title    "Frame"
+ :order    20
+ :props    {:object {:type :object :required true :doc "the frame"}}
+ :example  {:object "frame:task-example/example-ingest-work"}
+ :sources  {:kind    {:query [:find ?k . :in $ ?f :where [?f :frame/kind ?k]] :inputs [[:prop :object]]}
+            :slots   {:query [:find (count ?n) . :in $ % ?f :where (frame-slot ?f ?n)] :inputs [[:rules :frame] [:prop :object]]}
+            :open    {:query [:find (count ?n) . :in $ % ?f :where (open-slot ?f ?n)] :inputs [[:rules :frame] [:prop :object]]}
+            :title   {:query [:find ?v :in $ % ?f :where (frame-attr ?f :frame/title ?v ?unused1)] :inputs [[:rules :frame] [:prop :object]]}
+            :doc     {:query [:find ?v :in $ % ?f :where (frame-attr ?f :frame/doc ?v ?unused2)] :inputs [[:rules :frame] [:prop :object]]}
+            :chain   {:query [:find ?p ?kind :in $ % ?f :where (frame-chain ?f ?p) [(not= ?f ?p)] [?p :frame/kind ?kind]]
+                      :inputs [[:rules :frame] [:prop :object]]}
+            :applies {:query [:find ?v :in $ % ?f :where (frame-attr ?f :frame/applies ?v ?unused3)] :inputs [[:rules :frame] [:prop :object]]}
+            :gates   {:query [:find ?gate ?p :in $ % ?f :where (frame-chain ?f ?p) [?p :frame/gate ?gate]]
+                      :inputs [[:rules :frame] [:prop :object]]}
+            :scripts {:query [:find ?script ?p :in $ % ?f :where (frame-chain ?f ?p) [?p :frame/script ?script]]
+                      :inputs [[:rules :frame] [:prop :object]]}}
+ :layout   [:stack
+            [:row
+             [:stat {:source :kind :label "kind"}]
+             [:stat {:source :slots :label "slots"}]
+             [:stat {:source :open :label "open"}]]
+            [:list {:source :title :title "Title"}]
+            [:list {:source :doc :title "What it is for"}]
+            [:table {:source :chain :title "Its prototypes, up the chain"}]
+            [:list {:source :applies :title "When it applies"}]
+            [:table {:source :gates :title "Gates, with the frame each is of (a nearer frame's gate of a kind replaces a farther one's)"}]
+            [:table {:source :scripts :title "Scripts its worlds may run"}]]}

@@ -255,15 +255,42 @@
                                                         (remove #{":ticket/cites" ":ticket/note"} tickets/graph-attrs)))
                                          {:indent 1})
                          "\n")
-                    (get e ":node/ref")])]
+                    (get e ":node/ref")])
+        ;; the invented frames a shipped view's example names (graph/llm/, frames and
+        ;; tasks alone, pointing at nothing but themselves and these pages): their
+        ;; transaction comes too, after the documentation's, citing the template's fact
+        frames   (for [^File f (sort (filter #(str/ends-with? (.getName ^File %) ".json")
+                                             (or (seq (.listFiles (io/file root "graph" "llm"))) [])))
+                       :let [items (try (json/read-str (slurp f :encoding "UTF-8")) (catch Exception _ nil))
+                             ents  (filter #(and (map? %) (get % ":node/ref")) items)
+                             meta  (first (filter #(and (map? %) (= "datomic.tx" (get % ":db/id"))) items))
+                             subjects (set (map #(get % ":node/ref") ents))
+                             pointed (for [e ents [_ v] e
+                                           r (cond (and (vector? v) (= ":node/ref" (first v))) [(second v)]
+                                                   (and (sequential? v) (every? vector? v)) (keep #(when (= ":node/ref" (first %)) (second %)) v)
+                                                   :else [])]
+                                       r)]
+                       :when (and (seq ents) (= (count items) (inc (count ents))) meta
+                                  (some examples subjects)
+                                  (every? #(or (str/starts-with? % "frame:") (str/starts-with? % "task:")) subjects)
+                                  (every? #(or (subjects %) (kept %)) pointed))]
+                   [(str "graph/llm/0002-" (str/replace (.getName f) #"^\d+-" ""))
+                    (str "[\n"
+                         (str/join (for [e ents]
+                                     (str (json/write-str e :escape-unicode false :escape-slash false) ",\n")))
+                         (json/write-str (assoc meta ":tx/cites" [(:id fact)]) :escape-slash false)
+                         "\n]\n")])]
     (when (empty? pages)
       (fail "no template here: " root " has no index.md listing pages under " (get cfg "meta_category")))
+    (when (> (count frames) 1)
+      (fail "more than one transaction of example frames: " (str/join ", " (map first frames))))
     (into (sorted-map)
           (concat
            (for [rel (get cfg "files") :let [t (text rel)] :when t] [rel t])
            ;; no ui/: the program comes with its documents and views, and a knowledge
            ;; base's ui/ holds only what it makes or changes of them (wiki.ui-store)
            (for [[rel t _] (concat reviews tickets)] [rel t])
+           frames
            (for [[ref {:keys [text]}] made] [(str "wiki/" ref ".md") text])
            ;; the example entries of the log, a file a month, an empty line between two
            (for [[file entries] (group-by :file example-log)] [file (str/join "\n" (map :text entries))])

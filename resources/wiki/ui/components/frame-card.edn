@@ -1,0 +1,19 @@
+;; A frame in full: the brief (frame-brief), then its slots in order — each its own
+;; filler or what it inherits, and from which frame (the frame rules: slot-value,
+;; slot-order) — and the slots nothing in its chain fills.
+{:doc      "a frame in full: the brief, each slot's value — its own or inherited, and from which frame — and the slots still open"
+ :presents :frame
+ :title    "Frame in full"
+ :order    1
+ :props    {:object {:type :object :required true :doc "the frame"}}
+ :example  {:object "frame:task-example/example-ingest-work"}
+ :sources  {:slots {:query [:find ?order ?slot ?value ?from :in $ % ?f
+                            :where (frame-slot ?f ?slot) (slot-order ?f ?slot ?order) (slot-value ?f ?slot ?value ?from) [?from :frame/kind _]]
+                    :inputs [[:rules :frame] [:prop :object]]}
+            :open  {:query [:find ?order ?slot ?question :in $ % ?f
+                            :where (open-slot ?f ?slot) (slot-order ?f ?slot ?order) (slot-attr ?f ?slot :slot/question ?question ?unused1)]
+                    :inputs [[:rules :frame] [:prop :object]]}}
+ :layout   [:stack
+            [:frame-brief {:object [:prop :object]}]
+            [:table {:source :slots :title "Slots: each value, and the frame it is of (its own, or a prototype's default)"}]
+            [:table {:source :open :title "Open: what nothing in its chain fills"}]]}

@@ -90,8 +90,19 @@
                 :else          item))
             tx-json))))
 
+(defn- record-prefix
+  "The `kind` of a ref written `kind:…` — lower-case letters, digits and hyphens
+  before the colon, as `frame:` and `task:` are — or nil."
+  [ref]
+  (when-let [i (str/index-of ref ":")]
+    (let [p (subs ref 0 i)]
+      (when (and (pos? i) (every? #(or (<= (int \a) (int %) (int \z)) (<= (int \0) (int %) (int \9)) (= % \-)) p))
+        p))))
+
 (defn ns-of-ref
-  "Namespace name of a ref, from namespaces.json (a list of {\"name\" \"prefix\" ...})."
+  "Namespace name of a ref, from namespaces.json (a list of {\"name\" \"prefix\" ...}).
+  A ref `kind:…` of no namespace there is a record of that kind (a frame, a task),
+  in a namespace named for it — never a wiki page, which is a bare name."
   [ref namespaces]
   (if (str/starts-with? ref "facts#")
     "fact"
@@ -100,6 +111,7 @@
                   (when (and (seq p) (str/starts-with? ref p))
                     (get n "name"))))
               namespaces)
+        (record-prefix ref)
         "wiki")))
 
 ;; ----------------------------------------------------------------------- types
@@ -115,6 +127,36 @@
 ;; is what `isa?`, `ancestors` and multimethods dispatch on; wiki.ui matches a
 ;; presentation's type against a translator's or a view's with it.
 
+(defn- record-kind
+  "The kind of a record that names no file (a frame, its slot, a task: :node/exists
+  false): the one declared type its own attributes are of — a record's namespace is
+  its type — or nil. A slot `frame:<frame>/<name>` is in its frame's namespace, and
+  is a slot, not a frame."
+  [db eid e]
+  (when (false? (:node/exists e))
+    (let [kinds (distinct (keep (fn [[a]] (when (keyword? a)
+                                            ;; (every node's own attributes are no record's kind)
+                                            (when-not (#{"node" "entity"} (namespace a)) (namespace a))))
+                                (d/q '[:find ?a :in $ ?e :where [?e ?a]] db eid)))
+          declared (set (map first (d/q '[:find ?n :in $ [?n ...] :where [?t :type/name ?n]] db (vec kinds))))
+          own (filter declared kinds)]
+      (when (= 1 (count own)) (first own)))))
+
+(defn stereotype-types
+  "The frame harness's stereotypes as presentation types (the operator's decision: a
+  prototype is a refinement of the presentation types): each is a type named by its
+  ref, under its prototype's — `frame:ingest-summa` isa `frame:ingest-document` isa
+  `frame:ingest-source` isa `frame` — and a world's frame is of its stereotype's
+  type (`primary-type`). -> [{:name :isa :doc}]."
+  [db]
+  (let [stereotypes (d/q '[:find ?r ?t :where [?f :frame/kind "stereotype"] [?f :node/ref ?r]
+                                               [(get-else $ ?f :frame/title "") ?t]] db)
+        protos (into {} (d/q '[:find ?r ?pr :where [?f :frame/kind "stereotype"] [?f :node/ref ?r]
+                                                  [?f :frame/prototype ?p] [?p :node/ref ?pr]] db))]
+    (for [[ref title] (sort stereotypes)]
+      {:name ref :isa [(get protos ref "frame")]
+       :doc (when (seq title) (str "A frame of the stereotype " ref ": " title "."))})))
+
 (defn primary-type
   "The one type a node is given: its :entity/type where the LLM layer gives one,
   else `page` for an untyped wiki page, else its namespace (source, raw, wp,
@@ -127,6 +169,9 @@
     (or (:entity/type e)
         (when (= "wiki" (:node/ns e)) "page")
         (when (and (= "log" (:node/ns e)) (not (str/includes? (str (:node/ref e)) "#"))) "special")
+        ;; a world's frame: of its stereotype's type (stereotype-types)
+        (when (= "instance" (:frame/kind e)) (some-> e :frame/prototype :node/ref))
+        (record-kind db eid e)
         (:node/ns e)
         "entity")))
 
@@ -481,4 +526,5 @@
             :entid        (fn [db ref] (d/entid db [:node/ref ref]))
             :object?      (fn [db eid] (some? (first (d/datoms db :eavt eid :node/ref))))
             :describe     describe
-            :primary-type primary-type})
+            :primary-type primary-type
+            :object-types stereotype-types})

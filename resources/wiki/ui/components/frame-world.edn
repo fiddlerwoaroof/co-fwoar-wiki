@@ -1,0 +1,37 @@
+;; A world's frame: the task it was tried on and its data, the model that filled it,
+;; the judge's verdict, what applying it came to (a run is done only then), each fill with its status and what it rests on, and the other
+;; worlds of the same task (frame-store-harness-for-llm-agents).
+{:doc      "a world's frame: its task and data, the model, the verdict, what applying it came to, each fill with its status and basis, and the task's other worlds"
+ :presents :frame
+ :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
+ :title    "World"
+ :order    10
+ :props    {:object {:type :object :required true :doc "a world's frame (an instance)"}}
+ :example  {:object "frame:task-example/example-ingest-work"}
+ :sources  {:model   {:query [:find ?m . :in $ ?f :where [?f :frame/model ?m]] :inputs [[:prop :object]]}
+            :verdict {:query [:find ?v . :in $ ?f :where [?f :frame/verdict ?v]] :inputs [[:prop :object]]}
+            :why     {:query [:find ?w :in $ ?f :where [?f :frame/why ?w]] :inputs [[:prop :object]]}
+            :applied {:query [:find ?a :in $ ?f :where [?f :frame/applied ?a]] :inputs [[:prop :object]]}
+            :task    {:query [:find ?t ?text :in $ ?f :where [?f :frame/task ?t] [?t :task/text ?text]] :inputs [[:prop :object]]}
+            :data    {:query [:find ?d :in $ ?f :where [?f :frame/task ?t] [?t :task/data ?d]] :inputs [[:prop :object]]}
+            :fills   {:query [:find ?order ?slot ?status ?value :in $ % ?f
+                              :where [?s :slot/of ?f] [?s :slot/name ?slot] [?s :slot/status ?status] [?s :slot/value ?value]
+                              (slot-order ?f ?slot ?order)]
+                      :inputs [[:rules :frame] [:prop :object]]}
+            :basis   {:query [:find ?slot ?b :in $ ?f :where [?s :slot/of ?f] [?s :slot/name ?slot] [?s :slot/basis ?b]]
+                      :inputs [[:prop :object]]}
+            :others  {:query [:find ?w ?verdict :in $ ?f
+                              :where [?f :frame/task ?t] [?w :frame/task ?t] [(not= ?w ?f)]
+                              [(get-else $ ?w :frame/verdict "not judged") ?verdict]]
+                      :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row
+             [:stat {:source :verdict :label "verdict"}]
+             [:stat {:source :model :label "model"}]]
+            [:list {:source :why :title "Why"}]
+            [:list {:source :applied :title "Applied"}]
+            [:table {:source :task :title "The task"}]
+            [:list {:source :data :title "Its data"}]
+            [:table {:source :fills :title "Its fills: status and value"}]
+            [:table {:source :basis :title "What each fill rests on"}]
+            [:table {:source :others :title "The task's other worlds"}]]}

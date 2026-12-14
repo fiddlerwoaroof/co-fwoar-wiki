@@ -18,6 +18,7 @@
             [co.fwoar.moldable.db :as d]
             [co.fwoar.moldable.files]
             [wiki.coverage :as coverage]
+            [wiki.frame-rules :as frame-rules]
             [wiki.markdown.wiki :as markdown]
             [wiki.standoff :as standoff]
             [wiki.views :as views]
@@ -123,6 +124,13 @@
                      :id "wiki.ask" :menu "Go" :toolbar "ask" :label "Ask" :symbol "questionmark.bubble" :keys "cmd+k"}
    :search-mode     {:unlisted true :doc "Choose how to look" :args [[:mode :any]] :do [[:search-mode :mode]]}
    :toggle-catalog  {:doc "Open or close the catalog" :args [] :do [[:toggle-catalog]]}
+   ;; the framework's, said again of what they apply to: an object with an address of
+   ;; its own (the computed type `addressed`, graph/types.json) — not a frame, its slots
+   ;; or its task, which have none. A type, not a :when: a presentation carries its
+   ;; types wherever it is drawn (a page, a share), so nothing has to be asked
+   :open            {:doc "Open the page" :args [[:object :addressed]] :do [[:navigate :object]]}
+   :open-window     {:doc "Open in a new window" :args [[:object :addressed]] :do [[:open-window :object]]
+                     :menu "Object" :label "Open in New Window"}
    ;; what the toolbar's items and the menu bar do with the page being shown
    ;; (each applies to the page being shown, where there is one of the right kind,
    ;; for a session that may do what it ends in). Nothing draws them: each names
@@ -496,6 +504,10 @@
        :doc  (delay (page-doc-of snapshot tree ref opts))}))))
 
 ;; --------------------------------------------- the capabilities the wiki grants
+
+;; The frame rules, as the rule set a view asks for with [:rules :frame] (the frame
+;; harness's inheritance, wiki.frame-rules): the same rules on every side that draws.
+(g/rules! :frame frame-rules/rules)
 
 (m/capability! :models
   "(fn []) -> the models that can be asked, each [id label role], or nil where that is not known (the server knows; a UI drawn in the browser does not)."

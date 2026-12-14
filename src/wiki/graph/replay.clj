@@ -448,8 +448,12 @@
   20: what a migration applies again of the graph/llm files is named by the commit that
   brought each file (wiki.graph.ledger/migrate!); the step after a migration derives its
   commit, though it changed only code; and an empty store is told its schema in its first
-  transaction (wiki.graph.migrate/begin!)."
-  20)
+  transaction (wiki.graph.migrate/begin!).
+  21: a ref `kind:…` of no namespace is in a namespace of its kind (a frame, a task), and a
+  record that names no file is of the type of its own attributes (a slot); a world's frame
+  is of its stereotype's type, the stereotypes being types laid over the lattice
+  (presentation-types-and-prototypes; facts#66dbe65f, facts#5050573a)."
+  21)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

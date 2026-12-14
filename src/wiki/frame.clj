@@ -9,7 +9,7 @@
   instance names its stereotype with :frame/prototype. What is not committed is staged
   (wiki.graph.stage, graph/stage.json) and laid over every reading; `frame import`
   stages a stereotype written as JSON, and `stage commit` files the stage as a
-  transaction. **Inheritance is the frame rules** (frame.json's `rules`): a slot's value
+  transaction. **Inheritance is the frame rules** (wiki.frame-rules): a slot's value
   is the frame's own filler, else its prototype's, up the chain (KR's is-a); a default
   is a filler on the stereotype; a frame's version is the transaction that last changed
   it (`changed-in`). The harness reads every frame through them (`frame-map`), and a
@@ -45,6 +45,7 @@
             [co.fwoar.moldable.db :as d]
             [wiki.ask :as ask]
             [wiki.cli :as cli]
+            [wiki.frame-rules :as frame-rules]
             [wiki.graph.commands :as graph]
             [wiki.graph.core :as g]
             [wiki.graph.overlay :as overlay]
@@ -57,13 +58,13 @@
   (:import (java.security MessageDigest)))
 
 (def spec
-  "The harness's prompts, its tool and the frame rules (resources/wiki/frame.json)."
+  "The harness's prompts and its tools (resources/wiki/frame.json)."
   (delay (json/read-str (slurp (io/resource "wiki/frame.json")))))
 
 (defn rules
-  "The frame rules, as Datalog (frame.json's `rules`)."
+  "The frame rules, as Datalog (wiki.frame-rules)."
   []
-  (edn/read-string (get @spec "rules")))
+  frame-rules/rules)
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
 
@@ -104,7 +105,7 @@
   "A frame's attribute `a` through the rules: its own, else its prototype's up the
   chain. -> its values (a set; one for an attribute of one value)."
   [db fe a]
-  (set (map first (d/q '[:find ?v :in $ % ?f ?a :where (frame-attr ?f ?a ?v _)] db (rules) fe a))))
+  (set (map first (d/q '[:find ?v :in $ % ?f ?a :where (frame-attr ?f ?a ?v ?unused1)] db (rules) fe a))))
 
 (defn changed-in
   "A frame's version: the transaction that last changed it, its slots or its
@@ -180,7 +181,10 @@
             gates  (gates-of db fe)
             scripts (sort (map first (d/q '[:find ?s :in $ % ?f :where (frame-chain ?f ?p) [?p :frame/script ?s]]
                                           db (rules) fe)))
-            ev     (one :frame/evidence)]
+            ev     (one :frame/evidence)
+            ;; the phase of a task's run it is for (its own, else its prototype's; entry at the top)
+            phase  (or (d/q '[:find ?v . :in $ % ?f :where (frame-attr ?f :frame/phase ?v ?unused2)] db (rules) fe) "entry")
+            order  (d/q '[:find ?v . :in $ % ?f :where (frame-attr ?f :frame/order ?v ?unused3)] db (rules) fe)]
         (into (sorted-map)
               (remove (comp nil? second))
               {"id" (id-of ref) "ref" ref "kind" kind
@@ -192,6 +196,8 @@
                "evidence" (when ev (try (json/read-str ev) (catch Exception _ ev)))
                "prototype" (when proto (refof (if (map? proto) (:db/id proto) proto)))
                "scripts" (when (seq scripts) (vec scripts))
+               "phase" (when (= kind "stereotype") phase)
+               "order" (when (= kind "stereotype") order)
                "slots" (vec (sort-by (fn [s] [(or (get s "order") Long/MAX_VALUE) (get s "name")]) slots))
                "changed_in" (changed-in db fe)})))))
 
@@ -201,6 +207,20 @@
   (vec (sort-by #(get % "id")
                 (keep #(frame-map db %)
                       (map first (d/q '[:find ?r :where [?f :frame/kind "stereotype"] [?f :node/ref ?r]] db))))))
+
+(defn entry-stereotypes
+  "The stereotypes of a run's entry phase: those the orchestrator picks among."
+  [db]
+  (filterv #(= "entry" (get % "phase")) (stereotypes db)))
+
+(defn phases
+  "What follows a world's frame: the apply stereotypes, then the cleanup ones, each phase
+  in its order (`:frame/order`, then id). -> [{\"id\" \"phase\" \"title\"}]."
+  [db]
+  (vec (for [ph ["apply" "cleanup"]
+             st (sort-by (juxt #(or (get % "order") Long/MAX_VALUE) #(get % "id"))
+                         (filter #(= ph (get % "phase")) (stereotypes db)))]
+         (select-keys st ["id" "phase" "title"]))))
 
 (defn stereotype
   "The stereotype `id` (or a frame:<id> ref), read through the rules."
@@ -220,10 +240,10 @@
 
 (defn stereotype-tx
   "A stereotype written as JSON — {\"id\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"}
-  \"evidence\" \"prototype\" \"scripts\" [names] \"slots\" [{\"name\" \"question\" \"shape\"
+  \"evidence\" \"prototype\" \"scripts\" [names] \"phase\" \"order\" \"slots\" [{\"name\" \"question\" \"shape\"
   \"default\" \"marker\" \"evidence\"}]} — as tx-data in the LLM layer's form: the frame, then a node for each
   slot, its default its filler. -> JSON-shaped items."
-  [{:strs [id title doc applies evidence prototype scripts slots]}]
+  [{:strs [id title doc applies evidence prototype scripts phase order slots]}]
   (when (str/blank? (str id)) (fail "a stereotype needs an id"))
   (when-not (seq slots) (fail "stereotype '" id "' has no slots"))
   (when-let [dups (seq (for [[n c] (frequencies (map #(get % "name") slots)) :when (> c 1)] n))]
@@ -236,6 +256,8 @@
                   [":frame/gate" (when (seq (get applies "gates")) (mapv canonical (get applies "gates")))]
                   [":frame/evidence" (when evidence (canonical evidence))]
                   [":frame/script" (when (seq scripts) (vec scripts))]
+                  [":frame/phase" phase]
+                  [":frame/order" order]
                   [":frame/prototype" (when prototype (lookup (frame-ref (id-of prototype))))]])]
           (map-indexed (fn [i {:strs [name question shape default marker evidence order]}]
                          (ordered-map
@@ -470,7 +492,7 @@
         in  (remove #(and (symbol? %) (str/starts-with? (name %) "$")) in)]
     (if (and (= '% (first in))
              (not (and (string? (first inputs)) (re-find #"^\s*\[\s*\[" (first inputs)))))
-      (into [(get @spec "rules")] inputs)
+      (into [frame-rules/text] inputs)
       (vec inputs))))
 
 (defn- graph-read
@@ -749,7 +771,7 @@
   [{:keys [conn model world-conn world-model task docs n max-steps log db] :or {n 3 max-steps 12 log (fn [_])}}]
   (let [db         (or db (snapshot))
         task-text  (render-task task docs)
-        candidates (filterv #(:applies? (applies % task docs)) (stereotypes db))
+        candidates (filterv #(:applies? (applies % task docs)) (entry-stereotypes db))
         _          (when (empty? candidates) (fail "no stereotype's gates pass for this task (see frame candidates)"))
         {:keys [frames] picked-why :why} (pick {:conn conn :task-text task-text :candidates candidates :n n})
         _          (log (str "picked " (str/join ", " (map #(get % "id") frames)) ": " picked-why))
@@ -817,7 +839,10 @@
                        (cond value (str " (" (or status "filled") ")\n\n" value)
                              default (str " (inherited from " from ")\n\n" default)
                              :else " (open)\n")
-                       "\n"))))))
+                       "\n")))
+         (when (seq (get fr "then"))
+           (str "\n## Then\n\nThe run is done when its proposals are applied and cleaned up after, in order:\n\n"
+                (apply str (for [{:strs [id phase title]} (get fr "then")] (str "- " phase ": " id " — " title "\n"))))))))
 
 (def cli-spec
   "Structured CLI specification for `wiki frame`."
@@ -865,7 +890,8 @@
        "show"
        (let [db (snapshot) arg (first pos)
              fr (or (frame-map db arg) (frame-map db (frame-ref (id-of arg)))
-                    (fail "no frame '" arg "' in the graph"))]
+                    (fail "no frame '" arg "' in the graph"))
+             fr (cond-> fr (= "instance" (get fr "kind")) (assoc "then" (phases db)))]
          (print (render-frame fr)) (flush) 0)
 
        "import"
@@ -877,7 +903,7 @@
        "candidates"
        (let [task (first pos)
              docs (mapv doc-for (:data opts))
-             rows (for [st (stereotypes (snapshot))] [st (applies st task docs)])]
+             rows (for [st (entry-stereotypes (snapshot))] [st (applies st task docs)])]
          (doseq [[st {:keys [applies? gates text]}] (sort-by (comp not :applies? second) rows)]
            (println (str (if applies? "applies  " "gated    ") (get st "id") "  " (version st) "  " (get st "title")))
            (when text (println (str "    when: " text)))

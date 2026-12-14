@@ -1,0 +1,26 @@
+;; A stereotype: the questions its slots ask and the shape each answer takes (its own
+;; or its prototype's, through the frame rules), its defaults, the sub-stereotypes that
+;; narrow it and the worlds that tried it, with their verdicts.
+{:doc      "a stereotype: each slot's question and shape, its defaults, the sub-stereotypes that narrow it, and the worlds that tried it"
+ :presents :frame
+ :when     [:find ?f . :in $ ?f :where [?f :frame/kind "stereotype"]]
+ :title    "Stereotype"
+ :order    10
+ :props    {:object {:type :object :required true :doc "a stereotype"}}
+ :example  {:object "frame:example-ingest"}
+ :sources  {:questions {:query [:find ?order ?slot ?question ?shape :in $ % ?f
+                                :where (frame-slot ?f ?slot) (slot-order ?f ?slot ?order)
+                                (slot-attr ?f ?slot :slot/question ?question ?unused1) (slot-attr ?f ?slot :slot/shape ?shape ?unused2)]
+                        :inputs [[:rules :frame] [:prop :object]]}
+            :defaults  {:query [:find ?slot ?default ?from :in $ % ?f :where (slot-value ?f ?slot ?default ?from) [?from :frame/kind _]]
+                        :inputs [[:rules :frame] [:prop :object]]}
+            :subs      {:query [:find ?s :in $ ?f :where [?s :frame/prototype ?f] [?s :frame/kind "stereotype"]] :inputs [[:prop :object]]}
+            :worlds    {:query [:find ?w ?verdict :in $ ?f
+                                :where [?w :frame/prototype ?f] [?w :frame/kind "instance"]
+                                [(get-else $ ?w :frame/verdict "not judged") ?verdict]]
+                        :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:table {:source :questions :title "Its slots: the question each asks, and the shape of its answer"}]
+            [:table {:source :defaults :title "Defaults, and the frame each is of"}]
+            [:list {:source :subs :title "Sub-stereotypes that narrow it"}]
+            [:table {:source :worlds :title "Worlds that tried it"}]]}
