@@ -1370,5 +1370,51 @@
     ":graph/doc": "What a filler rests on: pages, sources or facts the world read.",
     ":graph/label": "basis",
     ":graph/inverse": "basis of"
+  },
+  ":item/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "The slot an item of a world's fill belongs to: each item of a list filler (a page, an edit, a judgment) is an entity, `<slot ref>#<n>`, so Datalog sees what a world proposes (facts#106c167f).",
+    ":graph/label": "item of",
+    ":graph/inverse": "items"
+  },
+  ":item/order": {
+    ":graph/layer": "llm",
+    ":graph/doc": "An item's place in its slot's fill, from 1, in the order the world filled it (a list may come in parts)."
+  },
+  ":item/value": {
+    ":graph/layer": "llm",
+    ":graph/doc": "An item as the world gave it: its JSON, canonical (keys sorted)."
+  },
+  ":item/names": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "The page an item of a fill names: an object item's \"ref\" (the page a proposed page would write, the page an edit would change, the page a judgment is of), or the item itself in a slot whose shape is [ref]; a page not yet written is a node that does not exist.",
+    ":graph/label": "names",
+    ":graph/inverse": "named by item"
+  },
+  ":item/links": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "What a proposed page's Markdown links to, read as the pipeline reads a page of wiki/ (its :node/links-to).",
+    ":graph/label": "would link to",
+    ":graph/inverse": "proposed links from"
+  },
+  ":item/cites": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "What a proposed page's Markdown cites, read as the pipeline reads a page of wiki/ (its :node/cites).",
+    ":graph/label": "would cite",
+    ":graph/inverse": "proposed citations from"
+  },
+  ":item/old": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a proposed edit: the text of the page it replaces, exactly."
+  },
+  ":item/new": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a proposed edit: the text it puts in the old text's place."
   }
 }

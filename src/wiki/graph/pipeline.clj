@@ -360,24 +360,45 @@
   (or (seq (nss/journal-files j))
       (let [one (str j ".md")] (when (.isFile (nss/file one)) [one]))))
 
+(defn- text-says
+  "What a wiki page's text `s` says of itself, the page being `ref`."
+  [s ref]
+  (let [[body sources] (split-sources s)]
+    {:title      (text/title-of s ref)
+     :words      (text/word-count s)
+     :sections   (vec (for [[_ _ h] (re-seq heading s)
+                            :when (not= "Sources" (text/strip h))]
+                        h))
+     :body-links (vec (sort (disj (set (refs-under body)) ref)))
+     :cited      (set (refs-under sources))
+     :plain-raw  (vec (for [[_ p] (re-seq plain-raw (text-under sources))]
+                        (text/rstrip-chars p ".")))
+     :spans      (vec (for [[_ id span] (re-seq ann-span s)]
+                        [id (text/strip (text/squeeze (str/replace span ann-marker "")))]))}))
+
 (defn- page-says
   "What a wiki page says from its text alone — kept while the file is unchanged where a
   history is replayed (wiki.text/*kept*): what is joined with other files is not here."
   [^File f ref]
-  (text/kept f :page
-             #(let [s (text/read-text f)
-                    [body sources] (split-sources s)]
-                {:title      (text/title-of s ref)
-                 :words      (text/word-count s)
-                 :sections   (vec (for [[_ _ h] (re-seq heading s)
-                                        :when (not= "Sources" (text/strip h))]
-                                    h))
-                 :body-links (vec (sort (disj (set (refs-under body)) ref)))
-                 :cited      (set (refs-under sources))
-                 :plain-raw  (vec (for [[_ p] (re-seq plain-raw (text-under sources))]
-                                    (text/rstrip-chars p ".")))
-                 :spans      (vec (for [[_ id span] (re-seq ann-span s)]
-                                    [id (text/strip (text/squeeze (str/replace span ann-marker "")))]))})))
+  (text/kept f :page #(text-says (text/read-text f) ref)))
+
+(defn- cites-of
+  "A page's citations, from what its text says: the links of its Sources section and the
+  plain raw/ paths there that name a file, but never the page itself, sorted."
+  [{:keys [cited plain-raw]} ref]
+  (-> cited
+      (into (for [p plain-raw :when (.exists (nss/file "raw" p))] (str "raw:" p)))
+      (disj ref)
+      sort
+      vec))
+
+(defn page-refs
+  "What a page's Markdown `s` links to and cites, read as the pipeline reads a page of
+  wiki/ (:node/links-to, :node/cites), the page being `ref` -> {:links [ref] :cites
+  [ref]}: what a world's proposed page would give the graph (wiki.frame, its items)."
+  [s ref]
+  (let [m (text-says (str s) ref)]
+    {:links (:body-links m) :cites (cites-of m ref)}))
 
 (defn- entry-links
   "`links-in` of a log entry's text — kept, where a history is replayed (wiki.text/*kept*),
@@ -428,13 +449,7 @@
                      ":node/title" title
                      ":node/words" words
                      (when (seq sections) [":node/section" sections]))
-              (let [cites (-> cited
-                              (into (for [p plain-raw
-                                          :when (.exists (nss/file "raw" p))]
-                                      (str "raw:" p)))
-                              (disj ref)
-                              sort
-                              vec)]
+              (let [cites (cites-of {:cited cited :plain-raw plain-raw} ref)]
                 (run! node! (concat body-links cites))
                 (doseq [[id span] spans]
                   (vswap! ann-spans update id (fnil conj []) [ref span]))

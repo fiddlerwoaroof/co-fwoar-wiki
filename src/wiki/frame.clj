@@ -50,6 +50,7 @@
             [wiki.graph.commands :as graph]
             [wiki.graph.core :as g]
             [wiki.graph.overlay :as overlay]
+            [wiki.graph.pipeline :as pipeline]
             [wiki.graph.stage :as stage]
             [wiki.graph.store :as store]
             [wiki.models :as models]
@@ -527,18 +528,68 @@
       "error: missing 'query'"
       (graph/query-text q (with-rules q inputs) 60 (constantly true) @conn))))
 
+(declare as-items)
+
+(defn- named-page
+  "The page a \"ref\" names, as the graph names it — a ref, [[ref]],
+  [[ref|label]] or a wiki/ path — or nil."
+  [ref]
+  (when (string? ref)
+    (let [r (-> ref str/trim (str/replace #"^\[\[|\]\]$" "") (str/replace #"\|.*$" "") str/trim)
+          r (if (and (str/starts-with? r "wiki/") (str/ends-with? r ".md")) (subs r 5 (- (count r) 3)) r)]
+      (pipeline/canon r))))
+
+(defn items-tx
+  "The items of a fill of `slot` (a slot of `frame-map`) as tx-data, each an entity of its
+  own, `<slot ref>#<n>` (n from 1, in the order filled), so Datalog sees what a world
+  proposes ([[facts#106c167f]]): of the slot (:item/of), its place (:item/order), its JSON
+  (:item/value); the page it names (:item/names, a node minted where there is none yet) —
+  an object's \"ref\" (a page, an edit, a judgment), or the item itself where the slot's
+  shape is `[ref]`; for a page, what its Markdown links to and cites as the pipeline reads
+  a page (:item/links, :item/cites); for an edit, its old and new text. A value that is no
+  list has no items, unless the slot says what it makes."
+  [slot-ref slot value]
+  (let [makes (get slot "makes")
+        refs? (= "[ref]" (some-> (get slot "shape") str str/trim))
+        v     (parse-value value)
+        items (cond makes (as-items v) (sequential? v) (vec v) :else [])]
+    (vec
+     (map-indexed
+      (fn [i it]
+        (let [m     (when (map? it) it)
+              names (named-page (if (and refs? (string? it)) it (get m "ref")))
+              refs  (when (and names (= "page" makes) (string? (get m "markdown")))
+                      (pipeline/page-refs (get m "markdown") names))
+              old   (when (= "edit" makes) (get m "old"))
+              new   (when (= "edit" makes) (get m "new"))]
+          (ordered-map
+           (remove (comp nil? second))
+           [[":node/ref" (str slot-ref "#" (inc i))] [":item/of" (lookup slot-ref)] [":item/order" (inc i)]
+            [":item/value" (canonical it)]
+            [":item/names" (when names (lookup names))]
+            [":item/links" (when (seq (:links refs)) (mapv lookup (:links refs)))]
+            [":item/cites" (when (seq (:cites refs)) (mapv lookup (:cites refs)))]
+            [":item/old" (when (some? old) (str old))]
+            [":item/new" (when (some? new) (str new))]])))
+      items))))
+
 (defn fill-tx
   "A fill as tx-data: the instance's slot node, its value as text, its status, and the
-  basis it names that the reading knows (the rest is kept in the world's log only)."
-  [{:keys [conn]} instance {:strs [slot status basis value]}]
-  (let [db    @conn
-        known (filter #(and (string? %) (d/entid db [:node/ref %])) basis)]
-    [(ordered-map
-           (remove (comp nil? second))
-           [[":node/ref" (str instance "/" slot)] [":slot/of" (lookup instance)] [":slot/name" slot]
-            [":slot/value" (if (string? value) value (canonical value))]
-            [":slot/status" status]
-            [":slot/basis" (when (seq known) (mapv lookup known))]])]))
+  basis it names that the reading knows (the rest is kept in the world's log only); then
+  its items, each an entity (`items-tx`), by what the frame says of the slot (`slot-map`,
+  a slot of `frame-map`: what it makes, its shape)."
+  ([reading instance fill] (fill-tx reading instance fill nil))
+  ([{:keys [conn]} instance {:strs [slot status basis value]} slot-map]
+   (let [db    @conn
+         known (filter #(and (string? %) (d/entid db [:node/ref %])) basis)
+         ref   (str instance "/" slot)]
+     (into [(ordered-map
+             (remove (comp nil? second))
+             [[":node/ref" ref] [":slot/of" (lookup instance)] [":slot/name" slot]
+              [":slot/value" (if (string? value) value (canonical value))]
+              [":slot/status" status]
+              [":slot/basis" (when (seq known) (mapv lookup known))]])]
+           (items-tx ref slot-map value)))))
 
 ;; ------------------------------------------------------------ what a fill must hold
 ;;
@@ -687,7 +738,7 @@
                     record!   (fn [status value step]
                                 (let [fill {"slot" slot-name "status" status
                                             "basis" (vec (distinct @basis)) "value" value "step" step}
-                                      tx   (when reading (fill-tx reading instance fill))
+                                      tx   (when reading (fill-tx reading instance fill slot))
                                       warn (when tx (transact! reading tx))]
                                   (swap! record update "fills" conj (cond-> fill (seq warn) (assoc "warnings" warn)))
                                   (when tx (swap! record update "staged" into tx))))]]
