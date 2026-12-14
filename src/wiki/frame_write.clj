@@ -11,6 +11,9 @@
             values made lookups; an attribute or a value the schema does not know,
             left out and said)
     review  items filed in the review queue
+    promotion  a change to a stereotype: filed in the review queue as kind promotion,
+            its tx-data held on the item, never staged — the operator's answer decides,
+            and `frame promote` acts on it (wiki.frame-promote, ticket:dc107616)
 
   Every page and edit is checked against the extractions it cites (wiki.quotes).
   Without --apply nothing is written: it says what would be, and what is wrong. A
@@ -23,6 +26,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [wiki.frame :as frame]
+            [wiki.frame-promote :as promote]
             [wiki.graph.present :as present]
             [wiki.graph.stage :as stage]
             [wiki.graph.store :as store]
@@ -151,7 +155,8 @@
      :steps (vec (concat (mapcat #(page-steps % skip) (get by "page"))
                          (edit-steps (get by "edit") skip)
                          (graph-steps (get by "graph") skip)
-                         (review-steps (get by "review") skip)))}))
+                         (review-steps (get by "review") skip)
+                         (promote/steps db fr skip)))}))
 
 ;; ------------------------------------------------------------------ doing it
 
@@ -169,14 +174,17 @@
       (stage/add! xs))
     (doseq [{:keys [question kind-of about detail]} (filter #(= "review" (:kind %)) ok)]
       (review/add! {:question question :kind kind-of :about about :detail detail}))
+    (doseq [step (filter #(= "promotion" (:kind %)) ok)]
+      (promote/file! step))
     (vec ok)))
 
-(defn- describe-step [{:keys [kind ref file text old new item dropped question about problems unquoted]}]
+(defn- describe-step [{:keys [kind ref file text old new item dropped question about problems unquoted] :as step}]
   (str (case kind
          "page"   (str "write " (rel file) " (" (count (remove str/blank? (str/split (str text) #"\s+"))) " words)")
          "edit"   (str "edit " (if file (rel file) ref) ": " (count old) " characters → " (count new))
          "graph"  (str "stage " ref ": " (str/join " " (rest (keys item))))
-         "review" (str "file a review item about " (str/join ", " about) ": " question))
+         "review" (str "file a review item about " (str/join ", " about) ": " question)
+         "promotion" (promote/describe step))
        (apply str (for [p problems] (str "\n    NOT DONE: " p)))
        (apply str (for [d dropped] (str "\n    left out: " d)))
        (when (seq unquoted)

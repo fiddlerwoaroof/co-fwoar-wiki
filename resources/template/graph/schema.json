@@ -825,7 +825,7 @@
   },
   ":review/kind": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "What a review item is about: unsourced, contradiction, transcription, gap or question."
+    ":graph/doc": "What a review item is about: unsourced, contradiction, transcription, gap, question, or promotion (a change to a stereotype a generalizer world proposed, filed by `frame write` with :review/promotion; answered accept or reject, acted on by `frame promote`)."
   },
   ":review/status": {
     ":graph/layer": "pipeline",
@@ -842,6 +842,10 @@
   ":review/resolution": {
     ":graph/layer": "pipeline",
     ":graph/doc": "What was done about a review item when it was resolved."
+  },
+  ":review/promotion": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a review item of kind promotion: the proposal, as canonical JSON — the stereotype it changes, the basis it was composed against (the commit and fingerprint of the stereotype as the generalizer world read it), its exact tx-data, the worlds it rests on (independent: EVD-1), the world and item that proposed it. Held on the item until the operator answers; `frame promote` stages the tx-data only when the answer accepts and the stereotype has not moved since (ticket:dc107616)."
   },
   ":review/about": {
     ":db/valueType": ":db.type/ref",
@@ -1374,9 +1378,10 @@
       "page",
       "edit",
       "graph",
-      "review"
+      "review",
+      "promotion"
     ],
-    ":graph/doc": "What the slot's fillers are, for the harness's checks and `frame write`: page (a new page, its whole Markdown), edit (an exact replacement in a page), graph (the graph's judgments), review (items for the review queue)."
+    ":graph/doc": "What the slot's fillers are, for the harness's checks and `frame write`: page (a new page, its whole Markdown), edit (an exact replacement in a page), graph (the graph's judgments), review (items for the review queue), promotion (a change to a stereotype, as exact tx-data, with the worlds it rests on: `frame write` files it in the review queue as kind promotion, never in the graph; ticket:dc107616)."
   },
   ":slot/evidence": {
     ":graph/layer": "llm",
@@ -1449,6 +1454,22 @@
   ":item/new": {
     ":graph/layer": "llm",
     ":graph/doc": "Of a proposed edit: the text it puts in the old text's place."
+  },
+  ":item/evidence": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a proposed promotion (a slot that makes promotion): the worlds' frames it rests on, which must be independent (the built-in validator independent, EVD-1; ticket:dc107616).",
+    ":graph/label": "rests on",
+    ":graph/inverse": "evidence for"
+  },
+  ":item/basis-commit": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a proposed promotion: the commit of the stereotype it changes as the world read it when it filled the slot (wiki.frame/pin-of, the commit a world pins to); none where that stereotype was not committed. The promotion is refused when the stereotype has moved since."
+  },
+  ":item/basis-version": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a proposed promotion: the fingerprint (wiki.frame/version) of the stereotype it changes as the world read it, or absent where there was no such stereotype (a new one); the promotion is refused when it is no longer the stereotype's."
   },
   ":validator/of": {
     ":db/valueType": ":db.type/ref",

@@ -42,6 +42,16 @@
         (vec (remove meta? data)))
       [])))
 
+(defn staged-cites
+  "What the stage cites already: the fact ids (\"facts#<id>\") staged beside its tx-data
+  (`add!`'s :cites) — what asked for it, which `commit!` files with what it is given."
+  []
+  (let [f (file)]
+    (if (and (.isFile f) (pos? (.length f)))
+      (let [data (draft/parse-changes (slurp f))]
+        (vec (distinct (mapcat #(get % ":tx/cites") (filter meta? (when (sequential? data) data))))))
+      [])))
+
 (defn text-of
   "The stage's text as a transaction file would have it."
   [xs]
@@ -60,14 +70,18 @@
 
 (defn add!
   "Stage tx-data (JSON-shaped items): appended to what is staged. Nothing is checked
-  here; a reading reports what it could not apply, as for any transaction file.
-  -> the count staged."
-  [xs]
-  (with-lock
-    #(let [all (into (vec (items)) (remove meta? xs))]
-       ;; the stage's own tx-metadata last, so what it states is said to be the stage's
-       (text/spit-whole! (file) (text-of (conj all (array-map ":db/id" "datomic.tx" ":tx/label" "the stage"))))
-       (count all))))
+  here; a reading reports what it could not apply, as for any transaction file. `cites`
+  (fact ids, \"facts#<id>\"), where given, are what asked for it: kept on the stage's
+  own tx-metadata and filed by `commit!` with what it is given. -> the count staged."
+  ([xs] (add! xs nil))
+  ([xs {new-cites :cites}]
+   (with-lock
+     #(let [all   (into (vec (items)) (remove meta? xs))
+            cited (vec (distinct (concat (staged-cites) new-cites)))]
+        ;; the stage's own tx-metadata last, so what it states is said to be the stage's
+        (text/spit-whole! (file) (text-of (conj all (cond-> (array-map ":db/id" "datomic.tx" ":tx/label" "the stage")
+                                                      (seq cited) (assoc ":tx/cites" cited)))))
+        (count all)))))
 
 (defn clear!
   "Empty the stage."
@@ -76,12 +90,13 @@
 
 (defn commit!
   "File what is staged as the next graph/llm transaction, with its metadata (`label`,
-  `cites`: fact ids, `basis`: refs of the pages read), after a dry run over the graph
+  `cites`: fact ids, with those staged beside it, `basis`: refs of the pages read), after a dry run over the graph
   as it is (`db`, the snapshot unless given); then empty the stage. -> the file's path,
   relative to the root."
   [{:keys [label slug cites basis db]}]
   (with-lock
-    #(let [xs (items)]
+    #(let [xs    (items)
+           cites (vec (distinct (concat (staged-cites) cites)))]
        (when (empty? xs) (fail "nothing is staged"))
        (when (empty? cites) (fail "a commit of the stage cites what asked for it: --cite facts#ID"))
        (let [label (or label "staged facts")
@@ -128,6 +143,9 @@
                   (println (str (count data) " item(s) staged; " (add! data) " on the stage — laid over the next reading"))
                   0)
        "commit" (let [cites (mapv #(str/replace % #"^\[\[|\]\]$" "") (:cite opts))]
+                  ;; a stereotype is changed through a promotion the operator answered (ticket:dc107616): said, not refused
+                  (doseq [w ((requiring-resolve 'wiki.frame-promote/unpromoted-warnings) (items) (concat (staged-cites) cites))]
+                    (binding [*out* *err*] (println (str "warning: " w))))
                   (println (str "committed the stage as " (commit! {:label (:label opts) :slug (:slug opts)
                                                                     :cites cites :basis (:basis opts)})
                                 " — commit it to git with the change"))

@@ -41,11 +41,13 @@
    "contradiction" "two sources, or two pages, that disagree"
    "transcription" "a source that looks wrong as transcribed or extracted"
    "gap"           "something missing that only the operator can supply or decide"
-   "question"      "anything else the operator should decide"})
+   "question"      "anything else the operator should decide"
+   ;; filed only by `frame write` of a generalizer's world, with its proposal (ticket:dc107616)
+   "promotion"     "a change to a stereotype a generalizer world proposed: answer accept or reject"})
 
 (def graph-attrs
   "The attributes an item's file holds, in file order."
-  [":node/title" ":review/question" ":review/detail" ":review/kind" ":review/about"
+  [":node/title" ":review/question" ":review/detail" ":review/kind" ":review/promotion" ":review/about"
    ":review/status" ":review/raised" ":review/answer" ":review/resolved" ":review/resolution"])
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
@@ -109,12 +111,18 @@
 (defn add!
   "File a question for the operator -> its entity. `about` is the refs of the
   pages (or other things) concerned. Filing the same question again changes
-  nothing but adds any new `about`."
-  [{:keys [question detail kind about]}]
+  nothing but adds any new `about`. An item of kind promotion carries its proposal,
+  `promotion` (JSON text, :review/promotion), and no other kind does: it is filed by
+  `frame write` (wiki.frame-promote), not by hand."
+  [{:keys [question detail kind about promotion]}]
   (let [question (one-line question)
         kind     (or (not-empty kind) "question")]
     (when (= question "") (fail "a review item needs a question"))
     (when-not (kinds kind) (fail "unknown kind " kind " (known: " (str/join " " (sort (keys kinds))) ")"))
+    (when (not= (= kind "promotion") (some? promotion))
+      (fail (if promotion
+              "only an item of kind promotion carries a promotion"
+              "an item of kind promotion is filed by frame write --apply of a generalizer's world, with its proposal")))
     (let [id   (item-id question)
           old  (read-item id)
           refs (vec (distinct (concat (map second (get old ":review/about"))
@@ -127,6 +135,7 @@
                                    old
                                    (when (and (not old) (not-empty (one-line detail)))
                                      {":review/detail" (one-line detail)})
+                                   (when (and (not old) promotion) {":review/promotion" promotion})
                                    {":review/about" (mapv (fn [r] [":node/ref" r]) refs)}))))))
 
 (defn reply!

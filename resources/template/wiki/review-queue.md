@@ -20,7 +20,8 @@ question, so the same question filed twice is one item.
 | `:node/ref` | `review:<id>` — an item has no page; its namespace is its type, `review` (a `record`) |
 | `:review/question` | the question, one line |
 | `:review/detail` | what was found, and where |
-| `:review/kind` | `unsourced`, `contradiction`, `transcription`, `gap` or `question` |
+| `:review/kind` | `unsourced`, `contradiction`, `transcription`, `gap`, `question` or `promotion` |
+| `:review/promotion` | of a promotion only: the proposal, as JSON (see "Promotions" below) |
 | `:review/about` | the pages (or other things) concerned |
 | `:review/status` | `open` → `answered` → `resolved` |
 | `:review/raised`, `:review/resolved` | the days |
@@ -49,6 +50,26 @@ bin/wiki review resolve ID "what was done"
 bin/wiki review list --all | --open | --answered | --resolved
 bin/wiki review show ID
 ```
+
+## Promotions
+
+An item of kind `promotion` asks the operator whether to change a stereotype of the frame
+harness as a generalizer world proposed (frame-store-harness-for-llm-agents, "A
+stereotype changes through promotion"; ticket:dc107616; the author's instruction). Only `frame
+write --apply` of that world files one, with the proposal on the item
+(`:review/promotion`): the stereotype, what it was composed against (its commit and
+fingerprint), the exact tx-data, the worlds it rests on and the world that proposed it.
+`review add --kind promotion` refuses, since such an item would hold no proposal. The detail
+shows what would change, slot by slot, and the worlds it rests on.
+
+The operator answers as for any item. **An answer whose first word is `accept` (or `yes`)
+accepts the promotion; one whose first word is `reject` (or `no`) rejects it;** anything
+after the first word is the operator's reason, kept in the fact. Then `bin/wiki frame promote
+ID --apply` acts on the answer. An accepted promotion has its tx-data staged, citing the
+answer's fact, for `stage commit`, unless the stereotype has changed since the proposal was
+composed: then it is refused, and the generalizer runs again over the stereotype as it now
+is. A rejected one stages nothing. Either way the item is resolved, saying what was done. An
+answer that begins with neither word is left for the session to read and act on by hand.
 
 ## The page
 

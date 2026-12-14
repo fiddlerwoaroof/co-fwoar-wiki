@@ -237,7 +237,10 @@ the stereotype; a frame's version is the transaction that last changed it
   (never over a page that exists), exact edits of wiki/ pages (each `old` text found once,
   the edits of one page in order), the graph's judgments staged (the schema's attributes
   only, a ref attribute's values made lookups; an unknown key or a value the schema does not
-  allow is left out and said), review items filed. Every page and edit is checked against
+  allow is left out and said), review items filed, and promotions — changes to a stereotype —
+  filed in the review queue as kind `promotion`, never staged (each refused where its tx-data
+  reaches beyond its stereotype, changes nothing, rests on worlds that are not independent, or
+  the stereotype has moved since the world read it). Every page and edit is checked against
   the extractions it cites (`wiki.quotes`: letters and digits compared, so line breaks,
   hyphenation and an OCR's stray spaces do not count): a quotation not found is shown, to be
   looked at by hand. Without `--apply` it writes nothing and says what it would do and what
@@ -259,6 +262,14 @@ the stereotype; a frame's version is the transaction that last changed it
   it), as is a document outside raw/ that is not text. The knowledge base's plugins are
   loaded before a world is offered its frame's scripts. The orchestrator's own requests (its
   pick and its judgment) have no tools: only the worlds run scripts.
+- `bin/wiki frame promote ITEM [--apply]` — act on the operator's answer to a promotion (a
+  review item `frame write` filed; [[review-queue]], "Promotions"; ticket:dc107616). An
+  answer that begins `accept` (or `yes`) stages the proposal's tx-data, citing the answer's
+  fact, unless the stereotype has changed since the proposal was composed: then it is
+  refused. One that begins `reject` (or `no`) stages nothing. With `--apply` it does so and
+  resolves the item, saying what was done; without, it says what it would do. An item not yet
+  answered is left waiting. An answer that begins with neither word is left to be read, and
+  the command exits 1.
 
 **The stage** (facts laid over the graph before a commit; the author's instruction)
 
@@ -269,7 +280,10 @@ the stereotype; a frame's version is the transaction that last changed it
 - `bin/wiki stage add FILE` — stage the tx-data of a JSON file (in the LLM layer's form).
 - `bin/wiki stage commit --cite facts#ID… [--label T] [--slug S] [--basis REF]…` — file what is
   staged as the next `graph/llm/` transaction, after a dry run over the graph, and empty the
-  stage; then commit that file to git with the change.
+  stage; then commit that file to git with the change. What the stage cites already (`frame
+  promote` stages a promotion citing the operator's answer) is filed with what `--cite`
+  gives, so `--cite` may then be left out. It warns, without refusing, when what it files
+  changes a stereotype and cites no operator's answer to a promotion.
 - `bin/wiki stage clear` — empty the stage.
 
 **Moldable UIs**

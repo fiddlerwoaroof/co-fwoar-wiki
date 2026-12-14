@@ -1027,6 +1027,15 @@
                                                 :data (conj (vec items) {":db/id" "datomic.tx" ":tx/label" "a world's frame"})})]
     (cond-> (vec warnings) error (conj error))))
 
+(defn laid-over
+  "`db` with tx-data (JSON-shaped, as a transaction file has it) laid over, on a
+  connection that writes nothing -> {:db :warnings}: what a proposal would make of the
+  graph."
+  [db tx]
+  (let [rd (reading db)
+        warnings (transact! rd tx)]
+    {:db @(:conn rd) :warnings warnings}))
+
 (defn- with-rules
   "A graph_query's inputs with the frame rules put first where its :in takes % and no
   rules were given."
@@ -1049,6 +1058,111 @@
       "error: missing 'query'"
       (graph/query-text q (with-rules q inputs) 60 (:may-read? authority) (visible-db rd)))))
 
+;; ------------------------------------------------------------- promotions
+;;
+;; A slot that makes promotion (the generalizer's: ticket:dc107616, the spec's 8.2-8.3)
+;; proposes changes to stereotypes. Each item names one stereotype, gives the change as
+;; exact tx-data (or a whole stereotype, as `frame import` takes it) and the worlds it
+;; rests on. The harness records, as the item is filled, the stereotype as the world
+;; read it (`promotion-basis`: the commit it pins to and its fingerprint) — what the
+;; promotion was composed against, and is refused when it has moved from. `frame write`
+;; files a promotion in the review queue (wiki.frame-promote), never in the graph.
+
+(defn promotion-target
+  "The stereotype a promotion item names, as a frame: ref, or nil."
+  [item]
+  (let [r (some-> (get item "stereotype") str str/trim (str/replace #"^\[\[|\]\]$" "") (str/replace #"\|.*$" "") str/trim)]
+    (when-not (str/blank? r)
+      (if (str/starts-with? r "frame:") r (str "frame:" r)))))
+
+(defn promotion-basis
+  "The stereotype `target` as `db` reads it, for a promotion's basis: `pin-of`'s
+  {\"commit\" \"version\"}, or {} where there is no such stereotype (a new one)."
+  [db target]
+  (let [st (frame-map db target)]
+    (if (and st (= "stereotype" (get st "kind"))) (pin-of st) {})))
+
+(defn promotion-tx
+  "A promotion item's tx-data: its \"tx\", or its \"import\" made tx-data as `frame
+  import` makes it (`db`, where given, checks a sub-stereotype's dependencies)."
+  [item db]
+  (if-let [imp (get item "import")]
+    (stereotype-tx imp db)
+    (vec (get item "tx"))))
+
+(defn- in-scope?
+  "Is `ref` the stereotype `target` or a part of it: a slot (<target>/<slot>), a
+  validator (<target>/<slot>!<name>, <target>!<name>)?"
+  [target ref]
+  (and (string? ref)
+       (or (= ref target) (str/starts-with? ref (str target "/")) (str/starts-with? ref (str target "!")))))
+
+(defn- llm-attribute-problem
+  "What is wrong with `a` as an attribute a promotion may state, by the schema, or nil."
+  [schema a]
+  (let [spec (get schema a)]
+    (cond (not (str/starts-with? (str a) ":")) (str "\"" a "\" is not an attribute")
+          (nil? spec) (str a " is not in the schema")
+          (not= "llm" (get spec ":graph/layer" "llm")) (str a " is the " (get spec ":graph/layer") " layer's, not the llm layer's"))))
+
+(defn promotion-problems
+  "What is wrong with one item of a slot that makes promotion -> [text]: its shape, and
+  that its tx-data changes only the stereotype it names (the frame, its slots, its
+  validators), in the llm layer's attributes."
+  [item]
+  (let [m      (when (map? item) item)
+        target (when m (promotion-target m))
+        tx     (get m "tx")
+        imp    (get m "import")]
+    (cond
+      (nil? m) ["each item is an object with \"stereotype\", \"change\", \"tx\" (or \"import\") and \"frames\""]
+      (nil? target) ["name the stereotype the promotion changes as \"stereotype\" (a frame: ref)"]
+      (str/starts-with? target "frame:task-") [(str target " is a world's frame, not a stereotype")]
+      (str/blank? (str (get m "change"))) [(str "say what the promotion of " target " changes, and why, as \"change\"")]
+      (not (sequential? (get m "frames"))) [(str "name the worlds' frames the promotion of " target " rests on as \"frames\", a list")]
+      (= (nil? tx) (nil? imp)) [(str "give the promotion of " target " as \"tx\" (exact tx-data) or as \"import\" (a whole stereotype), one of them")]
+      imp (let [made (try (stereotype-tx imp nil) (catch clojure.lang.ExceptionInfo e (ex-message e)))]
+            (cond (string? made) [made]
+                  (not= target (frame-ref (id-of (str (get imp "id"))))) [(str "the stereotype imported is " (frame-ref (id-of (str (get imp "id")))) ", not " target)]
+                  :else []))
+      (not (and (sequential? tx) (seq tx))) [(str "the promotion of " target "'s \"tx\" is a list of tx-data, not empty")]
+      :else
+      (let [schema (json/read-str (slurp (nss/file "graph" "schema.json")))]
+        (vec (for [[i x] (map-indexed vector tx)
+                   p (cond
+                       (map? x)
+                       (let [r (get x ":node/ref")]
+                         (if-not (in-scope? target r)
+                           [(str "statement " (inc i) " is of " (or r "no :node/ref") ", not of " target " or its slots and validators")]
+                           (keep #(llm-attribute-problem schema %) (remove #{":node/ref"} (keys x)))))
+                       (and (sequential? x) (= ":db/retract" (first x)) (= 4 (count x)))
+                       (let [[_ [k r] a] x]
+                         (cond (not (and (= ":node/ref" k) (in-scope? target r)))
+                               [(str "retraction " (inc i) " is not of " target " or its slots and validators")]
+                               :else (keep identity [(llm-attribute-problem schema a)])))
+                       :else [(str "statement " (inc i) " is neither an entity map nor [\":db/retract\", [\":node/ref\", ref], attribute, value]")])]
+               p))))))
+
+(def independence-query
+  "The built-in validator `independent` of a slot that makes promotion (EVD-1, as the
+  graph can say it): its rows are the items whose evidence does not hold — fewer than two
+  worlds cited; a ref that is no world's frame; the generalizer's own world; two worlds
+  of one task; one world shown (:frame/saw) a page another proposed as new — each row
+  [item, why, world, other world]."
+  (str "[:find ?ir ?why ?ar ?br :in $ % ?w ?slot :where [?i :item/of ?slot] [?i :node/ref ?ir]"
+       " (or-join [?i ?w ?why ?ar ?br]"
+       "  (and (not-join [?i] [?i :item/evidence ?a1] [?i :item/evidence ?b1] [(not= ?a1 ?b1)])"
+       "       [(ground \"fewer than two worlds are cited\") ?why] [(ground \"\") ?ar] [(ground \"\") ?br])"
+       "  (and [?i :item/evidence ?a] (not [?a :frame/kind \"instance\"]) [?a :node/ref ?ar]"
+       "       [(ground \"not a world's frame\") ?why] [(ground \"\") ?br])"
+       "  (and [?i :item/evidence ?w] [?w :node/ref ?ar] [(ground \"the proposing world's own frame\") ?why] [(ground \"\") ?br])"
+       "  (and [?i :item/evidence ?a] [?i :item/evidence ?b] [(not= ?a ?b)] [?a :frame/task ?t] [?b :frame/task ?t]"
+       "       [?a :node/ref ?ar] [?b :node/ref ?br] [(compare ?ar ?br) ?c] [(neg? ?c)] [(ground \"of the same task\") ?why])"
+       "  (and [?i :item/evidence ?a] [?i :item/evidence ?b] [(not= ?a ?b)] [?a :frame/saw ?x]"
+       "       [?bs :slot/of ?b] [?bi :item/of ?bs] [?bi :item/names ?x] [?bs :slot/name ?bn]"
+       "       (slot-attr ?b ?bn :slot/makes \"page\" ?unused)"
+       "       [?a :node/ref ?ar] [?b :node/ref ?br] [(ground \"was shown a page the other proposed\") ?why]))]"))
+
 (declare as-items)
 
 (defn- named-page
@@ -1067,9 +1181,13 @@
   (:item/value); the page it names (:item/names, a node minted where there is none yet) —
   an object's \"ref\" (a page, an edit, a judgment), or the item itself where the slot's
   shape is `[ref]`; for a page, what its Markdown links to and cites as the pipeline reads
-  a page (:item/links, :item/cites); for an edit, its old and new text. A value that is no
-  list has no items, unless the slot says what it makes."
-  [slot-ref slot value]
+  a page (:item/links, :item/cites); for an edit, its old and new text; for a promotion,
+  the stereotype it changes (:item/names), the worlds it rests on (:item/evidence) and
+  the stereotype as the world read it (:item/basis-commit, :item/basis-version: `basis`,
+  (fn [target]) -> `promotion-basis`'s map, where given). A value that is no list has
+  no items, unless the slot says what it makes."
+  ([slot-ref slot value] (items-tx slot-ref slot value nil))
+  ([slot-ref slot value basis]
   (let [makes (get slot "makes")
         refs? (= "[ref]" (some-> (get slot "shape") str str/trim))
         v     (parse-value value)
@@ -1078,7 +1196,12 @@
      (map-indexed
       (fn [i it]
         (let [m     (when (map? it) it)
-              names (named-page (if (and refs? (string? it)) it (get m "ref")))
+              promo (when (and m (= "promotion" makes)) (promotion-target m))
+              names (if (= "promotion" makes)
+                      promo
+                      (named-page (if (and refs? (string? it)) it (get m "ref"))))
+              ev    (when promo (vec (distinct (keep named-page (as-items (get m "frames"))))))
+              bs    (when (and promo basis) (basis promo))
               refs  (when (and names (= "page" makes) (string? (get m "markdown")))
                       (pipeline/page-refs (get m "markdown") names))
               old   (when (= "edit" makes) (get m "old"))
@@ -1091,8 +1214,11 @@
             [":item/links" (when (seq (:links refs)) (mapv lookup (:links refs)))]
             [":item/cites" (when (seq (:cites refs)) (mapv lookup (:cites refs)))]
             [":item/old" (when (some? old) (str old))]
-            [":item/new" (when (some? new) (str new))]])))
-      items))))
+            [":item/new" (when (some? new) (str new))]
+            [":item/evidence" (when (seq ev) (mapv lookup ev))]
+            [":item/basis-commit" (get bs "commit")]
+            [":item/basis-version" (when bs (or (get bs "version") "absent"))]])))
+      items)))))
 
 (defn fill-tx
   "A fill as tx-data: the instance's slot node, its value as text, its status, and the
@@ -1110,7 +1236,7 @@
               [":slot/value" (if (string? value) value (canonical value))]
               [":slot/status" status]
               [":slot/basis" (when (seq known) (mapv lookup known))]])]
-           (items-tx ref slot-map value)))))
+           (items-tx ref slot-map value #(promotion-basis db %))))))
 
 ;; ------------------------------------------------------------ what a fill must hold
 ;;
@@ -1195,6 +1321,7 @@
                    :else (let [n (occurrences (slurp f) (str old))]
                            (when (not= 1 n)
                              [(str "\"old\" occurs " n " times in " ref ", not once: quote it exactly, with enough around it to be unique")]))))
+        "promotion" (promotion-problems item)
         [])))
 
 (defn item-problems
@@ -1252,16 +1379,26 @@
 
 (def ^:private builtin-messages
   {"reads" "every page named in the fields the slot reads has been read with read_page"
-   "makes" "each item is what the slot makes"})
+   "makes" "each item is what the slot makes"
+   "independent" "a promotion rests on independent worlds: at least two, of different tasks, neither shown a page the other proposed, not the proposing world"
+   "pinned-before" "a promotion's worlds were pinned to its stereotype's commit or an earlier one"})
 
 (defn builtin-validators
   "The validators a slot has by what it says of its fillers: \"reads\" (its
-  :slot/reads) and \"makes\" (its :slot/makes), kind fn, fatal."
+  :slot/reads) and \"makes\" (its :slot/makes), kind fn, fatal; and of a slot that makes
+  promotion, \"independent\" (kind datalog, `independence-query`) and \"pinned-before\"
+  (kind fn), fatal, the evidence rule (EVD-1; ticket:dc107616)."
   [slot]
-  (vec (for [n ["reads" "makes"]
-             :when (if (= n "reads") (seq (get slot "reads")) (get slot "makes"))]
-         {"name" n "kind" "fn" "script" n "grade" "fatal" "builtin" true
-          "message" (str (builtin-messages n) (when (= n "makes") (str " (" (get slot "makes") ")")))})))
+  (vec (concat
+        (for [n ["reads" "makes"]
+              :when (if (= n "reads") (seq (get slot "reads")) (get slot "makes"))]
+          {"name" n "kind" "fn" "script" n "grade" "fatal" "builtin" true
+           "message" (str (builtin-messages n) (when (= n "makes") (str " (" (get slot "makes") ")")))})
+        (when (= "promotion" (get slot "makes"))
+          [{"name" "independent" "kind" "datalog" "query" independence-query "grade" "fatal" "builtin" true
+            "message" (builtin-messages "independent")}
+           {"name" "pinned-before" "kind" "fn" "script" "pinned-before" "grade" "fatal" "builtin" true
+            "message" (builtin-messages "pinned-before")}]))))
 
 (plugin/validator! "reads"
   {:doc "Of a slot with :slot/reads: every page a named field of an item names has been read with read_page."
@@ -1274,6 +1411,7 @@
   {:doc "Of a slot with :slot/makes: each item is what the slot makes (a new page with its Sources; an exact edit of a page of the wiki)."
    :run (fn [{:keys [slot value]}] (numbered (fill-items slot value) #(makes-problems slot %)))})
 
+
 (defn- row-of
   "A violation as JSON: a text, or a Datalog row with its values as JSON values."
   [r]
@@ -1284,6 +1422,29 @@
 (defn- violations [rows]
   (let [rows (vec (sort-by canonical (map row-of rows)))]
     (if (seq rows) {"outcome" "violated" "rows" rows} {"outcome" "holds"})))
+
+(defn ancestor?
+  "Is commit `a` the commit `b` or one before it, in this repository's history? nil
+  where git cannot say (a commit it does not have)."
+  [a b]
+  (or (= a b)
+      (try (let [{:keys [exit]} (sh/sh "git" "--no-optional-locks" "merge-base" "--is-ancestor" a b :dir (str nss/*root*))]
+             (case exit 0 true 1 false nil))
+           (catch Exception _ nil))))
+
+(plugin/validator! "pinned-before"
+  {:doc "Of a slot that makes promotion: every world a promotion rests on was pinned to the commit of the stereotype the promotion was composed against, or an earlier one (EVD-1). A world or a basis with no commit is not judged."
+   :run (fn [{:keys [db slot-entity]}]
+          (if-not (and db slot-entity)
+            {"outcome" "n/a" "why" "the world's fill is not in the graph here"}
+            (violations
+             (for [[ir basis w wr] (d/q '[:find ?ir ?b ?a ?ar :in $ ?slot
+                                          :where [?i :item/of ?slot] [?i :node/ref ?ir] [?i :item/basis-commit ?b]
+                                          [?i :item/evidence ?a] [?a :node/ref ?ar]]
+                                        db slot-entity)
+                   :let [pin (:frame/pinned-to (d/entity db w))]
+                   :when (and pin (false? (ancestor? pin basis)))]
+               [ir (str "pinned to " (short-commit pin) ", after the basis " (short-commit basis)) wr ""]))))})
 
 (defn run-validator
   "Run one deterministic validator `v` (a map, as `frame-map` reads it) over a fill.
@@ -2180,7 +2341,10 @@
                     :options [{:long "--stereotype" :key :stereotype :arg "ID" :doc "the stereotype whose validators to run (the world's own unless given)"}
                               {:long "--when" :key :when :arg "WHEN" :default "fill" :doc "the validators run at this time: fill (the default) or applied (once the world is applied: whether what it planned happened — cleanup runs it after build-index)"}
                               {:long "--record" :key :record :doc "stage the results on the world (:validation/*), as frame write --apply does for the applied ones"}]}]
-    ["write"       {:doc "write what a world's frame proposes, as it proposed it: its new pages, its exact edits, its graph judgments (staged), its review items; each page's quotations checked against the extractions it cites. A dry run unless --apply"
+    ["promote"     {:doc "act on the operator's answer to a promotion (a review item frame write filed): an answer beginning accept stages its tx-data citing the answer, unless the stereotype has changed since; one beginning reject stages nothing; either is resolved. A dry run unless --apply"
+                    :positionals [{:name "ITEM" :required true :doc "the review item (review:<id>)"}]
+                    :options [{:long "--apply" :key :apply :doc "do it: stage, and resolve the item"}]}]
+    ["write"       {:doc "write what a world's frame proposes, as it proposed it: its new pages, its exact edits, its graph judgments (staged), its review items, its promotions (filed in the review queue, never staged); each page's quotations checked against the extractions it cites. A dry run unless --apply"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref, as orchestrate prints it)"}]
                     :options [{:long "--apply" :key :apply :doc "do it (without it, say what would be done and what is wrong)"}
                               {:long "--skip" :key :skip :arg "REF" :repeat true :doc "leave out what a proposal of this ref would write (repeatable)"}]}]]})
@@ -2194,6 +2358,9 @@
      (case sub
        "write"
        ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :skip (:skip opts)})
+
+       "promote"
+       ((requiring-resolve 'wiki.frame-promote/run) (first pos) {:apply? (boolean (:apply opts))})
 
        "changelog"
        (let [db  (snapshot)
