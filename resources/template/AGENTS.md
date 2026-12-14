@@ -241,7 +241,8 @@ new namespace or federated wiki is added there and nowhere else.**
   asked of the rules, never copied into it. **A deterministic step of a task is a script**
   (`wiki.plugin/script!`, named by the frame; [[facts#97c3f783]]): a world invokes it by name
   and is given a description of the invocation, never its code; a script particular to this
-  knowledge base is a plugin's.
+  knowledge base is a plugin's. **A script acts as a capability**: a frame that names one has
+  the authority to run it, so it is not held to the world's confinement ([[facts#87706098]]).
 - **The past is read on the JVM only, from a store that keeps its history**
   (`wiki.graph.temporal`; [[graph-store]], "Time travel"): a cut is a commit, never the clock;
   an as-of read is cut down by the same token as a read of now; the portable sides hold the
