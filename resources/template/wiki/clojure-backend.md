@@ -82,6 +82,7 @@ holder can hand on a narrower token without asking the server.
 | `ref a,b` | the page read is one of these (`cap mint --ref`; what a share link's token carries) |
 | `endpoint <id>` | the request came over Iroh from this endpoint, as the connection proved it: a paired device's token ([[moldable-native]]) |
 | `once` | the token is being spent: holds only on a route that revokes it as it uses it (`/api/pair`) |
+| `confine <prefixes> <owns>` | the request is for a page, and a page whose ref begins with one of the prefixes is one of the owns or under one (`own/…`). Like `ref`, it never opens what serves everything. A world's token carries it: `confine frame:task-,task: <its frame>,task:<its task>` (frame-store-harness-for-llm-agents) |
 | `note …`, `mode …` | labels; always hold (`mode` is a share's `page` or `viewer`, or a pairing token's `device <ops>`) |
 
 An unknown caveat fails closed. The operations, and the routes that need them:

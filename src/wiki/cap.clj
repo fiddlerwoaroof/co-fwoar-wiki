@@ -22,6 +22,12 @@
                             carrying it is a share (wiki.share): the server gives
                             its session those pages and the viewer's data cut
                             down to them, and refuses everything else
+    confine <prefixes> <owns>
+                            the request is for a page, and one whose ref begins
+                            with a prefix is an own or under one: a world's
+                            reading (wiki.frame), kept from every other world's
+                            frame and task (`confine frame:task-,task:
+                            frame:task-<id>/<stem>,task:<id>`)
     mode <page|viewer>      always holds; how a share is shown (wiki.share)
     before <instant>        the time is before this (ISO-8601, e.g. 2026-12-31T00:00:00Z)
     note <text>             always holds; a label for humans
@@ -53,9 +59,11 @@
   token (see wiki.share for how that exposure is bounded)."
   (:require [co.fwoar.moldable.cap :as cap]
             [co.fwoar.moldable.change :as change]
+            [wiki.ask-runs :as ask-runs]
             [wiki.cli :as cli]
             [wiki.env :as env]
-            [wiki.namespaces :as nss]))
+            [wiki.namespaces :as nss]
+            [wiki.text :as text]))
 
 ;; The tokens themselves — their text, the signature chain, what a caveat means —
 ;; are the framework's (co.fwoar.moldable.cap). Here is what makes them the wiki's:
@@ -115,6 +123,27 @@
   ([^bytes root revoked-ids t] (cap/authentic? (keeper root revoked-ids) t)))
 
 (def ^{:doc "Do a decoded token's caveats all hold for this request context?"} permits? cap/permits?)
+
+(defn authority
+  "What the engines that read on a token's behalf (wiki.ask/execute-tool, a world's
+  tools) may read under `token`, as the server's read-authority says it for a
+  request's: {:may-read? (fn [ref]) :may-graph? :may-embed? :id}. Each page is
+  asked as a `read` of it (its namespace and ref in the context), an Ask run only
+  under `ask`; the whole graph only where no caveat keeps any page back; `:id` is
+  the token's identifier, which may be recorded where the token may not. A token
+  that is not authentic may read nothing."
+  [token]
+  (let [t  (decode token)
+        ok (boolean (and t (authentic? t)))
+        may (fn [op ctx] (boolean (and ok (permits? t (assoc ctx :op op)))))]
+    {:may-read?  (fn [ref]
+                   (let [ref (text/strip (str ref))]
+                     (if (ask-runs/ref? ref)
+                       (may "ask" nil)
+                       (may "read" {:ns (:name (first (nss/split-ref ref))) :ref ref}))))
+     :may-graph? (may "read" {:ns "*"})
+     :may-embed? (may "embed" nil)
+     :id         (:id t)}))
 
 (defn revoke!
   "Revoke a token by its identifier (a token spent: a pairing token, used once)."

@@ -1299,6 +1299,14 @@
     ":graph/layer": "llm",
     ":graph/doc": "Of a chosen world's frame: what applying its proposals came to, in words (the pages written or changed, what was filed, what was not taken and why). A frame run is not done until its chosen world has this (facts#33d43aa7)."
   },
+  ":frame/saw": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an instance frame: what its world was shown — the pages it read and viewed, and those search gave it as hits — where the graph knows them (its log keeps them all). A world reads under a capability that keeps every other world's frame from it, so this is the whole of what its proposals could rest on.",
+    ":graph/label": "saw",
+    ":graph/inverse": "seen by"
+  },
   ":task/text": {
     ":graph/layer": "llm",
     ":graph/doc": "A task's description, in words, as the session gave it."

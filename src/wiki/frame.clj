@@ -32,8 +32,21 @@
 
   A world fills its frame in a reading of its own: the graph as it is (the stage laid
   over), with the world's task and instance transacted into it and each fill as it is
-  made, so its queries see what it has filled and no sibling's. When it ends its frame
-  is staged; the log is filed under scratch/frames/tasks/<task>/.
+  made, so its queries see what it has filled. When it ends its frame is staged; the
+  log is filed under scratch/frames/tasks/<task>/.
+
+  **A world reads under a capability of its own** (`world-token`): `allow read,embed`
+  and a `confine` caveat that keeps every other world's frame, slots and items, and
+  every other task, from it — its own frame and task, the stereotypes and the
+  committed pages, sources and raw documents it may read. Its tools read through the
+  functions made from that token (wiki.cap/authority): read_page, view_page and
+  search_wiki ask `may-read?` of each page, and graph_query runs over its reading cut
+  down to what the token may read (wiki.share/cut-down, as a share's queries do), so
+  no sibling's work, staged or committed, is seen. The token is held in memory only:
+  never in a prompt, the log or the graph, which record its id at most. What the world
+  was shown — the pages it read, viewed and was given as search hits — is its
+  frame's :frame/saw (and the log's `saw`), the basis for judging how independent its
+  proposals are.
 
   A run is one world: one frame tried on a task. The point of worlds is not to commit
   to a frame too early, so the invoking session runs the harness once for each
@@ -47,6 +60,7 @@
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
             [wiki.ask :as ask]
+            [wiki.cap :as cap]
             [wiki.cli :as cli]
             [wiki.extract :as extract]
             [wiki.frame-rules :as frame-rules]
@@ -60,6 +74,7 @@
             [wiki.models :as models]
             [wiki.namespaces :as nss]
             [wiki.plugin :as plugin]
+            [wiki.share :as share]
             ;; loaded for the script it registers, check-quotes, which a frame may name
             [wiki.quotes]
             [wiki.text :as text])
@@ -689,11 +704,49 @@
 (defn reading
   "A world's reading: the graph `db` (the stage laid over it), on a connection that
   writes nothing (wiki.graph.overlay/laid), with what the world transacts laid over in
-  turn. -> {:conn :vocab :namespaces}."
-  [db]
-  {:conn (overlay/laid db)
-   :vocab (g/vocabulary (read-json "graph/schema.json"))
-   :namespaces (read-json "namespaces.json")})
+  turn, and what it may read of it: `authority` (wiki.cap/authority of its token;
+  everything, without one). -> {:conn :vocab :namespaces :authority :cut}."
+  ([db] (reading db nil))
+  ([db authority]
+   {:conn (overlay/laid db)
+    :vocab (g/vocabulary (read-json "graph/schema.json"))
+    :namespaces (read-json "namespaces.json")
+    :authority (or authority {:may-read? (constantly true) :may-graph? true :may-embed? true})
+    ;; the last cut made of the reading: [the db it was cut from, the cut]
+    :cut (atom nil)}))
+
+(def kept-apart
+  "The refs a world's token keeps from it but for its own: every world's frame (and
+  its slots and items, under it) and every task."
+  ["frame:task-" "task:"])
+
+(defn world-token
+  "A world's capability: `parent` (a token its runner holds) narrowed, or one minted
+  from the knowledge base's keeper (the root secret is read in this process, never
+  shown) — `allow read,embed`, confined to `instance` and its task `task-id` among
+  what `kept-apart` names, for a day."
+  [parent instance task-id]
+  (let [caveats ["allow read,embed"
+                 (str "confine " (str/join "," (map cap/ref-item kept-apart)) " "
+                      (str/join "," (map cap/ref-item [instance (str "task:" task-id)])))
+                 (str "before " (cap/expiry "1d"))
+                 (str "note a world's reading: " instance)]]
+    (if parent (cap/attenuate parent caveats) (cap/mint caveats))))
+
+(defn- visible-db
+  "What a world's graph_query reads: its reading, cut down to what its token may read
+  unless it may read the whole graph (the cut made again only when the reading has
+  changed)."
+  [{:keys [conn authority cut]}]
+  (let [db @conn]
+    (if (:may-graph? authority)
+      db
+      (let [[from made] @cut]
+        (if (identical? from db)
+          made
+          (let [made (share/cut-down db (fn [ref] (boolean ((:may-read? authority) ref))))]
+            (reset! cut [db made])
+            made))))))
 
 (defn- transact!
   "Lay tx-data (JSON-shaped) over a world's reading, as a transaction file would be
@@ -717,13 +770,14 @@
       (vec inputs))))
 
 (defn- graph-read
-  "A graph_query in a world's reading: its own frame's fills seen, the rules given."
-  [{:keys [conn]} args]
+  "A graph_query in a world's reading: its own frame's fills seen, the rules given,
+  what its token may not read cut away."
+  [{:keys [authority] :as rd} args]
   (let [q      (text/strip (str (get args "query" "")))
         inputs (let [i (get args "inputs")] (mapv str (cond (nil? i) [] (sequential? i) i :else [i])))]
     (if (= q "")
       "error: missing 'query'"
-      (graph/query-text q (with-rules q inputs) 60 (constantly true) @conn))))
+      (graph/query-text q (with-rules q inputs) 60 (:may-read? authority) (visible-db rd)))))
 
 (declare as-items)
 
@@ -886,15 +940,22 @@
 
 (def max-images "Images a world is shown at most (view_page)." 40)
 
+(defn- plain-ref
+  "A ref as a world wrote it, without the brackets or a label."
+  [ref]
+  (-> (str ref) str/trim (str/replace #"^\[\[|\]\]$" "") (str/replace #"\|.*$" "") str/trim))
+
 (defn view-page
   "What view_page shows: a page of a PDF, or an image file, given by a raw: ref, a
   source: ref (the document it was extracted from) or an image's ref -> {:what text
-  :url data-url}, or {:error text}."
-  [{:strs [ref page]}]
+  :url data-url :ref the document's}, or {:error text}. `may-read?` is asked of the
+  ref given and of the document shown."
+  ([args] (view-page args (constantly true)))
+  ([{:strs [ref page]} may-read?]
   (try
-    (let [r     (-> (str ref) str/trim (str/replace #"^\[\[|\]\]$" "") (str/replace #"\|.*$" ""))
-          r     (if (str/starts-with? r "source:") (or (extract/raw-of-source r) r) r)
-          f     (some-> (nss/readable-file r) io/file)
+    (let [r     (plain-ref ref)
+          r     (if (and (may-read? r) (str/starts-with? r "source:")) (or (extract/raw-of-source r) r) r)
+          f     (when (may-read? r) (some-> (nss/readable-file r) io/file))
           name  (when f (str/lower-case (.getName f)))
           page  (when (some? page) (if (number? page) (long page) (parse-long (str/trim (str page)))))]
       (cond
@@ -903,10 +964,28 @@
         (if-not page
           {:error (str "error: give the page of " r " to see (from 1, of " (extract/pdf-page-count f) ")")}
           (let [img (extract/pdf-page-image f page)]
-            {:what (str "page " page " of " r " (of " (:pages img) ")") :url (extract/data-url img)}))
-        (extract/image-type name) {:what r :url (extract/data-url (extract/image-file f))}
+            {:what (str "page " page " of " r " (of " (:pages img) ")") :url (extract/data-url img) :ref r}))
+        (extract/image-type name) {:what r :url (extract/data-url (extract/image-file f)) :ref r}
         :else {:error (str "error: " r " is neither a PDF nor an image (png, jpeg, gif, webp)")}))
-    (catch clojure.lang.ExceptionInfo e {:error (str "error: " (ex-message e))})))
+    (catch clojure.lang.ExceptionInfo e {:error (str "error: " (ex-message e))}))))
+
+(defn- shown-refs
+  "The refs a read tool's answer showed a world: the page read_page read, the hits
+  search_wiki listed (none, for a refusal or an error)."
+  [tool args result]
+  (case tool
+    "read_page"   (when-not (str/starts-with? (str result) "error:") [(plain-ref (get args "ref"))])
+    "search_wiki" (keep #(second (re-find #"^\[\[(.+?)\]\] — " %)) (str/split-lines (str result)))
+    nil))
+
+(defn saw-tx
+  "What a world was shown, on its frame: :frame/saw, the refs the reading knows (the
+  rest is kept in the world's log only)."
+  [{:keys [conn]} instance saw]
+  (let [db    @conn
+        known (filter #(d/entid db [:node/ref %]) (distinct saw))]
+    (when (seq known)
+      [(array-map ":node/ref" instance ":frame/saw" (mapv lookup known))])))
 
 (defn run-world
   "Fill every slot of `st` in one world, in the order the agenda ranks them.
@@ -919,7 +998,9 @@
         slots    (agenda st)
         messages (atom (first-messages task-text (vec images) stereotype-text (slot-prompt st (first slots) 0 instance)))
         shown    (atom (count images))
-        record   (atom {"world" world "fills" [] "open" [] "reads" [] "scripts" [] "calls" [] "staged" []})
+        record   (atom {"world" world "fills" [] "open" [] "reads" [] "saw" [] "scripts" [] "calls" [] "staged" []})
+        authority (or (:authority reading) {:may-read? (constantly true) :may-graph? true :may-embed? true})
+        saw!     (fn [refs] (swap! record update "saw" #(vec (distinct (into % refs)))))
         first?   (atom true)
         ask!     (fn [slot-name]
                    (let [{:keys [message usage]}
@@ -980,14 +1061,15 @@
                                       (reset! filled true)
                                       "recorded"))))
                             (= name "view_page")
-                            (let [{:keys [what url error]}
+                            (let [{:keys [what url error] viewed :ref}
                                   (cond (false? (:images conn)) {:error (get @spec "images_refused")}
                                         (>= @shown max-images) {:error (fill-in (get @spec "images_exhausted") {:max max-images})}
-                                        :else (view-page args))]
+                                        :else (view-page args (:may-read? authority)))]
                               (swap! record update "reads" conj {"slot" slot-name "tool" name "arguments" args
                                                                  "chars" 0 "image" (boolean url)})
                               (if url
                                 (do (swap! shown inc) (swap! seen conj [what url])
+                                    (saw! [viewed])
                                     (fill-in (get @spec "image_shown") {:what what}))
                                 error))
                             (= name "run_script")
@@ -998,9 +1080,11 @@
                             :else
                             (let [r (if (and reading (= name "graph_query"))
                                       (graph-read reading args)
-                                      (ask/execute-tool name args {:per-doc-chars 10000}))]
+                                      (ask/execute-tool name args (merge {:per-doc-chars 10000}
+                                                                         (select-keys authority [:may-read? :may-graph? :may-embed?]))))]
                               (swap! record update "reads" conj {"slot" slot-name "tool" name "arguments" args
                                                                  "chars" (count r)})
+                              (saw! (shown-refs name args r))
                               r))]]
               (swap! messages conj {"role" "tool" "tool_call_id" (get call "id") "name" name "content" result}))
             ;; a tool's answer carries text only (OpenAI's shape): the images follow it
@@ -1032,6 +1116,11 @@
                 (recur (inc step)))))))
       (catch Exception e
         (swap! record assoc "error" (or (ex-message e) (str e)))))
+    ;; what it was shown, on its frame
+    (when-let [tx (when reading (saw-tx reading instance (get @record "saw")))]
+      (let [warn (transact! reading tx)]
+        (swap! record update "staged" into tx)
+        (when (seq warn) (swap! record update "warnings" (fnil into []) warn))))
     ;; a mandatory slot left open blocks completion
     (let [open (mandatory-open st (get @record "fills"))]
       (cond-> (assoc @record "messages" @messages "complete" (empty? open))
@@ -1177,9 +1266,11 @@
   "Run one world of stereotype `st` on a task: one frame tried. Worlds of other
   frames on the same task are other runs (the operator's decision: a task is not
   committed to one frame too early), filed beside it. The world fills its frame in a
-  reading of `db` (the snapshot unless given); when it ends the task, the frame and its
-  fills are staged (unless `stage?` is false). -> {:dir :id :stem :world :instance}."
-  [{:keys [conn model st task docs max-steps on-first-call db stage?]
+  reading of `db` (the snapshot unless given), under a capability of its own
+  (`world-token`: `token`, the runner's, narrowed — else one minted); when it ends the
+  task, the frame and its fills are staged (unless `stage?` is false). -> {:dir :id
+  :stem :world :instance}."
+  [{:keys [conn model st task docs max-steps on-first-call db stage? token]
     :or {max-steps 12 on-first-call (fn []) stage? true}}]
   ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
   (plugin/ensure-loaded!)
@@ -1192,17 +1283,18 @@
                       (spit (io/file dir (str stem ".json")) "{}")
                       stem))
         instance  (str "frame:task-" id "/" stem)
-        rd        (reading (or db (snapshot)))
+        authority (cap/authority (world-token token instance id))
+        rd        (reading (or db (snapshot)) (dissoc authority :id))
         pin       (pin-of st)
         opening   (into (task-tx id task docs) (instance-tx instance st id model pin))
         warnings  (transact! rd opening)
         rec       (run-world {:conn conn :st st :task-text task-text :images (keep :image docs)
                               :world (get st "id") :max-steps max-steps
                               :on-first-call on-first-call :reading rd :instance instance})
-        rec       (cond-> (assoc rec "instance" instance
+        rec       (cond-> (assoc rec "instance" instance "token_id" (:id authority)
                                  "pin" (if (get pin "commit") (assoc pin "reading" "pin")
                                            (assoc pin "reading" "live" "why" uncommitted)))
-                    (seq warnings) (assoc "warnings" warnings))]
+                    (seq warnings) (update "warnings" (fnil into []) warnings))]
     (when stage? (stage/add! (into opening (get rec "staged"))))
     (when-not (.exists (io/file dir "task.json"))
       (spit (io/file dir "task.json")

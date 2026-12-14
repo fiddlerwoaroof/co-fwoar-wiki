@@ -334,9 +334,10 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
                     :else false)))]
     (str (str/join "\n\n" (map lines (filter kept? (range (count lines))))) "\n")))
 
-(defn- cut-down
+(defn cut-down
   "`db` holding only what is said about covered pages, and only their relations
-  to each other. `pages` is the pages, or a predicate of a ref."
+  to each other. `pages` is the pages, or a predicate of a ref (a share's, a
+  reader's, a world's: wiki.frame)."
   [db pages]
   (let [keep    (if (fn? pages) pages (set pages))
         ;; the covered pages, plus vocabulary entities (:type/* and non-sensitive :attr/*)
