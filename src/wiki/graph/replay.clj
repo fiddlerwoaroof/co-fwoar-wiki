@@ -463,8 +463,10 @@
   invented example run the program ships (`ask-run:example`, its tool calls): program data,
   in every commit's derivation as the UI documents are. The runs recorded in
   .wiki-ingest/asks/ are local state: laid over a reading, never derived into a commit
-  (pipeline/*local-state*)."
-  23)
+  (pipeline/*local-state*). 24: the framework ships a document of its own, `designer` (the
+  designer's frame as a UI document — ticket 100782d4), so the moldable UIs a commit derives
+  to include it."
+  24)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

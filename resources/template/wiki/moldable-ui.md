@@ -4426,7 +4426,7 @@ commands may have changed. The browser test opens a view from `/ui/inspect?query
 changes and saves it, and checks that the same pane element is there afterwards with the
 query, the path and the changed view.
 
-**The designer in the frame** (`ticket:63ce43b4`; the author's instruction). The designer opened
+**The designer in the frame** (`ticket:63ce43b4`; the author's instruction, the author's instruction). The designer opened
 as a full-window overlay with a bar of its own, though the frame's toolbar had been
 made to bring the page toward the layout the designer needs. Now it takes the frame
 as it is:
@@ -5340,20 +5340,78 @@ other gadget's are run by**.
   a slot may hold) and **`:design-keys`** — draws its hook (`designing/follower-html`:
   `data-follows`, `data-rows`) holding what the function draws of its rows, on a
   server as in the browser, and the browser draws it again from the rows published
-  (`live/drawer!` for each kind). The designer writes its outline's and palette's
-  hooks with the same function.
+  (`live/drawer!` for each kind). (Since `ticket:100782d4` the designer's frame is a
+  document made of these: see below.)
 - **Saving says its warnings** (`ticket:d0eb211b`): `POST /api/ui-save` answers
   `"warnings"` beside `"problems"` (`co.fwoar.moldable.ui/warnings`, as `ui --check`
   counts them apart), and the status line reads *saved, with 1 warning(s)* — or *saved,
   with 2 problem(s), 1 warning(s)*; only problems are shown as an error.
-- **Not built.** *The chrome is still no UI document.* The components a document would
-  be made of are there (`:working-copy` and its followers, `ticket:a35ff427`; every
-  property through `:edit`, `ticket:b1b723be`), but the designer does not draw itself
-  from one: the frame, the bar, the tabs and the canvas are HTML it writes, and its
-  right side is one place (`#ud-pane`) it fills with the pane chosen. Nor are these
-  drawn from relations, and they follow none: the Component pane of a node selected (its spec's doc, the text,
-  the rows and editors of the draft's `"fields"` and `"editors"`, the moves), Dig (what
-  `/api/ui-attributes` answered, not the working copy) and EDN (the text). *Of the
+- **The designer's frame is a UI document** (`ticket:100782d4`, the author's instruction): the
+  framework's own document **`designer`** (`co/fwoar/moldable/app/ui/designer.edn`, one
+  of the documents it comes with, `:ui/internal`; an application's own `ui/designer.edn`
+  takes its place). The designer fetches it (`GET /api/ui/designer`) and draws it in the
+  browser with the framework's renderer (`ui/render` over an empty graph: the frame reads
+  nothing of one), with no `.ui-root` around it, and draws it again by its difference
+  (`dom/draw!`, `:keep "#ud-canvas, [data-follows]"`: the canvas and the followers are
+  other drawings, the frame says only their attributes) whenever what it shows changes.
+  Its shape:
+
+  ```
+  [:working-copy {:as :designer :prompt-first … :left … :right …}   ; .ud, providing the relations
+   [:design-head {:name … :status … :bad … :models … :ask … :asking …}]
+   [:design-proposal {:proposal …}]
+   [:design-body
+    [:design-side {:side "left"}
+     [:design-outline {:source :outline :id "ud-outline" :title "Outline"}]
+     [:design-palette {:source :components :id "ud-palette" :title "Components"}]]
+    [:design-canvas {:trying … :proposal …}]
+    [:design-side {:side "right"}
+     [:design-tabs {:pane :pane}]
+     [:design-pane {:designer "designer" :pane :pane :selected :selected :shown :shown}]]]]
+  ```
+
+  Each `…` is a slot of the same name. What the designer holds that the frame shows is the
+  document's state (`frame-state`): `:name`, `:status` and `:bad` (how the copy stands),
+  `:models` (the store's list), `:can-ask`, `:asking`, `:proposal`, `:trying`,
+  `:prompt-first`, `:left` and `:right` (the sides), **`:pane`** (the tabs' choice),
+  **`:selected`** (the node selected, as a path) and `:shown` (the source shown). So the
+  status line, the proposal, Ask's being disabled, the sides' and the canvas's classes,
+  the active tab and what the pane follows are drawn from state, not set by a script.
+  `:working-copy` is now a container: it is the `.ud` element, and says the behaviour
+  and its live name as attributes of it, so no element is added for it. The new
+  components are portable (`co.fwoar.moldable.designing`).
+- **A browser tool's document is the browser's alone** (`ticket:100782d4`). The
+  designer is a browser tool — a native port has none of its own and shows the
+  server's — so the frame's components say **`:browser true`** (a key of `register!`:
+  drawn only where the browser's script for it runs), and `ui/browser-only?` finds a
+  document that places one. The store lists such a document with `"browser": true`,
+  MoldableKit's transport leaves it out of a port's listing, and the conformance test
+  (and so MoldableKit's fixtures) compares the server's and the core's pane trees for
+  every document a port is given — every one the framework comes with but the frame.
+  A port is never asked for a pane it has no view for. (Not `:ui/internal`: internal
+  documents — `describe`, a wiki's `page` and `shell` — are drawn natively.)
+- **The last three panes follow relations** (`ticket:100782d4`). Five relations join
+  the seven: **`:node`** (the node selected: path, tag, kind, what its component is for,
+  its text), **`:fields`** (its properties in its component's order, each with whether
+  every component takes it, whether the node sets it, and its row as `field-html` draws
+  it from the draft's `"fields"` and `"editors"`), **`:text`** (the working text),
+  **`:dug`** (where digging began, its title and type, the types shown, the steps taken,
+  an error, whether there is anything) and **`:attributes`** (what `/api/ui-attributes`
+  answered of it). `#ud-pane` follows `designer/node` (`design-node`, reading
+  `data-fields`) where a node is selected, `designer/dug` (`design-dig`, reading
+  `data-attributes` and `data-slots`) in Dig, and `designer/text` (`design-edn`) in EDN,
+  as it follows the others; each is drawn by a portable function (`node-html`,
+  `dig-html`, `edn-html`) and has a follower component (`:design-node`, `:design-dig`,
+  `:design-edn`). Every pane now follows a relation: which, and what it reads beside it,
+  is `designing/pane-follows`. The relations are published in `designing/published`'s
+  order (what a follower reads first; `:slots`, `:node`, `:dug`, `:text` last).
+  **The markup** is what the designer wrote, but in attributes: the `.ud` element says
+  `data-behaviour="working-copy" data-live="designer/outline"`; `#ud-pane` says the new
+  `data-follows`/`data-rows` (and `data-fields`, `data-attributes`, `data-slots`) in the
+  three panes that followed none; the status line's text, the proposal's contents and
+  its `hidden`, the canvas's classes and Ask's `disabled` are in the drawing where a
+  script set them on the element. No element is added.
+- **Not built.** *Of the
   toolbar*: the server still draws a gated item hidden
   (the frame is drawn once for everyone, with no session's operations: `wiki.server`
   binds `*operations*` nil for it); *refine* where no model is registered waits on the
@@ -5497,5 +5555,4 @@ tab remembered for the next object of the type.
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
 - the author's instruction, clim-output-records (the operator: plan CLIM output recording and incremental redisplay as a tree of Safari-compatible tickets building on `dom/draw!` instead of Shadow DOM web components)
-- the author's instruction (the designer's commands are new buttons in the existing toolbar and the lower part of the page is redrawn as the design view, with no transition of its own — `ticket:63ce43b4`)
 - [[facts#f9185601]] (this documentation came with the tool)
