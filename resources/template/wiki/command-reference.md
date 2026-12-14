@@ -341,7 +341,8 @@ the stereotype; a frame's version is the transaction that last changed it
   stage; then commit that file to git with the change. What the stage cites already (`frame
   promote` stages a promotion citing the operator's answer) is filed with what `--cite`
   gives, so `--cite` may then be left out. It warns, without refusing, when what it files
-  changes a stereotype and cites no operator's answer to a promotion.
+  changes a stereotype and cites no operator's answer to a promotion (a change by hand is
+  allowed: the author's instruction).
 - `bin/wiki stage clear` — empty the stage.
 
 **Moldable UIs**

@@ -69,7 +69,9 @@ ID --apply` acts on the answer. An accepted promotion has its tx-data staged, ci
 answer's fact, for `stage commit`, unless the stereotype has changed since the proposal was
 composed: then it is refused, and the generalizer runs again over the stereotype as it now
 is. A rejected one stages nothing. Either way the item is resolved, saying what was done. An
-answer that begins with neither word is left for the session to read and act on by hand.
+answer that begins with neither word is a critique of the proposal, meant to go back to the
+generalizer, which proposes again (the author's instruction, ticket:a189d573); until that is built it is left
+for the session to read and act on by hand.
 
 ## Stereotypes that keep failing
 
