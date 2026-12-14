@@ -105,6 +105,15 @@
   "slot_after": " (after {slots})",
   "slot_default": "\nDefault: {default}\n",
   "slot_marker": "\nMust hold: {marker}\n",
+  "slot_validator": "\nChecked ({grade}): {message}\n",
+  "grade_text": {
+    "fatal": "fatal: the harness refuses a fill that breaks it",
+    "serious": "serious: a fill that breaks it is recorded, and you are told",
+    "trivial": "trivial: noted"
+  },
+  "slot_validator_prose": "\nJudged ({grade}): {message}: {prose}\n",
+  "frame_validators": "\n## Checks of the whole frame\n\nWhen every slot is filled, the harness checks the frame as a whole:\n\n",
+  "frame_validator": "- ({grade}) {message}\n",
   "slot_makes": {
     "page": "\nMakes: new pages. Each item is {\"ref\": a slug no page has, \"markdown\": the whole page, from its title to its ## Sources}; the harness refuses an item whose page exists or has no Sources.\n",
     "edit": "\nMakes: exact edits. Each item is {\"ref\": the page, \"old\": text the page holds now, exactly once, \"new\": what replaces it, \"why\": text}; read the page first. A change that adds text names, as old, the text it goes after and gives it again with the addition. The harness refuses an edit whose old text is not in the page exactly once.\n",
@@ -120,6 +129,7 @@
   "slot_prompt": "Fill slot {n} of {total}, `{name}`: {question}\n\nRead what you need, then call fill_slot once with slot \"{name}\".",
   "nag": "The harness is waiting for fill_slot with slot \"{name}\". Call it now; use status open if you cannot settle it.",
   "fill_refused": "error: not recorded: {problems}. Read what it needs, then fill again.",
+  "fill_noted": "recorded; the frame's checks found (not fatal, so the fill stands; say in a later slot what you would do about it): {problems}",
   "item_recorded": "recorded: {n} item(s) of \"{name}\" so far. Read what the next needs and send it (more true while others follow); the call without more ends the slot.",
   "items_exhausted": "error: a slot takes at most {max} items: send the last now, without more.",
   "image_shown": "{what}: the image is in the next message.",

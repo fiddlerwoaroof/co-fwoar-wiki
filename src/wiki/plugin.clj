@@ -25,7 +25,10 @@
     command!   a `wiki <name>` command: {:run (fn [args] -> exit code) :args :doc}
     script!    a script a frame may name (wiki.frame): {:run (fn [{arg value}] -> a
                description of what it did) :doc :args [{:name :doc}]}; a world
-               invokes it by name and sees only that description
+               invokes it by name and sees only that description; with
+               :violations (fn [{arg value}] -> [text]) it may also be a validator's
+    validator! a function a frame's validator names (kind fn): {:run (fn [context]
+               -> violations) :doc}
     provider!  a model provider (co.fwoar.moldable.models/provider!):
                {:api? (fn [api-base] -> bool) :chat-stream (fn [opts on-delta]) …}.
                A models.json entry reaches it by naming it (\"provider\": \"<id>\")
@@ -92,7 +95,10 @@
   invokes by name and never reads. {:doc what it does, as the world is told
   :args [{:name :doc :required? (default true)}] :run (fn [{name value}] -> text, a
   description of what the invocation did)}. A world sees only the doc, the
-  arguments and the description of each invocation."
+  arguments and the description of each invocation. With :violations (fn [{name
+  value}] -> [text], empty when it holds) a frame's validator of kind script may name
+  it: it is run on each item of a fill, given the item's fields by the arguments'
+  names."
   [name {:keys [run args doc] :as spec}]
   (when-not (and (string? name) (re-matches #"[a-z][a-z0-9-]*" name)) (fail "a script's name is lower-case words joined by hyphens: " (pr-str name)))
   (when-not (ifn? run) (fail "the script " name " has no :run function"))
@@ -102,6 +108,22 @@
 
 (defn scripts "Every script: name -> {:run :doc :args :plugin}." []
   (into {} (map (juxt :id identity)) (plug/registered :script)))
+
+(defn validator!
+  "Register a function a frame's validator may name (kind fn: wiki.frame, where Datalog
+  cannot say what is checked). {:doc what it holds :run (fn [{:keys [db world slot
+  slot-entity value read]}] -> the violations: texts or rows, empty when it holds; or
+  {\"outcome\" \"n/a\" \"why\" text})}: `db` the reading, `world` the world's frame (an
+  entity id), `slot` the slot as the frame reads it, `value` its fill, `read` the files
+  the world read with read_page (nil where they are not known)."
+  [name {:keys [run doc] :as spec}]
+  (when-not (and (string? name) (re-matches #"[a-z][a-z0-9-]*" name)) (fail "a validator's name is lower-case words joined by hyphens: " (pr-str name)))
+  (when-not (ifn? run) (fail "the validator " name " has no :run function"))
+  (when-not (string? doc) (fail "the validator " name " needs a :doc"))
+  (plug/register! :validator name spec "validator"))
+
+(defn validators "Every validator function: name -> {:run :doc :plugin}." []
+  (into {} (map (juxt :id identity)) (plug/registered :validator)))
 
 (def ^{:doc "Register a model provider (co.fwoar.moldable.models/provider!)."} provider! models/provider!)
 (def ^{:doc "Every provider, in registration order."} providers models/providers)

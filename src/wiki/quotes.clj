@@ -81,4 +81,7 @@
 (plugin/script! "check-quotes"
   {:doc  "Check a page's quotations against the extractions it cites: every span in double quotes is looked for in the [[source:…]] files the text cites, case, line breaks and hyphenation aside. It answers with the quotations not found, so a quotation can be corrected to the source's own words (or kept, where the extraction is garbled) before the slot is filled."
    :args [{:name "markdown" :doc "the page, or the part of it to check, as Markdown with its [[source:…]] citations"}]
-   :run  (fn [{:strs [markdown]}] (describe markdown))})
+   :run  (fn [{:strs [markdown]}] (describe markdown))
+   ;; as a validator (kind script): each quotation the cited extractions lack
+   :violations (fn [{:strs [markdown]}]
+                 (vec (for [q (unfound (str markdown))] (str "the quotation \"" q "\" is not in the extractions cited"))))})

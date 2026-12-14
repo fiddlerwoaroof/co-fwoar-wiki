@@ -528,6 +528,20 @@
       "doc": "An item of a world's fill: one page, edit or judgment a world proposes, an entity of its own (wiki page frame-store-harness-for-llm-agents).",
       "when": "[:find ?i :where [?i :item/of _]]"
     },
+    "validator": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A validator of the frame harness: what a slot's fills (or a frame's) must hold, of one kind — prose for a model to judge, a Datalog query, a script or a function — and graded trivial, serious or fatal (wiki page frame-store-harness-for-llm-agents).",
+      "when": "[:find ?v :where [?v :validator/of _]]"
+    },
+    "validation": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A validator's result on what it checked — a world's slot or frame: holds, violated (with its rows), not applicable, or an error.",
+      "when": "[:find ?c :where [?c :validation/of _]]"
+    },
     "task": {
       "isa": [
         "record"
@@ -539,8 +553,8 @@
       "isa": [
         "entity"
       ],
-      "doc": "An object with an address of its own, which Open shows: any node of a namespace (not the store's transactions or the framework's own entities) but a frame of the harness, its slots, their items and its tasks, which have none (a link to a page not yet written is one: its address says so).",
-      "when": "[:find ?e :where [?e :node/ns _] (not [?e :frame/kind _]) (not [?e :slot/of _]) (not [?e :item/of _]) (not [?e :task/text _])]"
+      "doc": "An object with an address of its own, which Open shows: any node of a namespace (not the store's transactions or the framework's own entities) but a frame of the harness, its slots, their items, its validators and their results, and its tasks, which have none (a link to a page not yet written is one: its address says so).",
+      "when": "[:find ?e :where [?e :node/ns _] (not [?e :frame/kind _]) (not [?e :slot/of _]) (not [?e :item/of _]) (not [?e :task/text _]) (not [?e :validator/of _]) (not [?e :validation/of _])]"
     }
   }
 }

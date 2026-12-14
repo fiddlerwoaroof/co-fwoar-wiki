@@ -163,7 +163,11 @@ the stereotype; a frame's version is the transaction that last changed it
   sub-stereotype names its `prototype`: its slots are laid over the prototype's, a slot it
   does not give keeps the prototype's place, and its gates are inherited by kind (one of a
   kind the prototype has replaces the prototype's). `"scripts"` names the scripts its worlds
-  may run (`wiki.plugin/script!`).
+  may run (`wiki.plugin/script!`). `"validators"`, on a slot or at the top, are what its fills
+  must hold, each a `name`, a `kind` (prose, datalog, script or fn), a `grade` (trivial,
+  serious or fatal), a `message` and its check (`prose`, `query` or `script`), perhaps with
+  `when` (fill or applied) and `needs` (the other slots it reads: without a fill of each it
+  is not applicable). They are inherited by name (frame-store-harness-for-llm-agents).
 - `bin/wiki frame changelog REF [FROM] [TO] [--json]` — what changed in a stereotype between
   two moments (a commit, a day or `now`; TO defaults to now), slot by slot: the slots added
   and removed, each field of a slot that changed, and what the frame says. It is read
@@ -216,6 +220,14 @@ the stereotype; a frame's version is the transaction that last changed it
   (the first alone, the rest once its first request is answered, so they find the cache
   warm), and the model judges which world's frame to apply. The verdicts are staged on the
   instances; it prints the chosen frame's ref (the author's instruction).
+- `bin/wiki frame check WORLD [--stereotype ID] [--when fill|applied]` — run a stereotype's
+  deterministic validators (Datalog queries, scripts, functions, and the built-in `reads`
+  and `makes` checks) over a world's frame as the graph has it now: the world's own
+  stereotype as it is now, unless `--stereotype` names another, as an upgrade is evaluated
+  (frame-store-harness-for-llm-agents, the author's instruction, the author's instruction). It
+  prints each outcome with its grade: holds, violated (with its rows), n/a where the frame
+  has no fill of the slot, unjudged for a prose validator, skipped for one run at another
+  time. It exits 1 when a fatal one is violated, and it writes nothing.
 - `bin/wiki frame write WORLD [--apply] [--skip REF]…` — what a world's frame proposes,
   written as it proposed it: the apply phase's deterministic part (the author's instruction). Each
   filled slot that says what it `makes` is written its way: new pages to `wiki/<ref>.md`

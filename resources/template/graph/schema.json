@@ -1449,5 +1449,96 @@
   ":item/new": {
     ":graph/layer": "llm",
     ":graph/doc": "Of a proposed edit: the text it puts in the old text's place."
+  },
+  ":validator/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "What a validator checks: a slot of a stereotype (its fills, as a world makes them), or a frame itself (its fills taken together); later a gate or a proposal's prototype. A frame inherits its prototypes' validators through the frame rules, by name (slot-validator, frame-validator): one of the same name nearer in the chain overrides, one of a new name is added (facts#d7502551).",
+    ":graph/label": "validates",
+    ":graph/inverse": "validators"
+  },
+  ":validator/name": {
+    ":graph/layer": "llm",
+    ":graph/doc": "A validator's name within what it checks (lower-case words joined by hyphens): a sub-stereotype's validator of the same name on the same slot overrides its prototype's."
+  },
+  ":validator/kind": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "prose",
+      "datalog",
+      "script",
+      "fn"
+    ],
+    ":graph/doc": "How a validator decides: prose (its :validator/prose, applied by a model's judgment: shown to the world, never run by the harness), datalog (its :validator/query, run over the graph: the deterministic kind preferred), script (a script registered with wiki.plugin/script! that gives violations, run on each item) or fn (a Clojure function registered with wiki.plugin/validator!), where Datalog cannot say it."
+  },
+  ":validator/grade": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "trivial",
+      "serious",
+      "fatal"
+    ],
+    ":graph/doc": "How much a validator's violation matters: fatal refuses the fill it is found in; serious and trivial are recorded and told to the world."
+  },
+  ":validator/message": {
+    ":graph/layer": "llm",
+    ":graph/doc": "What a validator holds of what it checks, in words: what a violation is reported with."
+  },
+  ":validator/prose": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a prose validator: what a filler must satisfy, for a model to judge (the world is shown it; a judge may apply it)."
+  },
+  ":validator/query": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a datalog validator: a query as EDN text whose rows are violations (none: it holds). Its :in names what it is given: $ the reading, % the frame rules, ?w the world's frame, ?slot the world's slot checked."
+  },
+  ":validator/script": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a script or fn validator: the name it is registered by (wiki.plugin/script! with :violations; wiki.plugin/validator!)."
+  },
+  ":validator/when": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "fill",
+      "applied"
+    ],
+    ":graph/doc": "When a validator is run: fill (when the slot is filled, and by frame check; unset is fill) or applied (once the frame's proposals are applied: not run at fill time)."
+  },
+  ":validator/needs": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a validator: another slot it reads, by name. Where the world's frame has no fill of it (an old world, a slot added since), the validator is not applicable: it never holds for want of what it checks against."
+  },
+  ":validation/validator": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "The validator a validation is a result of.",
+    ":graph/label": "result of",
+    ":graph/inverse": "results"
+  },
+  ":validation/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "What a validation checked: a world's slot (its fill), or a world's frame. Its ref is the checked thing's, then ! and the validator's name.",
+    ":graph/label": "checks",
+    ":graph/inverse": "validations"
+  },
+  ":validation/outcome": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "holds",
+      "violated",
+      "n/a",
+      "error"
+    ],
+    ":graph/doc": "How a validation came out: holds, violated (its rows the violations), n/a (what it checks is not in the frame: never holds), or error (the check could not be run; its why says why)."
+  },
+  ":validation/rows": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a violated validation: the violations, as a JSON array (a Datalog validator's rows; a script's or function's texts)."
+  },
+  ":validation/why": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a validation not applicable or in error: why."
   }
 }

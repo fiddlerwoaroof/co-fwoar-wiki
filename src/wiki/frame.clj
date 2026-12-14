@@ -181,14 +181,33 @@
                   (for [f (chain db fe)]
                     (sort (map first (d/q '[:find ?g :in $ ?f :where [?f :frame/gate ?g]] db f))))))))
 
+(defn- validator-maps
+  "Validators as the harness reads them, from rows [name entity] -> [{\"name\" \"kind\"
+  \"grade\" \"message\" \"prose\" \"query\" \"script\" \"when\" \"ref\" \"from\"}], by name;
+  \"from\" is the frame whose slot (or which) it is a validator of."
+  [db rows]
+  (vec (sort-by #(get % "name")
+                (for [[_ v] rows
+                      :let [e (d/entity db v)
+                            from (or (d/q '[:find ?r . :in $ ?v :where [?v :validator/of ?s] [?s :slot/of ?f] [?f :node/ref ?r]] db v)
+                                     (d/q '[:find ?r . :in $ ?v :where [?v :validator/of ?f] [?f :frame/kind ?k] [?f :node/ref ?r]] db v))]]
+                  (into (sorted-map)
+                        (remove (comp nil? second))
+                        {"name" (:validator/name e) "kind" (:validator/kind e) "grade" (:validator/grade e)
+                         "message" (:validator/message e) "prose" (:validator/prose e) "query" (:validator/query e)
+                         "script" (:validator/script e) "when" (:validator/when e) "ref" (:node/ref e) "from" from
+                         "needs" (not-empty (vec (sort (:validator/needs e))))})))))
+
 (defn frame-map
   "A frame as the harness reads it, every attribute and slot through the frame rules
   (so an instance shows its stereotype's defaults where it has none of its own):
   {\"id\" \"ref\" \"kind\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"} \"evidence\"
   \"prototype\" \"scripts\" \"slots\" [{\"name\" \"question\" \"shape\" \"default\" \"marker\"
-  \"reads\" \"makes\" \"evidence\" \"mandatory\" \"critical\" \"cost\" \"after\" \"value\" \"status\" \"from\"}]
-  \"changed_in\"}, or nil when there is no such frame. The slots are in :slot/order;
-  `agenda` ranks them as a world is asked them."
+  \"reads\" \"makes\" \"evidence\" \"mandatory\" \"critical\" \"cost\" \"after\" \"value\" \"status\" \"from\"
+  \"validators\"}] \"validators\" \"changed_in\"}, or nil when there is no such frame. The slots
+  are in :slot/order; `agenda` ranks them as a world is asked them. A slot's validators
+  and the frame's are its own and inherited, by name (the rules' slot-validator and
+  frame-validator)."
   [db ref]
   (when-let [fe (d/entid db [:node/ref ref])]
     (when (seq (attr-of db fe :frame/kind))
@@ -220,6 +239,8 @@
                             "cost" (first (sattr n :slot/cost))
                             ;; the slots it is asked after (names; its own, else inherited)
                             "after" (not-empty (sattrs n :slot/after))
+                            "validators" (not-empty (validator-maps db (d/q '[:find ?vn ?v :in $ % ?f ?n :where (slot-validator ?f ?n ?vn ?v)]
+                                                                          db (rules) fe n)))
                             ;; a stereotype's own filler is its default; an instance's, a proposal
                             "default" (when (and v (or (not own?) (= kind "stereotype"))) v)
                             "value" (when (and v own? (not= kind "stereotype")) v)
@@ -247,6 +268,8 @@
                "phase" (when (= kind "stereotype") phase)
                "order" (when (= kind "stereotype") order)
                "slots" (vec (sort-by (fn [s] [(or (get s "order") Long/MAX_VALUE) (get s "name")]) slots))
+               "validators" (not-empty (validator-maps db (d/q '[:find ?vn ?v :in $ % ?f :where (frame-validator ?f ?vn ?v)]
+                                                             db (rules) fe)))
                "changed_in" (changed-in db fe)})))))
 
 (defn stereotypes
@@ -423,7 +446,9 @@
 
 (def ^:private inherited-attrs
   "A frame map's keys an instance inherits, and the attributes that would make them its own."
-  {"doc" [:frame/doc] "applies" [:frame/applies :frame/gate] "evidence" [:frame/evidence] "scripts" [:frame/script]})
+  {"doc" [:frame/doc] "applies" [:frame/applies :frame/gate] "evidence" [:frame/evidence] "scripts" [:frame/script]
+   ;; an instance has no validators of its own: they are all its stereotype's
+   "validators" []})
 
 (defn- through-pin
   "An instance's map read now (`live`), what it inherits taken instead from `st`, its
@@ -606,19 +631,67 @@
     (when (seq problems)
       (fail "stereotype '" id "': " (str/join "; " problems)))))
 
+(def validator-kinds
+  "How a validator decides: prose for a model's judgment, else deterministically."
+  #{"prose" "datalog" "script" "fn"})
+
+(def deterministic-kinds "The validators the harness runs." #{"datalog" "script" "fn"})
+
+(def grades "A validator's grades, least first." ["trivial" "serious" "fatal"])
+
+(defn- query-in
+  "The inputs a query's :in names ($ where it names none)."
+  [qd]
+  (let [in (when (some #{:in} qd) (take-while #(not (keyword? %)) (rest (drop-while #(not= :in %) qd))))]
+    (if (seq in) (vec in) '[$])))
+
+(defn- validator-tx
+  "A validator written as JSON — {\"name\" \"kind\" \"grade\" \"message\" \"prose\" \"query\"
+  \"script\" \"when\" \"needs\" [slot names]} — of the node `of` (a slot's ref or a frame's), as
+  tx-data."
+  [where of {:strs [name kind grade message prose query script needs] at "when"}]
+  (let [bad (fn [& m] (apply fail where ", validator " name ": " m))]
+    (when-not (and (string? name) (re-matches #"[a-z][a-z0-9-]*" name)) (fail where ": a validator's name is lower-case words joined by hyphens: " (pr-str name)))
+    (when-not (validator-kinds kind) (bad "kind is one of " (str/join ", " (sort validator-kinds))))
+    (when-not (some #{grade} grades) (bad "grade is one of " (str/join ", " grades)))
+    (when (str/blank? (str message)) (bad "it needs a message, what it holds in words"))
+    (when-not (or (nil? at) (#{"fill" "applied"} at)) (bad "when is fill or applied"))
+    (when-not (or (nil? needs) (and (sequential? needs) (every? string? needs))) (bad "needs is a list of slot names"))
+    (case kind
+      "prose" (when (str/blank? (str prose)) (bad "a prose validator needs its prose"))
+      "datalog" (let [qd (try (edn/read-string (str query)) (catch Exception _ nil))]
+                  (when-not (and (vector? qd) (= :find (first qd)))
+                    (bad "a datalog validator's query is EDN text, [:find ... :in $ ?w :where ...]"))
+                  (when-let [odd (seq (remove '#{$ % ?w ?slot} (query-in qd)))]
+                    (bad "its query takes " (str/join " " odd) "; a validator is given $, %, ?w and ?slot")))
+      (when (str/blank? (str script)) (bad "a " kind " validator names its " kind " (\"script\")")))
+    (ordered-map
+     (remove (comp nil? second))
+     [[":node/ref" (str of "!" name)] [":validator/of" (lookup of)] [":validator/name" name]
+      [":validator/kind" kind] [":validator/grade" grade] [":validator/message" message]
+      [":validator/prose" prose] [":validator/query" query] [":validator/script" script] [":validator/when" at]
+      [":validator/needs" (when (seq needs) (vec needs))]])))
+
+(defn- validators-tx [where of vs]
+  (when-let [dups (seq (for [[n c] (frequencies (map #(get % "name") vs)) :when (> c 1)] n))]
+    (fail where " names a validator twice: " (str/join ", " dups)))
+  (map #(validator-tx where of %) vs))
+
 (defn stereotype-tx
   "A stereotype written as JSON — {\"id\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"}
   \"evidence\" \"prototype\" \"scripts\" [names] \"phase\" \"order\" \"slots\" [{\"name\" \"question\" \"shape\"
   \"default\" \"marker\" \"reads\" [fields] \"makes\" \"evidence\" \"order\" \"mandatory\" true|false
-  \"critical\" 0-9 \"cost\" 0-9 \"after\" [slot names]}]} — as tx-data in the LLM layer's form: the frame,
-  then a node for each slot, its default its filler. -> JSON-shaped items.
+  \"critical\" 0-9 \"cost\" 0-9 \"after\" [slot names] \"validators\" [validator]}] \"validators\"
+  [validator]} — as tx-data in the LLM layer's form: the frame, then a node for each slot,
+  its default its filler, then each validator a node of its own, `<slot or frame
+  ref>!<name>` (`validator-tx`). -> JSON-shaped items.
 
   With `db`, a sub-stereotype's \"after\" is checked against its prototype's slots as
   `db` reads them (their dependencies inherited where it gives none); without, or where
   `db` has no such prototype, a name not among its own slots cannot be checked and is let
   by, but its own slots must still make no cycle."
   ([st] (stereotype-tx st nil))
-  ([{:strs [id title doc applies evidence prototype scripts phase order slots]} db]
+  ([{:strs [id title doc applies evidence prototype scripts phase order slots validators]} db]
   (when (str/blank? (str id)) (fail "a stereotype needs an id"))
   (when-not (seq slots) (fail "stereotype '" id "' has no slots"))
   (when-let [dups (seq (for [[n c] (frequencies (map #(get % "name") slots)) :when (> c 1)] n))]
@@ -643,7 +716,8 @@
                   [":frame/phase" phase]
                   [":frame/order" order]
                   [":frame/prototype" (when prototype (lookup (frame-ref (id-of prototype))))]])]
-          (map-indexed (fn [i {:strs [name question shape default marker reads makes evidence order mandatory critical cost after]}]
+          (concat
+           (map-indexed (fn [i {:strs [name question shape default marker reads makes evidence order mandatory critical cost after]}]
                          (ordered-map
                                (remove (comp nil? second))
                                [[":node/ref" (str ref "/" name)] [":slot/of" (lookup ref)] [":slot/name" name]
@@ -656,7 +730,11 @@
                                 [":slot/evidence" evidence]
                                 [":slot/mandatory" mandatory] [":slot/critical" critical] [":slot/cost" cost]
                                 [":slot/after" (when (seq after) (vec after))]]))
-                       slots)))))
+                       slots)
+           (mapcat (fn [{:strs [name validators]}]
+                     (validators-tx (str "stereotype '" id "', slot " name) (str ref "/" name) validators))
+                   slots)
+           (validators-tx (str "stereotype '" id "'") ref validators))))))
 
 ;; ------------------------------------------------------------- when it applies
 
@@ -753,6 +831,15 @@
     (fill-in (get @spec "slot_after") {:slots (str/join ", " (map #(str "`" % "`") a))})
     ""))
 
+(defn- render-validator
+  "A validator as the world is told of it: what it holds and its grade (a prose one's
+  text, to apply itself); never its query or its code."
+  [sp {:strs [kind grade message prose]}]
+  (let [g (get-in sp ["grade_text" grade] grade)]
+    (if (= "prose" kind)
+      (fill-in (get sp "slot_validator_prose") {:grade g :message message :prose prose})
+      (fill-in (get sp "slot_validator") {:grade g :message message}))))
+
 (defn render-stereotype
   "The stereotype as the world reads it: the same bytes for the same version."
   [st]
@@ -768,10 +855,16 @@
                                                   :question (get slot "question") :shape (get slot "shape")})
                   (when-let [d (get slot "default")] (fill-in (get sp "slot_default") {:default d}))
                   (when-let [m (get slot "marker")] (fill-in (get sp "slot_marker") {:marker m}))
+                  (apply str (for [v (get slot "validators") :when (not= "applied" (get v "when"))] (render-validator sp v)))
                   (when-let [t (get-in sp ["slot_makes" (get slot "makes")])] (fill-in t {}))
                   (when-let [r (seq (get slot "reads"))]
                     (fill-in (get sp "slot_reads") {:fields (str/join ", " (map #(str "`" % "`") r))}))
                   (when-let [e (get slot "evidence")] (fill-in (get sp "slot_evidence") {:evidence e})))))
+     (when-let [vs (seq (remove #(= "applied" (get % "when")) (get st "validators")))]
+       (apply str (get sp "frame_validators")
+              (for [{:strs [grade message prose kind]} vs]
+                (fill-in (get sp "frame_validator") {:grade (get-in sp ["grade_text" grade] grade)
+                                                     :message (if (= "prose" kind) (str message ": " prose) message)}))))
      (render-scripts st)
      (get sp "rules_note"))))
 
@@ -1068,19 +1161,22 @@
   (if (= "" part) 0
       (loop [i 0 n 0] (let [j (.indexOf text part i)] (if (neg? j) n (recur (+ j (count part)) (inc n)))))))
 
-(defn item-problems
-  "What is wrong with one filler of `slot` (a map from `frame-map`) for a world that
-  has read the files `read` (canonical paths) -> [text], empty when it holds."
+(defn- reads-problems
+  "What is wrong with one filler of `slot` by its :slot/reads, for a world that has read
+  the files `read` (canonical paths)."
   [slot read item]
   (let [m (when (map? item) item)]
-    (vec
-     (concat
-      (for [field (get slot "reads")
-            ref   (refs-in (get m field))
-            :let  [f (page-file ref)]
-            :when (and f (not (contains? read f)))]
-        (str "read " ref " with read_page before naming it in " field))
-      (case (get slot "makes")
+    (for [field (get slot "reads")
+          ref   (refs-in (get m field))
+          :let  [f (page-file ref)]
+          :when (and f (not (contains? read f)))]
+      (str "read " ref " with read_page before naming it in " field))))
+
+(defn- makes-problems
+  "What is wrong with one filler of `slot` by its :slot/makes."
+  [slot item]
+  (let [m (when (map? item) item)]
+    (case (get slot "makes")
         "page" (let [{:strs [ref markdown]} m f (new-page-file ref)]
                  (cond
                    (nil? m) ["each item is an object with \"ref\" and \"markdown\""]
@@ -1099,21 +1195,259 @@
                    :else (let [n (occurrences (slurp f) (str old))]
                            (when (not= 1 n)
                              [(str "\"old\" occurs " n " times in " ref ", not once: quote it exactly, with enough around it to be unique")]))))
-        [])))))
+        [])))
+
+(defn item-problems
+  "What is wrong with one filler of `slot` (a map from `frame-map`) for a world that
+  has read the files `read` (canonical paths) -> [text], empty when it holds."
+  [slot read item]
+  (vec (concat (reads-problems slot read item) (makes-problems slot item))))
+
+(defn- fill-items
+  "A fill's value as the items it is checked as."
+  [slot value]
+  (if (or (get slot "makes") (sequential? value)) (as-items value) [value]))
+
+(defn- numbered
+  "`problems` (item -> [text]) of each item, numbered when there are several."
+  [items problems]
+  (vec (for [[i item] (map-indexed vector items)
+             p (problems item)]
+         (if (> (count items) 1) (str "item " (inc i) ": " p) p))))
 
 (defn fill-problems
   "What is wrong with a fill's value for `slot`: each item's problems, numbered when
   there are several."
   [slot read value]
-  (let [items (if (or (get slot "makes") (sequential? value)) (as-items value) [value])]
-    (vec (for [[i item] (map-indexed vector items)
-               p (item-problems slot read item)]
-           (if (> (count items) 1) (str "item " (inc i) ": " p) p)))))
+  (numbered (fill-items slot value) #(item-problems slot read %)))
 
 (defn- read-files
   "The files a world has read with read_page, from its record's reads."
   [reads]
   (set (keep #(when (= "read_page" (get % "tool")) (page-file (get-in % ["arguments" "ref"]))) reads)))
+
+;; ------------------------------------------------------------------ validators
+;;
+;; Wherever the harness validates, a validator may be of three kinds ([[facts#d7502551]]):
+;; prose, applied by a model's judgment; a Datalog query over the graph, the kind
+;; preferred; or a script or a Clojure function, where Datalog cannot say it. A
+;; validator is an entity (`<slot or frame ref>!<name>`, :validator/of what it checks),
+;; graded trivial, serious or fatal, inherited through the frame rules by name.
+;;
+;;   datalog  its query's rows are the violations; none, it holds. It is given what its
+;;            :in names: $ the reading, % the frame rules, ?w the world's frame, ?slot
+;;            the world's slot it checks.
+;;   script   a script (wiki.plugin/script!) with :violations, run on each item of the
+;;            fill, given the item's fields by its arguments' names.
+;;   fn       a function (wiki.plugin/validator!), given the reading, the world, the
+;;            slot, its fill and what the world read.
+;;   prose    shown to the world in its slot's text; never run by the harness.
+;;
+;; A slot's :slot/reads and :slot/makes are validators too, built in (kind fn, fatal:
+;; "reads" and "makes"), run on each part of a fill as it comes. The others are run
+;; when the fill is whole, over the reading with the fill laid over: a fatal violation
+;; refuses it; a serious or trivial one is recorded and told to the world. Each result
+;; is recorded on what it checked (:validation/*, `<slot ref>!<name>`), staged with the
+;; world's frame. `check-world` runs them again over any world's frame, as of now.
+
+(def ^:private builtin-messages
+  {"reads" "every page named in the fields the slot reads has been read with read_page"
+   "makes" "each item is what the slot makes"})
+
+(defn builtin-validators
+  "The validators a slot has by what it says of its fillers: \"reads\" (its
+  :slot/reads) and \"makes\" (its :slot/makes), kind fn, fatal."
+  [slot]
+  (vec (for [n ["reads" "makes"]
+             :when (if (= n "reads") (seq (get slot "reads")) (get slot "makes"))]
+         {"name" n "kind" "fn" "script" n "grade" "fatal" "builtin" true
+          "message" (str (builtin-messages n) (when (= n "makes") (str " (" (get slot "makes") ")")))})))
+
+(plugin/validator! "reads"
+  {:doc "Of a slot with :slot/reads: every page a named field of an item names has been read with read_page."
+   :run (fn [{:keys [slot value read]}]
+          (if (nil? read)
+            {"outcome" "n/a" "why" "what the world read is not known here (its log is not filed here)"}
+            (numbered (fill-items slot value) #(reads-problems slot read %))))})
+
+(plugin/validator! "makes"
+  {:doc "Of a slot with :slot/makes: each item is what the slot makes (a new page with its Sources; an exact edit of a page of the wiki)."
+   :run (fn [{:keys [slot value]}] (numbered (fill-items slot value) #(makes-problems slot %)))})
+
+(defn- row-of
+  "A violation as JSON: a text, or a Datalog row with its values as JSON values."
+  [r]
+  (if (sequential? r)
+    (mapv #(if (or (string? %) (number? %) (boolean? %) (nil? %)) % (str %)) r)
+    r))
+
+(defn- violations [rows]
+  (let [rows (vec (sort-by canonical (map row-of rows)))]
+    (if (seq rows) {"outcome" "violated" "rows" rows} {"outcome" "holds"})))
+
+(defn run-validator
+  "Run one deterministic validator `v` (a map, as `frame-map` reads it) over a fill.
+  `ctx`: {:db the reading :world the world's frame (an entity) :slot-entity the world's
+  slot :slot the slot's map :value the fill :read the files the world read (nil: not
+  known)}. -> {\"outcome\" holds|violated|n/a|error \"rows\" \"why\"}."
+  [v {:keys [db world slot-entity slot value] :as ctx}]
+  (try
+    (if-let [lacks (when (and db world)
+                     (seq (remove #(d/q '[:find ?s . :in $ ?w ?n :where [?s :slot/of ?w] [?s :slot/name ?n]] db world %)
+                                  (get v "needs"))))]
+      {"outcome" "n/a" "why" (str "the world's frame has no fill of " (str/join ", " lacks))}
+    (case (get v "kind")
+      "datalog"
+      (let [qd   (edn/read-string (str (get v "query")))
+            in   (query-in qd)
+            bind {'$ db '% (rules) '?w world '?slot slot-entity}]
+        (cond
+          (seq (remove bind in))
+          {"outcome" "error" "why" (str "its query takes " (str/join " " (remove bind in)) "; a validator is given $, %, ?w and ?slot")}
+          (some #(nil? (bind %)) in)
+          {"outcome" "n/a" "why" "what its query is given is not in the frame"}
+          :else (violations (apply d/q qd (map bind in)))))
+
+      "script"
+      (let [{:keys [args] check :violations} (get (plugin/scripts) (get v "script"))]
+        (if-not check
+          {"outcome" "error" "why" (str "no script " (get v "script") " that gives violations")}
+          (let [items   (fill-items slot value)
+                needed  (map :name (remove #(false? (:required? %)) args))
+                checked (atom 0)
+                rows    (vec (for [[i it] (map-indexed vector items)
+                                   :when (map? it)
+                                   :let  [given (into {} (for [{n :name} args :when (some? (get it n))] [n (str (get it n))]))]
+                                   :when (every? #(contains? given %) needed)
+                                   :let  [_ (swap! checked inc)]
+                                   p     (check given)]
+                               (if (> (count items) 1) (str "item " (inc i) ": " p) p)))]
+            (if (zero? @checked)
+              {"outcome" "n/a" "why" (str "no item gives " (str/join ", " needed))}
+              (violations rows)))))
+
+      "fn"
+      (let [{:keys [run]} (get (plugin/validators) (get v "script"))]
+        (if-not run
+          {"outcome" "error" "why" (str "no validator function " (get v "script"))}
+          (let [r (run ctx)] (if (map? r) r (violations r)))))
+
+      {"outcome" "unjudged" "why" "a prose validator: a model's to judge"}))
+    (catch Exception e {"outcome" "error" "why" (or (ex-message e) (str e))})))
+
+(defn- result [v r]
+  (merge (select-keys v ["name" "kind" "grade" "message" "ref" "builtin"]) r))
+
+(defn- runs-at? [v at]
+  (and (deterministic-kinds (get v "kind")) (= at (or (get v "when") "fill"))))
+
+(defn violation-text
+  "A violated result, as the world is told of it."
+  [{:strs [message name rows]}]
+  (str message " (" name "): "
+       (str/join ", " (map #(if (sequential? %) (str/join " " (map str %)) (str %)) rows))))
+
+(defn- builtin-problems
+  "What the built-in validators find in one part of a fill: the texts a fill is refused
+  with, item by item (each item's reads before its makes)."
+  [slot read value]
+  (let [rows (for [v (builtin-validators slot)
+                   :let [r (run-validator v {:slot slot :value value :read read})]
+                   row (get r "rows")]
+               row)
+        item (fn [t] (or (some-> (re-find #"^item (\d+): " t) second parse-long) 0))]
+    (vec (sort-by item rows))))
+
+(defn- trial
+  "The reading with tx-data laid over it, in a connection of its own: what a fill would
+  make of the graph, before it is recorded."
+  [{:keys [conn] :as rd} tx]
+  (let [c (overlay/laid @conn)]
+    (transact! (assoc rd :conn c) tx)
+    @c))
+
+(defn slot-checks
+  "Run the validators of `slot` (its own, from the frame; not the built-in ones) that are
+  run at fill time over `db`, the reading with the world's fill of it laid over."
+  [db instance slot value]
+  (let [w (d/entid db [:node/ref instance])
+        s (d/entid db [:node/ref (str instance "/" (get slot "name"))])]
+    (vec (for [v (get slot "validators") :when (runs-at? v "fill")]
+           (result v (run-validator v {:db db :world w :slot-entity s :slot slot :value value}))))))
+
+(defn frame-checks
+  "Run a frame's own validators (`st`'s, of the frame as a whole) over the world's
+  frame `instance` in `db`."
+  [db instance st]
+  (let [w (d/entid db [:node/ref instance])]
+    (vec (for [v (get st "validators") :when (runs-at? v "fill")]
+           (result v (run-validator v {:db db :world w}))))))
+
+(defn validation-tx
+  "Results as tx-data, on what they checked (`of`, a world's slot or frame): one
+  :validation/* entity each, `<of>!<name>`. Only a validator that is an entity (not a
+  built-in one) has its results recorded."
+  [of results]
+  (vec (for [{:strs [ref name outcome rows why]} results
+             :when (and ref (#{"holds" "violated" "n/a" "error"} outcome))]
+         (ordered-map
+          (remove (comp nil? second))
+          [[":node/ref" (str of "!" name)] [":validation/validator" (lookup ref)] [":validation/of" (lookup of)]
+           [":validation/outcome" outcome] [":validation/rows" (when (seq rows) (canonical rows))]
+           [":validation/why" why]]))))
+
+(defn- fatal? [r] (and (= "violated" (get r "outcome")) (= "fatal" (get r "grade"))))
+
+(defn- world-reads
+  "The files a world read with read_page, from its log, where it is filed here."
+  [instance]
+  (when-let [[_ id stem] (re-matches #"frame:task-([^/]+)/(.+)" (str instance))]
+    (let [f (io/file (scratch) "tasks" id (str stem ".json"))]
+      (when (.isFile f)
+        (try (read-files (get (json/read-str (slurp f)) "reads")) (catch Exception _ nil))))))
+
+(defn check-world
+  "Run a stereotype's deterministic validators over a world's frame as the graph has it
+  now: the world's own stereotype (as it is now, not as pinned) unless `stereotype`
+  names another — what an upgrade of a stereotype is evaluated by, over earlier worlds.
+  `when` is fill (the default) or applied. A validator of a slot the world's frame has
+  no fill of (an old world, a slot added since) is not applicable, never holds; a prose
+  one is unjudged; one run at another time is skipped. -> [result with \"slot\" (nil for
+  the frame's own)]."
+  ([db world] (check-world db world {}))
+  ([db world {st-id :stereotype at :when :or {at "fill"}}]
+   (let [fr (frame-map db world)
+         _  (when-not (and fr (= "instance" (get fr "kind")))
+              (fail "no world's frame '" world "' in the graph (a frame: ref, as orchestrate prints it)"))
+         st (stereotype db (or st-id (get fr "prototype")
+                                          (fail "the frame " world " names no stereotype")))
+         w  (d/entid db [:node/ref world])
+         read (world-reads world)
+         one (fn [v slot ctx]
+               (assoc (result v (cond
+                                  (not (deterministic-kinds (get v "kind"))) {"outcome" "unjudged" "why" "a prose validator: a model's to judge"}
+                                  (not (runs-at? v at)) {"outcome" "skipped" "why" (str "run when " (or (get v "when") "fill") ", not " at)}
+                                  (nil? ctx) {"outcome" "n/a" "why" (str "the world's frame has no fill of " (get slot "name"))}
+                                  :else (run-validator v ctx)))
+                      "slot" (get slot "name")))]
+     (vec (concat
+           (for [slot (get st "slots")
+                 :let [s   (d/q '[:find ?s . :in $ ?w ?n :where [?s :slot/of ?w] [?s :slot/name ?n]] db w (get slot "name"))
+                       ctx (when s {:db db :world w :slot-entity s :slot slot :read read
+                                    :value (parse-value (:slot/value (d/entity db s)))})]
+                 v (concat (builtin-validators slot) (get slot "validators"))]
+             (one v slot ctx))
+           (for [v (get st "validators")]
+             (one v nil {:db db :world w})))))))
+
+(defn render-checks
+  "Results as `frame check` prints them."
+  [results]
+  (apply str
+         (for [{:strs [outcome grade slot name kind message rows why]} results]
+           (str (format "%-9s %-8s " outcome grade) (or slot "(frame)") " " name " (" kind "): " message
+                (when why (str " — " why)) "\n"
+                (apply str (for [r rows] (str "    - " (if (sequential? r) (str/join " " (map str r)) r) "\n")))))))
 
 (def max-images "Images a world is shown at most (view_page)." 40)
 
@@ -1196,19 +1530,36 @@
 
 (def fill-statuses "The statuses a fill may have." #{"observed" "inferred" "default" "open"})
 
+(defn- pending-fill
+  "The fill of `slot` the world would record: its value, status and step, with the
+  basis gathered for it."
+  [record slot status value step]
+  (cond-> {"slot" (get slot "name") "status" status
+           "basis" (vec (distinct (get-in @record ["pending" "basis"] []))) "value" value}
+    step (assoc "step" step)))
+
+(defn- fill-checks
+  "The slot's own validators run at fill time, over the reading with `fill` laid over
+  (`slot-checks`), or [] where the slot has none."
+  [{:keys [reading instance]} slot fill]
+  (if (and reading (some #(runs-at? % "fill") (get slot "validators")))
+    (slot-checks (trial reading (fill-tx reading instance fill slot)) instance slot (get fill "value"))
+    []))
+
 (defn- record-fill!
-  "Record a fill of `slot` in the world: its fill-tx laid over the reading, the fill in
-  the record with the basis gathered for it. -> the tx-data."
-  [{:keys [reading instance record]} slot status value step]
-  (let [fill (cond-> {"slot" (get slot "name") "status" status
-                      "basis" (vec (distinct (get-in @record ["pending" "basis"] []))) "value" value}
-               step (assoc "step" step))
-        tx   (fill-tx reading instance fill slot)
+  "Record `fill` of `slot` in the world (`pending-fill`'s): its fill-tx and the
+  validators' `results` laid over the reading, the fill and the results in the record.
+  -> the tx-data."
+  [{:keys [reading instance record]} slot fill results]
+  (let [tx   (into (fill-tx reading instance fill slot)
+                   (validation-tx (str instance "/" (get slot "name")) results))
         warn (transact! reading tx)]
-    (swap! record (fn [r] (-> r
-                              (update "fills" conj (cond-> fill (seq warn) (assoc "warnings" warn)))
-                              (update "staged" into tx)
-                              (dissoc "pending"))))
+    (swap! record (fn [r] (cond-> (-> r
+                                      (update "fills" conj (cond-> fill (seq warn) (assoc "warnings" warn)))
+                                      (update "staged" into tx)
+                                      (dissoc "pending"))
+                            (seq results)
+                            (update "validations" (fnil into []) (map #(assoc % "slot" (get slot "name")) results)))))
     tx))
 
 (defn fill-slot!
@@ -1234,7 +1585,8 @@
             pending  (get @record "pending")
             items    (get pending "items" [])
             basis    (into (get pending "basis" []) (let [b (get args "basis")] (cond (sequential? b) b (nil? b) [] :else [b])))
-            problems (fill-problems slot (read-files (get @record "reads")) value)
+            ;; the built-in validators (makes, reads), on each part as it comes
+            problems (builtin-problems slot (read-files (get @record "reads")) value)
             n        (+ (count items) (count (as-items value)))]
         (cond
           (seq problems)
@@ -1246,9 +1598,19 @@
               {:result (fill-in (get @spec "item_recorded") {:n n :name slot-name}) :more? true})
           :else
           (do (swap! record assoc "pending" {"items" items "basis" basis})
-              {:result "recorded" :filled? true
-               :tx (record-fill! w slot (get args "status" "inferred")
-                                 (if (seq items) (into items (as-items value)) value) step)}))))))
+              (let [fill    (pending-fill record slot (get args "status" "inferred")
+                                          (if (seq items) (into items (as-items value)) value) step)
+                    ;; the slot's own validators, over the reading with the fill laid over
+                    results (fill-checks w slot fill)
+                    fatal   (filter fatal? results)
+                    noted   (filter #(= "violated" (get % "outcome")) results)]
+                (if (seq fatal)
+                  {:result (fill-in (get @spec "fill_refused") {:problems (str/join "; " (map violation-text fatal))})}
+                  {:result (if (seq noted)
+                             (fill-in (get @spec "fill_noted") {:problems (str/join "; " (map violation-text noted))})
+                             "recorded")
+                   :filled? true
+                   :tx (record-fill! w slot fill results)}))))))))
 
 (defn give-up-slot!
   "The slot the world is asked now, given up when it was not filled in `max-steps`:
@@ -1258,7 +1620,9 @@
   (let [{:keys [st record]} w
         [_ slot] (next-slot st @record)
         items    (get-in @record ["pending" "items"])
-        tx       (when (seq items) (record-fill! w slot "inferred" items step))]
+        tx       (when (seq items)
+                   (let [fill (pending-fill record slot "inferred" items step)]
+                     (record-fill! w slot fill (fill-checks w slot fill))))]
     (swap! record update "open" conj
            {"slot" (get slot "name")
             "why" (str "not filled in " max-steps " steps"
@@ -1320,7 +1684,15 @@
 (defn finish-world!
   "A world's end: what it was shown laid on its frame (`saw-tx`), and where it stands.
   -> its record."
-  [{:keys [reading instance record] :as w}]
+  [{:keys [reading instance record st] :as w}]
+  ;; the frame's own validators, over the whole of it
+  (when (and reading (some #(runs-at? % "fill") (get st "validators")))
+    (let [results (frame-checks @(:conn reading) instance st)
+          tx      (validation-tx instance results)
+          warn    (transact! reading tx)]
+      (swap! record update "validations" (fnil into []) results)
+      (swap! record update "staged" into tx)
+      (when (seq warn) (swap! record update "warnings" (fnil into []) warn))))
   (when-let [tx (saw-tx reading instance (get @record "saw"))]
     (let [warn (transact! reading tx)]
       (swap! record update "staged" into tx)
@@ -1474,6 +1846,12 @@
          (tot "cache_written") " written to it; " (tot "output") " output.\n"
          (when-let [open (seq (mandatory-open st (get rec "fills")))]
            (fill-in (get @spec "incomplete") {:slots (str/join ", " (map #(str "`" % "`") open))}))
+         (when-let [vs (seq (filter #(#{"violated" "error"} (get % "outcome")) (get rec "validations")))]
+           (str "\n## Checks that did not hold\n\n"
+                (apply str (for [v vs]
+                             (str "- " (get v "grade") ", " (or (get v "slot") "the frame") ": "
+                                  (if (= "error" (get v "outcome")) (str (get v "name") " could not be run: " (get v "why")) (violation-text v))
+                                  "\n")))))
          (when (seq (get rec "scripts"))
            (str "\n## Scripts run\n\n"
                 (apply str (for [{:strs [slot script arguments description]} (get rec "scripts")]
@@ -1771,6 +2149,10 @@
                                   {:name "FROM" :doc "a commit, a day or now (default: before the stereotype's last change; a world: its pin, and then the one argument is TO)"}
                                   {:name "TO" :doc "a commit, a day or now (default now)"}]
                     :options [{:long "--json" :key :json :doc "print the changelog as JSON"}]}]
+    ["check"       {:doc "run a stereotype's deterministic validators over a world's frame as the graph has it now (its own stereotype as it is now, unless --stereotype): each outcome — holds, violated with its rows, n/a where the frame has no fill of the slot, unjudged for prose. Exits 1 when a fatal one is violated"
+                    :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}]
+                    :options [{:long "--stereotype" :key :stereotype :arg "ID" :doc "the stereotype whose validators to run (the world's own unless given)"}
+                              {:long "--when" :key :when :arg "WHEN" :default "fill" :doc "the validators run at this time: fill (the default) or applied"}]}]
     ["write"       {:doc "write what a world's frame proposes, as it proposed it: its new pages, its exact edits, its graph judgments (staged), its review items; each page's quotations checked against the extractions it cites. A dry run unless --apply"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref, as orchestrate prints it)"}]
                     :options [{:long "--apply" :key :apply :doc "do it (without it, say what would be done and what is wrong)"}
@@ -1799,6 +2181,11 @@
            (println (pretty log))
            (do (print (changelog/render log)) (flush)))
          0)
+
+       "check"
+       (let [rs (check-world (snapshot) (first pos) {:stereotype (:stereotype opts) :when (:when opts)})]
+         (print (render-checks rs)) (flush)
+         (if (some fatal? rs) 1 0))
 
        "stereotypes"
        (let [ss (stereotypes (snapshot))]

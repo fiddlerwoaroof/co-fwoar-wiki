@@ -15,6 +15,12 @@
     (open-slot ?f ?name)              a slot nothing in the chain fills
     (slot-order ?f ?name ?o)          a slot's place, its own or inherited; a slot
                                       with none comes last (1000000)
+    (slot-validator ?f ?name ?vn ?v)  a validator ?v of the frame's slot ?name, named
+                                      ?vn: the nearest frame's in the chain that has one
+                                      of that name on that slot (a sub-stereotype's of
+                                      the same name overrides its prototype's; one of a
+                                      new name is added)
+    (frame-validator ?f ?vn ?v)       the same for a validator of the frame itself
 
   An attribute given as a constant is bound to a variable before a not-join
   (datascript refuses a constant among a not-join's variables). A rule is never called
@@ -35,6 +41,10 @@
  [(frame-slot ?f ?name) (frame-chain ?f ?p) [?s :slot/of ?p] [?s :slot/name ?name]]
  [(open-slot ?f ?name) (frame-slot ?f ?name) (not-join [?f ?name] (slot-value ?f ?name ?unused1 ?unused2))]
  [(slot-order ?f ?name ?o) (slot-attr ?f ?name :slot/order ?o ?unused3)]
- [(slot-order ?f ?name ?o) (frame-slot ?f ?name) (not-join [?f ?name] [?s :slot/of ?p] [?s :slot/name ?name] [?s :slot/order _] (frame-chain ?f ?p)) [(ground 1000000) ?o]]]")
+ [(slot-order ?f ?name ?o) (frame-slot ?f ?name) (not-join [?f ?name] [?s :slot/of ?p] [?s :slot/name ?name] [?s :slot/order _] (frame-chain ?f ?p)) [(ground 1000000) ?o]]
+ [(slot-validator ?f ?name ?vn ?v) [?s :slot/of ?f] [?s :slot/name ?name] [?v :validator/of ?s] [?v :validator/name ?vn]]
+ [(slot-validator ?f ?name ?vn ?v) [?f :frame/prototype ?p] (slot-validator ?p ?name ?vn ?v) (not-join [?f ?name ?vn] [?s :slot/of ?f] [?s :slot/name ?name] [?x :validator/of ?s] [?x :validator/name ?vn])]
+ [(frame-validator ?f ?vn ?v) [?v :validator/of ?f] [?v :validator/name ?vn] [?f :frame/kind ?unused5]]
+ [(frame-validator ?f ?vn ?v) [?f :frame/prototype ?p] (frame-validator ?p ?vn ?v) (not-join [?f ?vn] [?x :validator/of ?f] [?x :validator/name ?vn])]]")
 
 (def rules "The rules as data." (edn/read-string text))
