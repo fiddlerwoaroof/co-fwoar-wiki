@@ -1166,6 +1166,14 @@
     ":graph/layer": "llm",
     ":graph/doc": "Of a frame: a script (wiki.plugin/script!) its worlds may invoke, by name. A frame's scripts are those of every frame in its chain."
   },
+  ":frame/phase": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a stereotype: the phase of a task's run it is for — entry (the frames the orchestrator picks among, fans out to worlds and judges), apply (the session that applies the chosen world's proposals), or cleanup (what is run once they are applied: the index, the embeddings, the lint, the log, the commit). A stereotype that says none inherits its prototype's; one at the top that says none is an entry stereotype (facts#afebb807, facts#4e26d6ef)."
+  },
+  ":frame/order": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a stereotype: where it stands among its phase's, lowest first (the cleanups run in this order)."
+  },
   ":frame/task": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "llm",
@@ -1189,6 +1197,10 @@
   ":frame/why": {
     ":graph/layer": "llm",
     ":graph/doc": "Why the judge gave an instance frame its verdict."
+  },
+  ":frame/applied": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a chosen world's frame: what applying its proposals came to, in words (the pages written or changed, what was filed, what was not taken and why). A frame run is not done until its chosen world has this (facts#33d43aa7)."
   },
   ":task/text": {
     ":graph/layer": "llm",

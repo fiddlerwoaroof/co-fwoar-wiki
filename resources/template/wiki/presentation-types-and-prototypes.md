@@ -1,0 +1,141 @@
+# Presentation types and prototypes
+
+How the graph store says what kind of thing an object is, in layers, and how the frame
+harness's prototypes sit on top as one more layer rather than a parallel system. The
+operator's framing: **a prototype is a refinement of the existing presentation types**
+(the author's instruction). A stereotype is a type, its sub-stereotypes are its subtypes, and a
+world's frame is an object of its stereotype's type. Everything that is found by type
+works on frames unchanged: the inspector's views, the menus' commands, a slot's type.
+
+Two kinds of inheritance are kept apart:
+- **The type lattice** decides what applies to an object: which views present it and which
+  commands are offered for it.
+- **The frame rules** decide what a frame's slot holds: its own filler, else its
+  prototype's.
+
+The first is the presentation types' lattice; the second is Datalog rules over the frames
+(frame-store-harness-for-llm-agents).
+
+## The layers, from the bottom
+
+Each layer is in the graph ([[graph-store]]), and each is computed from the one below. None
+is a list kept by hand beside the data.
+
+1. **Declared types.** `graph/types.json` declares each type with its supertypes (`isa`).
+   The pipeline asserts each as an entity (`:type/name`, `:type/isa`, `:type/doc`), and the
+   library makes the lattice of them (`co.fwoar.moldable.graph/type-lattice`).
+2. **Computed types.** A declared type may carry a query (`when`) that finds its members.
+   `frame` is one, `[?f :frame/kind _]`, and so are `slot` (`:slot/of`) and `task`.
+3. **An object's own type.** Each object has one primary type (`wiki.graph.core/primary-type`):
+   - its `:entity/type` where the LLM layer gives one;
+   - else `page` for a wiki page;
+   - else, for a record that names no file, the kind of its own attributes;
+   - else its namespace.
+
+   The derivation then writes `:entity/isa`: the primary type, the computed types that find
+   the object, and all their supertypes. A query asks for a kind with one clause,
+   `[?e :entity/isa "frame"]`.
+4. **Types the application's objects declare.** The host the library is adapted to may name
+   types of its own objects (`:object-types` in `co.fwoar.moldable.graph/adapt!`). They are
+   **facts given at the time of reading, never stored** (the author's instruction): whenever a
+   lattice is made from a database, the host's declared types are laid over the
+   vocabulary's, and so the derivation of `:entity/isa` sees them, as every view and
+   command does. The wiki declares one for each stereotype (below). The library knows
+   nothing of frames: it only knows that an application may declare types.
+5. **What is found by type.** A view `:presents` a type and is offered for every object
+   that `isa` it. A command's argument has a type, and the command applies to an object of
+   that type. A slot of a UI says its type. All of these read `:entity/isa` through the
+   lattice ([[moldable-ui]]).
+
+## Records are not pages
+
+A ref with a namespace prefix the wiki doesn't know, `frame:` or `task:`, used to fall back
+to the wiki's own namespace. A frame was then a `page` and a `document`, offered "open the
+page" and drawn with the page's views (the author's instruction). Now
+(`wiki.graph.core/ns-of-ref`):
+
+- **A ref `kind:…` of no known namespace is in a namespace of that kind.** A frame is in
+  `frame`, a task in `task`. A wiki page's ref is a bare name, so it is never one of these.
+- **A record that names no file is the kind its own attributes are of**, as for tabular
+  records, whose namespace is their type ([[tabular-records]]). Its ref names no file, so
+  it has `:node/exists false`. A slot's ref is `frame:<frame>/<name>`, in its frame's
+  namespace, but it carries `:slot/*` attributes, so it is a `slot`, not a `frame`
+  (the author's instruction). The node's own `:node/*` and `:entity/*` attributes are no record's
+  kind.
+- **What only an object with an address can do is said by a type.** "Open the page" and
+  "Open in a new window" are the library's, for any entity. The wiki narrows their argument
+  to the computed type `addressed` (`graph/types.json`): any node of a namespace but a frame,
+  its slots and its task, which have no address. A link to a page not yet written is
+  `addressed`, since its address says the page is not there. A translator to a command
+  applies only to a presentation of the type the command's argument wants, so a frame's
+  link doesn't offer them (the author's instruction).
+
+  This is a type, not a `:when`. A presentation carries its types wherever it is drawn
+  (`data-pisa`), so a page or a share knows what a link offers without asking. A `:when`
+  about an object is answered by the server for each object, and a page asks for no
+  answers about the links in it, nor can a share.
+
+## Stereotypes as presentation types
+
+Each stereotype `frame:<id>` is a type of the same name, under its prototype's type, and a
+stereotype with no prototype is under `frame` (`wiki.graph.core/stereotype-types`):
+
+| Type | isa |
+|---|---|
+| `frame:ingest-source` | `frame` |
+| `frame:ingest-document` | `frame:ingest-source` |
+| `frame:ingest-summa` | `frame:ingest-document` |
+| `frame:ingest-recipe` | `frame:ingest-source` |
+
+A world's frame, an instance, has its stereotype as its primary type. The world that
+ingested ST I q. 76 is a `frame:ingest-summa`, so it is also a `frame:ingest-document`, a
+`frame:ingest-source`, a `frame`, a `record` and an `entity`. The inspector names it by that
+type. A stereotype itself is a `frame`: it is the prototype, and its instances refine it.
+
+What follows:
+
+- **The general views of a frame are offered for every world** (`frame-card`, `frame-brief`,
+  `frame-world`), because each world `isa` `frame`.
+- **A view for one stereotype's worlds is one new file.** It `:presents :frame:ingest-summa`,
+  and nothing else changes: the lattice offers it only for those worlds, beside the
+  general views.
+- **A command for one stereotype's worlds is the same.** It names the type in its
+  argument (`[:object :frame:ingest-summa]`), and the menus offer it only where it fits.
+
+The declared types come from the frames as the reading has them, the stage included. A
+stereotype staged with `frame import` is a type of that reading at once. A stereotype given
+a new prototype is under the new one at the next reading, with nothing to retract, because
+nothing was stored. A name `types.json` already declares is left as the vocabulary says.
+
+## The frame rules, as a rule set
+
+What a frame inherits slot by slot (KR's is-a) is the frame rules (`wiki.frame-rules`):
+`frame-chain`, `frame-attr`, `slot-attr`, `slot-value`, `frame-slot`, `open-slot` and
+`slot-order`. They are one text, read on every side that draws.
+
+- **The harness gives them to a world's `graph_query`.**
+- **The wiki registers them as the rule set `:frame`** (`co.fwoar.moldable.graph/rules!`).
+- **A view's source asks for them by name**, `[:rules :frame]` among its inputs, for a query
+  whose `:in` takes `%`. A view asks the same rules as the harness, never a copy of them.
+  The library knows only that rule sets are registered by name; `check` refuses a source
+  that names one not registered.
+
+So a frame's view shows each slot's value with the frame it comes from: a world's own
+fill, or its stereotype's default. It never works the inheritance out itself.
+
+## Examples
+
+A view's example must have something to show in a knowledge base with no frames of its
+own. Like the example pages, the example ticket and the invented fact, the views' examples
+are invented frames (`graph/llm/0446-example-frames.json`):
+- `frame:example-ingest`, a stereotype whose gate is of no kind the harness knows, so it
+  never applies;
+- `frame:example-ingest-work`, a sub-stereotype of it;
+- a world's frame of the sub-stereotype, for an invented task about `example-work`.
+
+`wiki init` takes that transaction into the template, because a shipped view names it
+([[command-reference]]).
+
+## Sources
+
+- [[facts#f9185601]] (this documentation came with the tool)

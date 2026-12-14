@@ -156,6 +156,16 @@ warning. In a store that lasts, `:entity/isa` stays a derived attribute, written
 difference whenever what it follows from changes (see "Schema and types in a store that
 lasts").
 
+**A record is the kind of its own attributes, and an application may declare types of its
+own objects** ([[presentation-types-and-prototypes]]). A ref `kind:…` of no namespace in
+`namespaces.json` is in a namespace of that kind (`frame:`, `task:`), never the wiki's. A
+node that names no file and whose own attributes are all of one declared type's namespace is
+of that type, so a slot `frame:x/name` is a `slot`, not a `frame`. The host the library is
+adapted to may also name types its objects declare (`:object-types` in
+`co.fwoar.moldable.graph/adapt!`): the wiki declares each frame stereotype a type under its
+prototype's. These are laid over the lattice whenever one is made, and never stored. A
+world's frame is of its stereotype's type.
+
 In memory the lattice is a **Clojure hierarchy** (`make-hierarchy` / `derive`, built by
 `type-lattice`): `isa?`, `ancestors` and multimethod dispatch work on it, on the JVM and
 in ClojureScript alike. A hierarchy says nothing about distance, so `type-lattice` also

@@ -27,7 +27,12 @@ document, `uis` — "The list of UIs is a document", below):
 ```
 
 - `:ui/sources` — name → `{:query … :inputs [...]}`. The query is data, not text; `:inputs`
-  are the values for its `:in` clause.
+  are the values for its `:in` clause. An input `[:rules name]` is a **named rule set**,
+  for a query whose `:in` takes `%`: rules an application registers once
+  (`co.fwoar.moldable.graph/rules!`; the wiki's frame rules are `:frame`), so a view asks
+  the same rules as everything else that reads that part of the graph, never a copy of them.
+  `check` refuses a source that names a rule set nobody registered
+  ([[presentation-types-and-prototypes]]).
 - `:ui/layout` — one node, `[tag props? child ...]`, hiccup-style.
 - `:ui/components` — composite components of the document's own (below).
 - `:ui/state` — the frame's slots and their initial values. A source reads one with
@@ -506,6 +511,11 @@ together; `ui/authors.edn` uses all of it.
   click opens the page, alt-click describes, and the menu offers Open in a new window
   (a new tab in the browser; the author's instruction), inspect and explore — and one on
   `record`, whose click inspects (a record has no page). It travels with the drawn UI (`table` in `GET /api/ui/<name>`).
+  A translator to a command applies only to a presentation of the type the command's
+  argument wants (`co.fwoar.moldable.interact/applicable`), so an application narrows one of
+  the library's commands by its argument's type and the translators follow. The wiki's
+  `:open` and `:open-window` take an `addressed` object, a computed type that frames, their
+  slots and their tasks are not ([[presentation-types-and-prototypes]], the author's instruction).
 - `libs/wiki/resources/viewer/ui.js` has the one listener and the applicability test. Hovering highlights
   only what a translator applies to and says what each gesture would do; right-click
   lists the applicable commands; a command's `:key` runs it from the keyboard.
