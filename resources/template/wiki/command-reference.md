@@ -176,7 +176,15 @@ the stereotype; a frame's version is the transaction that last changed it
   `edit` filler's `old` text occurs exactly once in a page of wiki/. A fill that does not hold
   is answered with what is wrong, and the world fills again. **A list slot may be filled an
   item at a time** (`more: true`; at most 60 items), each item with its steps of its own, so a
-  world reads before each page it writes. It fills its frame in a
+  world reads before each page it writes. **A world can see a page** (the author's instruction):
+  `view_page` shows it a page of a PDF (by its `raw:` ref, or the `source:` ref of its
+  extraction, and the page as the `--- page N ---` markers number it) or an image file, as
+  an image after the tool's answer — for what an extraction garbled or never had (a figure, a
+  table, a formula, an OCR's misreading). A page is rendered with its long edge at most 1568
+  pixels, a world is shown at most 40, and its log keeps none of their bytes. A task's
+  `--data` may be an image (png, jpeg, gif, webp): it is shown in the opening, after the
+  task's text. A model whose `models.json` entry says `"images": false` is refused them. It
+  fills its frame in a
   reading of its own: the graph with its task and instance laid over it and each fill as it is
   made, so its `graph_query` (given the frame rules where its query takes `%`) sees its own
   fills and no other world's. When it ends, the task, the instance and its fills are staged.

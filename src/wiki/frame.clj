@@ -392,11 +392,13 @@
   [task docs]
   (let [sp @spec]
     (apply str (fill-in (get sp "task_header") {:task task})
-           (for [{:keys [ref raw text]} docs]
-             (str (if raw
-                    (fill-in (get sp "data_extracted_header") {:ref ref :raw raw})
-                    (fill-in (get sp "data_header") {:ref ref}))
-                  text "\n")))))
+           (for [{:keys [ref raw text image]} docs]
+             (if image
+               (fill-in (get sp "data_image_header") {:ref ref})
+               (str (if raw
+                      (fill-in (get sp "data_extracted_header") {:ref ref :raw raw})
+                      (fill-in (get sp "data_header") {:ref ref}))
+                    text "\n"))))))
 
 (defn- slot-prompt
   "The question about slot `i`; the first says which frame is the world's."
@@ -409,15 +411,20 @@
 
 (def ^:private breakpoint {"type" "ephemeral"})
 
+(defn- image-part [url] {"type" "image_url" "image_url" {"url" url}})
+
 (defn first-messages
   "A world's opening: the shared system prompt, then one user message whose parts
-  are the task's data and the stereotype, each closed by a cache breakpoint, and
-  the first slot's question after them."
-  [task-text stereotype-text first-question]
-  [{"role" "system" "content" (get @spec "system_prompt")}
-   {"role" "user" "content" [{"type" "text" "text" task-text "cache_control" breakpoint}
-                             {"type" "text" "text" stereotype-text "cache_control" breakpoint}
-                             {"type" "text" "text" first-question}]}])
+  are the task's data (its text, then any images it is given, as data: URLs) and the
+  stereotype, each closed by a cache breakpoint, and the first slot's question after
+  them."
+  ([task-text stereotype-text first-question] (first-messages task-text [] stereotype-text first-question))
+  ([task-text images stereotype-text first-question]
+   (let [data (into [{"type" "text" "text" task-text}] (map image-part images))]
+     [{"role" "system" "content" (get @spec "system_prompt")}
+      {"role" "user" "content" (conj (update data (dec (count data)) assoc "cache_control" breakpoint)
+                                     {"type" "text" "text" stereotype-text "cache_control" breakpoint}
+                                     {"type" "text" "text" first-question})}])))
 
 (defn- tool-name [t] (get-in t ["function" "name"]))
 
@@ -426,7 +433,8 @@
   the wiki's read tools, fill_slot and run_script (which runs only what the frame
   names), so that worlds of different frames share the cache up to the stereotype."
   []
-  (vec (sort-by tool-name (conj (vec (get @ask/spec "tools")) (get @spec "fill_tool") (get @spec "script_tool")))))
+  (vec (sort-by tool-name (conj (vec (get @ask/spec "tools"))
+                                 (get @spec "fill_tool") (get @spec "script_tool") (get @spec "view_tool")))))
 
 ;; ------------------------------------------------------------------- a world
 
@@ -628,14 +636,39 @@
   [reads]
   (set (keep #(when (= "read_page" (get % "tool")) (page-file (get-in % ["arguments" "ref"]))) reads)))
 
+(def max-images "Images a world is shown at most (view_page)." 40)
+
+(defn view-page
+  "What view_page shows: a page of a PDF, or an image file, given by a raw: ref, a
+  source: ref (the document it was extracted from) or an image's ref -> {:what text
+  :url data-url}, or {:error text}."
+  [{:strs [ref page]}]
+  (try
+    (let [r     (-> (str ref) str/trim (str/replace #"^\[\[|\]\]$" "") (str/replace #"\|.*$" ""))
+          r     (if (str/starts-with? r "source:") (or (extract/raw-of-source r) r) r)
+          f     (some-> (nss/readable-file r) io/file)
+          name  (when f (str/lower-case (.getName f)))
+          page  (when (some? page) (if (number? page) (long page) (parse-long (str/trim (str page)))))]
+      (cond
+        (not (and f (.isFile f))) {:error (str "error: no document " ref)}
+        (str/ends-with? name ".pdf")
+        (if-not page
+          {:error (str "error: give the page of " r " to see (from 1, of " (extract/pdf-page-count f) ")")}
+          (let [img (extract/pdf-page-image f page)]
+            {:what (str "page " page " of " r " (of " (:pages img) ")") :url (extract/data-url img)}))
+        (extract/image-type name) {:what r :url (extract/data-url (extract/image-file f))}
+        :else {:error (str "error: " r " is neither a PDF nor an image (png, jpeg, gif, webp)")}))
+    (catch clojure.lang.ExceptionInfo e {:error (str "error: " (ex-message e))})))
+
 (defn run-world
   "Fill every slot of `st` in one world. `on-first-call` is called once its first
   request has been answered (or has failed). -> the world's record."
-  [{:keys [conn st task-text world max-steps on-first-call reading instance]
+  [{:keys [conn st task-text images world max-steps on-first-call reading instance]
     :or {max-steps 12 on-first-call (fn [])}}]
   (let [stereotype-text (render-stereotype st)
         slots    (get st "slots")
-        messages (atom (first-messages task-text stereotype-text (slot-prompt st 0 instance)))
+        messages (atom (first-messages task-text (vec images) stereotype-text (slot-prompt st 0 instance)))
+        shown    (atom (count images))
         record   (atom {"world" world "fills" [] "open" [] "reads" [] "scripts" [] "calls" [] "staged" []})
         first?   (atom true)
         ask!     (fn [slot-name]
@@ -663,7 +696,9 @@
           (let [message (ask! slot-name)
                 calls   (get message "tool_calls")
                 filled  (atom false)
-                fresh   (atom false)]
+                fresh   (atom false)
+                ;; the images this turn asked to see, given after its tool results
+                seen    (atom [])]
             (doseq [call calls
                     :let [name (tool-name call) args (arguments call)
                           result
@@ -694,6 +729,17 @@
                                                (if (seq @items) (into @items (as-items value)) value) step)
                                       (reset! filled true)
                                       "recorded"))))
+                            (= name "view_page")
+                            (let [{:keys [what url error]}
+                                  (cond (false? (:images conn)) {:error (get @spec "images_refused")}
+                                        (>= @shown max-images) {:error (fill-in (get @spec "images_exhausted") {:max max-images})}
+                                        :else (view-page args))]
+                              (swap! record update "reads" conj {"slot" slot-name "tool" name "arguments" args
+                                                                 "chars" 0 "image" (boolean url)})
+                              (if url
+                                (do (swap! shown inc) (swap! seen conj [what url])
+                                    (fill-in (get @spec "image_shown") {:what what}))
+                                error))
                             (= name "run_script")
                             (let [r (run-script st args)]
                               (swap! record update "scripts" conj {"slot" slot-name "script" (get args "script")
@@ -707,6 +753,14 @@
                                                                  "chars" (count r)})
                               r))]]
               (swap! messages conj {"role" "tool" "tool_call_id" (get call "id") "name" name "content" result}))
+            ;; a tool's answer carries text only (OpenAI's shape): the images follow it
+            (when (seq @seen)
+              (swap! messages conj
+                     {"role" "user"
+                      "content" (vec (mapcat (fn [[what url]]
+                                               [{"type" "text" "text" (fill-in (get @spec "image_note") {:what what})}
+                                                (image-part url)])
+                                             @seen))}))
             (cond
               @filled nil
               ;; an item recorded: the next has steps of its own
@@ -732,6 +786,20 @@
 
 ;; -------------------------------------------------------------------- a task
 
+(defn- without-images
+  "A conversation as its log keeps it: each image's bytes replaced by a note of their
+  size (the log is for reading; the page can be seen again)."
+  [messages]
+  (vec (for [m messages]
+         (cond-> m
+           (sequential? (get m "content"))
+           (update "content" (fn [parts]
+                               (vec (for [p parts]
+                                      (if (= "image_url" (get p "type"))
+                                        (assoc-in p ["image_url" "url"]
+                                                  (str "(an image, " (count (get-in p ["image_url" "url"])) " characters of data: not kept in the log)"))
+                                        p)))))))))
+
 (defn- doc-for
   "A document of the task's data, by ref or by a path under the knowledge base ->
   {:ref :text}. A document of raw/ that is not UTF-8 text is read in its extraction:
@@ -752,8 +820,12 @@
          file  (nss/readable-file ref)
          _     (when-not (and file (.isFile (io/file file)))
                  (fail "no document " arg " (a ref, or a path under the knowledge base)"))
-         text  (text/read-text-strict file)]
+         image (when (extract/image-type (.getName (io/file file))) (extract/image-file (io/file file)))
+         text  (when-not image (text/read-text-strict file))]
      (cond
+       ;; an image is shown to the world as one ([[facts#9ab23d8f]])
+       image {:ref ref :image (extract/data-url image) :text ""}
+
        text {:ref ref :text text}
 
        (not (str/starts-with? ref "raw:"))
@@ -862,7 +934,8 @@
         rd        (reading (or db (snapshot)))
         opening   (into (task-tx id task docs) (instance-tx instance st id model))
         warnings  (transact! rd opening)
-        rec       (run-world {:conn conn :st st :task-text task-text :world (get st "id") :max-steps max-steps
+        rec       (run-world {:conn conn :st st :task-text task-text :images (keep :image docs)
+                              :world (get st "id") :max-steps max-steps
                               :on-first-call on-first-call :reading rd :instance instance})
         rec       (cond-> (assoc rec "instance" instance) (seq warnings) (assoc "warnings" warnings))]
     (when stage? (stage/add! (into opening (get rec "staged"))))
@@ -870,7 +943,7 @@
       (spit (io/file dir "task.json")
             (with-out-str (json/pprint {"task" id "text" task "data" (mapv :ref docs)}))))
     (spit (io/file dir (str stem ".json"))
-          (with-out-str (json/pprint (assoc rec "task" id "model" model
+          (with-out-str (json/pprint (assoc (update rec "messages" without-images) "task" id "model" model
                                             "stereotype" {"ref" (get st "ref") "version" (version st)
                                                           "changed_in" (get st "changed_in")}))))
     (spit (io/file dir (str stem ".md")) (summary-md st rec))
@@ -982,7 +1055,7 @@
     (when (false? (:use-tools conn)) (fail "model '" model "' takes no tools"))
     (merge {:max-tokens 8000 :temperature 0.2}
            (into {} (remove (comp nil? second))
-                 (select-keys conn [:api-base :model :api-key :provider :extra-body :max-tokens :temperature])))))
+                 (select-keys conn [:api-base :model :api-key :provider :extra-body :max-tokens :temperature :images])))))
 
 ;; ------------------------------------------------------------------- the CLI
 

@@ -724,6 +724,8 @@ translated in that one namespace:
 - from an entry's `extra_body`: `effort` (`high` if absent) and `"fallbacks": "default"`,
   which asks the API to re-run a request the model declines on another model within the
   same call (a beta; set on the Opus, Sonnet and Fable entries, which support it);
+- an image part (OpenAI's `image_url` with a `data:` URL, as a frame's world is shown a
+  page; the author's instruction) becomes an image block, its cache breakpoint kept;
 - a refusal, or an API error, is reported as an error with its category or status.
 
 The entries: `claude-opus` (Claude Opus 5.5), `claude-sonnet` (Sonnet 5.5),

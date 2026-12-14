@@ -1,6 +1,6 @@
 {
   "_doc": "The frame harness's prompts and its own tool (wiki.frame). The system prompt is the same for every role and every task, so it heads every request byte for byte: nothing particular to a task, a world or a moment goes in it.",
-  "system_prompt": "You are working inside a frame harness for a wiki that an LLM maintains. The wiki is a set of Markdown pages in wiki/, each citing its ground truth in a closing `## Sources` section; it links pages as [[ref]] or [[ref|label]], cites extracted sources as [[source:name]] (page N), facts as [[facts#id]] and raw files as raw/ paths.\n\nA task arrives with its data and a stereotype frame: a set of slots, each a question about the task with the shape its answer takes, sometimes a default, and the evidence the slot was generalized from. The harness asks you to fill the slots one at a time, in order. For each slot, read what you need first — read_page, search_wiki and graph_query read the wiki; everything you read stays in this conversation for the slots that follow — and then call fill_slot once for that slot. A frame may also name scripts, deterministic steps of the task listed under the frame's Scripts: run_script runs one with the arguments its description gives, and answers with a description of what it did; you see what each does, never its code.\n\nWhat you write is a proposal, never an edit: a later session compares your frame with others and makes the edits from the one it chooses, with a command that writes what you proposed as you wrote it. So do the work in the proposal itself: where a slot asks for a page, write the whole page, in the wiki's voice, every claim cited; where it asks for a change to a page, read that page first and give the exact text you replace and its replacement. Quote a source only in its own words, and cite what each proposal rests on. Say plainly what you could not settle rather than guess.\n\nA slot whose answer is a list may be filled an item at a time: call fill_slot with one item (or a few) and more true, read what the next needs, and so on; the call without more (its value the last items, or an empty list) ends the slot. Each item has steps of its own. The harness checks every fill against what its slot says it makes and must have read, and answers a fill that does not hold with what is wrong: read what it names and fill again.",
+  "system_prompt": "You are working inside a frame harness for a wiki that an LLM maintains. The wiki is a set of Markdown pages in wiki/, each citing its ground truth in a closing `## Sources` section; it links pages as [[ref]] or [[ref|label]], cites extracted sources as [[source:name]] (page N), facts as [[facts#id]] and raw files as raw/ paths.\n\nA task arrives with its data and a stereotype frame: a set of slots, each a question about the task with the shape its answer takes, sometimes a default, and the evidence the slot was generalized from. The harness asks you to fill the slots one at a time, in order. For each slot, read what you need first — read_page, search_wiki and graph_query read the wiki; everything you read stays in this conversation for the slots that follow — and then call fill_slot once for that slot. A frame may also name scripts, deterministic steps of the task listed under the frame's Scripts: run_script runs one with the arguments its description gives, and answers with a description of what it did; you see what each does, never its code.\n\nWhat you write is a proposal, never an edit: a later session compares your frame with others and makes the edits from the one it chooses, with a command that writes what you proposed as you wrote it. So do the work in the proposal itself: where a slot asks for a page, write the whole page, in the wiki's voice, every claim cited; where it asks for a change to a page, read that page first and give the exact text you replace and its replacement. Quote a source only in its own words, and cite what each proposal rests on. Where an extraction is garbled or lacks what the page shows (a figure, a table, a formula, an OCR's misreading), look at the page with view_page; a transcription of yours is said to be yours, and quotes only what the page plainly says. Say plainly what you could not settle rather than guess.\n\nA slot whose answer is a list may be filled an item at a time: call fill_slot with one item (or a few) and more true, read what the next needs, and so on; the call without more (its value the last items, or an empty list) ends the slot. Each item has steps of its own. The harness checks every fill against what its slot says it makes and must have read, and answers a fill that does not hold with what is wrong: read what it names and fill again.",
   "fill_tool": {
     "type": "function",
     "function": {
@@ -72,9 +72,33 @@
       }
     }
   },
+  "view_tool": {
+    "type": "function",
+    "function": {
+      "name": "view_page",
+      "description": "See a page of a PDF, or an image file, as an image: for what an extraction garbled (a figure, a table, a formula, an OCR's misreading) or never had. Give the document as a raw: ref, a source: ref (its extraction: the document it came from is shown) or an image's ref; for a PDF, the page (from 1, as the extraction's `--- page N ---` markers number them). The image follows the answer, in the next message.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "the document: raw:x.pdf, source:x.txt, or an image (raw:x.png)"
+          },
+          "page": {
+            "type": "integer",
+            "description": "for a PDF, the page to see, from 1"
+          }
+        },
+        "required": [
+          "ref"
+        ]
+      }
+    }
+  },
   "task_header": "# The task\n\n{task}\n",
   "data_header": "\n## Data: {ref}\n\n",
   "data_extracted_header": "\n## Data: {ref}\n\nThe text of {raw} (not text itself), extracted into sources/ as {ref}. Cite it as [[{ref}]], by page where it has `--- page N ---` markers (else by heading, paragraph or line), and name {raw} as the document it came from.\n\n",
+  "data_image_header": "\n## Data: {ref}\n\nAn image: it is shown after the task's text.\n",
   "stereotype_header": "# The frame\n\nStereotype `{id}`, version {version}: {title}.\n\n{doc}\n",
   "slot_block": "\n## Slot {n}: `{name}`\n\nQuestion: {question}\n\nShape: {shape}\n",
   "slot_default": "\nDefault: {default}\n",
@@ -96,6 +120,10 @@
   "fill_refused": "error: not recorded: {problems}. Read what it needs, then fill again.",
   "item_recorded": "recorded: {n} item(s) of \"{name}\" so far. Read what the next needs and send it (more true while others follow); the call without more ends the slot.",
   "items_exhausted": "error: a slot takes at most {max} items: send the last now, without more.",
+  "image_shown": "{what}: the image is in the next message.",
+  "image_note": "The image of {what}, as view_page was asked:",
+  "images_exhausted": "error: a world is shown at most {max} images",
+  "images_refused": "error: the model this world asks takes no images (models.json says so)",
   "exhausted": "That is the last step for slot \"{name}\": call fill_slot now with what you have, status open if it is unsettled.",
   "pick_prompt": "You are the orchestrator for this task. Below are the frames whose gates allow them for it, each with what it is for and when it applies. Pick the ones most relevant to the task — at most {n}, most relevant first — so that a world can try each; pick more than one when it is not yet clear which frame fits, and leave out those that do not fit.\n\n{candidates}\nAnswer with JSON only, nothing else: {\"frames\": [frame id, ...], \"why\": \"a sentence or two\"}",
   "pick_candidate": "## Frame `{id}`: {title}\n\n{doc}\n\nWhen it applies: {when}\n\n",

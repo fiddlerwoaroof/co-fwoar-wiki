@@ -95,6 +95,86 @@
              (do (ImageIO/write (.renderImage renderer (int (dec p)) (float scale)) "png" out)
                  (str out)))))))
 
+;; ------------------------------------------------------------- pages as images
+;;
+;; A page of a PDF, or an image file, as a model is shown it: a PNG whose long edge is
+;; at most `max-edge` pixels, for a world that must see what an extraction garbled
+;; (a figure, a table, an OCR's misreading; [[facts#9ab23d8f]]).
+
+(def image-types
+  "The image files a model may be shown, by extension."
+  {"png" "image/png" "jpg" "image/jpeg" "jpeg" "image/jpeg" "gif" "image/gif" "webp" "image/webp"})
+
+(defn image-type
+  "The media type of an image file by its name, or nil."
+  [name]
+  (let [n (str/lower-case (str name)) i (.lastIndexOf n ".")]
+    (when (pos? i) (get image-types (subs n (inc i))))))
+
+(def max-edge "The long edge, in pixels, of an image a model is shown." 1568)
+
+(defn pdf-page-count [^File f]
+  (with-open [^PDDocument doc (Loader/loadPDF (existing (.getPath f)))] (.getNumberOfPages doc)))
+
+(defn- png-bytes ^bytes [^java.awt.image.RenderedImage img]
+  (let [out (java.io.ByteArrayOutputStream.)]
+    (ImageIO/write img "png" out)
+    (.toByteArray out)))
+
+(defn pdf-page-image
+  "Page `page` (from 1) of a PDF as a PNG, its long edge at most `max-edge` pixels (and
+  at most three times 72 dpi) -> {:media \"image/png\" :bytes bytes :pages n}."
+  [^File f page]
+  (with-open [^PDDocument doc (Loader/loadPDF (existing (.getPath f)))]
+    (let [n (.getNumberOfPages doc)]
+      (when-not (<= 1 page n) (fail "no page " page ": the document has " n))
+      (let [box   (.getMediaBox (.getPage doc (int (dec page))))
+            edge  (max (.getWidth box) (.getHeight box))
+            scale (min 3.0 (/ (double max-edge) (max 1.0 (double edge))))]
+        {:media "image/png" :pages n
+         :bytes (png-bytes (.renderImage (PDFRenderer. doc) (int (dec page)) (float scale)))}))))
+
+(defn image-file
+  "An image file as a model is shown it: scaled down to `max-edge` where it is larger
+  (as PNG), else as it is -> {:media type :bytes bytes}."
+  [^File f]
+  (let [f     (existing (.getPath f))
+        media (or (image-type (.getName f)) (fail (.getName f) " is not an image a model is shown (png, jpeg, gif, webp)"))
+        img   (try (ImageIO/read f) (catch Exception _ nil))]
+    (if (and img (> (max (.getWidth img) (.getHeight img)) max-edge))
+      (let [k  (/ (double max-edge) (max (.getWidth img) (.getHeight img)))
+            w  (max 1 (int (* k (.getWidth img)))) h (max 1 (int (* k (.getHeight img))))
+            to (java.awt.image.BufferedImage. w h java.awt.image.BufferedImage/TYPE_INT_RGB)
+            g  (.createGraphics to)]
+        (.setRenderingHint g java.awt.RenderingHints/KEY_INTERPOLATION java.awt.RenderingHints/VALUE_INTERPOLATION_BILINEAR)
+        (.drawImage g img 0 0 w h nil)
+        (.dispose g)
+        {:media "image/png" :bytes (png-bytes to)})
+      {:media media :bytes (java.nio.file.Files/readAllBytes (.toPath f))})))
+
+(defn data-url
+  "An image as a data: URL, as OpenAI-shaped messages carry one."
+  [{:keys [media bytes]}]
+  (str "data:" media ";base64," (.encodeToString (java.util.Base64/getEncoder) ^bytes bytes)))
+
+(declare extraction-paths)
+
+(defn raw-of-source
+  "The document of raw/ a source: ref was extracted from (the extraction's path,
+  mirrored), or nil."
+  [source-ref]
+  (let [rel  (str/replace (str source-ref) #"^source:" "")
+        i    (.lastIndexOf rel ".")
+        stem (if (pos? i) (subs rel 0 i) rel)
+        dir  (.getParentFile (nss/file "raw" stem))
+        base (.getName (io/file stem))]
+    (when (and dir (.isDirectory dir))
+      (first (for [^File f (sort-by #(.getName ^File %) (.listFiles dir))
+                   :let [n (.getName f) rrel (str (when-let [p (.getParent (io/file stem))] (str p "/")) n)]
+                   :when (and (.isFile f) (str/starts-with? n (str base "."))
+                              (some #{rel} (extraction-paths rrel)))]
+               (str "raw:" rrel))))))
+
 ;; ----------------------------------------------------------------------- HTML
 ;;
 ;; HTML becomes Markdown: headings, paragraphs, emphasis, links, lists, block

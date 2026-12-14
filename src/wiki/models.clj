@@ -96,6 +96,7 @@
       (some? (get m "temperature"))    (assoc :temperature (get m "temperature"))
       (some? (get m "max_tool_steps")) (assoc :max-tool-steps (get m "max_tool_steps"))
       (false? tval)                    (assoc :use-tools false) ; a backend that chokes on tools
+      (false? (get m "images"))        (assoc :images false) ; a model that cannot see images
       (sequential? tval)               (assoc :allowed-tools tval) ; a named subset
       (seq (get m "extra_body"))       (assoc :extra-body (get m "extra_body"))
       (delegate-for (get m "id"))      (assoc :delegate (delegate-for (get m "id"))))))
