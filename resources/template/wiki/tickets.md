@@ -96,41 +96,47 @@ the server records the operator's words as a fact (`Ticket: <title> — <detail>
 ticket citing it, waits for the graph and the board is drawn again.
 
 **Moving a ticket from a view.** A ticket's status is an attribute a view may change
-(`":graph/writable": true` in the schema, its values `open`, `doing`, `done`, `dropped`), so a
-button in any view of a ticket can move it, with the framework's `change` command and no
-code written for tickets ([[moldable-ui]], "A view changes the object it presents";
-`ticket:01b79c6b`, the author's instruction):
+(`":graph/writable": true` in the schema, its values `open`, `doing`, `done`, `dropped`), and
+the schema says which status follows which — its *moves* (`:graph/moves`; [[moldable-ui]],
+"Moves declared in the schema"; `ticket:e55c0e87`, the author's instruction). They are what
+`bin/wiki ticket` allows:
 
-```edn
-[:row
- [:button {:command [:change [:prop :object] ":ticket/status" "open" "doing"] :label "Start"}]
- [:button {:command [:change [:prop :object] ":ticket/status" "doing" "done"] :label "Done"}]
- [:button {:command [:change [:prop :object] ":ticket/status" "done" "open"] :label "Reopen"}]]
-```
+| Move | From | To | Asks for |
+|---|---|---|---|
+| Start | `open` | `doing` | who takes it (`:ticket/assignee`) |
+| Done | `open`, `doing` | `done` | what was done (`:ticket/outcome`) |
+| Drop | `open`, `doing` | `dropped` | why not (`:ticket/outcome`) |
+| Give back | `doing` | `open` | — |
+| Reopen | `done`, `dropped` | `open` | — |
 
-Or one menu of the statuses, beginning on the ticket's own (the author's instruction):
+The moves are entities of the graph (`:move/*`, one per value a move goes from), and the
+ticket's view, `ticket-card`, offers those that go from where the ticket stands, under its
+brief — the framework's `object-moves`, which names no attribute: an open ticket shows
+*Start…*, *Done…* and *Drop…*, one being done *Done…*, *Drop…* and *Give back*, a closed one
+*Reopen*. A move that asks for nothing is the framework's `change` command, one attribute
+from the value the view saw to another ([[moldable-ui]], "A view changes the object it
+presents"; `ticket:01b79c6b`); one that asks is its `move` command, which asks for the value
+in a sheet and sends it with the change. Both need the `change` operation on the ticket
+(`POST /api/change`, the token narrowed to it), so a session that may not change anything
+is drawn them disabled.
 
-```edn
-:statuses {:query [:find ?v :where [?a :attr/ident :ticket/status] [?a :attr/values ?v]]}
-:status   {:query [:find ?v :in $ ?x :where [?x :ticket/status ?v]] :inputs [[:prop :object]]}
+Each is a compare-and-set, and the server holds it to the moves: "Start" on a ticket that
+is not open is refused and the view says what the ticket's status is instead; a change of
+the status that is no move (open to done with nothing said) is refused too. The wiki's
+writer for tickets (`wiki.tickets/change!`) sets what follows, as the command line does: to
+`doing`, the day and the assignee (who the move was told takes it); to `done` or `dropped`,
+the day closed and the outcome; to `open`, nothing of a start or a closing is left. It
+compares once more under the tickets' lock, and, as `start` does, a ticket someone has does
+not start (409).
 
-[:menu {:source :statuses :current :status
-        :command [:change [:prop :object] ":ticket/status"] :label "Status"}]
-```
+This knowledge base's own board (`ui/tickets.edn`) and its `subticket-view` offer the same
+moves: the view's row of kind, ref and status has the moves gadget where a menu of the
+statuses was (the author's instruction) — a menu could not ask what a move asks for — and the
+board's buttons over the view are gone, its own `start`, `done` and `drop` commands and their
+three sheets with them (`ticket:e55c0e87`).
 
-Each is a compare-and-set: "Start" on a ticket that is not open is refused, and the view
-says what the ticket's status is instead. The wiki's writer for tickets
-(`wiki.tickets/change!`) sets what follows from the move, as the command line does: to
-`doing`, the day and the assignee (`the operator`, for a change made from a page); to
-`done` or `dropped`, the day closed; to `open`, nothing of a start or a closing is left.
-It asks for no outcome and checks no assignee — the moves the command line guards
-(`start` refused on a ticket someone has, `done` saying what was done) are the agents'
-rules; this is the operator's hand. `POST /api/change` needs the `change` operation on that
-ticket. No view the program ships has such buttons; this knowledge base's own
-`subticket-view` has the menu.
-
-**Starting, closing and dropping from the board.** Over the ticket being read the board
-has three buttons — *Start…*, *Done…*, *Drop…* — for the moves that say something a
+**Starting, closing and dropping from this knowledge base's board.** *(Before the moves: no board has these now.)* Over the ticket
+being read the board has three buttons — *Start…*, *Done…*, *Drop…* — for the moves that say something a
 change of one attribute cannot: who takes the ticket, what was done, why not
 (`ticket:70d62a9f`, the author's instruction). They are commands of the document `tickets`
 (`:ui/commands`: `start`, `done`, `drop`):
@@ -179,7 +185,8 @@ change of one attribute cannot: who takes the ticket, what was done, why not
   together (the status and the assignee; the status and the outcome), and the first
   must be refused by who has the ticket, not by what its status was. So they are
   commands of the document with routes of their own, as filing a ticket is.
-- **Give back and Reopen are buttons of the program's board** (`ticket:6c3b73bb`).
+- **Give back and Reopen were buttons of the program's board** (`ticket:6c3b73bb`; the
+  ticket's moves have taken their place, `ticket:e55c0e87`).
   Giving a ticket back and opening a closed one again say nothing more than the new
   status, so each is one `change` of it, from where the ticket must stand to `open`:
   the commands `give-back` (from `doing`), `reopen` (from `done`) and `reopen-dropped`
@@ -190,15 +197,12 @@ change of one attribute cannot: who takes the ticket, what was done, why not
   no day it was started or closed. From the page, giving back does not ask who has the
   ticket; `bin/wiki ticket stop` does.
 - This knowledge base's own board (`ui/tickets.edn`, which takes the program's place
-  here) has the first three commands and buttons, over its `subticket-view`; it was
-  left as it is, so *Give back* and *Reopen* show where the program's board is not
-  overlaid. The three sheets are the views above here too.
+  here) had the first three commands and buttons, over its `subticket-view`; it offers
+  the moves now, as the program's does.
 
-*Not done.* None takes a place in the toolbar. The buttons are in the board
-documents, not in `ticket-card` (on the board they would be there twice), so in an
-inspector elsewhere a ticket is still moved by `change` or the command line. Which
-operation the moves need, and whether `done` and `drop` are refused by who has the
-ticket, are as they were.
+*Not done.* None takes a place in the toolbar. From a page, giving a ticket back does not
+ask who has it (`bin/wiki ticket stop` does), and `done` and `drop` are not refused by who
+has the ticket.
 
 **A note** is the `:reply` gadget, as a review item's answer is: `POST /api/reply` with a
 ticket's ref appends `About ticket:<id> (<title>): <text>` to the facts and links the fact
@@ -230,4 +234,5 @@ this knowledge base's own work.
 ## Sources
 
 - `libs/wiki/src/wiki/tickets.clj`; the documents `tickets`, `ticket-brief` and `ticket-card` in `libs/wiki/resources/wiki/ui/`
+- `graph/schema.json` (`:ticket/status`'s `:graph/moves`)
 - [[facts#f9185601]] (this documentation came with the tool)

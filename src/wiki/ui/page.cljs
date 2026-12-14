@@ -464,17 +464,36 @@
 (defonce ^{:doc "Set by wiki.ui.shell: (fn [box eid ev]) runs a graph node click through the command loop."}
   node-click (atom nil))
 
+(defn- interactive!
+  "What the server drew of a query in `box` made interactive (co.fwoar.moldable.force:
+  a graph dragged, a table sorted by its headings), a click on a node handed to the
+  command loop; a graph's simulation is stopped when `owner` is evicted."
+  [owner box what]
+  (some-> (dom/hydrate-view! box what (fn [eid ev] (when-let [f @node-click] (f owner eid ev))))
+          (.then (fn [^js sim] (when (and sim (.-stop sim)) (dom/on-evict! owner (fn [] (.stop sim))))))))
+
+(defn hydrate-blocks!
+  "A page's ```datalog blocks, which arrive drawn (wiki.views/block): each made
+  interactive once. `ref` is the page's: a block whose query takes `?page` is
+  sorted again over it."
+  [art ref]
+  (doseq [b ($$ art ".dl-block:not(.ui-view)")
+          :let [out ($ b ".dl-out")]
+          :when (and out (not (dom/data b "hydrated")))]
+    (dom/data! b "hydrated" "1")
+    (interactive! b out {:src (dom/data b "q") :inputs [] :view (dom/data b "view")
+                         :opts {:height 380 :page ref}})))
+
 (defn behave!
   "Attach to a page just put in place what its marks ask for."
   []
   (apply-folds!)
   (place-notes!)
   (observe-scroll!)
-  ;; a graph that came drawn is made one that can be dragged (graph.js)
+  ;; a graph that came drawn is made one that can be dragged (co.fwoar.moldable.force)
   (doseq [box ($$ js/document "[data-hydrate=\"graph\"]")]
     (.removeAttribute box "data-hydrate")
-    (dom/hydrate-view! box {:src "" :inputs [] :view "graph"}
-                       (fn [eid ev] (when-let [f @node-click] (f box eid ev)))))
+    (interactive! box box {:src "" :inputs [] :view "graph"}))
   (when (and (asked "note-placement") (str/starts-with? (.-hash js/location) "#ann:"))
     (focus-note! (js/decodeURIComponent (subs (.-hash js/location) 5))))
   (animating!))

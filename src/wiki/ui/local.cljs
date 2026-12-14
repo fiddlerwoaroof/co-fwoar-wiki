@@ -220,6 +220,7 @@
                                             (count @neighbours) (if (= :unloaded @uncovered) -1 0)]
                               ;; the graph's attributes, as the server gives them
                               :schema (fn [] (views/schema-view snapshot))
+                              :query-presets views/query-presets
                               :models (fn []
                                         (if (= :unloaded @models-cache)
                                           (do (vreset! unmodeled true) nil)

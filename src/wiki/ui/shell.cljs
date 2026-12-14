@@ -104,13 +104,6 @@
   :scroll-to-fragment! (fn [id] (js/scrollToFragment id))
   :current  (fn [] (js->clj (unchecked-get js/state "current")))
   :current! (fn [m] (unchecked-set js/state "current" (clj->js m)))
-  ;; graph.js: a server-drawn table or graph made interactive; a result drawn; an entity described
-  :hydrate-view! (fn [box {:keys [src inputs view opts]} on-node-click]
-                   (js/hydrateView box
-                                   #js {:src src :inputs inputs :view view :opts (clj->js (or opts {}))}
-                                   #js {:onNodeClick on-node-click :allowAlt true}))
-  :render-into! (fn [box {:keys [src view]}]
-                  (js/renderInto box #js {:src src :inputs #js [] :view view :opts #js {}}))
   ;; a view an inspector did not work out, drawn here from its data
   :view-html local/view-html
   :ui-page (fn [name given]
@@ -392,7 +385,12 @@
 (client/effect! "show-home"       (fn [_ _] (when-not (share-home!) (show-page "index")) false))
 (client/effect! "show-page"       (fn [[a] _] (show-page (str (plain a))) false))
 (client/effect! "show-similar"    (fn [[a] _] (show-similar (str (plain a))) false))
-(client/effect! "show-graph"      (fn [_ _] (client/leave!) (js/showGraph) false))
+;; the graph explorer is the UI document `graph`: run by name (the Go menu, its keys),
+;; this goes to the address the route table gives it, which shows it
+(client/effect! "show-graph"
+                (fn [_ _]
+                  (route/go! (or (:path (route/path-for (route/table) "show-ui" {"name" "graph"})) "/ui/graph"))
+                  false))
 ;; a query explored: the explorer's address for it
 (client/effect! "wiki/explore-query"
                 (fn [[a b] _]
@@ -599,7 +597,7 @@
     (when title (set! (.-title js/document) (str title " — llm-wiki")))
     (if-let [regions (get ui "regions")]
       (draw-places! regions {:reveal? (not quiet?) :scroll? (not quiet?)})
-      ;; a page that arrived drawn: snapshot its SSR places after `takeSsrBlocks`
+      ;; a page that arrived drawn: snapshot its SSR places
       ;; so future navigations diff cleanly; open at top unless fragment/ann scrolls
       (do (js/hidePreview)
           (remember-places!)
@@ -618,7 +616,7 @@
     (math/typeset! art)
     (math/typeset! ($ "#margin-notes"))
     (page/behave!)
-    (js/hydrateDatalogBlocks art (:ref current) #js {:onNodeClick (fn [eid ev] (client/node-click! art eid ev)) :allowAlt true})
+    (page/hydrate-blocks! art (:ref current))
     (js/markActive (first active) (second active))
     (when-not quiet? (if arrive (arrive) (js/scrollToLocationHash))))))
 

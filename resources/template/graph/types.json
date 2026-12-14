@@ -397,6 +397,12 @@
       ],
       "doc": "A graph schema attribute entity (:attr/*)."
     },
+    "move-def": {
+      "isa": [
+        "entity"
+      ],
+      "doc": "A move the schema declares for an attribute (:move/*): one step from one value to another."
+    },
     "type-def": {
       "isa": [
         "entity"

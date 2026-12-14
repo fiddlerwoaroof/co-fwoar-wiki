@@ -99,7 +99,7 @@ const NS = {
     // the journals: a file a month (log:2026-12); the special alone is the newest
     log: { href: "/log", path: "log/" },
     facts: { href: "/facts", path: "facts/" },
-    // the Datalog explorer over graph/db.json (viewer/graph.js); no backing file
+    // the Datalog explorer over graph/db.json (the UI document graph); no backing file
     graph: { href: "/graph", path: null },
   },
 

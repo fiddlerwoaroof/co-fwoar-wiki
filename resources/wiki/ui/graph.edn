@@ -1,0 +1,60 @@
+;; The graph explorer, shown at /graph (the shell's route table): Datalog over the graph,
+;; written and run — the example queries offered (wiki.graph.core/presets), the answer
+;; drawn in the view chosen — with the graph's attributes and its health report folded
+;; beneath, and what the graph says of an entity clicked in an answer. Everything it
+;; holds is in the address: the query (q), what it is given (in), its view, the example
+;; chosen (preset), the entity (ent), the check read (check), and the health report
+;; open (?health=1).
+{:ui/title "Graph"
+ :ui/doc
+ "Datalog over the wiki's metadata store: write a query, or choose one of the examples, and see what the graph answers as a table, a graph, a timeline or a tree. Click an entity in the answer to read what the graph says of it."
+ :ui/exemplifies [:query :details :object-view]
+ :ui/state {:q nil :in nil :view nil :preset nil :ent nil :schema nil :health nil :check nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:ent {:type :entity} :check {:type :check}}
+ :ui/sources
+ {:nodes   {:query [:find (count ?e) :where [?e :node/ref]]}
+  :pages   {:query [:find (count ?e) :where [?e :node/ns "wiki"] [?e :node/exists true]]}
+  :typed   {:query [:find (count ?e) :where [?e :node/ns "wiki"] [?e :node/exists true] [?e :entity/type]]}
+  :llm-txs {:query [:find (count ?t) :where [?t :tx/source "llm"] [?t :tx/file]]}
+  ;; the health report (as /ui/health draws it): each check, with how many it found
+  :errors
+  {:query [:find ?c (count ?f) :where [?c :check/level "error"] [?f :finding/of ?c]]}
+  :warnings
+  {:query [:find ?c (count ?f) :where [?c :check/level "warn"] [?f :finding/of ?c]]}
+  :notes
+  {:query [:find ?c (count ?f) :where [?c :check/level "info"] [?f :finding/of ?c]]}
+  :clear
+  {:query [:find ?c ?level :where [?c :check/level ?level] (not [_ :finding/of ?c])]}}
+ :ui/commands
+ {:look {:doc "Read what the graph says of it" :args [[:object :entity]] :do [[:set :ent :object]]}
+  :show {:doc "Read what this check found" :args [[:check :entity]] :do [[:set :check :check]]}}
+ ;; a check's click reads it; any other entity's, in an answer or in what the graph says
+ ;; of one, reads what the graph says of it (a modified click is a link's, as ever)
+ :ui/translators
+ [{:from :check, :gesture :select, :command [:show :object]}
+  {:from :entity, :gesture :select, :command [:look :object]}]
+ :ui/layout
+ [:stack
+  [:markdown
+   {:text
+    "Datalog over the wiki's metadata store: deterministic facts extracted by `bin/wiki build-graph` plus the LLM layer in `graph/llm/` (see [[graph-store|graph store]]). Write ordinary keywords (`:node/ref`); ⌘/Ctrl ↵ runs."}]
+  [:row
+   {:gap "0.4rem"}
+   [:label {:source :nodes}] [:label "nodes ·"]
+   [:label {:source :typed}] [:label "/"] [:label {:source :pages}] [:label "pages typed by the LLM layer ·"]
+   [:label {:source :llm-txs}] [:label "LLM tx"]]
+  [:details {:summary "schema" :slot :schema} [:schema]]
+  [:details
+   {:summary "health" :slot :health}
+   [:row
+    {:ratio [2 3] :min "13rem"}
+    [:stack
+     [:table {:source :errors, :title "Errors"}]
+     [:table {:source :warnings, :title "Warnings"}]
+     [:table {:source :notes, :title "Notes"}]
+     [:table {:source :clear, :title "Found nothing"}]]
+    [:inspector {:slot :check, :empty "Click a check to read what it found."}]]]
+  [:query {:slot :q :inputs :in :views :view :preset :preset}]
+  [:value {:slot :ent :label "the graph says of" :empty "Click an entity in the answer to read what the graph says of it."}]
+  [:object-view {:object [:state :ent] :view "entity-facts"}]]}

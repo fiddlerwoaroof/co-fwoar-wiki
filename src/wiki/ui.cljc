@@ -131,6 +131,12 @@
    :open            {:doc "Open the page" :args [[:object :addressed]] :do [[:navigate :object]]}
    :open-window     {:doc "Open in a new window" :args [[:object :addressed]] :do [[:open-window :object]]
                      :menu "Object" :label "Open in New Window"}
+   ;; the framework's change of an object, and its move that asks for a value (what the
+   ;; :moves gadget offers), said again with the operation the wiki's keeper asks of the
+   ;; token narrowed to the object (`change`): a session that may not change anything is
+   ;; offered no change it could not make (co.fwoar.moldable.interact/enabled?)
+   :change          (assoc (get-in m/global-table [:commands :change]) :ops ["change"])
+   :move            (assoc (get-in m/global-table [:commands :move]) :ops ["change"])
    ;; what the toolbar's items and the menu bar do with the page being shown
    ;; (each applies to the page being shown, where there is one of the right kind,
    ;; for a session that may do what it ends in). Nothing draws them: each names

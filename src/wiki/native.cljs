@@ -41,6 +41,10 @@
                                        JSON {query, inputs} (the graph panel's
                                        \"explore neighbourhood\"), or null where the
                                        graph loaded has no such page
+    explorer-href(query, input, view)  where a query is explored: the address of the
+                                       document graph with that query, its one input
+                                       (or none: empty) and its view, as the browser
+                                       goes there (wiki.views/explorer-href)
     reaches(ref, shown, limit)         what a reader of the page `ref` is likely to open
                                        next, the likeliest first (wiki.ahead/reaches):
                                        `shown` the refs linked in what is drawn, in
@@ -115,7 +119,8 @@
              ;; what the server last said, where the port kept it
              :neighbours (fn [ref] (let [found (kept "neighbours" ref)] (when (vector? found) found)))
              :uncovered  (fn [] (let [found (kept "uncovered")] (when (vector? found) found)))
-             :schema (fn [] (views/schema-view snapshot))})
+             :schema (fn [] (views/schema-view snapshot))
+             :query-presets views/query-presets})
   :around (fn [draw]
             (binding [views/*namespaces* (active-namespaces)] (draw)))})
 
@@ -199,6 +204,10 @@
             (fn [ref]
               (when-let [explore (get-in (views/page-panel-data (api/snapshot) ref) ["ego" "explore"])]
                 (js/JSON.stringify (clj->js explore)))))
+
+(api/offer! "explorer-href"
+            (fn [query input view]
+              (views/explorer-href (str query) (if (seq (str input)) [(str input)] []) (or (not-empty (str view)) "table"))))
 
 (api/offer! "reaches"
             (fn [ref shown limit]

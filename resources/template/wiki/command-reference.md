@@ -197,7 +197,10 @@ the stereotype; a frame's version is the transaction that last changed it
   show` prints it and readable by the world, its sibling worlds still not: a generalizer's
   data), the stereotype, then for each slot the harness's question, the world's reads
   (`read_page`, `search_wiki`, `graph_query`), the scripts it ran (`run_script`: only the
-  frame's, each answered with a description of what it did) and its `fill_slot` call.
+  frame's, each answered with a description of what it did) and its `fill_slot` call. It
+  may also patch a slot it filled before (`patch_slot`), excuse a serious or trivial
+  violation (`excuse`), or end by saying its frame does not fit (`switch_frame`): see
+  frame-store-harness-for-llm-agents (ticket:9f2a17e4).
   **A fill is checked before it is recorded** (the author's instruction, the author's instruction): a
   page a field of `reads` names must have been read with `read_page` in the world; a `page`
   filler is a new page, whole (a ref no page has, its Markdown with a `## Sources`); an
@@ -249,11 +252,18 @@ the stereotype; a frame's version is the transaction that last changed it
   no store with history, an uncommitted world, or `--now`, all are judged as of now, and it
   says why. It prints each outcome with its grade and its time: holds, violated (with its
   rows), n/a where the frame has no fill of the slot, unjudged for a prose validator,
-  skipped for one run at another time. It exits 1 when a fatal one is violated. It writes
+  skipped for one run at another time, off for one a sub-stereotype switched off, excused
+  for a violation the world excused (its rows those excused). It exits 1 when a fatal one is violated. It writes
   nothing unless `--record`, which stages the results (`:validation/*`, with
   `:validation/as-of`); with `--record`, `--stereotype` is refused. Cleanup runs
   `--when applied --record` after `build-index`: the post-apply validators over the
   knowledge base as applied (ticket:f7830d62).
+- `bin/wiki frame switches [STEREOTYPE]` — the worlds that switched because their
+  stereotype did not fit (`switch_frame`), of STEREOTYPE where given: each with its complaint,
+  the stereotype it switched to, and the difference pointer it followed. A switch that no
+  pointer led is marked a *candidate pointer*, for the generalizer to propose as one (SEM-17;
+  frame-store-harness-for-llm-agents, ticket:9f2a17e4). It reads the graph and writes
+  nothing.
 - `bin/wiki frame upgrade WORLD [--to COMMIT|now] [--record] [--json]` — upgrade a world's
   frame to its stereotype as of TO (default now), in a reading made for the purpose. It
   prints the changelog from the pin, what the rebase did for each slot (kept, a conflict
@@ -731,6 +741,11 @@ the stereotype; a frame's version is the transaction that last changed it
   agenda and first question. `frame_agenda {world}` says what is asked now and where every
   slot stands. `frame_read {world, slot?}` reads the frame through its pin. `frame_fill
   {world, slot, value, status, basis, more?, request_id}` is fill_slot, with the same checks.
+  `frame_patch {world, slot, value, status, basis, why, request_id}` fills again a slot filled
+  before, `frame_excuse {world, validator, slot?, why, kind?, request_id}` excuses a serious or
+  trivial violation recorded on the world, and `frame_switch {world, why, to?, request_id}`
+  ends the world because its stereotype does not fit (patch_slot, excuse and switch_frame:
+  ticket:9f2a17e4).
   `frame_call {world, tool, arguments}` runs a world's read tool: read_page, search_wiki,
   graph_query, view_page (answered as an image) or run_script. Each call reads under the
   request's token narrowed to that world (`wiki.frame/world-token`), and a world answers

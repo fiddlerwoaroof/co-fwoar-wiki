@@ -800,7 +800,10 @@ order:
     the app's own explorer, a view presented as Ask's is — the query in an editor, its
     input, the examples (`fn=presets`), and the result (`GET /api/graph?fn=cells`, an
     entity as its presentation) as a graph (a row's entities joined in order, labelled by
-    the value between them) or a table. `/graph` opens it empty, with the examples.
+    the value between them) or a table. `/graph` opened it empty, with the examples; since
+    `ticket:bb09a1a9` the route table's row for `/graph` is `show-ui` of the document `graph`
+    (the browser's explorer, the author's instruction), so the address shows that document, drawn
+    natively as any is, and the app's explorer is what `show-graph` (Go ▸ Graph Explorer) opens.
   - **Link previews** (step 5, `WikiKit/LinkPreview.swift`; the author's instruction). Where the pointer
     rests on a link to a page of the wiki that exists, a popover shows the page's card —
     its type, category and date, its title, its summary, its opening — as the browser's

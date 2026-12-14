@@ -234,25 +234,34 @@
 
 (defn change!
   "A view's change to a ticket (co.fwoar.moldable.change, which has checked it against
-  the graph): its status from `old` to `new`. What follows from where it now stands
-  follows — the day it was started or closed, who has it (`who`: whoever changed it
-  from the page), and nothing of a closing left on one opened again. Compared again
-  here, under the lock: the file is what another process may have changed since the
-  graph was built."
-  [{:keys [ref attr old new]} who]
+  the graph and held it to one of its status's moves, :graph/moves): its status from
+  `old` to `new`, and what the move asks for with it (`with`: who takes it, starting
+  it; what was done, or why not, closing it). What follows from where it now stands
+  follows — the day it was started or closed, who has it (as `with` names, else
+  `who`: whoever changed it from the page), and nothing of a closing left on one
+  opened again. Compared again here, under the lock: the file is what another process
+  may have changed since the graph was built — and, as `start!` does, a ticket someone
+  has does not start."
+  [{:keys [ref attr old new with]} who]
   (when-not (= attr ":ticket/status")
     (throw (ex-info (str attr " of a ticket is not changed from a view") {:status 400})))
-  (let [today (str (LocalDate/now))
+  (let [today    (str (LocalDate/now))
+        assignee (one-line (or (get with ":ticket/assignee") who))
+        outcome  (one-line (get with ":ticket/outcome"))
         t (moved! ref
                   (case new
                     "open"  {":ticket/status" "open" ":ticket/closed" nil ":ticket/started" nil ":ticket/assignee" nil}
-                    "doing" {":ticket/status" "doing" ":ticket/started" today ":ticket/assignee" (one-line who)}
-                    ("done" "dropped") {":ticket/status" new ":ticket/closed" today})
+                    "doing" {":ticket/status" "doing" ":ticket/started" today ":ticket/assignee" assignee}
+                    ("done" "dropped") (cond-> {":ticket/status" new ":ticket/closed" today}
+                                         (seq outcome) (assoc ":ticket/outcome" outcome)))
                   (fn [t]
-                    (let [current (get t ":ticket/status")]
+                    (let [current (get t ":ticket/status")
+                          holder  (get t ":ticket/assignee")]
                       (when-not (= current old)
                         (throw (ex-info (str (get t ":node/ref") " is " current ", not " old)
-                                        {:status 409 :current current}))))))]
+                                        {:status 409 :current current})))
+                      (when (and (= new "doing") (seq holder))
+                        (held (get t ":node/ref") " is already assigned to " holder)))))]
     {"ref" (get t ":node/ref") "attr" attr "new" (get t ":ticket/status")}))
 
 (defn note!

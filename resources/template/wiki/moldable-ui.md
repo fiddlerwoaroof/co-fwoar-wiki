@@ -1005,8 +1005,14 @@ The client and the designer were first written as plain JavaScript and then port
   accepting an argument, redrawing what differs.
 - `designer.cljs` — the designer.
 - `dom.cljs` — DOM helpers, JSON over fetch as Clojure data, and the calls into the
-  hand-written viewer (`drawArticle`, `hydrateView`, `NS.href`, …), each by a string so
+  hand-written viewer (`drawArticle`, `NS.href`, …), each by a string so
   that advanced compilation cannot rename it.
+- `force.cljs` — direct manipulation of a query the server drew: a force graph dragged, panned
+  and zoomed (the layout's own forces, `views/layout`'s, run again while a node is held) and
+  a table sorted again by its headings. It is what `dom/hydrate-view!` does where the
+  application says nothing else, and it replaced the wiki's `graph.js` and its vendored
+  d3-force (`ticket:bb09a1a9`, the author's instruction); it counts the simulations it starts and
+  stops (`window.uiGraphSims()`, for the end-to-end test).
 - **The framework as a library** (the author's instruction: "split out the UI framework as a library the
   wiki depends on: it should include the full moldable experience and the basic components
   (including the router, but it shouldn't force the wiki shape)"). It is being moved, a piece
@@ -1223,8 +1229,8 @@ The client and the designer were first written as plain JavaScript and then port
       as the operator said, "the data source might not actually be good enough to
       disambiguate this". The tutorial says so, and that the fix is upstream (the feed, a
       small file of composers and eras, or facts by hand).
-    - **What it leaves out**, for want of a host: the script that makes a drawn graph draggable (the wiki's
-      `graph.js`); a graph is shown as the server laid it out.
+    - **A drawn graph is draggable** by the framework's own script (`co.fwoar.moldable.force`,
+      which took the place of the wiki's `graph.js`, `ticket:bb09a1a9`).
     - **Built files**: `scripts/build-moldable.sh` compiles the script (shadow build
       `:moldable`, about a quarter of the viewer's bundle) and writes the stylesheet — the
       library's `app/base.css`, then the wiki's `libs/wiki/resources/viewer/graph.css` and `libs/wiki/resources/viewer/ui.css`, which
@@ -1442,10 +1448,72 @@ The client and the designer were first written as plain JavaScript and then port
         writable attribute and lists its values (`co.fwoar.moldable.prompt/schema-text`) —
         asked for a status menu before that, it invented a `:ui/types` entry, which a view
         cannot have.
-      - **Not yet**: a move declared in the schema (which values follow which, what a move
-        asks for), a gadget that offers the moves that apply, a command enabled only when
-        it applies (`ticket:30ff648a`), and the native ports, which do not carry the
-        `change` effect.
+      - **Moves declared in the schema, and a gadget that offers the ones that apply**
+        (`ticket:e55c0e87`, the author's instruction). An
+        attribute may say which value follows which — its *moves* — beside its values:
+
+        ```json
+        ":ticket/status": {":graph/writable": true,
+                           ":graph/values": ["open", "doing", "done", "dropped"],
+                           ":graph/moves": [
+          {"from": "open", "to": "doing", "label": "Start", "asks": ":ticket/assignee"},
+          {"from": ["open", "doing"], "to": "done", "label": "Done", "asks": ":ticket/outcome"},
+          {"from": "doing", "to": "open", "label": "Give back"},
+          {"from": ["done", "dropped"], "to": "open", "label": "Reopen"}]}
+        ```
+
+        A move goes `from` one value (or each of a list) `to` another; `label` is what its
+        control says (else the value it goes to), `doc` what it does, and `asks` the
+        attribute it asks a value of, where it needs one (closing a ticket as done says what
+        was done).
+        - **The moves are entities of the graph**, as the schema's attributes are: the
+          snapshot asserts one per value a move goes from (`co.fwoar.moldable.graph/moves`,
+          `load-base!`), named `move:<attribute>/<from>/<to>`, of the type `move-def`, with
+          `:move/attribute` and `:move/asks` (keywords, as `:attr/ident` names an
+          attribute), `:move/from`, `:move/to`, `:move/label`, `:move/doc` and `:move/order`
+          (its place in the schema's list). Their vocabulary is the schema's meta layer; a
+          store follows a change to them as it follows the attributes' entities
+          (`wiki.graph.migrate`).
+        - **The server holds a change to them**: where an attribute declares moves, a
+          `change` that is none of them is refused (400, saying its moves), and one whose move
+          asks for a value must be given it — the body's `with`, `{"attr", "old", "new",
+          "with": {":ticket/outcome": "…"}}` — and nothing else may come with a change. The
+          value asked for is set with the move, whatever the object held of it, and is laid
+          over the graph and compared with the rest (`co.fwoar.moldable.change/checked`);
+          the attribute it names need not be writable, since the move is what allows it.
+          The writer is given it as `:with`.
+        - **The gadget** is the framework's composite `object-moves` (a built-in view, by
+          tag, `[:object-moves {:object [:prop :object]}]`): its one source asks the graph
+          which moves go from what the object holds now, for any attribute of it that
+          declares them, and its code component `:moves` draws a button for each, in the
+          schema's order. Nothing in either names an attribute or a type: what an
+          attribute's moves are is read from the graph. A move that does not apply is not
+          offered — it is not in what the source finds — so every port, drawing what the
+          core draws from the same query, offers the same ones, and no script hides or
+          disables any. A move that asks for nothing is a button naming `[:change object
+          attribute from to]`; one that asks names the framework's `move` command,
+          `[:move object attribute from to asks]`, and says so (`Done…`): the value it
+          lacks is asked for in a sheet — the framework's `move-values`, which `:accepts`
+          `move`: what the move does, as the schema says (its label and `doc`, asked of the
+          graph from what the object holds and where the move goes), over one field
+          labelled with the attribute it asks a value of — and the command's effect is `[:change object attribute from to asks
+          value]` (the `change` effect takes four arguments or six). A port is given the
+          `:moves` pane with a button's pane for each child: the SwiftUI port draws them side
+          by side (`MovesPane`), and its `change` effect sends `with` as the browser does.
+        - **Which operation**: the framework's `change` and `move` name none (its keeper's is
+          `edit`, asked of the narrowed token); the wiki says them again with `:ops
+          ["change"]`, so a session that may not change anything is drawn them disabled.
+        - **The ticket's view uses it**: `ticket-card` shows the moves of the ticket's status
+          under its brief — *Start…*, *Done…*, *Drop…* on an open ticket, *Done…*, *Drop…*,
+          *Give back* on one being done, *Reopen* on a closed one — in place of the program
+          board's six hand-written buttons and commands; this knowledge base's own board
+          and its `subticket-view` offer them too, where its buttons and its menu of the
+          statuses were, and the commands that started, closed and dropped a ticket, and
+          their sheets, are gone ([[tickets]]). (The effects they named, and their routes,
+          stay while WikiKit registers them.)
+        - **Not yet**: a command enabled only when it applies (`ticket:30ff648a`) would let a
+          stale move be drawn disabled rather than refused; a `:when` answered per object
+          cannot say which of one command's several moves applies.
     - **On storage** (the same message asked whether the database is persisted or bridged to
       other stores): the files are the store, and the datascript database is rebuilt from them
       — in memory, a cache. datascript can also persist itself (its `datascript.storage`
@@ -1484,7 +1552,9 @@ The client and the designer were first written as plain JavaScript and then port
       the ability to run the text it is given (a capability of the same name) and starts no
       query otherwise; a query that cannot be read or run says so where its answer would be.
       A view's "open in explorer" leads here with the view's query written out (the host's
-      `:explorer-href`; in the wiki it still leads to `/graph`).
+      `:explorer-href`; in the wiki it leads to `/graph`, the UI document `graph`, whose
+      `:query` is given the slots for its views and the application's example queries, the
+      capability `:query-presets` — `ticket:bb09a1a9`, the author's instruction).
     All are documents the application comes with (`resources/co/fwoar/moldable/app/ui/`),
     made of the framework's own components: a project's document of the same name takes one's
     place, and "✎ design" on any of them opens it in the designer and saves it as the
@@ -1713,7 +1783,7 @@ The client and the designer were first written as plain JavaScript and then port
     ```clojure
     [:router {:as :route
               :routes [["/"            "show-home"]
-                       ["/graph"       "show-graph"]
+                       ["/graph"       "show-ui" {:name "graph"}]
                        ["/ui"          "show-ui" {:name ""}]
                        ["/ui/{name*}"  "show-ui"]
                        ["/ann:{id}"    "show-annotation"]
@@ -2396,10 +2466,10 @@ nothing to learn from it. Both tests — this one and the framework's own
   the link when the answer comes; a hover made while the margin was being laid out
   missed.)
 - **A graph is pointed at once it is live.** A drawn graph answers a pointer only
-  after the script has loaded what lays it out, which is later than its drawing and
-  later than its mark being taken off: a check waits for the answer of the call that
-  makes it live (`hydrateView`), or moves the pointer until the tip shows — not half a
-  second (both failed in a run slowed on purpose).
+  after the script has made it live, which is later than its drawing and later than its
+  mark being taken off: a check waits for its simulation to be counted as started
+  (`uiGraphSims()`, `co.fwoar.moldable.force`), or moves the pointer until the tip shows —
+  not half a second (both failed in a run slowed on purpose).
 - **Nothing waits for ever.** A command to the browser is answered within `E2E_BOUND`
   (300 s) or the run stops with status 3, saying the line of the test that waited,
   what the page was asking the server for and for how long, and the page's last
@@ -3962,9 +4032,15 @@ Not done from that ticket, and why:
   gone with it. Making them objects needed a decision first, which the operator has made
   (the author's instruction): a run is local state, as the ingest queue is, and only `ask`
   reads one. They are objects now (`ticket:8d3c15b8`, above: "The Ask runs").
-- **Nearest neighbours as a capability and an inspector tab**, **`/graph`'s script
-  retired** for `/ui/query`, `/ui/schema` and `/ui/health`, and **start, done, drop and
+- **Nearest neighbours as a capability and an inspector tab**, and **start, done, drop and
   resolve as commands** of the tickets' and the review queue's documents: not begun.
+  **`/graph`'s script is retired** (`ticket:bb09a1a9`, the author's instruction): `/graph` is the
+  UI document `graph` — the framework's `:query` (given slots for its views and for the
+  example query chosen, and the application's examples as the capability `:query-presets`),
+  `:schema`, the health report's tables and inspector in `:details` folds (one opened by a
+  slot: `?health=1`), and the `entity-facts` view of an entity clicked — and `graph.js`, its
+  vendored d3-force and the shell's calls into it are gone: a drawn graph is made draggable,
+  and a table sortable, by the framework (`co.fwoar.moldable.force`).
 
 ### When a command is enabled
 
@@ -5411,6 +5487,47 @@ other gadget's are run by**.
   three panes that followed none; the status line's text, the proposal's contents and
   its `hidden`, the canvas's classes and Ask's `disabled` are in the drawing where a
   script set them on the element. No element is added.
+- **A form is a gadget** (`ticket:8e261f57`, the author's instruction). A form that names a command
+  (`data-submit-command` on the `<form>`) issues it when it is submitted — Enter in its
+  field, its submit button — with its own field's text last (its first textarea or text
+  field), as a submit gadget beside a field does when it is clicked (its box's
+  textarea); a click inside such a form is not the gadget's. The loop's one listener
+  hears the submit (`client/listen!`), and the browser sends nothing. The designer's
+  request to a model is one: `#ud-ask` names `["design-ask"]`, `design-ask` takes the
+  request as its argument, and the designer has no submit listener of its own.
+- **The frame's state is the mode's** (`ticket:e5ff848c`, the author's instruction). A mode
+  (`client/mode!`) may have a document of its own: given `{:state … :draw …}`, the loop
+  holds that document's state (`client/mode-state`) beside the state of the UI shown —
+  which, in the designer, is the copy tried on the canvas (`client/rt`) — and **a
+  command of the mode's own table acts on the mode's state**: its `set`, `clear`,
+  `assign`, `unassign` and `drill` change it, an argument it lacks that says a slot is
+  read from it, and after it the mode's document is drawn again (`:draw`), never the
+  UI shown. **A `set` puts in a slot what it is given, the empty text included**
+  (and a literal `true`, `false` or number written in the command as it is): only
+  `clear` — and, for the gadgets, `unassign` — empties a slot by itself; a gadget's
+  `assign` (`set-slot`: a field, a breadcrumb) still empties one it is given nothing
+  for, as a field emptied holds nothing. No document's `set` relied on the empty text
+  clearing: every one in the framework's documents, the wiki's
+  (`libs/wiki/resources/wiki/ui/`), this knowledge base's `ui/`, the examples and the
+  tests sets an object from a presentation, never empty. The portable core's `set`
+  (`co.fwoar.moldable-native.loop`) is the same. The designer's frame is drawn so: its state is the frame document's
+  `:ui/state` with what the designer finds when it opens (the models, the sides as they
+  were left, prompt first), and the commands that only change what it shows are
+  `set`s on it — *Try It* and *Design* (`trying`), the sides' four (`left`, `right`),
+  *Show the Designer* (`prompt-first`), selecting a node (`design-select`: `selected`,
+  the node's path as text — the root's the empty text — and `pane` "node"), a tab
+  (`design-pane`: `pane`) and a source in Sources (`design-source`: `shown`; the empty
+  name, *＋ new*, is no source, and the pane says none). The frame is
+  then drawn again from the state (`frame-drawn!`: the bar's switches, the frame by its
+  difference, the canvas, the relations, what the pane starts), and a side shown
+  otherwise than it would start is remembered for the next time. What the designer
+  says of itself — how the copy stands (`status`, `bad`), a request under way
+  (`asking`), a node selected after an edit places or moves it — it puts in the same
+  state (`client/mode-state!`, which draws nothing) and draws. What is
+  designed and a proposal are read from the working copy as the frame is drawn
+  (`frame-state`), not kept in the state. The designer's atom holds only the working
+  copy and what is not the frame's: the text, the draft, undo and redo, the requests
+  to a model, what was dug, the proposal, where it is drawn. The markup is unchanged.
 - **Not built.** *Of the
   toolbar*: the server still draws a gated item hidden
   (the frame is drawn once for everyone, with no session's operations: `wiki.server`

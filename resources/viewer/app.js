@@ -12,7 +12,7 @@
      /                    index          [[index]]
      /log                 log            [[log]]
      /facts               facts.md
-     /graph               Datalog explorer over graph/db.json (graph.js; ?q=&in=&view=)
+     /graph               the graph explorer: the UI document graph (ui.js; ?q=&in=&view=)
      /ui, /ui/<name>      moldable UIs: EDN documents in ui/, drawn on the server (ui.js)
      /<ref>               wiki page      [[ref]]
      /wp:<slug>           wikipedia      [[wp:slug]]
@@ -22,8 +22,8 @@
 
 /* Shared page-global scope (classic scripts, no modules). Borrowed from
    siblings; lent to them. wtf comes from a vendored UMD script. */
-/* global NS, WIKI_BASE, wikiPath, showRefineSetupView, showAskView, syncShellModels, drawArticle, readSession, anchorQuote, countOccurrenceForSelection, stripFrontmatter, hydrateDatalogBlocks, takeSsrBlocks, hidePreview */
-/* exported revalidatedLoad, annotationHref, scrollToFragment, ensureEditor */
+/* global NS, WIKI_BASE, wikiPath, showRefineSetupView, showAskView, syncShellModels, drawArticle, readSession, anchorQuote, countOccurrenceForSelection, stripFrontmatter, hidePreview */
+/* exported annotationHref, scrollToFragment, ensureEditor */
 
 const state = {
   idx: null, // catalog.json ({n_docs, docs}; a graph query): titles and structure. Search runs on the server.
@@ -75,38 +75,6 @@ async function fetchText(path) {
   return text;
 }
 
-/* Revalidate-on-use cache for the big just-in-time blobs (search index, embeddings).
-   A cheap HEAD (these are served Cache-Control: no-cache, so it carries Last-Modified)
-   tells us whether a rebuild happened; we refetch + reparse only when it changed. So an
-   open tab picks up build_index / build_embeddings rebuilds with no page reload, and
-   unchanged data costs just one tiny request. holder = {lastModified, value, inflight}. */
-async function revalidatedLoad(holder, url, parse) {
-  if (holder.inflight) {
-    return holder.inflight;
-  }
-  holder.inflight = (async () => {
-    let lm = null;
-    try {
-      lm = (
-        await fetch(url, { method: "HEAD", cache: "no-cache" })
-      ).headers.get("Last-Modified");
-    } catch {} // fall through to a full fetch on the first load / HEAD failure
-    if (holder.value != null && (lm === null || holder.lastModified === lm)) {
-      return holder.value;
-    } // reuse unless we can positively see it changed
-    const res = await fetch(url, { cache: "no-cache" });
-    if (!res.ok) {
-      throw new Error(`${res.status} ${url}`);
-    }
-    holder.value = await parse(res);
-    holder.lastModified = res.headers.get("Last-Modified") || lm;
-    return holder.value;
-  })().finally(() => {
-    holder.inflight = null;
-  });
-  return holder.inflight;
-}
-
 /* Sign in with a capability token handed over in the URL fragment
    (/#cap=<token>). A fragment is never sent to a server or written to its logs;
    the token is traded for an HttpOnly session cookie and then removed from the
@@ -127,9 +95,6 @@ async function adoptCapability() {
 }
 
 async function boot() {
-  // the server prerendered this page's ```datalog blocks into the article:
-  // keep them for the first render to adopt instead of querying again
-  takeSsrBlocks($("#article"));
   await adoptCapability();
   // what this session may do decides whether pages offer sharing, and Ask (ui.js,
   // wiki.ui.shell: the commands that need an operation this session lacks are not

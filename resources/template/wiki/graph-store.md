@@ -265,24 +265,31 @@ Results are drawn on the server (`wiki.views`, `GET /api/graph?fn=render`) and o
 in the browser; a page's live blocks come prerendered in its HTML on a direct hit
 (the author's instruction; details in [[viewer]]).
 
-- **`/graph`** has a query editor (⌘/Ctrl-↵ runs it), preset queries (each with a
-  default view), the schema with docs, a **health** panel (below), and four views:
+- **`/graph`** is the UI document `graph` (`libs/wiki/resources/wiki/ui/graph.edn`, shown
+  there by the route table; until `ticket:bb09a1a9` it was the hand-written `graph.js`,
+  the author's instruction). It has a query editor (the framework's `:query` component; ⌘/Ctrl-↵
+  runs it), the example queries in a menu (`wiki.graph.core/presets`, each with its inputs and
+  a default view; with nothing written or chosen the first is shown — an example is a query
+  to start from: chosen, it fills the editor, and run from there, edited or not, its text,
+  inputs and view are the query's and the address's, `?q=…`, the author's instruction), the schema with docs and
+  the **health** report (below) folded beneath the graph's counts, and four views:
   **table**, **graph**, **timeline** (an entity column plus one or two year columns, as
   lanes; negative years are BC) and **tree** (child/parent columns, e.g. `:rel/broader`
   or `:rel/part-of`, as a nested outline). Tables sort by any column. Entity columns render as
   wiki links: columns the query binds as entities are detected from the query's shape, and
   values of a variable attribute only count when every row is a node. The graph view draws
-  node-valued columns with d3-force, using the first two node columns as an edge and a
+  node-valued columns laid out as d3-force would, using the first two node columns as an edge and a
   string column as its label. With one node column it draws the nodes plus the wiki links
   among them. Nodes are coloured by namespace and sized by degree; you can drag, pan, and
-  zoom. **Clicking an entity** in any view (table cell, tree, timeline, graph node, health
-  list) opens an **entity overview** above the results instead of leaving the explorer. The
-  overview lists every attribute the entity has (LLM-layer judgments first, then pipeline
-  facts, each tagged with its layer) and the entities that point at it, grouped by attribute.
-  Ref values are entity links, so you can walk from entity to entity, and an *open page →*
-  link goes to the page itself. Cmd/Ctrl/Shift-click or middle-click keeps ordinary link
-  behaviour. The overview's entity is recorded in the URL (`&ent=<ref>`), alongside the query
-  state (`/graph?q=…&in=…&view=graph`), so any query and overview can be linked the author's instruction.
+  zoom. **Clicking an entity** in any view (table cell, tree, timeline, graph node) opens an
+  **entity overview** beneath the results instead of leaving the explorer: the `entity-facts`
+  view of it — every value it has, what it points at and what points at it — whose entities can
+  be clicked in turn, walking from entity to entity; ✕ puts it away. A click on a check in the
+  health report reads that check instead. Cmd/Ctrl/Shift-click or middle-click keeps ordinary
+  link behaviour. The overview's entity is recorded in the URL (`&ent=<ref>`), alongside the
+  query state (`/graph?q=…&in==[…]&view=graph`: what the query is given is one vector, a plain
+  value; `?preset=<name>` for an example chosen), so any query and overview can be linked
+  the author's instruction.
 - **The "in the graph" panel** sits on every wiki page, under *cited by*. It shows the
   page's type, roles, dates and aliases; its typed relations in both directions (for
   example *author of* / *by*, *broader* / *narrower*); pipeline statistics (category,
@@ -320,7 +327,7 @@ item, `graph/review/<id>.json`, loaded by the pipeline's "review queue" transact
 ## Health checks
 
 `libs/wiki/src/wiki/graph/checks.cljc` holds the checks. They are pure functions over the db, shared by
-the viewer's health panel (`/graph?health=1`), `bin/wiki graph-check` / `node scripts/graph.cjs check` (report,
+the viewer's health report (`/graph?health=1`, `/ui/health`), `bin/wiki graph-check` / `node scripts/graph.cjs check` (report,
 `--json`, `--only ID,… --refs`, `--strict`), and `bin/wiki check-links`, which prints the
 errors and warnings in its own run and fails on errors only with `--graph-strict`
 (the author's instruction):
@@ -785,7 +792,11 @@ writes must go through one writer.
 **The attributes as entities follow the file by the same difference.** These are the
 `:attr/*` entities, one per attribute. The migration compares what `load-base!` would assert
 for each attribute under the new file with what the store holds. It adds what is new,
-retracts what is no longer said, and removes the entity of an attribute that is gone.
+retracts what is no longer said, and removes the entity of an attribute that is gone. So
+do the moves an attribute declares (`:graph/moves`, the `:move/*` entities, one per value a
+move goes from; [[moldable-ui]], "Moves declared in the schema"): each is known by its
+attribute and the values it goes from and to, and the migration adds, changes or removes it
+as the file says (`ticket:e55c0e87`, the author's instruction).
 
 **The engines.** On datascript a schema change makes the indexes again under the new schema
 and keeps the numbering where it was. Datahike keeps the schema as entities and will not change

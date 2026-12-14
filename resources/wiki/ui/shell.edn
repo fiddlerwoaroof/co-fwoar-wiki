@@ -60,7 +60,7 @@
     {:as :route
      :routes
      [["/" "show-home"]
-      ["/graph" "show-graph"]
+      ["/graph" "show-ui" {:name "graph"}]
       ["/ui" "show-ui" {:name ""}]
       ["/ui/{name*}" "show-ui"]
       ["/ann:{id}" "show-annotation"]

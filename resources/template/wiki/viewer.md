@@ -16,9 +16,12 @@ wikilink namespaces — resolution depends only on the namespace, consistently i
 - `/log` — the operations [[log]]
 - `/facts` — a log view of the facts, a month at a time (`/facts:2026-12`; `/log` likewise — [[command-reference]], the author's instruction), each fact shown with its citable `[[facts#<id>]]` reference;
   `/facts#<id>` scrolls to and flashes that fact
-- `/graph` — the Datalog explorer over the [[graph-store]] (`libs/wiki/resources/viewer/graph.js`): query editor,
-  presets, schema, sortable table / force-graph / timeline / tree views; state lives in the URL
-  (`/graph?q=…&in=…&view=graph`)
+- `/graph` — the Datalog explorer over the [[graph-store]], the UI document `graph`
+  (`libs/wiki/resources/wiki/ui/graph.edn`; the route table's row `["/graph" "show-ui" {:name
+  "graph"}]`): query editor, example queries, the schema and the health report folded beneath,
+  sortable table / force-graph / timeline / tree views, what the graph says of an entity
+  clicked; state lives in the URL (`/graph?q=…&in==[…]&view=graph`, `?preset=…`, `?ent=…`,
+  `?health=1`) the author's instruction
 - `/<ref>` — a wiki page, e.g. `/fundamental-attribution-error`
 - `/wp:Slug` — a Wikipedia page, e.g. `/wp:Abelian_group`; and the other federated wikis
   `/rldev:ADOM` (RogueBasin), `/osdev:Getting_Started` (OSDev), `/lm:Authors/Boethius`
@@ -571,7 +574,7 @@ editing, annotating, Ask and the share button are absent or refused.
 
 ## Graph store
 
-Three views over the [[graph-store]] (all in `libs/wiki/resources/viewer/graph.js` + `graph.css`). The store is
+Three views over the [[graph-store]] (drawn by the UI framework's components, styled by `graph.css`, the framework's). The store is
 queried **on the server**: `GET /api/graph?fn=NAME&args=[JSON…]` runs one of
 `wiki.web/graph-call`'s functions (meta, q, execute, pull, describe, relations,
 queryInputs, checks) over `graph/db.json`, so the viewer downloads neither the snapshot nor
@@ -580,19 +583,24 @@ a compiled store the author's instruction. Query results are **drawn on the serv
 without JavaScript — the force layout is a deterministic port of the d3-force simulation,
 laid out once on the server. On a direct hit a page's `datalog` blocks arrive
 **prerendered in the article** (marked `data-ssr`); the viewer adopts them on first load
-instead of querying again, and on in-app navigation fetches the same HTML. `graph.js` only
-**hydrates**: a table re-sorts by asking for itself again, sorted; a graph gets d3-force
-drag / pan / zoom starting from the server's positions; its nodes are links for readers
-without JavaScript the author's instruction. The entity overview, health list and page panel are still
-built in the browser, from entities described in one batched `describe` call. The views: the **`/graph` explorer**; the per-page **in the
+and a page shown by in-app navigation arrives drawn the same way. A script only
+**hydrates** (`co.fwoar.moldable.force`, the framework's; `wiki.ui.page/hydrate-blocks!` for a
+page's blocks): a table re-sorts by asking for itself again, sorted; a graph is dragged,
+panned and zoomed starting from the server's positions, the same forces run again in the
+browser while a node is held; its nodes are links for readers without JavaScript
+the author's instruction. (Until `ticket:bb09a1a9` the hand-written `graph.js` did this, with d3-force,
+and drew the explorer itself; it is gone, the author's instruction.) The views: the **`/graph` explorer** — the
+UI document `graph`, whose `:query` component offers the example queries
+(`wiki.graph.core/presets`, given as the capability `:query-presets`) and the four views, and
+whose entity overview is the `entity-facts` view of what was clicked; the per-page **in the
 graph** panel under *cited by* (type, roles, dates, typed relations both ways, pipeline stats,
 log history, a 1-hop ego graph); and **live `datalog` blocks** — a fenced code block tagged
 `datalog` (or `datalog graph`) renders as a live table (or graph), with `:in $ ?page` bound to
 the current page. A fence may also be named by its view alone — `table`, `graph`, `tree` or
 `timeline` — when it holds a query, i.e. its text starts `[:find` (the author's instruction); a block
 with one of those names that is not a query stays an ordinary code block. Views: table, force graph, **timeline** (years as lanes), and **tree**
-(child/parent outline); `/graph` also has a **health** panel (`?health=1`) running the
-graph checks (the same report is at `/ui/health` as objects of the graph, each check read through the views of its type — [[graph-store]], `ticket:b211a3e3`, the author's instruction), and search results get **entity-type facet chips**. [[graph-views]] is a page
+(child/parent outline); `/graph` also has a **health** report, folded (`?health=1` opens it):
+the graph's checks as objects, each read through the views of its type (the same report is at `/ui/health` as objects of the graph, each check read through the views of its type — [[graph-store]], `ticket:b211a3e3`, the author's instruction), and search results get **entity-type facet chips**. [[graph-views]] is a page
 of live blocks. Explorer queries may call `wiki/search` (BM25 over what the session may
 read). Calls need read over every namespace; inside a share they run over the snapshot cut
 down to the shared pages. See [[graph-store]] for the data model and query notes.
@@ -773,12 +781,10 @@ First load is kept to a handful of requests:
 - **The editor and wtf_wikipedia load on demand.** CodeMirror (`editor.js` + ~19
   `vendor/cm/*` ES modules via the import map) loads the first time a page is edited
   (`ensureEditor()`); wtf_wikipedia (≈145 KB) loads the first time a federated page is viewed
-  (`ensureWtf()`). A normal read pays for neither. Likewise d3-force and the graph's
-  metadata (`/api/graph?fn=meta`: stats, schema, presets, the ref → entity id map) load only
-  when something graph-shaped is shown — `/graph`, a `datalog` block, or the per-page *in
-  the graph* panel (which waits until it is scrolled near). The metadata is revalidated with
-  a `HEAD` (its `Last-Modified` is the snapshot's), so a graph rebuild shows up without a
-  reload.
+  (`ensureWtf()`). A normal read pays for neither. What is graph-shaped — `/graph`, a `datalog`
+  block, the per-page *in the graph* panel (which waits until it is scrolled near) — arrives
+  drawn by the server; the script that drags a graph is part of `ui.js`, and nothing more is
+  loaded for it.
 - **Search downloads nothing.** Search and graph queries are answered by the server, so
   the tab holds only `catalog.json`, `backlinks.json` and the pages it shows.
 - **Server caching.** `bin/wiki serve` serves `search-index.json`, `catalog.json` and `backlinks.json`
@@ -839,8 +845,8 @@ monospace: the four variables `--display`, `--body`, `--sans`, `--mono` of `styl
 knowledge base's theme may name and ship its own ([[plugins]]). JS dependencies
 (`marked`, `wtf_wikipedia`) are pnpm-managed and copied into `libs/wiki/resources/viewer/vendor/` by
 `scripts/vendor-viewer.sh`; **CodeMirror 6** (the in-page editor) is vendored as native ESM
-into `libs/wiki/resources/viewer/vendor/cm/` by `scripts/vendor-esm.mjs`; **d3-force** with its UMD deps
-(`vendor/d3/`) is copied by `vendor-viewer.sh` for the [[graph-store]] views; the store
+into `libs/wiki/resources/viewer/vendor/cm/` by `scripts/vendor-esm.mjs`; the [[graph-store]]
+views need nothing vendored (a graph is dragged by the framework's own ClojureScript), and the store
 itself runs on the server (the author's instruction, the author's instruction). The design is a card-catalog /
 academic-journal aesthetic: warm
 paper, ink, oxblood accents, drawer-style sidebar.

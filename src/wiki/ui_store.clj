@@ -156,7 +156,8 @@
                               :coverage *coverage*
                               :history *history* :as-of *as-of*
                               :neighbours *neighbours* :uncovered *uncovered*
-                              :schema (fn [] (views/schema-view snapshot#))}]
+                              :schema (fn [] (views/schema-view snapshot#))
+                              :query-presets views/query-presets}]
        ~@body)))
 
 (defn page         "co.fwoar.moldable.store/page, with what this request may read."         [snapshot & args] (drawing snapshot (apply store/page snapshot args)))

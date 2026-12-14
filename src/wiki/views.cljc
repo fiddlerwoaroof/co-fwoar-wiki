@@ -503,7 +503,7 @@
 
 (defn page-panel
   "What the graph says of a page, for the viewer's \"in the graph\" panel
-  (graph.js renderGraphPanel) -> nil where the graph has no such node, else
+  -> nil where the graph has no such node, else
   {:facts [html ...] (its type, roles, years, aliases)
    :groups [[label [entity-link html ...]] ...] (its typed relations, both ways,
      labelled from the schema; the entities by title in natural order; the ones
@@ -631,6 +631,16 @@
              "layer"  (get spec ":graph/layer" "")
              "doc"    (get spec ":graph/doc" "")
              "own"    false}))}))
+
+(defn query-presets
+  "The example queries (wiki.graph.core/presets) as the framework's :query component
+  is given them (its :query-presets): the explorer at /graph offers them. Portable."
+  []
+  (mapv (fn [{:keys [name q inputs view]}]
+          (cond-> {"name" name "q" q}
+            (seq inputs) (assoc "inputs" (vec inputs))
+            view         (assoc "view" view)))
+        g/presets))
 
 ;; ----------------------------------------------------------------- the host
 ;;

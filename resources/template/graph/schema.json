@@ -730,6 +730,34 @@
     ":graph/layer": "meta",
     ":graph/doc": "each value an attribute may hold, where the schema lists them (:graph/values): what a menu that changes the attribute offers."
   },
+  ":move/attribute": {
+    ":graph/layer": "meta",
+    ":graph/doc": "The attribute a move changes, as a keyword (as :attr/ident names it). A move is one step an attribute may take, from one value to another, as the schema declares it (:graph/moves): the snapshot asserts one entity per move, so a view asks which apply to an object from what it holds."
+  },
+  ":move/from": {
+    ":graph/layer": "meta",
+    ":graph/doc": "The value a move goes from: it applies to an object that holds it."
+  },
+  ":move/to": {
+    ":graph/layer": "meta",
+    ":graph/doc": "The value a move goes to."
+  },
+  ":move/label": {
+    ":graph/layer": "meta",
+    ":graph/doc": "What the control that makes a move says (Start, Give back): what the schema says, else the value it goes to."
+  },
+  ":move/asks": {
+    ":graph/layer": "meta",
+    ":graph/doc": "The attribute a move asks a value of, as a keyword, where it asks for one (closing a ticket as done asks what was done): it is asked for in the command's sheet, and set with the move."
+  },
+  ":move/doc": {
+    ":graph/layer": "meta",
+    ":graph/doc": "What a move does, where the schema says."
+  },
+  ":move/order": {
+    ":graph/layer": "meta",
+    ":graph/doc": "A move's place among its attribute's, as the schema lists them: the order the moves that apply are offered in."
+  },
   ":place/in": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "pipeline",
@@ -754,7 +782,14 @@
       "done",
       "dropped"
     ],
-    ":graph/doc": "Where a ticket stands: open, doing, done, or dropped. A view may change it (the change command); the ticket's dates and assignee follow."
+    ":graph/moves": [
+      {"from": "open", "to": "doing", "label": "Start", "asks": ":ticket/assignee", "doc": "take it, saying who takes it: a ticket is a lock, and one someone has does not start"},
+      {"from": ["open", "doing"], "to": "done", "label": "Done", "asks": ":ticket/outcome", "doc": "close it as done, saying what was done"},
+      {"from": ["open", "doing"], "to": "dropped", "label": "Drop", "asks": ":ticket/outcome", "doc": "drop it, saying why it will not be done"},
+      {"from": "doing", "to": "open", "label": "Give back", "doc": "give it back: it is open again, and no one's"},
+      {"from": ["done", "dropped"], "to": "open", "label": "Reopen", "doc": "reopen it: it is open again"}
+    ],
+    ":graph/doc": "Where a ticket stands: open, doing, done, or dropped. A view may change it by one of its moves (:graph/moves: the change command, or the move command for one that asks for a value); the ticket's dates and assignee follow."
   },
   ":ticket/opened": {
     ":graph/layer": "pipeline",

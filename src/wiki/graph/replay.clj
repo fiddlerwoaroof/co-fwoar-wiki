@@ -467,8 +467,11 @@
   designer's frame as a UI document — ticket 100782d4), so the moldable UIs a commit derives
   to include it. 25: the health report has two checks more, `worlds-to-retire` and
   `failing-validators` (the frame harness's workers — ticket 2e328aca), so every commit
-  derives their check entities."
-  25)
+  derives their check entities. 26: an attribute's moves are declared in the schema and
+  derived as move entities (`move-def`, :move/* — ticket e55c0e87), with the built-in
+  views `object-moves` and `move-values`; /graph is the built-in document `graph`
+  (ticket bb09a1a9); the framework's command table gains `query-run`."
+  26)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

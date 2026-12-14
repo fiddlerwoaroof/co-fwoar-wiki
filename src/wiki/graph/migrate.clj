@@ -78,14 +78,46 @@
   (reduce (fn [m {:keys [a v]}] (if (keep? a) (update m a (fnil conj #{}) v) m))
           {} (d/datoms db :eavt e)))
 
+(defn- move-keys [ds] (set (for [a (keys ds) :when (= "move" (namespace a))] a)))
+
+(defn- moves-in
+  "The moves' entities a db holds (one per move an attribute's :graph/moves declares):
+  {[attribute from to] [e facts]}, the facts those `keep?` admits."
+  [db keep?]
+  (if-not (contains? (:schema db) :move/attribute)
+    {}
+    (into {} (for [[e a from to] (d/q '[:find ?e ?a ?f ?t :where [?e :move/attribute ?a] [?e :move/from ?f] [?e :move/to ?t]] db)]
+               [[a from to] [e (facts-of db e keep?)]]))))
+
 (defn- wanted-attrs
-  "What load-base! asserts of each attribute under `schema-json`: {ident {attr value}}."
+  "What load-base! asserts of each attribute under `schema-json`: {ident {attr value}},
+  and of each move (:moves: {[attribute from to] {attr value}})."
   [schema-json vocab]
   (let [conn (d/create-conn (:ds vocab))]
     (g/load-base! conn vocab {:schema schema-json :base []})
     (let [db @conn]
-      (into {} (for [[e ident] (d/q '[:find ?e ?i :where [?e :attr/ident ?i]] db)]
-                 [ident (facts-of db e (constantly true))])))))
+      (with-meta
+        (into {} (for [[e ident] (d/q '[:find ?e ?i :where [?e :attr/ident ?i]] db)]
+                   [ident (facts-of db e (constantly true))]))
+        {:moves (update-vals (moves-in db (constantly true)) second)}))))
+
+(defn- moves-difference
+  "tx-data taking the store's moves' entities to `want` ({[attribute from to] facts}):
+  a move no longer declared retracted whole, one new or changed written as the schema
+  says (`ks` the keys compared)."
+  [db want ks]
+  (let [held (moves-in db ks)
+        by-str #(sort-by str %)]
+    (vec (concat
+          (for [[k [e]] (sort-by (comp str key) held) :when (not (contains? want k))]
+            [:db.fn/retractEntity e])
+          (for [[k m] (sort-by (comp str key) want)
+                :let [[e have] (get held k)]
+                a (by-str (into (set (keys have)) (keys m)))
+                :let [had (get have a #{}) now (get m a #{})]
+                op (concat (for [v (by-str (remove now had))] [:db/retract e a v])
+                           (for [v (by-str (remove had now))] [:db/add (or e (str "move " (pr-str k))) a v]))]
+            op)))))
 
 (defn- attrs-difference
   "tx-data taking the store's attributes' entities to `want`; the keys compared are the
@@ -235,7 +267,11 @@
             ds    (:schema p)
             want  (wanted-attrs schema vocab)
             ks    (into #{:node/ref :entity/type} (concat (attr-keys ds) (attr-keys (:schema db))))
-            attrs (attrs-difference db want ks)
+            attrs (into (attrs-difference db want ks)
+                        ;; (the moves an attribute declares: their entities follow it)
+                        (when (contains? ds :move/attribute)
+                          (moves-difference db (:moves (meta want))
+                                            (into #{:node/ref :entity/type} (concat (move-keys ds) (move-keys (:schema db)))))))
             stamp (cond-> {:db/id "datomic.tx" :tx/source "schema" :tx/label "migration" :tx/schema h}
                     commit (assoc :tx/commit commit))]
         (if (and (schema/same? ds (:schema db)) (empty? retract) (empty? assert) (empty? attrs))
