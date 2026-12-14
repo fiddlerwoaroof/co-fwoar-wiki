@@ -38,7 +38,9 @@
   **A world reads under a capability of its own** (`world-token`): `allow read,embed`
   and a `confine` caveat that keeps every other world's frame, slots and items, and
   every other task, from it — its own frame and task, the stereotypes and the
-  committed pages, sources and raw documents it may read. Its tools read through the
+  committed pages, sources and raw documents it may read, and the worlds' frames its
+  task's data names, with their tasks (`data-owns`: a generalizer compares them), but
+  never a sibling, another world of its own task. Its tools read through the
   functions made from that token (wiki.cap/authority): read_page, view_page and
   search_wiki ask `may-read?` of each page, and graph_query runs over its reading cut
   down to what the token may read (wiki.share/cut-down, as a share's queries do), so
@@ -1041,22 +1043,44 @@
     :cut (atom nil)}))
 
 (def kept-apart
-  "The refs a world's token keeps from it but for its own: every world's frame (and
-  its slots and items, under it) and every task."
+  "The refs a world's token keeps from it but for its own and what its task's data
+  names (`data-owns`): every world's frame (and its slots and items, under it) and
+  every task."
   ["frame:task-" "task:"])
+
+(defn world-of-ref
+  "A world's frame ref, frame:task-<id>/<stem> -> the id of its task, or nil for any
+  other ref (a slot or item under a frame is not a frame)."
+  [ref]
+  (second (re-matches #"frame:task-([^/\s]+)/[^/\s]+" (str/trim (str ref)))))
+
+(defn data-owns
+  "What a world of task `task-id` is given to read, of what `kept-apart` keeps from it,
+  because its task is about it (the spec's staged visibility, 9; ticket:f15982e3): each
+  world's frame named among the task's `data` (refs) and that world's task — the frame's
+  slots, items and validations with it, as they are under its ref. Never a world of its
+  own task: a sibling stays kept apart, whatever the data says."
+  [task-id data]
+  (vec (distinct (mapcat (fn [r]
+                           (let [r (str/trim (str r))
+                                 t (world-of-ref r)]
+                             (when (and t (not= t task-id)) [r (str "task:" t)])))
+                         data))))
 
 (defn world-token
   "A world's capability: `parent` (a token its runner holds) narrowed, or one minted
   from the knowledge base's keeper (the root secret is read in this process, never
   shown) — `allow read,embed`, confined to `instance` and its task `task-id` among
-  what `kept-apart` names, for a day."
-  [parent instance task-id]
+  what `kept-apart` names, and to the worlds' frames its task's `data` names
+  (`data-owns`), for a day."
+  ([parent instance task-id] (world-token parent instance task-id nil))
+  ([parent instance task-id data]
   (let [caveats ["allow read,embed"
                  (str "confine " (str/join "," (map cap/ref-item kept-apart)) " "
-                      (str/join "," (map cap/ref-item [instance (str "task:" task-id)])))
+                      (str/join "," (map cap/ref-item (into [instance (str "task:" task-id)] (data-owns task-id data)))))
                  (str "before " (cap/expiry "1d"))
                  (str "note a world's reading: " instance)]]
-    (if parent (cap/attenuate parent caveats) (cap/mint caveats))))
+    (if parent (cap/attenuate parent caveats) (cap/mint caveats)))))
 
 (defn- visible-db
   "What a world's graph_query reads: its reading, cut down to what its token may read
@@ -1217,6 +1241,17 @@
        "       [?bs :slot/of ?b] [?bi :item/of ?bs] [?bi :item/names ?x] [?bs :slot/name ?bn]"
        "       (slot-attr ?b ?bn :slot/makes \"page\" ?unused)"
        "       [?a :node/ref ?ar] [?b :node/ref ?br] [(ground \"was shown a page the other proposed\") ?why]))]"))
+
+(def given-query
+  "The built-in validator `given` of a slot that makes promotion (ticket:f15982e3): its
+  rows are the items citing a world's frame that is not among the task's data — what
+  the proposing world could not have read, its token confining it to the worlds its
+  task names (`data-owns`) — each row [item, why, world, \"\"]. The proposing world's
+  own frame is `independent`'s to refuse."
+  (str "[:find ?ir ?why ?ar ?br :in $ % ?w ?slot :where [?i :item/of ?slot] [?i :node/ref ?ir]"
+       " [?i :item/evidence ?a] [?a :frame/kind \"instance\"] [(not= ?a ?w)] [?w :frame/task ?t]"
+       " (not [?t :task/data ?a]) [?a :node/ref ?ar]"
+       " [(ground \"not among the task's data: the world could not read it\") ?why] [(ground \"\") ?br]]"))
 
 (declare as-items)
 
@@ -1388,14 +1423,17 @@
 (def ^:private builtin-messages
   {"reads" "every page named in the fields the slot reads has been read with read_page"
    "independent" "a promotion rests on independent worlds: at least two, of different tasks, neither shown a page the other proposed, not the proposing world"
+   "given" "every world a promotion cites is among its task's data: the worlds the proposing world was given to read"
    "pinned-before" "a promotion's worlds were pinned to its stereotype's commit or an earlier one"})
 
 (defn builtin-validators
   "The validators a slot has built in, by what it says of its fillers: \"reads\" (its
   :slot/reads), kind fn, fatal; and of a slot that makes promotion, \"independent\"
   (kind datalog, `independence-query`) and \"pinned-before\" (kind fn), fatal, the
-  evidence rule (EVD-1; ticket:dc107616). What each item a slot makes must hold is its
-  proposal prototype's validators, among the slot's own (`frame-map`; ticket:58bf9027)."
+  evidence rule (EVD-1; ticket:dc107616), and \"given\" (kind datalog, `given-query`),
+  fatal: the worlds cited are the task's data (ticket:f15982e3). What each item a slot
+  makes must hold is its proposal prototype's validators, among the slot's own
+  (`frame-map`; ticket:58bf9027)."
   [slot]
   (vec (concat
         (when (seq (get slot "reads"))
@@ -1404,6 +1442,8 @@
         (when (= "promotion" (get slot "makes"))
           [{"name" "independent" "kind" "datalog" "query" independence-query "grade" "fatal" "builtin" true
             "message" (builtin-messages "independent")}
+           {"name" "given" "kind" "datalog" "query" given-query "grade" "fatal" "builtin" true
+            "message" (builtin-messages "given")}
            {"name" "pinned-before" "kind" "fn" "script" "pinned-before" "grade" "fatal" "builtin" true
             "message" (builtin-messages "pinned-before")}]))))
 
@@ -1923,6 +1963,19 @@
   [w]
   (+ (count (:images w)) (count (filter #(true? (get % "image")) (get @(:record w) "reads")))))
 
+(declare render-frame snapshot)
+
+(defn- frame-page
+  "read_page of a frame: ref in a world's reading (`rd`), where its token may read it —
+  its own, a stereotype, a world's frame its task's data names (`data-owns`): the frame
+  as `frame show` prints it, through its pin, from the reading cut down to what the
+  token may read. nil for any other ref, or one it may not read (read_page then answers
+  as for a page: the refusal)."
+  [{:keys [authority] :as rd} ref]
+  (let [r (plain-ref ref)]
+    (when (and (string? r) (str/starts-with? r "frame:") ((:may-read? authority) r))
+      (some-> (world-map (visible-db rd) r) render-frame))))
+
 (defn world-read!
   "One of a world's read tools (view_page, run_script, read_page, search_wiki,
   graph_query), under what its token may read, recorded under `slot` (the slot asked
@@ -1956,10 +2009,11 @@
         {:result r :saw []})
 
       :else
-      (let [r (if (= name "graph_query")
-                (graph-read reading args)
-                (ask/execute-tool name args (merge {:per-doc-chars 10000}
-                                                   (select-keys authority [:may-read? :may-graph? :may-embed?]))))]
+      (let [r (cond
+                (= name "graph_query") (graph-read reading args)
+                :else (or (when (= name "read_page") (frame-page reading (get args "ref")))
+                          (ask/execute-tool name args (merge {:per-doc-chars 10000}
+                                                             (select-keys authority [:may-read? :may-graph? :may-embed?])))))]
         (swap! record update "reads" conj {"slot" slot-name "tool" name "arguments" args "chars" (count r)})
         {:result r :saw (saw! (shown-refs name args r))}))))
 
@@ -2083,9 +2137,16 @@
   (wiki.extract/extract-raw!), unless `extract?` is false (`frame candidates`, which
   writes nothing: it is then named by the ref the extraction would have) -> {:ref the
   source's ref :raw the raw: ref :text the extraction's}. `log` is told what was
-  extracted or found."
+  extracted or found. A frame: ref is a frame of the graph (`db`, the snapshot unless
+  given): a world's frame given as data (a generalizer's, which compares worlds:
+  ticket:f15982e3) -> {:ref :frame true :text the frame as `frame show` prints it,
+  through its pin}; its world's token may read it (`data-owns`)."
   ([arg] (doc-for arg {}))
-  ([arg {:keys [extract? log] :or {extract? true log (fn [_])}}]
+  ([arg {:keys [extract? log db] :or {extract? true log (fn [_])}}]
+   (if (str/starts-with? (str/trim (str arg)) "frame:")
+     (let [ref (str/trim (str arg))
+           fr  (or (world-map (or db (snapshot)) ref) (fail "no frame " ref " in the graph"))]
+       {:ref ref :frame true :text (render-frame fr)})
    (let [root  (.getCanonicalPath (io/file nss/*root*))
          f     (io/file arg)
          f     (if (.isAbsolute f) f (io/file nss/*root* arg))
@@ -2117,7 +2178,7 @@
          (log (str (if made? "extracted " "the extraction of ") ref
                    (if made? " into sources/ as " " is in sources/ already, used as it is: ")
                    source (when pages (str " (" (extract/pages-text pages) ")"))))
-         {:ref source :raw ref :text (text/read-text (:file x))})))))
+         {:ref source :raw ref :text (text/read-text (:file x))}))))))
 
 (defn- pretty [v] (with-out-str (json/pprint v)))
 
@@ -2208,7 +2269,7 @@
   "Open a world of stereotype `st` on a task: its task-id (from the task's text and
   data, `docs`), its file in the task's directory claimed (`world-file`), its frame
   `frame:task-<id>/<stem>`, its reading of `db` under the authority `authorize` gives
-  for it ((fn [instance task-id]) -> wiki.cap/authority of its token), the task and its
+  for it ((fn [instance task-id data-refs]) -> wiki.cap/authority of its token), the task and its
   frame — pinned to the stereotype as it read it — laid over that reading, and its
   record begun. `model` is who fills it (a models.json id, or the agent elsewhere).
   -> the world (see `run-world`), with :id :dir :stem :opening (the opening's tx-data)
@@ -2223,7 +2284,7 @@
                       (spit (io/file dir (str stem ".json")) "{}")
                       stem))
         instance  (str "frame:task-" id "/" stem)
-        authority (authorize instance id)
+        authority (authorize instance id (mapv :ref docs))
         rd        (reading (or db (snapshot)) (dissoc authority :id))
         pin       (pin-of st)
         opening   (into (task-tx id task docs) (instance-tx instance st id model pin))
@@ -2263,7 +2324,7 @@
   ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
   (plugin/ensure-loaded!)
   (let [w   (open-world {:st st :task task :docs docs :model model :db db
-                         :authorize (fn [instance id] (cap/authority (world-token token instance id)))})
+                         :authorize (fn [instance id data] (cap/authority (world-token token instance id data)))})
         rec (run-world w {:conn conn :max-steps max-steps :on-first-call on-first-call})]
     (when stage? (stage/add! (into (:opening w) (get rec "staged"))))
     (file-world! w rec)
@@ -2431,7 +2492,7 @@
                     :positionals [{:name "STEREOTYPE" :required true :doc "the frame to try (a stereotype id)"}
                                   {:name "TASK" :required true :doc "what the task is, in words"}]
                     :options [{:long "--model" :key :model :arg "ID" :doc "the model the world asks (a models.json id); required"}
-                              {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about: a source:, raw: or wiki ref, or a path (repeatable)"}
+                              {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about: a source:, raw: or wiki ref, a world's frame (frame:task-…/…, which the world may then read), or a path (repeatable)"}
                               {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
     ["changelog"   {:doc "what changed in a stereotype between two commits, slot by slot (read through the rules, so a prototype's changes show); of a world, its stereotype from the world's pin to now"
                     :positionals [{:name "REF" :required true :doc "a stereotype id or frame: ref, or a world's frame"}

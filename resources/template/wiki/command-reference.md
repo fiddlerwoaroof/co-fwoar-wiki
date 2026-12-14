@@ -190,8 +190,10 @@ the stereotype; a frame's version is the transaction that last changed it
 - `bin/wiki frame run STEREOTYPE "TASK" --model ID [--data DOC]… [--max-steps N]` — one
   world: the stereotype's slots filled for the task, by the model named, which must be given.
   It is refused when one of the stereotype's gates fails. The world is one conversation that
-  is only added to: the task and its documents (`source:`, `raw:` or wiki refs, or paths
-  under the knowledge base), the stereotype, then for each slot the harness's question, the world's reads
+  is only added to: the task and its documents (`source:`, `raw:` or wiki refs, paths
+  under the knowledge base, or a world's frame, `frame:task-<id>/<stem>`, shown as `frame
+  show` prints it and readable by the world, its sibling worlds still not: a generalizer's
+  data), the stereotype, then for each slot the harness's question, the world's reads
   (`read_page`, `search_wiki`, `graph_query`), the scripts it ran (`run_script`: only the
   frame's, each answered with a description of what it did) and its `fill_slot` call.
   **A fill is checked before it is recorded** (the author's instruction, the author's instruction): a

@@ -27,7 +27,9 @@
   none), beside the `mcp` that opens the endpoint. What a call reads, it reads under the world's capability: the
   request's own token narrowed, server-side and anew for each call, by
   wiki.frame/world-token — `allow read,embed` and the `confine` caveat that keeps every
-  other world's frame and task from it — never more than the caller's token reads. No
+  other world's frame and task from it, but the worlds' frames its task's data names
+  (a generalizer's: `data` may name them, as `frame run --data` does) — never more than
+  the caller's token reads. No
   token is ever in an answer, the record or the graph: the record keeps the token's id
   (\"caller\"), and a world answers only a call whose token has the id of the one that
   opened it.
@@ -165,7 +167,7 @@
   "The world as this call reads it: its reading under the authority of the caller's
   token narrowed to it (wiki.frame/world-token, made anew for each call)."
   [w {:keys [authorize]}]
-  (update w :reading assoc :authority (dissoc (authorize (:instance w) (:id w)) :id) :cut (atom nil)))
+  (update w :reading assoc :authority (dissoc (authorize (:instance w) (:id w) (mapv :ref (:docs w))) :id) :cut (atom nil)))
 
 (defn- stage-saw!
   "Lay what a read showed the world on its frame, and stage it."
@@ -192,7 +194,7 @@
       (let [db    (db)
             st    (frame/stereotype db (str stereotype))
             data  (cond (nil? data) [] (sequential? data) (mapv str data) :else [(str data)])
-            docs  (mapv #(frame/doc-for % {:extract? false}) data)
+            docs  (mapv #(frame/doc-for % {:extract? false :db db}) data)
             unread (seq (for [{:keys [ref raw]} docs r (keep identity [ref raw]) :when (not (may-read? r))] r))
             undone (seq (for [{:keys [raw text image]} docs :when (and raw (not image) (blank? text))] raw))
             {:keys [applies? gates]} (frame/applies st task docs)]

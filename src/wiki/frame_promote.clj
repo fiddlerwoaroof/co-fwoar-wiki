@@ -13,7 +13,8 @@
                           never staged, never a graph/llm file. It holds when its tx-data
                           changes only the stereotype it names (`promotion-problems`), its
                           worlds are independent (the built-in validators `independent`,
-                          a Datalog query, and `pinned-before`: EVD-1), it changes
+                          a Datalog query, and `pinned-before`: EVD-1) and among its
+                          task's data, the worlds it could read (`given`), it changes
                           something (its changelog, computed: the stereotype now and with
                           the tx-data laid over), and the stereotype has not moved since the
                           world read it (PRM-1).
@@ -103,7 +104,7 @@
                  items   (let [v (if (string? value) (try (json/read-str value) (catch Exception _ value)) value)]
                            (cond (sequential? v) (vec v) (nil? v) [] :else [v]))
                  checks  (for [v (frame/builtin-validators slot)
-                               :when (#{"independent" "pinned-before"} (get v "name"))]
+                               :when (#{"independent" "given" "pinned-before"} (get v "name"))]
                            [v (frame/run-validator v {:db db :world w :slot-entity s :slot slot :value items})])]
            [i it] (map-indexed vector items)
            :let [target (when (map? it) (frame/promotion-target it))]

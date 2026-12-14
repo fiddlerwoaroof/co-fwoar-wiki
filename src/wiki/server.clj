@@ -1023,8 +1023,8 @@
                    (boolean (and (or token (not (:enabled @auth)))
                                  (permitted? request "world" (when ref {:ref ref})))))
      :may-read?  (:may-read? (read-authority request))
-     :authorize  (fn [instance task-id]
-                   (cap/authority (frame/world-token token instance task-id)
+     :authorize  (fn [instance task-id data]
+                   (cap/authority (frame/world-token token instance task-id data)
                                   {:endpoint (request-endpoint request)}))
      :db         (fn [] (:db (whole-graph request)))}))
 
