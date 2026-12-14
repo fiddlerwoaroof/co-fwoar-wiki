@@ -741,6 +741,11 @@ Full reference: [[command-reference]].
   have been read (`:slot/reads`); the harness refuses a fill that does not hold. A new
   stereotype asks for whole pages and exact edits, never summaries for the session to
   expand.
+- **Wherever there is validation, both kinds of validator can be supplied** ([[facts#d7502551]]):
+  prose, applied by a model's judgment, and a deterministic check — a Datalog query over the
+  graph (preferred), else a script or Clojure function where a query cannot say it. A slot's
+  marker, a gate, the judge's criteria and a check before writing are all validators;
+  none is deterministic only in code that a frame cannot see or change.
 - **What each kind of task involves is its stereotype's, not this file's**: `bin/wiki frame
   stereotypes` lists them (ingest a source, a document, a URL, an Org file, tabular data,
   an upload; query; lint; refine a page; work an annotation; act on a review answer;

@@ -16,6 +16,21 @@ Two kinds of inheritance are kept apart:
 The first is the presentation types' lattice; the second is Datalog rules over the frames
 (frame-store-harness-for-llm-agents).
 
+## Entities are the objects
+
+Conceptually the datom's **entity** is what holds an object of the prototype system together
+(the author's instruction), as in Self or KR: the entity id is the object's identity, its datoms
+are its slots, `:frame/prototype` is its parent pointer, and the frame rules are delegation
+— a slot the object does not hold is asked of its prototype, and so on up the chain. A
+stereotype is an entity others delegate to, not a different kind of thing.
+
+One departure from Self is deliberate. A frame's slot is an entity of its own (`:slot/of`),
+not an attribute of the frame, because what fills it says how it is known — a status and
+a basis — and a datom cannot carry anything about itself. The specification makes a
+difference pointer an entity for the same reason (frame-store-harness-spec, section
+4.5). Validators follow from the same reading: one attached to a prototype is inherited by
+delegation, and a sub-stereotype adds or overrides one as it overrides a default (ticket:2384c6ca).
+
 ## The layers, from the bottom
 
 Each layer is in the graph ([[graph-store]]), and each is computed from the one below. None
