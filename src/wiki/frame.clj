@@ -102,7 +102,7 @@
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
 
-(defn- fill-in
+(defn fill-in
   "A template with each {key} replaced by its value."
   [template m]
   (reduce-kv (fn [s k v] (str/replace s (str "{" (name k) "}") (str v))) template m))
@@ -116,7 +116,7 @@
   (let [d (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8"))]
     (apply str (map #(format "%02x" (bit-and % 0xff)) d))))
 
-(defn- canonical
+(defn canonical
   "A JSON value with its objects' keys sorted, as text: the same value, the same bytes."
   [v]
   (cond (map? v)        (str "{" (str/join "," (for [k (sort (keys v))] (str (json/write-str (str k)) ":" (canonical (get v k))))) "}")
@@ -520,6 +520,22 @@
                                ;; how much it has changed since, for an upgrade (`frame changelog`)
                                (and now (not= now pinned))
                                (assoc "changes" (get (changelog/changelog st (frame-map db proto)) "count"))))))))))))
+
+(defn pinned-stereotype
+  "The stereotype a world's frame `ref` read, as its pin reads it: its stereotype's map
+  as of the commit pinned, where the store keeps that past and it is the version pinned;
+  else the stereotype as it is now. nil for no instance frame."
+  [db ref]
+  (when-let [fr (frame-map db ref)]
+    (when-let [proto (when (= "instance" (get fr "kind")) (get fr "prototype"))]
+      (let [e      (d/entity db [:node/ref ref])
+            commit (:frame/pinned-to e)
+            then   (when commit
+                     (let [{pdb :db} (at-commit commit)
+                           st (when pdb (frame-map pdb proto))]
+                       (when (and st (or (nil? (:frame/pinned-version e)) (= (:frame/pinned-version e) (version st))))
+                         st)))]
+        (or then (frame-map db proto))))))
 
 (defn pin-text
   "What a world's frame is pinned to and how it was read, in a sentence (a map's \"pin\")."
@@ -2334,7 +2350,7 @@
 
 ;; --------------------------------------------------------------- orchestrator
 
-(defn- ask-json
+(defn ask-json
   "Ask the model a question with no tools, laid out as a world's opening is (the
   shared system prompt, then the task's data closed by a breakpoint) so that it
   shares the worlds' cache on the same model: -> the JSON object of its answer."
@@ -2367,20 +2383,12 @@
       {:frames (mapv by-id (take n ids)) :why (str (get answer "why" ""))})))
 
 (defn judge
-  "Which world's frame to apply, as the orchestrator's model judges: -> {:choice stem
-  :why text :runner-up stem-or-nil}. One world is chosen without asking."
-  [{:keys [conn task-text worlds]}]
-  (if (= 1 (count worlds))
-    {:choice (:stem (first worlds)) :why "the only world" :runner-up nil}
-    (let [sp      @spec
-          stems   (set (map :stem worlds))
-          listed  (apply str (for [{:keys [stem st world]} worlds]
-                               (fill-in (get sp "judge_world") {:stem stem :summary (summary-md st world)})))
-          answer  (ask-json conn task-text (fill-in (get sp "judge_prompt") {:worlds listed}))
-          choice  (str (get answer "choice"))]
-      (when-not (stems choice) (fail "the judge chose no world of this task: " (json/write-str answer)))
-      {:choice choice :why (str (get answer "why" ""))
-       :runner-up (let [r (get answer "runner_up")] (when (stems (str r)) (str r)))})))
+  "Which world's frame to apply: ranked by the fixed order (JDG-2), the orchestrator's
+  model choosing among those tied at the top and writing the reasons
+  (wiki.frame-judge/judge). -> {:choice stem :why text :runner-up stem-or-nil :ranking
+  :summaries :overruled}."
+  [opts]
+  ((requiring-resolve 'wiki.frame-judge/judge) opts))
 
 (defn orchestrate
   "Pick the frames for a task, run a world of each, judge them: the orchestrator's
@@ -2414,18 +2422,17 @@
                            :worlds (for [r runs] {:stem (:stem r) :st (:st r) :world (:world r)})})
         chosen     (first (filter #(= (:choice verdict) (:stem %)) runs))
         ref        (:instance chosen)]
-    ;; the verdicts are facts about the worlds' frames, staged beside them
-    (stage/add! (for [r runs]
-                  (array-map ":node/ref" (:instance r)
-                             ":frame/verdict" (cond (= r chosen) "chosen"
-                                                    (= (:stem r) (:runner-up verdict)) "runner-up"
-                                                    :else "passed-over")
-                             ":frame/why" (if (= r chosen) (:why verdict) (str "the judge chose " (:choice verdict))))))
+    ;; the verdicts are facts about the worlds' frames, staged beside them, each with
+    ;; the summary frame it was ranked by (`frame judge TASK` ranks them again)
+    (stage/add! ((requiring-resolve 'wiki.frame-judge/verdict-tx)
+                 (for [r runs] {:stem (:stem r) :instance (:instance r)}) verdict))
     (spit (io/file dir (str "judgment-" (:choice verdict) ".json"))
           (with-out-str (json/pprint {"task" id "orchestrator" model "world_model" world-model
                                       "picked" (mapv #(get % "id") frames) "picked_why" picked-why
                                       "worlds" (mapv :stem runs) "choice" (:choice verdict)
-                                      "why" (:why verdict) "runner_up" (:runner-up verdict)})))
+                                      "why" (:why verdict) "runner_up" (:runner-up verdict)
+                                      "overruled" (:overruled verdict)
+                                      "ranking" ((requiring-resolve 'wiki.frame-judge/ranking-json) (:ranking verdict))})))
     (log (str "chose " (:choice verdict) ": " (:why verdict) " (its log: "
               (.getPath (io/file "scratch" "frames" "tasks" id (str (:choice verdict) ".md"))) ")"))
     {:dir dir :id id :choice (:choice verdict) :ref ref :picked frames :verdict verdict}))
@@ -2559,6 +2566,9 @@
                                   {:name "FROM" :doc "a commit, a day or now (default: before the stereotype's last change; a world: its pin, and then the one argument is TO)"}
                                   {:name "TO" :doc "a commit, a day or now (default now)"}]
                     :options [{:long "--json" :key :json :doc "print the changelog as JSON"}]}]
+    ["judge"       {:doc "rank a task's worlds again by the judge's fixed order (no unexcused fatal; fewer mandatory slots open; lower cost of next steps; fewer displaced defaults), from the summary frames recorded with the verdicts and from the frames as the graph holds them now — no model asked — and say whether the recorded choice is among those tied at the top. Exits 1 when it is not"
+                    :positionals [{:name "TASK" :required true :doc "a task's id, or task:<id>"}]
+                    :options [{:long "--json" :key :json :doc "print the rankings and the agreement as JSON"}]}]
     ["check"       {:doc "run a stereotype's deterministic validators over a world's frame (its own stereotype as it is now, unless --stereotype): those run at fill time as of the world's then (the parent of the commit that brought its frame, where a store with history can read it), the applied ones as of now; each outcome — holds, violated with its rows, n/a where the frame has no fill of the slot, unjudged for prose. Exits 1 when a fatal one is violated"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}]
                     :options [{:long "--stereotype" :key :stereotype :arg "ID" :doc "the stereotype whose validators to run (the world's own unless given)"}
@@ -2587,6 +2597,9 @@
      (case sub
        "write"
        ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :skip (:skip opts)})
+
+       "judge"
+       ((requiring-resolve 'wiki.frame-judge/run) (first pos) {:json? (boolean (:json opts))})
 
        "promote"
        ((requiring-resolve 'wiki.frame-promote/run) (first pos) {:apply? (boolean (:apply opts))})

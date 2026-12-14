@@ -226,8 +226,19 @@ the stereotype; a frame's version is the transaction that last changed it
   [--max-steps N]` — the same three steps done by a model: of the stereotypes whose gates
   pass, the orchestrator's model picks the most relevant (at most N), a world of each is run
   (the first alone, the rest once its first request is answered, so they find the cache
-  warm), and the model judges which world's frame to apply. The verdicts are staged on the
-  instances; it prints the chosen frame's ref (the author's instruction).
+  warm), and the worlds are judged. They are ranked by a fixed order over their summary
+  frames: no unexcused fatal violation, then fewer mandatory slots open, then a lower cost
+  of the next steps, then fewer displaced defaults. The model chooses among the worlds tied
+  at the top and writes why. A choice below the top is overruled, and the note says so. The
+  verdicts are staged on the instances, each with its summary frame (`:frame/summary`), and
+  it prints the chosen frame's ref (the author's instruction;
+  frame-store-harness-for-llm-agents, "The judge's order is fixed").
+- `bin/wiki frame judge TASK [--json]` — check a task's judgment after the fact, without a
+  model. It ranks the task's worlds by the same order twice: from the summary frames
+  recorded with the verdicts, and from the frames as the graph holds them now. It prints
+  both rankings with each world's keys, says whether they agree, and says whether the
+  recorded choice is among the worlds tied at the top. It exits 1 when the choice is not
+  (ticket:5f771056, the author's instruction).
 - `bin/wiki frame check WORLD [--stereotype ID] [--when fill|applied|all] [--now] [--record]` —
   run a stereotype's deterministic validators (Datalog queries, scripts, functions, and the
   built-in `reads` and `makes` checks) over a world's frame: the world's own stereotype as

@@ -1311,6 +1311,10 @@
     ":graph/layer": "llm",
     ":graph/doc": "Why the judge gave an instance frame its verdict."
   },
+  ":frame/summary": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's frame a judge ranked: its summary frame (JDG-1), canonical JSON — what it filled, the defaults it displaced, the slots left open with their costs, the fatal and serious violations left unexcused, the excused ones, the next steps and their total cost — by which the fixed order (JDG-2: no unexcused fatal; fewer mandatory open; lower cost of next steps; fewer displaced defaults) ranked it beside its task's other worlds (wiki.frame-judge; ticket:5f771056). `frame judge TASK` ranks them again from it."
+  },
   ":frame/applied": {
     ":graph/layer": "llm",
     ":graph/doc": "Of a chosen world's frame: what applying its proposals came to, in words (the pages written or changed, what was filed, what was not taken and why). A frame run is not done until its chosen world has this (facts#33d43aa7)."
