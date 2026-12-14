@@ -205,7 +205,8 @@
 
 (defn- links-of
   "A frame's difference pointers or refinement links (`kind` :diff or :refine), its own
-  and its prototypes', the nearest frame's where two lead to the same stereotype:
+  and its prototypes', the nearest frame's where two lead to the same stereotype, and
+  none that leads to the frame itself (a sub-stereotype a prototype points to):
   [{\"ref\" \"to\" \"why\" \"when\" \"rank\" \"from\"}], pointers in the order of their
   targets, links by rank then target."
   [db fe kind]
@@ -213,8 +214,10 @@
                                             :diff [:diff/from :diff/to :diff/why :diff/when nil]
                                             :refine [:refine/from :refine/to :refine/why :refine/when :refine/rank])
         refof (fn [x] (when x (:node/ref (d/entity db (if (number? x) x (:db/id x))))))
+        self  (refof fe)
+        ;; a pointer inherited from a prototype never leads a frame to itself
         links (reduce (fn [acc f]
-                        (let [have (set (map #(get % "to") acc))]
+                        (let [have (conj (set (map #(get % "to") acc)) self)]
                           (into acc
                                 (for [l (sort (map first (d/q [:find '?l :in '$ '?f :where ['?l from-a '?f]] db f)))
                                       :let [e (d/entity db l) to (refof (get e to-a))]
