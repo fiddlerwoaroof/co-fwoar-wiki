@@ -12,6 +12,7 @@
   The toolbar's two buttons are gadgets: `ask-refine` hands the answer to
   another model, `ask-file` files it as a page."
   (:require [clojure.string :as str]
+            [co.fwoar.moldable.client :as client]
             [co.fwoar.moldable.ui :as ui]
             [co.fwoar.moldable.dom :as dom :refer [$]]
             [wiki.ui.math :as math]
@@ -194,7 +195,10 @@
                          (recur (subs buf (+ i 2)))))))]
     (reset! abort ctrl)
     (dom/text! status "consulting the wiki…")
-    (-> (js/fetch "/api/ask" #js {:method "POST"
+    ;; (the whole stream is the page's work, to its last frame: until it ends, the page
+    ;; is not done drawing — what a test waits for)
+    (client/busy!
+     (-> (js/fetch "/api/ask" #js {:method "POST"
                                   :headers #js {"Content-Type" "application/json"}
                                   :body (js/JSON.stringify (clj->js body))
                                   :signal (.-signal ctrl)})
@@ -210,7 +214,7 @@
                                      (pump (frames (str buf (.decode decoder (.-value chunk) #js {:stream true}))))))))) 
                     ""))))
         (.catch fail)
-        (.finally (fn [] (when (= ctrl @abort) (reset! abort nil)))))))
+        (.finally (fn [] (when (= ctrl @abort) (reset! abort nil))))))))
 
 (defn ask!
   "The viewer's Ask view: the question shown in its frame, and the answer
