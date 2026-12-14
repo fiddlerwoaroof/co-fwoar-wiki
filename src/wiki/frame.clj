@@ -69,6 +69,7 @@
             [wiki.cli :as cli]
             [wiki.extract :as extract]
             [wiki.frame-changelog :as changelog]
+            [wiki.frame-proposals :as proposals]
             [wiki.frame-rules :as frame-rules]
             [wiki.graph.commands :as graph]
             [wiki.graph.core :as g]
@@ -207,7 +208,8 @@
   \"validators\"}] \"validators\" \"changed_in\"}, or nil when there is no such frame. The slots
   are in :slot/order; `agenda` ranks them as a world is asked them. A slot's validators
   and the frame's are its own and inherited, by name (the rules' slot-validator and
-  frame-validator)."
+  frame-validator); a slot that makes a kind of proposal has besides its proposal
+  prototype's, those none of its own overrides by name (item-validator)."
   [db ref]
   (when-let [fe (d/entid db [:node/ref ref])]
     (when (seq (attr-of db fe :frame/kind))
@@ -239,8 +241,12 @@
                             "cost" (first (sattr n :slot/cost))
                             ;; the slots it is asked after (names; its own, else inherited)
                             "after" (not-empty (sattrs n :slot/after))
-                            "validators" (not-empty (validator-maps db (d/q '[:find ?vn ?v :in $ % ?f ?n :where (slot-validator ?f ?n ?vn ?v)]
-                                                                          db (rules) fe n)))
+                            ;; its own and inherited, by name, then its proposal prototype's
+                            ;; that none of them overrides (item-validator)
+                            "validators" (not-empty (validator-maps db (concat (d/q '[:find ?vn ?v :in $ % ?f ?n :where (slot-validator ?f ?n ?vn ?v)]
+                                                                                    db (rules) fe n)
+                                                                               (d/q '[:find ?vn ?v :in $ % ?f ?n :where (item-validator ?f ?n ?vn ?v)]
+                                                                                    db (rules) fe n))))
                             ;; a stereotype's own filler is its default; an instance's, a proposal
                             "default" (when (and v (or (not own?) (= kind "stereotype"))) v)
                             "value" (when (and v own? (not= kind "stereotype")) v)
@@ -662,8 +668,8 @@
       "datalog" (let [qd (try (edn/read-string (str query)) (catch Exception _ nil))]
                   (when-not (and (vector? qd) (= :find (first qd)))
                     (bad "a datalog validator's query is EDN text, [:find ... :in $ ?w :where ...]"))
-                  (when-let [odd (seq (remove '#{$ % ?w ?slot} (query-in qd)))]
-                    (bad "its query takes " (str/join " " odd) "; a validator is given $, %, ?w and ?slot")))
+                  (when-let [odd (seq (remove '#{$ % ?w ?slot ?item} (query-in qd)))]
+                    (bad "its query takes " (str/join " " odd) "; a validator is given $, %, ?w, ?slot and ?item")))
       (when (str/blank? (str script)) (bad "a " kind " validator names its " kind " (\"script\")")))
     (ordered-map
      (remove (comp nil? second))
@@ -735,6 +741,55 @@
                      (validators-tx (str "stereotype '" id "', slot " name) (str ref "/" name) validators))
                    slots)
            (validators-tx (str "stereotype '" id "'") ref validators))))))
+
+;; ------------------------------------------------------------ proposal prototypes
+;;
+;; What each item of a kind of proposal must hold is a frame of its own, a proposal
+;; prototype (:frame/kind proposal, :frame/proposes the kind a slot makes): its
+;; validators are inherited, through the frame rules (slot-proposal, item-validator),
+;; by every slot that makes that kind, for each item it makes; a stereotype's slot
+;; overrides one by giving a validator of the same name ([[facts#106c167f]],
+;; ticket:58bf9027). The program ships them (resources/wiki/frame-proposals.json);
+;; `frame import` stages them as a transaction, as it does a stereotype.
+
+(def proposal-kinds "The kinds of proposal a slot makes (:slot/makes)." #{"page" "edit" "graph" "review" "promotion"})
+
+(defn shipped-proposals
+  "The proposal prototypes the program ships, as JSON (resources/wiki/frame-proposals.json)."
+  []
+  (json/read-str (slurp (io/resource "wiki/frame-proposals.json"))))
+
+(defn proposal-tx
+  "Proposal prototypes written as JSON — {\"proposals\" [{\"id\" \"proposes\" \"title\"
+  \"doc\" \"prototype\" \"validators\" [validator]}]} — as tx-data in the LLM layer's form:
+  each a frame of kind proposal, `frame:<id>`, then each of its validators a node of its
+  own, `frame:<id>!<name>` (`validator-tx`). -> JSON-shaped items."
+  ([] (proposal-tx (shipped-proposals)))
+  ([{:strs [proposals]}]
+   (when-not (seq proposals) (fail "no proposal prototypes (\"proposals\": [...])"))
+   (when-let [dups (seq (for [[n c] (frequencies (map #(get % "id") proposals)) :when (> c 1)] n))]
+     (fail "proposal prototypes named twice: " (str/join ", " dups)))
+   (vec
+    (mapcat
+     (fn [{:strs [id proposes title doc prototype validators]}]
+       (let [where (str "proposal prototype '" id "'")
+             ref   (frame-ref (id-of (str id)))]
+         (when (str/blank? (str id)) (fail "a proposal prototype needs an id"))
+         (when-not (proposal-kinds proposes)
+           (fail where ": proposes one of " (str/join ", " (sort proposal-kinds))))
+         (cons (ordered-map
+                (remove (comp nil? second))
+                [[":node/ref" ref] [":frame/kind" "proposal"] [":frame/proposes" proposes]
+                 [":frame/title" title] [":frame/doc" doc]
+                 [":frame/prototype" (when prototype (lookup (frame-ref (id-of prototype))))]])
+               (validators-tx where ref validators))))
+     proposals))))
+
+(defn proposal-prototypes
+  "The proposal prototypes in the graph: {kind [their refs]}."
+  [db]
+  (reduce (fn [m [k r]] (update m k (fnil conj []) r)) (sorted-map)
+          (sort (d/q '[:find ?k ?r :where [?p :frame/proposes ?k] [?p :node/ref ?r]] db))))
 
 ;; ------------------------------------------------------------- when it applies
 
@@ -1246,8 +1301,14 @@
 ;; world reads what it lacks and fills again ([[facts#fda09020]], [[facts#6499c0bf]]):
 ;;
 ;;   reads  every page a named field names has been read with read_page in this world
-;;   page   a new page: a "ref" no page has, its whole "markdown", with a Sources section
-;;   edit   an exact replacement: "old" occurs once in the page "ref" names, "new" differs
+;;          (a built-in validator)
+;;   makes  each item is what its proposal prototype says a proposal of that kind holds
+;;          (frame:proposal-page, -edit, -graph, -review: their validators, inherited
+;;          by the slot through the frame rules, item-validator; ticket:58bf9027) —
+;;          a page: a "ref" no page has, a slug, its whole "markdown" with a Sources
+;;          section; an edit: "old" once in the page of wiki/ "ref" names, "new"
+;;          differs; a judgment: only the schema's LLM attributes and values; a
+;;          review item: a question, a kind the queue knows
 ;;
 ;; A list slot may be filled an item at a time (fill_slot's "more"), each item checked
 ;; as it comes, so a world reads before each page it writes and no one request has to
@@ -1255,37 +1316,17 @@
 
 (def max-items "Items a list slot may be filled with, an item at a time." 60)
 
-(defn page-file
-  "The file a page reference names — a ref, [[ref]] or [[ref|label]], or a wiki/ path —
-  canonical, or nil where it names no file."
-  [ref]
-  (let [r (-> (str ref) str/trim (str/replace #"^\[\[|\]\]$" "") (str/replace #"\|.*$" "") str/trim)
-        r (if (and (str/starts-with? r "wiki/") (str/ends-with? r ".md")) (subs r 5 (- (count r) 3)) r)]
-    (when-not (str/blank? r)
-      (when-let [f (try (nss/readable-file r) (catch Exception _ nil))]
-        (let [f (io/file f)] (when (.isFile f) (.getCanonicalPath f)))))))
+(def ^{:arglists '([ref])} page-file
+  "The file a page reference names (wiki.frame-proposals/page-file)."
+  proposals/page-file)
 
-(defn wiki-page?
-  "Is `file` (canonical) a page of wiki/ — the only pages a proposal may edit (a
-  federated cache, a source or a raw file is never written)?"
-  [file]
-  (and file (str/starts-with? (str file) (str (.getCanonicalPath (nss/file "wiki")) "/"))))
-
-(defn- new-page-file
-  "Where a new page `ref` would be written: wiki/<ref>.md, or nil when `ref` is no
-  page's name (a namespace, a path, a space)."
-  [ref]
-  (let [r (str/trim (str ref))]
-    (when (re-matches #"[a-z0-9][a-z0-9._-]*" r)
-      (nss/file "wiki" (str r ".md")))))
+(def ^{:arglists '([file])} wiki-page?
+  "Is `file` a page of wiki/ (wiki.frame-proposals/wiki-page?)?"
+  proposals/wiki-page?)
 
 (defn- as-items [v] (cond (sequential? v) (vec v) (nil? v) [] :else [v]))
 
 (defn- refs-in [v] (filter #(and (string? %) (not (str/blank? %))) (if (sequential? v) v [v])))
-
-(defn- occurrences [^String text ^String part]
-  (if (= "" part) 0
-      (loop [i 0 n 0] (let [j (.indexOf text part i)] (if (neg? j) n (recur (+ j (count part)) (inc n)))))))
 
 (defn- reads-problems
   "What is wrong with one filler of `slot` by its :slot/reads, for a world that has read
@@ -1298,48 +1339,6 @@
           :when (and f (not (contains? read f)))]
       (str "read " ref " with read_page before naming it in " field))))
 
-(defn- on-disk
-  "A file's text as the working tree has it, or nil where there is none."
-  [^java.io.File f]
-  (when (and f (.isFile f)) (slurp f)))
-
-(defn- makes-problems
-  "What is wrong with one filler of `slot` by its :slot/makes. `text-of` reads a file's
-  text, nil where there is none: the working tree's (`on-disk`), unless a check judges
-  as of another moment."
-  ([slot item] (makes-problems slot item on-disk))
-  ([slot item text-of]
-  (let [m (when (map? item) item)]
-    (case (get slot "makes")
-        "page" (let [{:strs [ref markdown]} m f (new-page-file ref)]
-                 (cond
-                   (nil? m) ["each item is an object with \"ref\" and \"markdown\""]
-                   (nil? f) [(str "\"" ref "\" is no page's name: a lowercase slug")]
-                   (some? (text-of f)) [(str ref " is a page already: propose an edit to it instead")]
-                   (str/blank? (str markdown)) [(str "give " ref "'s whole page as \"markdown\"")]
-                   (not (re-find #"(?m)^## Sources\s*$" (str markdown))) [(str ref "'s page has no ## Sources section")]
-                   :else []))
-        "edit" (let [{:strs [ref old new]} m
-                     f    (or (page-file ref) (some-> (new-page-file ref) .getCanonicalPath))
-                     text (when f (text-of (io/file f)))]
-                 (cond
-                   (nil? m) ["each item is an object with \"ref\", \"old\" and \"new\""]
-                   (nil? text) [(str "no page " ref)]
-                   (not (wiki-page? f)) [(str ref " is not a page of the wiki: only wiki/ pages are edited")]
-                   (str/blank? (str old)) [(str "give the text of " ref " the edit replaces as \"old\"")]
-                   (= old new) [(str "the edit of " ref " changes nothing")]
-                   :else (let [n (occurrences text (str old))]
-                           (when (not= 1 n)
-                             [(str "\"old\" occurs " n " times in " ref ", not once: quote it exactly, with enough around it to be unique")]))))
-        "promotion" (promotion-problems item)
-        []))))
-
-(defn item-problems
-  "What is wrong with one filler of `slot` (a map from `frame-map`) for a world that
-  has read the files `read` (canonical paths) -> [text], empty when it holds."
-  [slot read item]
-  (vec (concat (reads-problems slot read item) (makes-problems slot item))))
-
 (defn- fill-items
   "A fill's value as the items it is checked as."
   [slot value]
@@ -1351,12 +1350,6 @@
   (vec (for [[i item] (map-indexed vector items)
              p (problems item)]
          (if (> (count items) 1) (str "item " (inc i) ": " p) p))))
-
-(defn fill-problems
-  "What is wrong with a fill's value for `slot`: each item's problems, numbered when
-  there are several."
-  [slot read value]
-  (numbered (fill-items slot value) #(item-problems slot read %)))
 
 (defn- read-files
   "The files a world has read with read_page, from its record's reads."
@@ -1380,8 +1373,11 @@
 ;;            slot, its fill and what the world read.
 ;;   prose    shown to the world in its slot's text; never run by the harness.
 ;;
-;; A slot's :slot/reads and :slot/makes are validators too, built in (kind fn, fatal:
-;; "reads" and "makes"), run on each part of a fill as it comes. The others are run
+;; A slot's :slot/reads is a validator too, built in (kind fn, fatal: "reads"). What
+;; a slot makes (:slot/makes) is checked by its proposal prototype's validators, run
+;; on each item (a datalog one whose query takes ?item, a fn one registered :item?, a
+;; script): those and "reads" are run on each part of a fill as it comes, a fatal one
+;; refusing it, and again with the others when the fill is whole. The others are run
 ;; when the fill is whole, over the reading with the fill laid over: a fatal violation
 ;; refuses it; a serious or trivial one is recorded and told to the world. Each result
 ;; is recorded on what it checked (:validation/*, `<slot ref>!<name>`), staged with the
@@ -1391,21 +1387,20 @@
 
 (def ^:private builtin-messages
   {"reads" "every page named in the fields the slot reads has been read with read_page"
-   "makes" "each item is what the slot makes"
    "independent" "a promotion rests on independent worlds: at least two, of different tasks, neither shown a page the other proposed, not the proposing world"
    "pinned-before" "a promotion's worlds were pinned to its stereotype's commit or an earlier one"})
 
 (defn builtin-validators
-  "The validators a slot has by what it says of its fillers: \"reads\" (its
-  :slot/reads) and \"makes\" (its :slot/makes), kind fn, fatal; and of a slot that makes
-  promotion, \"independent\" (kind datalog, `independence-query`) and \"pinned-before\"
-  (kind fn), fatal, the evidence rule (EVD-1; ticket:dc107616)."
+  "The validators a slot has built in, by what it says of its fillers: \"reads\" (its
+  :slot/reads), kind fn, fatal; and of a slot that makes promotion, \"independent\"
+  (kind datalog, `independence-query`) and \"pinned-before\" (kind fn), fatal, the
+  evidence rule (EVD-1; ticket:dc107616). What each item a slot makes must hold is its
+  proposal prototype's validators, among the slot's own (`frame-map`; ticket:58bf9027)."
   [slot]
   (vec (concat
-        (for [n ["reads" "makes"]
-              :when (if (= n "reads") (seq (get slot "reads")) (get slot "makes"))]
-          {"name" n "kind" "fn" "script" n "grade" "fatal" "builtin" true
-           "message" (str (builtin-messages n) (when (= n "makes") (str " (" (get slot "makes") ")")))})
+        (when (seq (get slot "reads"))
+          [{"name" "reads" "kind" "fn" "script" "reads" "grade" "fatal" "builtin" true
+            "message" (builtin-messages "reads")}])
         (when (= "promotion" (get slot "makes"))
           [{"name" "independent" "kind" "datalog" "query" independence-query "grade" "fatal" "builtin" true
             "message" (builtin-messages "independent")}
@@ -1419,10 +1414,10 @@
             {"outcome" "n/a" "why" "what the world read is not known here (its log is not filed here)"}
             (numbered (fill-items slot value) #(reads-problems slot read %))))})
 
-(plugin/validator! "makes"
-  {:doc "Of a slot with :slot/makes: each item is what the slot makes (a new page with its Sources; an exact edit of a page of the wiki)."
-   :run (fn [{:keys [slot value text-of]}] (numbered (fill-items slot value) #(makes-problems slot % (or text-of on-disk))))})
-
+(plugin/validator! "promotion-shape"
+  {:doc "Of a proposed promotion: its shape, and that its tx-data changes only the stereotype it names, in the llm layer's attributes (`promotion-problems`)."
+   :item? true
+   :run (fn [{:keys [item]}] (promotion-problems item))})
 
 (defn- row-of
   "A violation as JSON: a text, or a Datalog row with its values as JSON values."
@@ -1458,11 +1453,47 @@
                    :when (and pin (false? (ancestor? pin basis)))]
                [ir (str "pinned to " (short-commit pin) ", after the basis " (short-commit basis)) wr ""]))))})
 
+(defn- row-text [r] (if (sequential? r) (str/join " " (map str r)) (str r)))
+
+(defn per-item?
+  "Is `v` run on each item of a fill, not on the fill as a whole: a datalog validator
+  whose query takes ?item, a fn one registered :item? (wiki.plugin/validator!). A
+  script is always given an item at a time (and numbers its own)."
+  [v]
+  (case (get v "kind")
+    "datalog" (boolean (some #{'?item} (try (query-in (edn/read-string (str (get v "query")))) (catch Exception _ nil))))
+    "fn"      (boolean (:item? (get (plugin/validators) (get v "script"))))
+    false))
+
+(defn- on-items
+  "Run `one` — (fn [item item-entity ctx] -> rows, or a result map where it cannot be
+  run) — on each item of the fill (`ctx`'s :only, from 1: that one alone) -> a result:
+  violated, its rows texts in the items' order, numbered where there are several;
+  else n/a or error where an item could not be checked; else holds."
+  [{:keys [db slot-entity slot value only] :as ctx} one]
+  (let [items    (fill-items slot value)
+        sref     (when (and db slot-entity) (:node/ref (d/entity db slot-entity)))
+        idx      (if only (filter #(< % (count items)) [(dec only)]) (range (count items)))
+        several? (and (nil? only) (> (count items) 1))
+        outs     (vec (for [i idx :let [it (nth items i)]]
+                        [i (one it (when sref (d/entid db [:node/ref (str sref "#" (inc i))]))
+                                (assoc ctx :item it :n (inc i)))]))
+        rows     (vec (for [[i r] outs :when (not (map? r)) row r]
+                        (let [t (row-text row)] (if several? (str "item " (inc i) ": " t) t))))]
+    (cond
+      (seq rows) {"outcome" "violated" "rows" rows}
+      :else (or (some (fn [[_ r]] (when (and (map? r) (not= "holds" (get r "outcome"))) r)) outs)
+                {"outcome" "holds"}))))
+
 (defn run-validator
   "Run one deterministic validator `v` (a map, as `frame-map` reads it) over a fill.
   `ctx`: {:db the reading :world the world's frame (an entity) :slot-entity the world's
   slot :slot the slot's map :value the fill :read the files the world read (nil: not
-  known)}. -> {\"outcome\" holds|violated|n/a|error \"rows\" \"why\"}."
+  known) :only an item's place (from 1), to check that item alone; and what a fn
+  validator is given besides (:text-of)}. A validator run on each item (`per-item?`) is
+  given ?item, the item's entity (`<slot ref>#<n>`; a fn one, :item and :n), its
+  violations texts numbered by item where there are several. -> {\"outcome\"
+  holds|violated|n/a|error \"rows\" \"why\"}."
   [v {:keys [db world slot-entity slot value] :as ctx}]
   (try
     (if-let [lacks (when (and db world)
@@ -1473,12 +1504,18 @@
       "datalog"
       (let [qd   (edn/read-string (str (get v "query")))
             in   (query-in qd)
-            bind {'$ db '% (rules) '?w world '?slot slot-entity}]
+            bind {'$ db '% (rules) '?w world '?slot slot-entity}
+            item? (some #{'?item} in)]
         (cond
-          (seq (remove bind in))
-          {"outcome" "error" "why" (str "its query takes " (str/join " " (remove bind in)) "; a validator is given $, %, ?w and ?slot")}
-          (some #(nil? (bind %)) in)
+          (seq (remove '#{$ % ?w ?slot ?item} in))
+          {"outcome" "error" "why" (str "its query takes " (str/join " " (remove '#{$ % ?w ?slot ?item} in)) "; a validator is given $, %, ?w, ?slot and ?item")}
+          (some #(nil? (bind %)) (remove #{'?item} in))
           {"outcome" "n/a" "why" "what its query is given is not in the frame"}
+          item?
+          (on-items ctx (fn [_ e _]
+                          (if (nil? e)
+                            {"outcome" "n/a" "why" "the item is not in the graph"}
+                            (sort-by canonical (map row-of (apply d/q qd (map (assoc bind '?item e) in)))))))
           :else (violations (apply d/q qd (map bind in)))))
 
       "script"
@@ -1489,21 +1526,23 @@
                 needed  (map :name (remove #(false? (:required? %)) args))
                 checked (atom 0)
                 rows    (vec (for [[i it] (map-indexed vector items)
+                                   :when (or (nil? (:only ctx)) (= (inc i) (:only ctx)))
                                    :when (map? it)
                                    :let  [given (into {} (for [{n :name} args :when (some? (get it n))] [n (str (get it n))]))]
                                    :when (every? #(contains? given %) needed)
                                    :let  [_ (swap! checked inc)]
                                    p     (check given)]
-                               (if (> (count items) 1) (str "item " (inc i) ": " p) p)))]
+                               (if (and (nil? (:only ctx)) (> (count items) 1)) (str "item " (inc i) ": " p) p)))]
             (if (zero? @checked)
               {"outcome" "n/a" "why" (str "no item gives " (str/join ", " needed))}
               (violations rows)))))
 
       "fn"
-      (let [{:keys [run]} (get (plugin/validators) (get v "script"))]
-        (if-not run
-          {"outcome" "error" "why" (str "no validator function " (get v "script"))}
-          (let [r (run ctx)] (if (map? r) r (violations r)))))
+      (let [{:keys [run item?]} (get (plugin/validators) (get v "script"))]
+        (cond
+          (not run) {"outcome" "error" "why" (str "no validator function " (get v "script"))}
+          item? (on-items ctx (fn [_ _ c] (let [r (run c)] (if (map? r) r (vec r)))))
+          :else (let [r (run ctx)] (if (map? r) r (violations r)))))
 
       {"outcome" "unjudged" "why" "a prose validator: a model's to judge"}))
     (catch Exception e {"outcome" "error" "why" (or (ex-message e) (str e))})))
@@ -1519,17 +1558,6 @@
   [{:strs [message name rows]}]
   (str message " (" name "): "
        (str/join ", " (map #(if (sequential? %) (str/join " " (map str %)) (str %)) rows))))
-
-(defn- builtin-problems
-  "What the built-in validators find in one part of a fill: the texts a fill is refused
-  with, item by item (each item's reads before its makes)."
-  [slot read value]
-  (let [rows (for [v (builtin-validators slot)
-                   :let [r (run-validator v {:slot slot :value value :read read})]
-                   row (get r "rows")]
-               row)
-        item (fn [t] (or (some-> (re-find #"^item (\d+): " t) second parse-long) 0))]
-    (vec (sort-by item rows))))
 
 (defn- trial
   "The reading with tx-data laid over it, in a connection of its own: what a fill would
@@ -1570,6 +1598,50 @@
            [":validation/why" why]]))))
 
 (defn- fatal? [r] (and (= "violated" (get r "outcome")) (= "fatal" (get r "grade"))))
+
+(defn- item-context
+  "What the validators run on each item of `value`, a fill of the world's slot `slot`,
+  are given: the reading `rd` with the fill laid over (its items entities, `items-tx`),
+  the world, its slot, the fill. Without a reading: the slot and the fill alone (a
+  datalog validator is then not applicable)."
+  [rd instance slot value]
+  (let [sn (get slot "name")
+        db (when rd (trial rd (fill-tx rd instance {"slot" sn "status" "inferred" "value" value} slot)))]
+    (cond-> {:slot slot :value value}
+      db (assoc :db db :world (d/entid db [:node/ref instance])
+                :slot-entity (d/entid db [:node/ref (str instance "/" sn)])))))
+
+(defn- item-validators
+  "The validators of `slot` run on each item at fill time: its proposal prototype's
+  (and any of its own of that kind)."
+  [slot]
+  (filterv #(and (per-item? %) (runs-at? % "fill")) (get slot "validators")))
+
+(defn- part-problems
+  "What one part of a fill is refused for, item by item: the built-in validators'
+  violations, and the fatal ones of the validators run on each item (`item-validators`:
+  its proposal prototype's), over the reading with the part laid over."
+  [{:keys [reading instance]} slot read value]
+  (let [vs   (item-validators slot)
+        ctx  (assoc (item-context (when (seq vs) reading) instance slot value) :read read)
+        ;; the built-in ones as they were run on a part: given no reading (the promotion's
+        ;; evidence rule is judged on the whole fill's record, by check and by frame write)
+        rows (concat (for [v (builtin-validators slot) row (get (run-validator v {:slot slot :value value :read read}) "rows")] row)
+                     (for [v vs :let [r (result v (run-validator v ctx))] :when (fatal? r) row (get r "rows")] row))
+        item (fn [t] (or (some-> (re-find #"^item (\d+): " t) second parse-long) 0))]
+    (vec (sort-by item rows))))
+
+(defn item-checker
+  "What `frame write` asks of each item it would write, as of now: the validators of the
+  world's slot `slot` (as `frame-map` reads it now) run on each item, over `db` with the
+  world's fill `value` laid over — the validators the world's fill was checked by, one
+  implementation. -> (fn [n extra] -> [result]) for item n (from 1), `extra` given to a
+  fn validator (:text-of)."
+  [db instance slot value]
+  (let [vs  (item-validators slot)
+        ctx (item-context (when (seq vs) (reading db)) instance slot value)]
+    (fn [n extra]
+      (vec (for [v vs] (result v (run-validator v (merge ctx extra {:only n}))))))))
 
 (defn- world-reads
   "The files a world read with read_page, from its log, where it is filed here."
@@ -1781,7 +1853,7 @@
 
 (defn fill-slot!
   "A fill of the slot the world is asked now (`args` as fill_slot takes them: slot,
-  value, status, basis, more), checked as every fill is (`fill-problems`: what a slot
+  value, status, basis, more), checked as every fill is (`part-problems`: what a slot
   makes and must have read; a list's items at most `max-items`) -> {:result the answer's
   text, :filled? true and :tx its tx-data where it was recorded, :more? where an item
   was kept for a list still being filled}. A fill refused records nothing."
@@ -1802,8 +1874,8 @@
             pending  (get @record "pending")
             items    (get pending "items" [])
             basis    (into (get pending "basis" []) (let [b (get args "basis")] (cond (sequential? b) b (nil? b) [] :else [b])))
-            ;; the built-in validators (makes, reads), on each part as it comes
-            problems (builtin-problems slot (read-files (get @record "reads")) value)
+            ;; the built-in validators (reads) and the item validators (its proposal prototype's), on each part as it comes
+            problems (part-problems w slot (read-files (get @record "reads")) value)
             n        (+ (count items) (count (as-items value)))]
         (cond
           (seq problems)
@@ -2343,7 +2415,7 @@
                     :positionals [] :options []}]
     ["show"        {:doc "print a frame: a stereotype as a world reads it, an instance with what it fills and inherits"
                     :positionals [{:name "FRAME" :required true :doc "a stereotype id, or a frame: ref"}] :options []}]
-    ["import"      {:doc "stage a stereotype written as JSON, as a transaction (stage commit files it)"
+    ["import"      {:doc "stage a stereotype written as JSON, or proposal prototypes ({\"proposals\": [...]}, as libs/wiki/resources/wiki/frame-proposals.json ships them), as a transaction (stage commit files it)"
                     :positionals [{:name "FILE" :required true}] :options []}]
     ["candidates"  {:doc "the stereotypes that might suit a task: each with its words on when it applies and how its gates come out"
                     :positionals [{:name "TASK" :required true :doc "what the task is, in words"}]
@@ -2448,7 +2520,8 @@
          (print (render-frame fr)) (flush) 0)
 
        "import"
-       (let [items (stereotype-tx (json/read-str (slurp (first pos))) (snapshot))]
+       (let [j     (json/read-str (slurp (first pos)))
+             items (if (and (map? j) (contains? j "proposals")) (proposal-tx j) (stereotype-tx j (snapshot)))]
          (println (str (count items) " item(s) staged (" (stage/add! items) " on the stage): "
                        (get (first items) ":node/ref") " — stage commit files it"))
          0)

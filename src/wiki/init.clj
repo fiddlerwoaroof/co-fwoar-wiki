@@ -291,6 +291,16 @@
            ;; base's ui/ holds only what it makes or changes of them (wiki.ui-store)
            (for [[rel t _] (concat reviews tickets)] [rel t])
            frames
+           ;; the proposal prototypes the program ships (resources/wiki/frame-proposals.json):
+           ;; what each item a frame's slot proposes must hold (wiki.frame, ticket:58bf9027)
+           [["graph/llm/0003-proposal-prototypes.json"
+             (str "[\n"
+                  (str/join (for [e ((requiring-resolve 'wiki.frame/proposal-tx))]
+                              (str (json/write-str e :escape-unicode false :escape-slash false) ",\n")))
+                  (json/write-str {":db/id" "datomic.tx" ":tx/label" "the frame harness's proposal prototypes"
+                                   ":tx/date" (:date fact) ":tx/cites" [(:id fact)] ":tx/basis" []}
+                                  :escape-slash false)
+                  "\n]\n")]]
            (for [[ref {:keys [text]}] made] [(str "wiki/" ref ".md") text])
            ;; the example entries of the log, a file a month, an empty line between two
            (for [[file entries] (group-by :file example-log)] [file (str/join "\n" (map :text entries))])

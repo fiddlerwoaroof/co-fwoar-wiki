@@ -115,7 +115,10 @@
   slot-entity value read]}] -> the violations: texts or rows, empty when it holds; or
   {\"outcome\" \"n/a\" \"why\" text})}: `db` the reading, `world` the world's frame (an
   entity id), `slot` the slot as the frame reads it, `value` its fill, `read` the files
-  the world read with read_page (nil where they are not known)."
+  the world read with read_page (nil where they are not known). With `:item? true` it
+  is run on each item of a fill (what a proposal prototype names, wiki.frame-proposals):
+  given besides :item, the item as the world gave it, and :n, its place from 1, it
+  returns that item's violations (wiki.frame numbers them)."
   [name {:keys [run doc] :as spec}]
   (when-not (and (string? name) (re-matches #"[a-z][a-z0-9-]*" name)) (fail "a validator's name is lower-case words joined by hyphens: " (pr-str name)))
   (when-not (ifn? run) (fail "the validator " name " has no :run function"))

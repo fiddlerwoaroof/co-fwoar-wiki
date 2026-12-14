@@ -1222,9 +1222,21 @@
     ":graph/layer": "llm",
     ":graph/values": [
       "stereotype",
-      "instance"
+      "instance",
+      "proposal"
     ],
-    ":graph/doc": "What a frame is: a stereotype (a frame for a kind of task, its slots' fillers the defaults) or an instance (a world's frame for one task, filled as proposals)."
+    ":graph/doc": "What a frame is: a stereotype (a frame for a kind of task, its slots' fillers the defaults), an instance (a world's frame for one task, filled as proposals), or a proposal prototype (what each item of one kind of proposal must hold: its validators, which a slot that makes that kind inherits for every item it makes; :frame/proposes)."
+  },
+  ":frame/proposes": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "page",
+      "edit",
+      "graph",
+      "review",
+      "promotion"
+    ],
+    ":graph/doc": "Of a proposal prototype (:frame/kind proposal): the kind of proposal it is the prototype of, as a slot says what it makes (:slot/makes). A slot that makes that kind inherits its validators for each item, through the frame rules (slot-proposal, item-validator); one of the same name on the slot overrides it (ticket:58bf9027, facts#106c167f)."
   },
   ":frame/prototype": {
     ":db/valueType": ":db.type/ref",
@@ -1474,7 +1486,7 @@
   ":validator/of": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "llm",
-    ":graph/doc": "What a validator checks: a slot of a stereotype (its fills, as a world makes them), or a frame itself (its fills taken together); later a gate or a proposal's prototype. A frame inherits its prototypes' validators through the frame rules, by name (slot-validator, frame-validator): one of the same name nearer in the chain overrides, one of a new name is added (facts#d7502551).",
+    ":graph/doc": "What a validator checks: a slot of a stereotype (its fills, as a world makes them), a frame itself (its fills taken together), or a proposal prototype (each item a slot that makes its kind proposes). A frame inherits its prototypes' validators through the frame rules, by name (slot-validator, frame-validator): one of the same name nearer in the chain overrides, one of a new name is added (facts#d7502551).",
     ":graph/label": "validates",
     ":graph/inverse": "validators"
   },
@@ -1511,7 +1523,7 @@
   },
   ":validator/query": {
     ":graph/layer": "llm",
-    ":graph/doc": "Of a datalog validator: a query as EDN text whose rows are violations (none: it holds). Its :in names what it is given: $ the reading, % the frame rules, ?w the world's frame, ?slot the world's slot checked."
+    ":graph/doc": "Of a datalog validator: a query as EDN text whose rows are violations (none: it holds). Its :in names what it is given: $ the reading, % the frame rules, ?w the world's frame, ?slot the world's slot checked, ?item the item checked (a query that takes ?item is run on each item of the fill, `<slot ref>#<n>`)."
   },
   ":validator/script": {
     ":graph/layer": "llm",

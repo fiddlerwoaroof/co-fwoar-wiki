@@ -21,6 +21,13 @@
                                       the same name overrides its prototype's; one of a
                                       new name is added)
     (frame-validator ?f ?vn ?v)       the same for a validator of the frame itself
+    (slot-proposal ?f ?name ?p)       the proposal prototype ?p of the frame's slot ?name:
+                                      the one that :frame/proposes what the slot makes
+                                      (its :slot/makes, its own or inherited)
+    (item-validator ?f ?name ?vn ?v)  a validator ?v of each item the slot makes: its
+                                      proposal prototype's (and that one's prototypes'),
+                                      unless the slot has one of that name (a
+                                      slot-validator of the same name overrides it)
 
   An attribute given as a constant is bound to a variable before a not-join
   (datascript refuses a constant among a not-join's variables). A rule is never called
@@ -45,6 +52,8 @@
  [(slot-validator ?f ?name ?vn ?v) [?s :slot/of ?f] [?s :slot/name ?name] [?v :validator/of ?s] [?v :validator/name ?vn]]
  [(slot-validator ?f ?name ?vn ?v) [?f :frame/prototype ?p] (slot-validator ?p ?name ?vn ?v) (not-join [?f ?name ?vn] [?s :slot/of ?f] [?s :slot/name ?name] [?x :validator/of ?s] [?x :validator/name ?vn])]
  [(frame-validator ?f ?vn ?v) [?v :validator/of ?f] [?v :validator/name ?vn] [?f :frame/kind ?unused5]]
- [(frame-validator ?f ?vn ?v) [?f :frame/prototype ?p] (frame-validator ?p ?vn ?v) (not-join [?f ?vn] [?x :validator/of ?f] [?x :validator/name ?vn])]]")
+ [(frame-validator ?f ?vn ?v) [?f :frame/prototype ?p] (frame-validator ?p ?vn ?v) (not-join [?f ?vn] [?x :validator/of ?f] [?x :validator/name ?vn])]
+ [(slot-proposal ?f ?name ?p) (slot-attr ?f ?name :slot/makes ?k ?unused6) [?p :frame/proposes ?k]]
+ [(item-validator ?f ?name ?vn ?v) (slot-proposal ?f ?name ?p) (frame-validator ?p ?vn ?v) (not-join [?f ?name ?vn] (slot-validator ?f ?name ?vn ?unused7))]]")
 
 (def rules "The rules as data." (edn/read-string text))

@@ -168,6 +168,10 @@ the stereotype; a frame's version is the transaction that last changed it
   serious or fatal), a `message` and its check (`prose`, `query` or `script`), perhaps with
   `when` (fill or applied) and `needs` (the other slots it reads: without a fill of each it
   is not applicable). They are inherited by name (frame-store-harness-for-llm-agents).
+  A file of the form `{"proposals": [...]}` is the proposal prototypes instead
+  (`libs/wiki/resources/wiki/frame-proposals.json` ships them): each an `id`, the kind it
+  `proposes` (page, edit, graph, review or promotion), a title, a doc and its `validators`, which every
+  slot that makes that kind inherits for each item it makes (`ticket:58bf9027`).
 - `bin/wiki frame changelog REF [FROM] [TO] [--json]` — what changed in a stereotype between
   two moments (a commit, a day or `now`; TO defaults to now), slot by slot: the slots added
   and removed, each field of a slot that changed, and what the frame says. It is read
@@ -250,14 +254,18 @@ the stereotype; a frame's version is the transaction that last changed it
   filled slot that says what it `makes` is written its way: new pages to `wiki/<ref>.md`
   (never over a page that exists), exact edits of wiki/ pages (each `old` text found once,
   the edits of one page in order), the graph's judgments staged (the schema's attributes
-  only, a ref attribute's values made lookups; an unknown key or a value the schema does not
-  allow is left out and said), review items filed, and promotions — changes to a stereotype —
-  filed in the review queue as kind `promotion`, never staged (each refused where its tx-data
-  reaches beyond its stereotype, changes nothing, rests on worlds that are not independent, or
-  the stereotype has moved since the world read it). Every page and edit is checked against
-  the extractions it cites (`wiki.quotes`: letters and digits compared, so line breaks,
-  hyphenation and an OCR's stray spaces do not count): a quotation not found is shown, to be
-  looked at by hand. Without `--apply` it writes nothing and says what it would do and what
+  only, a ref attribute's values made lookups), review items filed, and promotions — changes
+  to a stereotype — filed in the review queue as kind `promotion`, never staged (each refused
+  where its tx-data reaches beyond its stereotype, changes nothing, rests on worlds that are
+  not independent, or the stereotype has moved since the world read it). Each item is
+  checked by the validators of its kind's proposal prototype as of now, the ones its world's
+  fill was checked by (`ticket:58bf9027`): a fatal one keeps it from being done, with the
+  text the world was told (a judgment with a key or a value the schema does not take is
+  refused whole, never trimmed), and the rest are shown to be looked at — among them a
+  quotation not found in the extractions a page or an edit cites (`wiki.quotes`: letters and
+  digits compared, so line breaks, hyphenation and an OCR's stray spaces do not count). The
+  writer's own guards stand behind them, and where the graph has no prototype of a kind the
+  dry run says so. Without `--apply` it writes nothing and says what it would do and what
   does not hold; `--skip` leaves out what the session declines. After `--apply` it makes
   `graph/db.json` again from the checkout as written (it applies nothing to a store), runs
   the world's stereotype's post-apply validators (`:validator/when "applied"`) over it,

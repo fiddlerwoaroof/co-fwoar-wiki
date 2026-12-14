@@ -1,0 +1,66 @@
+{
+ "_comment": "The proposal prototypes of the frame harness (ticket:58bf9027, facts#106c167f): one frame per kind of proposal a slot makes (:slot/makes), holding the validators every item of that kind must pass. A slot that makes a kind inherits them through the frame rules (slot-proposal, item-validator); a stereotype overrides one by giving its slot a validator of the same name. `frame import` stages them as a transaction (wiki.frame/proposal-tx); `frame write` asks the same validators as the last guard. A datalog validator that takes ?item is run on each item (`<slot ref>#<n>`); a fn one is registered by wiki.frame-proposals.",
+ "proposals": [
+  {"id": "proposal-page", "proposes": "page", "title": "A new page",
+   "doc": "What each new page a slot proposes must hold: a ref no page has, a lowercase slug; its whole Markdown, with a ## Sources section; the quotations it makes found in the extractions it cites.",
+   "validators": [
+    {"name": "object", "kind": "fn", "script": "page-object", "grade": "fatal",
+     "message": "each item is an object with \"ref\" and \"markdown\""},
+    {"name": "slug", "kind": "fn", "script": "page-slug", "grade": "fatal",
+     "message": "the page's ref is a lowercase slug: the name of a page of wiki/"},
+    {"name": "new", "kind": "datalog", "grade": "fatal",
+     "message": "a new page names no page that exists: an edit changes one",
+     "query": "[:find ?t :in $ ?item :where [?item :item/names ?p] [?p :node/exists true] [?p :node/ref ?r] [(str ?r \" is a page already: propose an edit to it instead\") ?t]]"},
+    {"name": "markdown", "kind": "fn", "script": "page-markdown", "grade": "fatal",
+     "message": "the item gives the whole page as \"markdown\""},
+    {"name": "sources", "kind": "fn", "script": "page-sources", "grade": "fatal",
+     "message": "the page has a ## Sources section"},
+    {"name": "quotations", "kind": "fn", "script": "quotations", "grade": "serious",
+     "message": "its quotations are found in the extractions it cites (look at those not found)"}
+   ]},
+  {"id": "proposal-edit", "proposes": "edit", "title": "An exact edit of a page",
+   "doc": "What each edit a slot proposes must hold: the page it changes exists and is a page of wiki/; its old text is given, found there exactly once, and differs from its new; the quotations its new text makes found in the extractions it or the page cites.",
+   "validators": [
+    {"name": "object", "kind": "fn", "script": "edit-object", "grade": "fatal",
+     "message": "each item is an object with \"ref\", \"old\" and \"new\""},
+    {"name": "page", "kind": "datalog", "grade": "fatal",
+     "message": "the edit names a page that exists",
+     "query": "[:find ?t :in $ ?item :where [?item :item/names ?p] [?p :node/ref ?r] (not [?p :node/exists true]) [(str \"no page \" ?r) ?t]]"},
+    {"name": "of-wiki", "kind": "datalog", "grade": "fatal",
+     "message": "only pages of wiki/ are edited (never a federated cache, a source or a raw file)",
+     "query": "[:find ?t :in $ ?item :where [?item :item/names ?p] [?p :node/exists true] [?p :node/ns ?ns] [(not= ?ns \"wiki\")] [?p :node/ref ?r] [(str ?r \" is not a page of the wiki: only wiki/ pages are edited\") ?t]]"},
+    {"name": "old", "kind": "datalog", "grade": "fatal",
+     "message": "the edit gives the text it replaces",
+     "query": "[:find ?t :in $ ?item :where [?item :item/names ?p] [?p :node/ref ?r] (not-join [?item] [?item :item/old ?o] [(clojure.string/blank? ?o) ?b] [(false? ?b)]) [(str \"give the text of \" ?r \" the edit replaces as \\\"old\\\"\") ?t]]"},
+    {"name": "changes", "kind": "datalog", "grade": "fatal",
+     "message": "the edit changes something: its new text is not its old",
+     "query": "[:find ?t :in $ ?item :where [?item :item/old ?o] [?item :item/new ?o] [(not= ?o \"\")] [?item :item/names ?p] [?p :node/ref ?r] [(str \"the edit of \" ?r \" changes nothing\") ?t]]"},
+    {"name": "once", "kind": "fn", "script": "edit-once", "grade": "fatal",
+     "message": "the old text occurs exactly once in the page"},
+    {"name": "quotations", "kind": "fn", "script": "quotations", "grade": "serious",
+     "message": "its quotations are found in the extractions it cites (look at those not found)"}
+   ]},
+  {"id": "proposal-graph", "proposes": "graph", "title": "A judgment for the graph",
+   "doc": "What each judgment a slot proposes must hold: the page it is of; only attributes of the schema's LLM layer, by their names or the aliases a world may write; values among those the schema lists for an attribute. A judgment that does not hold is refused when the slot is filled, never trimmed when it is written.",
+   "validators": [
+    {"name": "object", "kind": "fn", "script": "graph-object", "grade": "fatal",
+     "message": "each item is an object with \"ref\" and what is judged of it"},
+    {"name": "schema", "kind": "fn", "script": "graph-schema", "grade": "fatal",
+     "message": "it asserts only the schema's LLM-layer attributes, each value one the schema allows"}
+   ]},
+  {"id": "proposal-review", "proposes": "review", "title": "An item for the review queue",
+   "doc": "What each review item a slot proposes must hold: its question, and a kind the queue knows.",
+   "validators": [
+    {"name": "question", "kind": "fn", "script": "review-question", "grade": "fatal",
+     "message": "each item is an object with its \"question\""},
+    {"name": "kind", "kind": "fn", "script": "review-kind", "grade": "fatal",
+     "message": "its kind is one the review queue knows"}
+   ]},
+  {"id": "proposal-promotion", "proposes": "promotion", "title": "A promotion: a change to one stereotype",
+   "doc": "What each promotion a slot proposes must hold, item by item: its shape (the stereotype it changes, what and why, its tx-data or a whole stereotype to import, the worlds it rests on), and that its tx-data changes only that stereotype, its slots and validators, in the llm layer's attributes. That the worlds it rests on are independent and pinned before its basis (EVD-1) is checked of the whole fill by the harness's built-in validators independent and pinned-before.",
+   "validators": [
+    {"name": "shape", "kind": "fn", "script": "promotion-shape", "grade": "fatal",
+     "message": "each item is a promotion of one stereotype, in its shape, changing only that stereotype"}
+   ]}
+ ]
+}

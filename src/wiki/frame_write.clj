@@ -8,30 +8,32 @@
     edit    an exact replacement in a page: its \"old\" text, found there exactly once
             (edits of one page applied in order), replaced by its \"new\"
     graph   the graph's judgments, staged (the schema's attributes; a ref attribute's
-            values made lookups; an attribute or a value the schema does not know,
-            left out and said)
+            values made lookups)
     review  items filed in the review queue
     promotion  a change to a stereotype: filed in the review queue as kind promotion,
             its tx-data held on the item, never staged — the operator's answer decides,
             and `frame promote` acts on it (wiki.frame-promote, ticket:dc107616)
 
-  Every page and edit is checked against the extractions it cites (wiki.quotes).
-  Without --apply nothing is written: it says what would be, and what is wrong. A
-  proposal may be left out by its ref (--skip). Once it is written, the world's
-  stereotype's post-apply validators (:validator/when \"applied\") are run over the
-  knowledge base as applied, printed, and their results staged on the world. What it
-  does not do is the session's: to read the result, say what applying came to
-  (:frame/applied) and commit."
+  Each item is checked by the validators of its kind's proposal prototype (and the
+  slot's own of that kind) as of now, the ones the world's fill was checked by
+  (wiki.frame/item-checker, ticket:58bf9027): a fatal one refuses it with the text the
+  world was given; the others are said (a quotation not found in the extractions it
+  cites). Behind them, the writer's own guards. Without --apply nothing is written: it
+  says what would be, and what is wrong. A proposal may be left out by its ref (--skip).
+  Once it is written, the world's stereotype's post-apply validators (:validator/when
+  \"applied\") are run over the knowledge base as applied, printed, and their results
+  staged on the world. What it does not do is the session's: to read the result, say
+  what applying came to (:frame/applied) and commit."
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [wiki.frame :as frame]
             [wiki.frame-promote :as promote]
+            [wiki.frame-proposals :as proposals]
             [wiki.graph.present :as present]
             [wiki.graph.stage :as stage]
             [wiki.graph.store :as store]
             [wiki.namespaces :as nss]
-            [wiki.quotes :as quotes]
             [wiki.review :as review]
             [wiki.text :as text]))
 
@@ -47,101 +49,118 @@
 
 (defn- items [v] (let [v (parse v)] (cond (sequential? v) (vec v) (map? v) [v] :else [])))
 
-(defn- strip-ref [r] (-> (str r) str/trim (str/replace #"^\[\[|\]\]$" "") (str/replace #"\|.*$" "") str/trim))
+(def ^:private strip-ref proposals/strip-ref)
+
+(def ^{:arglists '([schema item])} graph-item
+  "One judgment as tx-data, by the schema (wiki.frame-proposals/graph-item)."
+  proposals/graph-item)
 
 (defn- rel [f]
   (let [root (.getCanonicalPath (io/file nss/*root*)) p (.getCanonicalPath (io/file f))]
     (if (str/starts-with? p (str root "/")) (subs p (inc (count root))) p)))
 
 ;; ------------------------------------------------------------------ the plan
+;;
+;; Each item is checked by the validators its slot runs on each item (its proposal
+;; prototype's, ticket:58bf9027) as of now — the ones the world's fill was checked by —
+;; and refused with the same texts where a fatal one fails; what is not fatal is said.
+;; A last guard is the writer's own: never over a file, only a page of wiki/ edited,
+;; an edit's old text there once — what holds even where the graph has no prototypes
+;; or has not seen the files yet.
 
-(defn- page-steps [slot skip]
-  (for [{:strs [ref markdown] :as it} (items (get slot "value"))
-        :let [ref (strip-ref ref)]
-        :when (not (skip ref))]
-    (let [probs (frame/item-problems (dissoc slot "reads") #{} it)]
-      {:kind "page" :ref ref :slot (get slot "name")
-       :file (nss/file "wiki" (str ref ".md")) :text (str markdown)
-       :problems probs
-       :unquoted (when (empty? probs) (quotes/unfound (str markdown)))})))
+(defn- checked
+  "Results of an item's validators -> {:problems the fatal ones' texts :warnings the
+  rest that were violated, or could not be run}."
+  [results]
+  {:problems (vec (for [{:strs [outcome grade rows]} results
+                        :when (and (= "violated" outcome) (= "fatal" grade))
+                        row rows]
+                    (str row)))
+   :warnings (vec (concat
+                   (for [{:strs [outcome grade rows message name]} results
+                         :when (and (= "violated" outcome) (not= "fatal" grade))
+                         row rows]
+                     (str message " (" name "): " row))
+                   (for [{:strs [outcome name why]} results :when (= "error" outcome)]
+                     (str name " could not be checked: " why))))})
 
-(defn- sources-of
-  "The extractions cited by any of `texts`, as {name text}."
-  [& texts]
-  (into {} (for [n (distinct (mapcat quotes/cited-sources texts))] [n (slurp (nss/file "sources" n))])))
+(defn- guarded
+  "`problems`, or where there are none and `guard` is a text, [guard]."
+  [problems guard]
+  (if (and (empty? problems) guard) [guard] problems))
+
+(defn- indexed
+  "The items of a slot's fill with their places, from 1, those `skip` names left out."
+  [slot skip ref-of]
+  (for [[i it] (map-indexed vector (items (get slot "value")))
+        :when (not (skip (ref-of it)))]
+    [(inc i) it]))
+
+(defn- checker [db instance slot] (frame/item-checker db instance slot (items (get slot "value"))))
+
+(defn- page-steps [db instance slot skip]
+  (let [check (checker db instance slot)]
+    (for [[n {:strs [ref markdown] :as it}] (indexed slot skip #(strip-ref (get % "ref")))
+          :let [ref (strip-ref ref)]]
+      (let [{:keys [problems warnings]} (checked (check n {}))
+            file (nss/file "wiki" (str ref ".md"))]
+        {:kind "page" :ref ref :slot (get slot "name") :file file :text (str markdown) :item it
+         :problems (guarded problems (cond (not (proposals/slug? ref)) (str "\"" ref "\" is no page's name: a lowercase slug")
+                                           (.exists file) (str ref " is a page already: propose an edit to it instead")))
+         :warnings warnings}))))
 
 (defn- edit-steps
-  "The edits, in order (a string replacement is literal: no $ or \\ is read in `new`); those of one page applied to what the earlier ones made of
-  it, so each is checked against the text it will meet."
-  [slots skip]
-  (let [texts (atom {})]
+  "The edits, in order (a string replacement is literal: no $ or \\ is read in `new`);
+  those of one page applied to what the earlier ones made of it, so each is checked
+  against the text it will meet."
+  [db instance slots skip]
+  (let [texts   (atom {})
+        text-of (fn [f] (get @texts f (proposals/on-disk f)))]
     (vec
      (for [slot slots
-           {:strs [ref old new why]} (items (get slot "value"))
-           :let [ref (strip-ref ref)]
-           :when (not (skip ref))]
-       (let [f    (frame/page-file ref)
-             cur  (when f (get @texts f (slurp f)))
-             n    (if (and cur (seq (str old))) (count (re-seq (re-pattern (java.util.regex.Pattern/quote (str old))) cur)) 0)
-             prob (cond (nil? f) (str "no page " ref)
-                        (not (frame/wiki-page? f)) "not a page of the wiki: only wiki/ pages are edited"
-                        (str/blank? (str old)) "no old text"
-                        (= old new) "changes nothing"
-                        (not= 1 n) (str "its old text occurs " n " times, not once"))]
-         (when (and cur (nil? prob)) (swap! texts assoc f (str/replace-first cur (str old) (str new))))
+           :let [check (checker db instance slot)]
+           [n {:strs [ref old new why]}] (indexed slot skip #(strip-ref (get % "ref")))
+           :let [ref (strip-ref ref)]]
+       (let [{:keys [problems warnings]} (checked (check n {:text-of text-of}))
+             f    (frame/page-file ref)
+             wiki (frame/wiki-page? f)
+             prob (guarded problems
+                           (cond (not wiki) (str "no page " ref " of wiki/ to edit")
+                                 (or (str/blank? (str old)) (= old new)) (str "the edit of " ref " changes nothing")
+                                 (not= 1 (proposals/occurrences (text-of f) (str old)))
+                                 (str "\"old\" occurs " (proposals/occurrences (text-of f) (str old)) " times in " ref ", not once")))]
+         (when (empty? prob) (swap! texts assoc f (str/replace-first (text-of f) (str old) (str new))))
          {:kind "edit" :ref ref :slot (get slot "name") :file (when f (io/file f)) :old (str old) :new (str new) :why why
-          :problems (if prob [prob] [])
-          :unquoted (when (nil? prob) (quotes/unfound (str new) (sources-of (str new) cur)))})))))
+          :problems prob :warnings warnings})))))
 
-(def ^:private aliases
-  "Keys a world wrote for an attribute without its namespace."
-  {"type" ":entity/type" "category" ":node/category" "summary" ":node/summary" "aliases" ":entity/aliases"
-   "year" ":work/year" "author" ":work/author" "authors" ":work/author" "about" ":rel/about"})
-
-(defn graph-item
-  "One judgment as tx-data in the LLM layer's form, by the schema -> {:item map-or-nil
-  :dropped [text]}."
-  [schema {:strs [ref other] :as it}]
-  (let [ref   (strip-ref ref)
-        pairs (concat (for [[k v] (dissoc it "ref" "other")] [(get aliases k k) v])
-                      (when (map? other) (for [[k v] other] [k v])))
-        out   (reduce
-               (fn [acc [k v]]
-                 (let [spec  (get schema k)
-                       many? (= ":db.cardinality/many" (get spec ":db/cardinality"))
-                       ref?  (= ":db.type/ref" (get spec ":db/valueType"))
-                       vals  (remove #(or (nil? %) (and (string? %) (str/blank? %))) (if (sequential? v) v [v]))
-                       known (get spec ":graph/values")
-                       bad   (when known (remove (set known) vals))]
-                   (cond
-                     (not (str/starts-with? (str k) ":")) (update acc :dropped conj (str "\"" k "\" (not an attribute)"))
-                     (nil? spec)        (update acc :dropped conj (str k " (not in the schema)"))
-                     (#{"pipeline" "derived"} (get spec ":graph/layer")) (update acc :dropped conj (str k " (the " (get spec ":graph/layer") " layer's)"))
-                     (empty? vals)      acc
-                     (seq bad)          (update acc :dropped conj (str k " " (json/write-str (vec bad)) " (not one of " (str/join ", " known) ")"))
-                     :else
-                     (let [vals (if ref? (map #(if (string? %) [":node/ref" (strip-ref %)] %) vals) vals)]
-                       (assoc-in acc [:item k] (if many? (vec vals) (first vals)))))))
-               {:item (array-map ":node/ref" ref) :dropped []} pairs)]
-    (if (and (seq ref) (> (count (:item out)) 1)) out (assoc out :item nil))))
-
-(defn- graph-steps [slots skip]
+(defn- graph-steps [db instance slots skip]
   (let [schema (json/read-str (slurp (nss/file "graph" "schema.json")))]
-    (vec (for [slot slots it (items (get slot "value"))
-               :let [ref (strip-ref (get it "ref"))]
-               :when (and (map? it) (not (skip ref)))]
-           (let [{:keys [item dropped]} (graph-item schema it)]
+    (vec (for [slot slots
+               :let [check (checker db instance slot)]
+               [n it] (indexed slot skip #(when (map? %) (strip-ref (get % "ref"))))
+               :when (map? it)
+               :let [ref (strip-ref (get it "ref"))]]
+           (let [{:keys [item dropped]} (proposals/graph-item schema it)
+                 {:keys [problems warnings]} (checked (check n {}))]
              {:kind "graph" :ref ref :slot (get slot "name") :item item :dropped dropped
-              :problems (if item [] ["nothing the schema takes"])})))))
+              :problems (guarded problems (when-not item "nothing the schema takes"))
+              :warnings warnings})))))
 
-(defn- review-steps [slots skip]
-  (vec (for [slot slots {:strs [question kind about detail] :as it} (items (get slot "value"))
+(defn- review-steps [db instance slots skip]
+  (vec (for [slot slots
+             :let [check (checker db instance slot)]
+             [n {:strs [question kind about detail] :as it}]
+             (indexed slot (fn [about] (some skip about))
+                      #(when (map? %) (let [a (get % "about")] (mapv strip-ref (if (sequential? a) a (remove nil? [a]))))))
              :when (map? it)
-             :let [about (mapv strip-ref (if (sequential? about) about (remove nil? [about])))]
-             :when (not-any? skip about)]
-         {:kind "review" :slot (get slot "name") :question question :kind-of (or kind "question")
-          :about about :detail detail
-          :problems (if (str/blank? (str question)) ["no question"] [])})))
+             :let [about (mapv strip-ref (if (sequential? about) about (remove nil? [about])))]]
+         (let [{:keys [problems warnings]} (checked (check n {}))
+               kind (or (not-empty kind) "question")]
+           {:kind "review" :slot (get slot "name") :question question :kind-of kind
+            :about about :detail detail
+            :problems (guarded problems (cond (str/blank? (str question)) "no question"
+                                              (not (contains? review/kinds kind)) (str "unknown kind " kind)))
+            :warnings warnings}))))
 
 (defn plan
   "What `frame write` would do for the world `ref`, in the graph `db` -> {:frame map
@@ -150,12 +169,21 @@
   (let [fr    (or (frame/world-map db ref) (frame/world-map db (str "frame:" ref))
                   (fail "no frame '" ref "' in the graph"))
         _     (when-not (= "instance" (get fr "kind")) (fail (get fr "ref") " is a stereotype, not a world's frame"))
-        by    (group-by #(get % "makes") (filter #(and (get % "makes") (some? (get % "value"))) (get fr "slots")))]
+        ;; the validators as of now (the frame read live): the world's fills, under them
+        live  (into {} (for [s (get (frame/frame-map db (get fr "ref")) "slots")] [(get s "name") s]))
+        slots (for [s (get fr "slots") :when (and (get s "makes") (some? (get s "value")))]
+                (assoc s "validators" (get-in live [(get s "name") "validators"])))
+        by    (group-by #(get % "makes") slots)
+        inst  (get fr "ref")]
     {:frame fr
-     :steps (vec (concat (mapcat #(page-steps % skip) (get by "page"))
-                         (edit-steps (get by "edit") skip)
-                         (graph-steps (get by "graph") skip)
-                         (review-steps (get by "review") skip)
+     :notes (vec (for [k (distinct (map #(get % "makes") slots))
+                       :when (not-any? frame/per-item? (mapcat #(get % "validators") (get by k)))]
+                   (str "no proposal prototype of " k " in the graph: its items are checked by the writer's own guards alone"
+                        " (frame import libs/wiki/resources/wiki/frame-proposals.json stages them)")))
+     :steps (vec (concat (mapcat #(page-steps db inst % skip) (get by "page"))
+                         (edit-steps db inst (get by "edit") skip)
+                         (graph-steps db inst (get by "graph") skip)
+                         (review-steps db inst (get by "review") skip)
                          (promote/steps db fr skip)))}))
 
 ;; ------------------------------------------------------------------ doing it
@@ -178,7 +206,7 @@
       (promote/file! step))
     (vec ok)))
 
-(defn- describe-step [{:keys [kind ref file text old new item dropped question about problems unquoted] :as step}]
+(defn- describe-step [{:keys [kind ref file text old new item dropped question about problems warnings] :as step}]
   (str (case kind
          "page"   (str "write " (rel file) " (" (count (remove str/blank? (str/split (str text) #"\s+"))) " words)")
          "edit"   (str "edit " (if file (rel file) ref) ": " (count old) " characters → " (count new))
@@ -186,10 +214,8 @@
          "review" (str "file a review item about " (str/join ", " about) ": " question)
          "promotion" (promote/describe step))
        (apply str (for [p problems] (str "\n    NOT DONE: " p)))
-       (apply str (for [d dropped] (str "\n    left out: " d)))
-       (when (seq unquoted)
-         (str "\n    quotations not found in the extractions it cites (look at them):"
-              (apply str (for [q unquoted] (str "\n      \"" q "\"")))))))
+       (when (empty? problems) (apply str (for [d dropped] (str "\n    left out: " d))))
+       (apply str (for [w warnings] (str "\n    look at: " w)))))
 
 (defn after-write
   "The knowledge base as applied: graph/db.json made again from what the checkout has now
@@ -221,12 +247,13 @@
   (`check-applied!`). `db` and `reading` (the graph before, and a function giving it after
   the write) are graph/db.json and `after-write` unless given."
   [world {:keys [apply? skip db reading] :or {reading after-write}}]
-  (let [{:keys [frame steps]} (plan (or db (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
+  (let [{:keys [frame steps notes]} (plan (or db (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
                                     world {:skip (set (map strip-ref skip))})
         bad (count (remove #(empty? (:problems %)) steps))]
     (println (str (get frame "ref") ": " (count steps) " step(s)" (when (pos? bad) (str ", " bad " not to be done"))
                   (if apply? "" " — a dry run: --apply does it")))
     (when-let [p (get frame "pin")] (println (frame/pin-text p)))
+    (doseq [n notes] (println (str "note: " n)))
     (doseq [s steps] (println (str "- " (describe-step s))))
     (when (empty? steps)
       (println "nothing to write: no slot of this frame says what it makes (:slot/makes), or none is filled"))
