@@ -190,7 +190,9 @@
         ;; (what the files say that the store holds only as the LLM layer minted it — a node
         ;; it referred to before a page linked to it — is the pipeline's from now on, as in a
         ;; build of the files, where the pipeline speaks first and nothing is minted: said
-        ;; again, in the pipeline's name)
+        ;; again, in the pipeline's name. Taken back first, in a transaction of its own: one
+        ;; that retracts a fact and asserts it again changes nothing on Datahike, which
+        ;; keeps it as the transaction that said it before said it)
         claimed (sort-by str (filter #(and (minted-held %) (not (owned %))) want))
         gone   (set (remove want owned))
         ;; what nothing in the files speaks of any more, of what the pipeline gave
@@ -205,7 +207,7 @@
                  (for [[n a v] (sort-by str gone) :when (not (removed? n))]
                    [:db/retract (lookup n) a (if (ref? a) (lookup v) v)])
                  (for [n removed] [:db.fn/retractEntity (lookup n)])
-                 (for [[n a v] claimed, op [:db/retract :db/add]] [op (lookup n) a (if (ref? a) (lookup v) v)])
+                 (for [[n a v] claimed] [:db/add (lookup n) a (if (ref? a) (lookup v) v)])
                  (for [[a v :as n] mentioned] {:db/id (tempid n) a v})
                  (for [[n a v] adds] [:db/add (tempid n) a (if (ref? a) (tempid v) v)])))
         minted (vec (for [[a v] orphans
@@ -217,7 +219,10 @@
                           ;; what the pipeline's own retraction leaves out of what is minted
                           :when (or (gone [[a v] k (get e k)]) (nil? (get e k)))]
                       [:db/add [a v] k x]))]
-    {:tx        (when (seq tx)
+    {:claim     (when (seq claimed)
+                  (conj (vec (for [[n a v] claimed] [:db/retract (lookup n) a (if (ref? a) (lookup v) v)]))
+                        {:db/id "datomic.tx" :tx/source "pipeline" :tx/label "taken from what was minted" :tx/commit commit}))
+     :tx        (when (seq tx)
                   (conj tx {:db/id "datomic.tx" :tx/source "pipeline" :tx/label "derived from files" :tx/commit commit}))
      :minted    (when (seq minted)
                   (conj minted {:db/id "datomic.tx" :tx/source "llm" :tx/label "minted refs" :tx/commit commit}))
@@ -246,7 +251,8 @@
   it has another (wiki.graph.migrate). -> {:asserted :retracted :removed :warnings}."
   [conn {:keys [schema namespaces txs commit]}]
   (ledger/migrate! conn {:schema schema :namespaces namespaces :commit commit})
-  (let [{:keys [tx minted] :as diff} (difference @conn schema namespaces txs commit)]
+  (let [{:keys [claim tx minted] :as diff} (difference @conn schema namespaces txs commit)]
+    (when claim (d/transact! conn claim))
     (when tx (d/transact! conn tx))
     (when minted (d/transact! conn minted))
     (assoc (select-keys diff [:asserted :retracted :removed])

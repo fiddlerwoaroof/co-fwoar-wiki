@@ -45,6 +45,7 @@
             [co.fwoar.moldable.db :as d]
             [co.fwoar.moldable.db.datahike-versions :as dv]
             [taoensso.timbre :as log]
+            [wiki.log :as wlog]
             [wiki.env :as env]
             [wiki.graph.core :as g]
             [wiki.graph.layer :as layer]
@@ -753,11 +754,11 @@
 (defn command
   "wiki store — see wiki.graph.store-command/cli-spec."
   [{:keys [sub opts] :as parsed}]
-  (let [store (log/with-min-level :warn (open))]
+  (let [store (wlog/quietly :warn (open))]
     (if-not store
       (do (println (str "no store in " (place))) 0)
       (try
-        (log/with-min-level :warn
+        (wlog/quietly :warn
           (or
            (case sub
              ;; (the merge's step is its own namespace's, which is built on this one)
@@ -777,4 +778,4 @@
                          (println (str (count removed) " retired branch(es) removed; " collected
                                        " stored value(s) collected (commits before " (.toInstant ^Date before) ")"))))
            0))
-        (finally (log/with-min-level :warn (close store)))))))
+        (finally (wlog/quietly :warn (close store)))))))

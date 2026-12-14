@@ -32,7 +32,7 @@
   (:require [clojure.java.shell :as sh]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
-            [taoensso.timbre :as log]
+            [wiki.log :as wlog]
             [wiki.graph.branches :as branches]
             [wiki.graph.replay :as replay]
             [wiki.namespaces :as nss]))
@@ -247,9 +247,9 @@
   "wiki store forward — see wiki.graph.store-command/cli-spec. -> exit code."
   [{:keys [opts]}]
   (let [name  (or (opts "--branch") (branches/current-branch) (fail "no branch is checked out: name one with --branch"))
-        store (log/with-min-level :warn (branches/open {:create? true}))]
+        store (wlog/quietly :warn (branches/open {:create? true}))]
     (try
-      (let [report (log/with-min-level :warn
+      (let [report (wlog/quietly :warn
                      (forward! store name {:rev      (opts "--to")
                                            :check?   (opts "--check")
                                            :progress (fn [{:keys [commit ms error] :as r}]
@@ -261,4 +261,4 @@
         (said report)
         (let [{:keys [missing extra error]} (:drift (:replay report))]
           (if (or error (pos? (or missing 0)) (pos? (or extra 0))) 1 0)))
-      (finally (log/with-min-level :warn (branches/close store))))))
+      (finally (wlog/quietly :warn (branches/close store))))))

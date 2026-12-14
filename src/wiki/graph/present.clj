@@ -37,6 +37,7 @@
             [wiki.graph.core :as g]
             [wiki.graph.overlay :as overlay]
             [wiki.env :as env]
+            [wiki.log]
             [wiki.graph.pipeline :as pipeline]
             [wiki.ingest :as ingest]
             [wiki.namespaces :as nss])
@@ -60,12 +61,10 @@
   (requiring-resolve sym))
 
 (defn- quietly
-  "Call `f` with the store's libraries saying only warnings (their own logging, timbre's,
-  comes with Datahike)."
+  "Call `f` with the store's libraries saying only warnings (they say every write at
+  :debug; wiki.log)."
   [f]
-  (if-let [config (and (io/resource "taoensso/timbre.cljc") (requiring-resolve 'taoensso.timbre/*config*))]
-    (with-bindings {config (assoc @config :min-level :warn)} (f))
-    (f)))
+  (wiki.log/quietly :warn (f)))
 
 (defn datahike?
   "Is Datahike on the classpath (the store can be read)?"

@@ -14,6 +14,7 @@
   command table (wiki.plugin), which a knowledge base's plugins —
   <root>/plugins/*.clj, loaded once the root is known — add theirs to."
   (:require [clojure.java.io :as io]
+            [wiki.log]
             [wiki.ask :as ask]
             [wiki.env :as env]
             [wiki.bulk-highlight :as bulk-highlight]
@@ -240,6 +241,7 @@
   holds it from here on), with the knowledge base's .env under it."
   [& args]
   (env/init! (System/getenv))
+  (wiki.log/route!)
   (let [code (binding [*dotenv* true] (run args))]
     (flush)
     (shutdown-agents)

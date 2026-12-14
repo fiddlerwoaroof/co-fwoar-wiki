@@ -357,9 +357,10 @@
                          {:error (described e checkout nss/*root*)})))
         diff    (cond
                   (:txs derived)
-                  (let [{:keys [tx minted] :as diff} (layer/difference @conn schema namespaces (:txs derived) commit
-                                                                         {:before (when-not first? @before)})]
+                  (let [{:keys [claim tx minted] :as diff} (layer/difference @conn schema namespaces (:txs derived) commit
+                                                                               {:before (when-not first? @before)})]
                     (reset! before (:wanted diff))
+                    (when claim (d/transact! conn claim))
                     (when tx (d/transact! conn tx))
                     (when minted (d/transact! conn minted))
                     (assoc diff :changed? (boolean (or tx minted))))
@@ -452,8 +453,11 @@
   21: a ref `kind:…` of no namespace is in a namespace of its kind (a frame, a task), and a
   record that names no file is of the type of its own attributes (a slot); a world's frame
   is of its stereotype's type, the stereotypes being types laid over the lattice
-  (presentation-types-and-prototypes; facts#66dbe65f, facts#5050573a)."
-  21)
+  (presentation-types-and-prototypes; facts#66dbe65f, facts#5050573a).
+  22: what is said again in the pipeline's name (19) is first taken back in a transaction of
+  its own, \"taken from what was minted\": in one, retracted and asserted again, Datahike
+  (0.8) keeps the fact as said by the transaction that said it before."
+  22)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
@@ -646,7 +650,7 @@
                       (when (and (.exists (io/file dir)) (seq (.list (io/file dir))))
                         (fail dir " is not empty: a store is made here from nothing (a checkout's store is made and brought on by `wiki store forward`)"))
                       ;; (Datahike's own log says each write: not here)
-                      (some-> (requiring-resolve 'taoensso.timbre/set-min-level!) (apply [:warn]))
+                      ((requiring-resolve 'taoensso.telemere/set-min-level!) :warn)
                       ((datahike "connect") config schema))
                     (d/create-conn schema))
            report (try
