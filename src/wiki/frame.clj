@@ -3141,14 +3141,23 @@
   "Pick the frames for a task, run a world of each, judge them: the orchestrator's
   model (`conn`) picks and judges, the worlds ask `world-conn`. The first world
   starts alone and the others once its first request is answered. The judgment is
-  filed beside the worlds. -> {:dir :id :choice stem :ref ... }."
-  [{:keys [conn model world-conn world-model task docs n max-steps log db] :or {n 3 max-steps 12 log (fn [_])}}]
+  filed beside the worlds. Given `start` (stereotype ids), those are the first worlds and
+  nothing is picked: each must be a candidate (an entry stereotype whose gates pass) —
+  as a test of a switch, a world started where it does not fit. -> {:dir :id :choice
+  stem :ref ... }."
+  [{:keys [conn model world-conn world-model task docs n max-steps log db start] :or {n 3 max-steps 12 log (fn [_])}}]
   (plugin/ensure-loaded!)
   (let [db         (or db (snapshot))
         task-text  (render-task task docs)
         candidates (filterv #(:applies? (applies % task docs)) (entry-stereotypes db))
         _          (when (empty? candidates) (fail "no stereotype's gates pass for this task (see frame candidates)"))
-        {:keys [frames] picked-why :why} (pick {:conn conn :task-text task-text :candidates candidates :n n})
+        {:keys [frames] picked-why :why}
+        (if (seq start)
+          (let [by-id (into {} (map (juxt #(get % "id") identity)) candidates)]
+            (when-let [no (seq (remove by-id (map id-of start)))]
+              (fail "not a candidate for this task (not an entry stereotype, or its gates fail): " (str/join ", " no)))
+            {:frames (mapv (comp by-id id-of) (distinct start)) :why "named by --frame, not picked"})
+          (pick {:conn conn :task-text task-text :candidates candidates :n n}))
         _          (log (str "picked " (str/join ", " (map #(get % "id") frames)) ": " picked-why))
         go         (fn go
                      ([st on-first] (go st on-first nil))
@@ -3322,6 +3331,7 @@
                               {:long "--world-model" :key :world-model :arg "ID" :doc "the model the worlds ask (the orchestrator's unless given)"}
                               {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about (repeatable)"}
                               {:long "--frames" :key :frames :arg "N" :type :long :default 3 :doc "how many frames to try at most"}
+                              {:long "--frame" :key :frame :arg "ID" :repeat true :doc "start a world of this stereotype instead of picking (repeatable; each must pass its gates): a switch it makes is followed as any is"}
                               {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
     ["run"         {:doc "one world: fill stereotype ID for the task described; its frame is staged beside the task's other worlds"
                     :positionals [{:name "STEREOTYPE" :required true :doc "the frame to try (a stereotype id)"}
@@ -3494,7 +3504,7 @@
              {:keys [ref]} (orchestrate {:conn conn :model model :world-conn wconn :world-model wm
                                          :task (first pos) :docs (mapv #(doc-for % {:log log}) (:data opts))
                                          :n (max 1 (:frames opts)) :max-steps (:max-steps opts)
-                                         :log log})]
+                                         :start (seq (:frame opts)) :log log})]
          (println ref)
          0)
 

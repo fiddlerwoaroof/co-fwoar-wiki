@@ -230,8 +230,10 @@ the stereotype; a frame's version is the transaction that last changed it
   candidates, judging the worlds and making the edits are for the session that runs it
   (the author's instruction, the author's instruction, the author's instruction).
 - `bin/wiki frame orchestrate "TASK" --model ID [--world-model ID] [--data DOC]… [--frames N]
-  [--max-steps N]` — the same three steps done by a model: of the stereotypes whose gates
-  pass, the orchestrator's model picks the most relevant (at most N), a world of each is run
+  [--frame ID]… [--max-steps N]` — the same three steps done by a model: of the stereotypes whose gates
+  pass, the orchestrator's model picks the most relevant (at most N), or `--frame` names the
+  first worlds' stereotypes instead (each must pass its gates; nothing is picked) — the way
+  to test a switch, a world started where it does not fit; a world of each is run
   (the first alone, the rest once its first request is answered, so they find the cache
   warm), and the worlds are judged. They are ranked by a fixed order over their summary
   frames: no unexcused fatal violation, then fewer mandatory slots open, then a lower cost
