@@ -198,7 +198,8 @@ the stereotype; a frame's version is the transaction that last changed it
   is only added to: the task and its documents (`source:`, `raw:` or wiki refs, paths
   under the knowledge base, or a world's frame, `frame:task-<id>/<stem>`, shown as `frame
   show` prints it and readable by the world, its sibling worlds still not: a generalizer's
-  data), the stereotype, then for each slot the harness's question, the world's reads
+  data; or a promotion sent back with the operator's critique, `review:<id>`, for the
+  generalizer that revises it), the stereotype, then for each slot the harness's question, the world's reads
   (`read_page`, `search_wiki`, `graph_query`), the scripts it ran (`run_script`: only the
   frame's, each answered with a description of what it did) and its `fill_slot` call. It
   may also patch a slot it filled before (`patch_slot`), excuse a serious or trivial
@@ -332,8 +333,13 @@ the stereotype; a frame's version is the transaction that last changed it
   fact, unless the stereotype has changed since the proposal was composed: then it is
   refused. One that begins `reject` (or `no`) stages nothing. With `--apply` it does so and
   resolves the item, saying what was done; without, it says what it would do. An item not yet
-  answered is left waiting. An answer that begins with neither word is left to be read, and
-  the command exits 1.
+  answered is left waiting. An answer that begins with neither word is the operator's critique
+  (ticket:a189d573). It is recorded on the item (`:review/critique`), which is resolved as sent
+  back to the generalizer, and the command that reruns the generalizer is printed: `frame run
+  generalize-frames "…" --data <each world it rested on> --data review:<id> --model ID`, the
+  model for the operator to name. The revised promotion names the item it `revises` and is
+  filed as a new item citing it ([[review-queue]], "Promotions"). The command exits 1 only
+  for an answer it cannot read.
 - `bin/wiki frame retire [--older-than DAYS] [--stage]` — the pruner, which the cleanup
   stereotype `cleanup-retire` runs (ticket:2e328aca; frame-store-harness-for-llm-agents,
   "The workers are cleanup stereotypes"). It lists the unchosen worlds of every task that one

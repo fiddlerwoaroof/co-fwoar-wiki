@@ -22,19 +22,23 @@
                           \"accept\" (or yes) stages the tx-data citing the answer's fact,
                           for `stage commit` — if the stereotype has still not moved; one
                           that begins with \"reject\" (or no) stages nothing; either is
-                          resolved with what was done. Any other answer is the session's to
-                          read: nothing is done. A dry run unless --apply.
+                          resolved with what was done. Any other answer is the operator's
+                          critique (ticket:a189d573): recorded on the item (:review/critique),
+                          which is resolved as sent back, and the command printed that runs
+                          the generalizer again with the item among its data (`doc-for`
+                          renders it) beside the worlds; its revised promotion says
+                          \"revises\" (checked by the built-in validator revises) and is
+                          filed as a new item citing the old (:review/revises). A dry run
+                          unless --apply.
 
   Only the operator answers (PRM-3): nothing here records an answer."
   (:require [clojure.data.json :as json]
-            [clojure.java.io :as io]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
             [wiki.frame :as frame]
             [wiki.frame-changelog :as changelog]
             [wiki.graph.stage :as stage]
             [wiki.graph.store :as store]
-            [wiki.namespaces :as nss]
             [wiki.review :as review]))
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
@@ -104,7 +108,7 @@
                  items   (let [v (if (string? value) (try (json/read-str value) (catch Exception _ value)) value)]
                            (cond (sequential? v) (vec v) (nil? v) [] :else [v]))
                  checks  (for [v (frame/builtin-validators slot)
-                               :when (#{"independent" "given" "pinned-before"} (get v "name"))]
+                               :when (#{"independent" "given" "pinned-before" "revises"} (get v "name"))]
                            [v (frame/run-validator v {:db db :world w :slot-entity s :slot slot :value items})])]
            [i it] (map-indexed vector items)
            :let [target (when (map? it) (frame/promotion-target it))]
@@ -137,13 +141,17 @@
                                      [(str "it changes nothing of " target)])))]
          {:kind "promotion" :ref target :slot (get slot "name") :item iref :world world
           :change (str (get it "change")) :tx (when (vector? tx) tx) :basis basis :evidence evidence
+          :revises (frame/revised-item it)
           :changelog (when log (changelog-lines log)) :problems problems})))))
 
 (defn- question [{:keys [ref item change]}]
   (str "Promote the change to " ref " proposed by " item ": " change "?"))
 
-(defn- detail [{:keys [ref basis evidence changelog]}]
-  (str "Composed against " ref " "
+(defn- detail [{:keys [ref basis evidence changelog revises]}]
+  (str (when revises
+         (str "It revises " revises ", which the operator sent back with a critique (frame promote): "
+              "the generalizer was given the critique and proposed again. "))
+       "Composed against " ref " "
        (if (= "absent" (get basis "version"))
          "before there was one (a new stereotype)"
          (str "version " (get basis "version")
@@ -156,29 +164,26 @@
 
 (defn proposal
   "What a promotion item holds of a step: the JSON of :review/promotion."
-  [{:keys [ref basis tx evidence world item change]}]
-  (json/write-str (array-map "stereotype" ref "basis" basis "tx" tx "evidence" evidence
-                             "world" world "item" item "change" change)))
+  [{:keys [ref basis tx evidence world item change revises]}]
+  (json/write-str (apply array-map (concat ["stereotype" ref "basis" basis "tx" tx "evidence" evidence
+                                            "world" world "item" item "change" change]
+                                           (when revises ["revises" revises])))))
 
 (defn file!
   "File a step that holds in the review queue, as kind promotion -> the item's entity."
   [step]
   (review/add! {:question (question step) :kind "promotion" :detail (detail step)
-                :about (vec (distinct (concat [(:ref step) (:world step)] (:evidence step))))
-                :promotion (proposal step)}))
+                :about (vec (distinct (concat [(:ref step) (:world step)] (:evidence step) (keep :revises [step]))))
+                :promotion (proposal step) :revises (:revises step)}))
 
 (defn describe
   "A step as `frame write` prints it (without its problems)."
-  [{:keys [ref changelog evidence]}]
+  [{:keys [ref changelog evidence revises]}]
   (str "file a promotion of " ref " for the operator: " (count changelog) " change(s), on "
-       (count evidence) " world(s)"
+       (count evidence) " world(s)" (when revises (str ", revising " revises))
        (apply str (for [l changelog] (str "\n    " l)))))
 
 ;; ------------------------------------------------------------------ the answer
-
-(defn- fact-line [id]
-  (when-let [rel (nss/fact-rel id)]
-    (some #(when (str/starts-with? % (str id " ")) %) (str/split-lines (slurp (io/file nss/*root* rel))))))
 
 (defn verdict
   "How an answer's words are read: :accept where its first word is accept(ed), yes or
@@ -192,21 +197,31 @@
   "The operator's last answer to the item `it` -> {:fact id :text the words :verdict},
   or nil where it has none."
   [it]
-  (when-let [fid (some-> (last (get it ":review/answer")) second (str/replace #"^facts#" ""))]
-    (let [line   (fact-line fid)
-          body   (when line (second (re-find #"^\S+ \S+?: (.*)$" line)))
-          id     (str/replace (str (get it ":node/ref")) #"^review:" "")
-          prefix (str "In reply to review:" id " (" (get it ":review/question") "): ")
-          text   (cond (nil? body) nil
-                       (str/starts-with? body prefix) (subs body (count prefix))
-                       :else body)]
-      {:fact fid :text text :verdict (verdict text)})))
+  (when-let [{:keys [text] :as a} (review/last-answer it)]
+    (assoc a :verdict (verdict text))))
+
+(defn- quoted [s] (str "\"" (str/replace (str s) #"[\\\"$`]" #(str "\\" %)) "\""))
+
+(defn rerun-command
+  "The command that runs the generalizer again over a promotion sent back (the item `ref`,
+  its proposal `promo`): the worlds it rested on and the item, as its task's data. The
+  model is the operator's to name (ticket:a189d573)."
+  [ref promo]
+  (let [st (get promo "stereotype")]
+    (str "bin/wiki frame run generalize-frames "
+         (quoted (str "Generalize again: revise the promotion of the stereotype " st " that the operator sent back in "
+                      ref ", addressing their critique, from the worlds' frames it rested on."))
+         (apply str (for [d (concat (get promo "evidence") [ref])] (str " --data " d)))
+         " --model ID")))
 
 (defn promote!
   "Act on the operator's answer to the promotion item `id`, in the graph `db`. -> {:outcome
-  \"accepted\" | \"rejected\" | \"refused\" | \"waiting\" | \"unclear\" :message text :fact id
-  :tx tx-data}; with `apply?`, an accepted one's tx-data is staged citing the answer's fact,
-  and accepted, rejected and refused ones are resolved saying so."
+  \"accepted\" | \"rejected\" | \"refused\" | \"sent back\" | \"waiting\" | \"unclear\"
+  :message text :fact id :tx tx-data :command}; with `apply?`, an accepted one's tx-data is
+  staged citing the answer's fact, accepted, rejected and refused ones are resolved saying
+  so, and an answer that is neither is the operator's critique: recorded on the item
+  (:review/critique), which is resolved as sent back, with `:command` the generalizer's
+  rerun, the critique given as its data (ticket:a189d573)."
   [db id {:keys [apply?]}]
   (let [it    (or (review/read-item id) (fail "no review item " id))
         ref   (get it ":node/ref")
@@ -241,17 +256,26 @@
                                     ", citing it; stage commit files them")
                                (str "Accepted by the operator (" cite "): its " (count tx) " statement(s) staged, citing it, for stage commit."))
                          {:tx tx}))))
-          {:outcome "unclear" :fact fact
-           :message (str "the answer (" cite ") neither begins with accept nor reject: read it and act on it by hand — "
-                         "\"" text "\"")})))))
+          (if (str/blank? (str text))
+            {:outcome "unclear" :fact fact
+             :message (str "the answer (" cite ") has no words to read: read it and act on it by hand")}
+            (let [command (rerun-command ref promo)]
+              (when apply? (review/send-back! id fact (str "Sent back to the generalizer with the operator's critique (" cite
+                                                           "): neither accepted nor rejected. Its rerun: " command)))
+              {:outcome "sent back" :fact fact :command command
+               :message (str "the answer (" cite ") neither accepts nor rejects: a critique, "
+                             (if apply? "recorded on " "to be recorded on ") ref
+                             ", which is resolved as sent back to the generalizer. To have it propose again, given the critique "
+                             "with the worlds the promotion rested on, run the command below (the model is the operator's to name)")})))))))
 
 (defn run
   "`frame promote ITEM [--apply]`."
   [id {:keys [apply?]}]
   (let [db (or (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
-        {:keys [outcome message]} (promote! db id {:apply? apply?})]
+        {:keys [outcome message command]} (promote! db id {:apply? apply?})]
     (println (str (str/replace (str id) #"^(?!review:)" "review:") ": " outcome " — " message
-                  (when (and (not apply?) (#{"accepted" "rejected" "refused"} outcome)) " (a dry run: --apply does it)")))
+                  (when (and (not apply?) (#{"accepted" "rejected" "refused" "sent back"} outcome)) " (a dry run: --apply does it)")))
+    (when command (println (str "  " command)))
     (if (#{"unclear"} outcome) 1 0)))
 
 ;; ------------------------------------------------------------------ the warning

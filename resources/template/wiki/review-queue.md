@@ -22,10 +22,12 @@ question, so the same question filed twice is one item.
 | `:review/detail` | what was found, and where |
 | `:review/kind` | `unsourced`, `contradiction`, `transcription`, `gap`, `question`, `promotion` or `stereotype` |
 | `:review/promotion` | of a promotion only: the proposal, as JSON (see "Promotions" below) |
+| `:review/revises` | of a promotion only: the promotion sent back that this one revises |
 | `:review/about` | the pages (or other things) concerned |
 | `:review/status` | `open` → `answered` → `resolved` |
 | `:review/raised`, `:review/resolved` | the days |
 | `:review/answer` | the fact(s) the operator stated in reply |
+| `:review/critique` | of a promotion sent back: the answer's fact, a critique for the generalizer |
 | `:review/resolution` | what was done about it |
 
 The pipeline loads them (its "review queue" transaction), so the queue is a query:
@@ -68,10 +70,23 @@ after the first word is the operator's reason, kept in the fact. Then `bin/wiki 
 ID --apply` acts on the answer. An accepted promotion has its tx-data staged, citing the
 answer's fact, for `stage commit`, unless the stereotype has changed since the proposal was
 composed: then it is refused, and the generalizer runs again over the stereotype as it now
-is. A rejected one stages nothing. Either way the item is resolved, saying what was done. An
-answer that begins with neither word is a critique of the proposal, meant to go back to the
-generalizer, which proposes again (the author's instruction, ticket:a189d573); until that is built it is left
-for the session to read and act on by hand.
+is. A rejected one stages nothing. Either way the item is resolved, saying what was done.
+
+**An answer that begins with neither word is a critique of the proposal, and goes back to
+the generalizer** (the author's instruction, ticket:a189d573). `frame promote ID --apply` records
+the answer's fact on the item as its critique (`:review/critique`), stages nothing, and
+resolves the item as sent back to the generalizer. It prints the command that runs the
+generalizer again: `bin/wiki frame run generalize-frames "…" --data <each world the
+promotion rested on> --data review:<id> --model ID`. The model is left for the operator to
+name, and nothing runs a model on its own. Given as data, the item is a document for the new
+world: what to do with it, the question and detail, the operator's words and the proposal as
+filed. Its token may read the item, because review items are not kept from a world. If the world proposes again, its
+promotion names the item it revises (`"revises": "review:<id>"`). The built-in validator
+`revises` holds it to an item that is among its task's data, is a promotion of the same
+stereotype, and was sent back with a critique. `frame write --apply` files the revised
+promotion as a new item. That item cites the old one (`:review/revises`, also among what it
+is about), its detail says which item it revises, and it is held to the same gate as any
+promotion, independence included.
 
 ## Stereotypes that keep failing
 

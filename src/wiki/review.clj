@@ -50,7 +50,8 @@
 (def graph-attrs
   "The attributes an item's file holds, in file order."
   [":node/title" ":review/question" ":review/detail" ":review/kind" ":review/promotion" ":review/about"
-   ":review/status" ":review/raised" ":review/answer" ":review/resolved" ":review/resolution"])
+   ":review/revises"
+   ":review/status" ":review/raised" ":review/answer" ":review/critique" ":review/resolved" ":review/resolution"])
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
 
@@ -115,8 +116,9 @@
   pages (or other things) concerned. Filing the same question again changes
   nothing but adds any new `about`. An item of kind promotion carries its proposal,
   `promotion` (JSON text, :review/promotion), and no other kind does: it is filed by
-  `frame write` (wiki.frame-promote), not by hand."
-  [{:keys [question detail kind about promotion]}]
+  `frame write` (wiki.frame-promote), not by hand; one that revises a promotion sent back
+  with the operator's critique names it, `revises` (a review: ref, :review/revises)."
+  [{:keys [question detail kind about promotion revises]}]
   (let [question (one-line question)
         kind     (or (not-empty kind) "question")]
     (when (= question "") (fail "a review item needs a question"))
@@ -125,6 +127,7 @@
       (fail (if promotion
               "only an item of kind promotion carries a promotion"
               "an item of kind promotion is filed by frame write --apply of a generalizer's world, with its proposal")))
+    (when (and revises (not= kind "promotion")) (fail "only a promotion revises another"))
     (let [id   (item-id question)
           old  (read-item id)
           refs (vec (distinct (concat (map second (get old ":review/about"))
@@ -138,6 +141,7 @@
                                    (when (and (not old) (not-empty (one-line detail)))
                                      {":review/detail" (one-line detail)})
                                    (when (and (not old) promotion) {":review/promotion" promotion})
+                                   (when (and (not old) revises) {":review/revises" [":node/ref" (str "review:" (bare-id revises))]})
                                    {":review/about" (mapv (fn [r] [":node/ref" r]) refs)}))))))
 
 (defn reply!
@@ -175,6 +179,39 @@
                                   ":review/status" "resolved"
                                   ":review/resolved" (str (LocalDate/now))
                                   ":review/resolution" (one-line resolution)))))))
+
+(defn- fact-line [id]
+  (when-let [rel (nss/fact-rel id)]
+    (some #(when (str/starts-with? % (str id " ")) %) (str/split-lines (slurp (nss/file rel))))))
+
+(defn last-answer
+  "The operator's last answer to the item `it` (its map) -> {:fact id :text the words,
+  without the reply's preamble (nil where the fact cannot be read)}, or nil where it has
+  none."
+  [it]
+  (when-let [fid (some-> (last (get it ":review/answer")) second (str/replace #"^facts#" ""))]
+    (let [line   (fact-line fid)
+          body   (when line (second (re-find #"^\S+ \S+?: (.*)$" line)))
+          id     (str/replace (str (get it ":node/ref")) #"^review:" "")
+          prefix (str "In reply to review:" id " (" (get it ":review/question") "): ")]
+      {:fact fid
+       :text (cond (nil? body) nil
+                   (str/starts-with? body prefix) (subs body (count prefix))
+                   :else body)})))
+
+(defn send-back!
+  "Resolve a promotion item whose answer neither accepted nor rejected it as sent back to
+  the generalizer: the answer's fact (`fact`, an id) recorded as its critique
+  (:review/critique), with `resolution` (ticket:a189d573)."
+  [id-or-ref fact resolution]
+  (let [id   (bare-id id-or-ref)
+        item (or (read-item id) (fail "no review item " id))]
+    (unresolved item)
+    (write! id (entity id (assoc item
+                                 ":review/critique" [":node/ref" (str "facts#" fact)]
+                                 ":review/status" "resolved"
+                                 ":review/resolved" (str (LocalDate/now))
+                                 ":review/resolution" (one-line resolution))))))
 
 (defn reply-about!
   "What the operator says in reply to something shown: a fact. Of a review item

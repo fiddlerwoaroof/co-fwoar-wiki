@@ -898,6 +898,20 @@
     ":graph/label": "answered by",
     ":graph/inverse": "answers"
   },
+  ":review/critique": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a review item of kind promotion that was sent back: the fact of the operator's answer that neither accepted nor rejected it, recorded by `frame promote --apply` as a critique for the generalizer, which is run again with the item as its data (ticket:a189d573).",
+    ":graph/label": "critiqued by",
+    ":graph/inverse": "critique of"
+  },
+  ":review/revises": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a review item of kind promotion: the promotion sent back with the operator's critique that this one revises (its proposal's \"revises\"; ticket:a189d573).",
+    ":graph/label": "revises",
+    ":graph/inverse": "revised by"
+  },
   ":moldable/ident": {
     ":db/unique": ":db.unique/identity",
     ":graph/layer": "pipeline",
@@ -1642,6 +1656,13 @@
   ":item/basis-version": {
     ":graph/layer": "llm",
     ":graph/doc": "Of a proposed promotion: the fingerprint (wiki.frame/version) of the stereotype it changes as the world read it, or absent where there was no such stereotype (a new one); the promotion is refused when it is no longer the stereotype's."
+  },
+  ":item/revises": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a proposed promotion: the review item of a promotion sent back with the operator's critique that it revises (its \"revises\"), which must be among the task's data, a promotion of the same stereotype, and sent back (the built-in validator revises; ticket:a189d573).",
+    ":graph/label": "revises",
+    ":graph/inverse": "revised by"
   },
   ":validator/of": {
     ":db/valueType": ":db.type/ref",

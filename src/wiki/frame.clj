@@ -87,6 +87,7 @@
             [wiki.share :as share]
             ;; loaded for the script it registers, check-quotes, which a frame may name
             [wiki.quotes]
+            [wiki.review :as review]
             [wiki.text :as text])
   (:import (java.security MessageDigest)
            (java.time LocalDate)))
@@ -1284,6 +1285,15 @@
     (when-not (str/blank? r)
       (if (str/starts-with? r "frame:") r (str "frame:" r)))))
 
+(defn revised-item
+  "The promotion a promotion item says it revises — its \"revises\", a review item sent
+  back with the operator's critique (ticket:a189d573) — as a review: ref, or nil (also
+  where it is not a review item's ref: `promotion-problems` says so)."
+  [item]
+  (let [r (some-> (get item "revises") str str/trim (str/replace #"^\[\[|\]\]$" "") str/trim)]
+    (when (and r (re-matches #"(review:)?[0-9a-f]{8}" r))
+      (if (str/starts-with? r "review:") r (str "review:" r)))))
+
 (defn promotion-basis
   "The stereotype `target` as `db` reads it, for a promotion's basis: `pin-of`'s
   {\"commit\" \"version\"}, or {} where there is no such stereotype (a new one)."
@@ -1330,6 +1340,8 @@
       (str/blank? (str (get m "change"))) [(str "say what the promotion of " target " changes, and why, as \"change\"")]
       (not (sequential? (get m "frames"))) [(str "name the worlds' frames the promotion of " target " rests on as \"frames\", a list")]
       (= (nil? tx) (nil? imp)) [(str "give the promotion of " target " as \"tx\" (exact tx-data) or as \"import\" (a whole stereotype), one of them")]
+      (and (some? (get m "revises")) (nil? (revised-item m)))
+      [(str "\"revises\" names the promotion sent back that this one revises, as its review item's ref (review:<id>), not " (pr-str (get m "revises")))]
       imp (let [made (try (stereotype-tx imp nil) (catch clojure.lang.ExceptionInfo e (ex-message e)))]
             (cond (string? made) [made]
                   (not= target (frame-ref (id-of (str (get imp "id"))))) [(str "the stereotype imported is " (frame-ref (id-of (str (get imp "id")))) ", not " target)]
@@ -1404,7 +1416,8 @@
   a page (:item/links, :item/cites); for an edit, its old and new text; for a promotion,
   the stereotype it changes (:item/names), the worlds it rests on (:item/evidence) and
   the stereotype as the world read it (:item/basis-commit, :item/basis-version: `basis`,
-  (fn [target]) -> `promotion-basis`'s map, where given). A value that is no list has
+  (fn [target]) -> `promotion-basis`'s map, where given) and the promotion sent back it
+  revises (:item/revises: `revised-item`). A value that is no list has
   no items, unless the slot says what it makes."
   ([slot-ref slot value] (items-tx slot-ref slot value nil))
   ([slot-ref slot value basis]
@@ -1422,6 +1435,7 @@
                       (named-page (if (and refs? (string? it)) it (get m "ref"))))
               ev    (when promo (vec (distinct (keep named-page (as-items (get m "frames"))))))
               bs    (when (and promo basis) (basis promo))
+              rv    (when promo (revised-item m))
               refs  (when (and names (= "page" makes) (string? (get m "markdown")))
                       (pipeline/page-refs (get m "markdown") names))
               old   (when (= "edit" makes) (get m "old"))
@@ -1437,7 +1451,8 @@
             [":item/new" (when (some? new) (str new))]
             [":item/evidence" (when (seq ev) (mapv lookup ev))]
             [":item/basis-commit" (get bs "commit")]
-            [":item/basis-version" (when bs (or (get bs "version") "absent"))]])))
+            [":item/basis-version" (when bs (or (get bs "version") "absent"))]
+            [":item/revises" (when rv (lookup rv))]])))
       items)))))
 
 (defn fill-tx
@@ -1556,7 +1571,8 @@
   {"reads" "every page named in the fields the slot reads has been read with read_page"
    "independent" "a promotion rests on independent worlds: at least two, of different tasks, neither shown a page the other proposed, not the proposing world"
    "given" "every world a promotion cites is among its task's data: the worlds the proposing world was given to read"
-   "pinned-before" "a promotion's worlds were pinned to its stereotype's commit or an earlier one"})
+   "pinned-before" "a promotion's worlds were pinned to its stereotype's commit or an earlier one"
+   "revises" "a promotion that revises another names one among its task's data: a promotion of the same stereotype, sent back with the operator's critique"})
 
 (defn builtin-validators
   "The validators a slot has built in, by what it says of its fillers: \"reads\" (its
@@ -1577,7 +1593,9 @@
            {"name" "given" "kind" "datalog" "query" given-query "grade" "fatal" "builtin" true
             "message" (builtin-messages "given")}
            {"name" "pinned-before" "kind" "fn" "script" "pinned-before" "grade" "fatal" "builtin" true
-            "message" (builtin-messages "pinned-before")}]))))
+            "message" (builtin-messages "pinned-before")}
+           {"name" "revises" "kind" "fn" "script" "revises" "grade" "fatal" "builtin" true
+            "message" (builtin-messages "revises")}]))))
 
 (plugin/validator! "reads"
   {:doc "Of a slot with :slot/reads: every page a named field of an item names has been read with read_page."
@@ -1624,6 +1642,42 @@
                    :let [pin (:frame/pinned-to (d/entity db w))]
                    :when (and pin (false? (ancestor? pin basis)))]
                [ir (str "pinned to " (short-commit pin) ", after the basis " (short-commit basis)) wr ""]))))})
+
+(defn sent-back
+  "The promotion sent back that the review item `ref` holds, as its file has it (the
+  queue's own record, which `frame promote` writes before the graph is built again), else
+  as `db` has it -> {:kind :stereotype :critique (a fact ref)}, or nil where there is no
+  such item."
+  [db ref]
+  (let [f  (try (review/read-item ref) (catch clojure.lang.ExceptionInfo _ nil))
+        e  (when-not f (d/entity db [:node/ref ref]))
+        it (cond f {:kind (get f ":review/kind") :promotion (get f ":review/promotion")
+                    :critique (second (get f ":review/critique"))}
+                 (:review/kind e) {:kind (:review/kind e) :promotion (:review/promotion e)
+                                   :critique (:node/ref (:review/critique e))})]
+    (when it
+      (assoc (dissoc it :promotion)
+             :stereotype (some-> (:promotion it) (#(try (json/read-str %) (catch Exception _ nil))) (get "stereotype"))))))
+
+(plugin/validator! "revises"
+  {:doc "Of a slot that makes promotion: a promotion that revises another (its \"revises\", :item/revises) names a review item among its task's data, of kind promotion, of the same stereotype, sent back with the operator's critique (:review/critique; ticket:a189d573)."
+   :run (fn [{:keys [db world slot-entity]}]
+          (if-not (and db slot-entity)
+            {"outcome" "n/a" "why" "the world's fill is not in the graph here"}
+            (violations
+             (for [[ir r names] (d/q '[:find ?ir ?rr ?nr :in $ ?slot
+                                       :where [?i :item/of ?slot] [?i :node/ref ?ir] [?i :item/revises ?r]
+                                       [?r :node/ref ?rr] [?i :item/names ?n] [?n :node/ref ?nr]]
+                                     db slot-entity)
+                   :let [given (when world (set (keep :node/ref (some-> (d/entity db world) :frame/task :task/data))))
+                         {:keys [kind stereotype critique]} (sent-back db r)
+                         why (cond (and world (not (contains? given r))) "not among the task's data: the world could not read it"
+                                   (nil? kind) "no such review item"
+                                   (not= "promotion" kind) (str "not a promotion (its kind is " kind ")")
+                                   (nil? critique) "not sent back with a critique"
+                                   (not= names stereotype) (str "a promotion of " stereotype ", not of " names))]
+                   :when why]
+               [ir why r ""]))))})
 
 (defn- row-text [r] (if (sequential? r) (str/join " " (map str r)) (str r)))
 
@@ -2716,6 +2770,26 @@
                                                   (str "(an image, " (count (get-in p ["image_url" "url"])) " characters of data: not kept in the log)"))
                                         p)))))))))
 
+(defn critique-document
+  "A promotion sent back with the operator's critique (the review item `ref`), as the
+  generalizer that runs again reads it among its task's data: what to do with it, the
+  item's question and detail, the operator's words and the proposal as filed
+  (ticket:a189d573)."
+  [ref]
+  (let [it    (or (review/read-item ref) (fail "no review item " ref))
+        promo (some-> (get it ":review/promotion") json/read-str)
+        fact  (some-> (get it ":review/critique") second (str/replace #"^facts#" ""))
+        _     (when-not (and promo fact)
+                (fail ref " is not a promotion sent back with the operator's critique (frame promote --apply sends one back)"))
+        answers (vec (get it ":review/answer"))
+        i     (.indexOf ^java.util.List (mapv second answers) (str "facts#" fact))
+        words (when (>= i 0) (:text (review/last-answer (assoc it ":review/answer" (subvec answers 0 (inc i))))))]
+    (fill-in (get @spec "critique_document")
+             {:ref (get it ":node/ref") :stereotype (get promo "stereotype")
+              :question (get it ":review/question") :detail (str (get it ":review/detail"))
+              :fact fact :critique (str words) :item (str (get promo "item")) :world (str (get promo "world"))
+              :proposal (str/trim (with-out-str (json/pprint promo :escape-slash false :escape-unicode false)))})))
+
 (defn doc-for
   "A document of the task's data, by ref or by a path under the knowledge base ->
   {:ref :text}. A document of raw/ that is not UTF-8 text is read in its extraction:
@@ -2726,13 +2800,21 @@
   extracted or found. A frame: ref is a frame of the graph (`db`, the snapshot unless
   given): a world's frame given as data (a generalizer's, which compares worlds:
   ticket:f15982e3) -> {:ref :frame true :text the frame as `frame show` prints it,
-  through its pin}; its world's token may read it (`data-owns`)."
+  through its pin}; its world's token may read it (`data-owns`). A review: ref is a
+  promotion sent back with the operator's critique, given to the generalizer that runs
+  again (ticket:a189d573) -> {:ref :review true :text `critique-document`}."
   ([arg] (doc-for arg {}))
   ([arg {:keys [extract? log db] :or {extract? true log (fn [_])}}]
-   (if (str/starts-with? (str/trim (str arg)) "frame:")
+   (cond
+     (str/starts-with? (str/trim (str arg)) "frame:")
      (let [ref (str/trim (str arg))
            fr  (or (world-map (or db (snapshot)) ref) (fail "no frame " ref " in the graph"))]
        {:ref ref :frame true :text (render-frame fr)})
+
+     (str/starts-with? (str/trim (str arg)) "review:")
+     {:ref (str/trim (str arg)) :review true :text (critique-document (str/trim (str arg)))}
+
+     :else
    (let [root  (.getCanonicalPath (io/file nss/*root*))
          f     (io/file arg)
          f     (if (.isAbsolute f) f (io/file nss/*root* arg))
@@ -3245,7 +3327,7 @@
                     :positionals [{:name "STEREOTYPE" :required true :doc "the frame to try (a stereotype id)"}
                                   {:name "TASK" :required true :doc "what the task is, in words"}]
                     :options [{:long "--model" :key :model :arg "ID" :doc "the model the world asks (a models.json id); required"}
-                              {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about: a source:, raw: or wiki ref, a world's frame (frame:task-…/…, which the world may then read), or a path (repeatable)"}
+                              {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about: a source:, raw: or wiki ref, a world's frame (frame:task-…/…, which the world may then read), a promotion sent back with the operator's critique (review:<id>, for the generalizer), or a path (repeatable)"}
                               {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
     ["refine"      {:doc "take up a refinement proposed for a world (SEM-15): its stereotype's refinement link to TO must hold over its fills; a world of TO on the same task is begun with the world's fills carried over (each slot TO has by the same name, checked again by TO's validators: a fatal violation leaves the slot open), staged, and the world marked :frame/refined-to it. Without --model no model is asked: the new world is begun and filed, its other slots open"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}
@@ -3268,9 +3350,9 @@
                               {:long "--record" :key :record :doc "stage the results, each on what it checked (:validation/*, with the commit it was judged as of)"}]}]
     ["switches"    {:doc "the worlds that switched because their stereotype did not fit: each with its complaint, where it switched to, and the difference pointer it followed — or none, a candidate pointer for the generalizer (SEM-17)"
                     :positionals [{:name "STEREOTYPE" :doc "only the worlds of this stereotype (an id or frame: ref)"}] :options []}]
-    ["promote"     {:doc "act on the operator's answer to a promotion (a review item frame write filed): an answer beginning accept stages its tx-data citing the answer, unless the stereotype has changed since; one beginning reject stages nothing; either is resolved. A dry run unless --apply"
+    ["promote"     {:doc "act on the operator's answer to a promotion (a review item frame write filed): an answer beginning accept stages its tx-data citing the answer, unless the stereotype has changed since; one beginning reject stages nothing; either is resolved; any other is the operator's critique, recorded on the item, which is resolved as sent back, and the command printed that runs the generalizer again with it as data. A dry run unless --apply"
                     :positionals [{:name "ITEM" :required true :doc "the review item (review:<id>)"}]
-                    :options [{:long "--apply" :key :apply :doc "do it: stage, and resolve the item"}]}]
+                    :options [{:long "--apply" :key :apply :doc "do it: stage (or record the critique), and resolve the item"}]}]
     ["upgrade"     {:doc "upgrade a world's frame to its stereotype's new version, in a reading made for the purpose: the stereotype at the world's pin and at TO, their changelog, the world's frame rebased (its own fillers kept; a slot added open or its default; a filler taken as the old default follows the new one; a fill of a slot removed kept), the new version's validators run over it (fill-time ones as of the world's then, applied ones as of now), and the fixes they ask for proposed, never applied. The world's fills and pin are not changed. A dry run unless --record"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}]
                     :options [{:long "--to" :key :to :arg "COMMIT" :default "now" :doc "the version to upgrade to: a commit, a day or now (the default)"}
