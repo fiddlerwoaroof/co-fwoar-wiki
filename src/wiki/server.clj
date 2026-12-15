@@ -31,7 +31,8 @@
                                token's `read` (and ask/embed) allow. And a world's
                                tools (wiki.frame-world: frame_instantiate,
                                frame_agenda, frame_read, frame_fill, frame_patch,
-                               frame_excuse, frame_switch, frame_call), each
+                               frame_excuse, frame_switch, frame_finish,
+                               frame_call), each
                                needing `world`, whose writes are proposals on the stage
 
   Static resolution: the viewer's own files are served from the root (/app.js,
@@ -967,7 +968,7 @@
                                       (:db ((:whole-graph authority))))]
           (mcp-result out (str/starts-with? out "error:")))))
 
-    ("frame_instantiate" "frame_agenda" "frame_read" "frame_fill" "frame_patch" "frame_excuse" "frame_switch" "frame_call")
+    ("frame_instantiate" "frame_agenda" "frame_read" "frame_fill" "frame_patch" "frame_excuse" "frame_switch" "frame_finish" "frame_call")
     (let [{:keys [answer text image error?]}
           ((case name
              "frame_instantiate" frame-world/instantiate!
@@ -977,6 +978,7 @@
              "frame_patch"       frame-world/patch!
              "frame_excuse"      frame-world/excuse!
              "frame_switch"      frame-world/switch!
+             "frame_finish"      frame-world/finish!
              "frame_call"        frame-world/call!)
            (:world authority) args)
           result (mcp-result (or text (json/write-str answer :escape-slash false :escape-unicode false)) error?)]

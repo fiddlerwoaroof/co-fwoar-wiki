@@ -40,9 +40,11 @@ capability" is the agent showing its id and the operator pairing it:
 3. `wiki-remote status` then lists the tools.
 
 An agent that is to be a world of the frame harness is paired with `world` as well
-(`--allow mcp,read,embed,world`). The tools then include a world's five, `frame_instantiate`
+(`--allow mcp,read,embed,world`). The tools then include a world's nine, `frame_instantiate`
 to `frame_call` ([[command-reference]], frame-store-harness-for-llm-agents;
-ticket:b4dbca50). Its reads are checked against its endpoint as every request of a device
+ticket:b4dbca50). A world ends only when the agent calls `frame_finish`: that runs the
+frame's own checks and records the refinements its fills propose (ticket:4292063f). wiki-remote
+lists whatever tools the server offers, so a new tool needs no change to it. Its reads are checked against its endpoint as every request of a device
 is, under its token narrowed to the world.
 
 Nothing secret passes through the conversation. An unpaired endpoint is told exactly that

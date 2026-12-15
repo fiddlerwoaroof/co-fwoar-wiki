@@ -5,7 +5,7 @@
   `open-world`, `next-slot`, `fill-slot!`, `world-read!`), so a fill is checked, recorded
   and laid over the world's reading one way whoever makes it.
 
-  The server's /mcp offers it as eight tools (wiki.server/mcp-tool):
+  The server's /mcp offers it as nine tools (wiki.server/mcp-tool):
 
     frame_instantiate {stereotype, task, data?, agent?, request_id}
                       a world of the stereotype on the task -> its frame's ref, its
@@ -23,6 +23,15 @@
                       trivial violation recorded on the world, excused
     frame_switch      {world, why, to?, request_id} -> the world ends: its stereotype does
                       not fit, by a difference pointer or as a candidate one (ticket:9f2a17e4)
+    frame_finish      {world, give_up?, why?, request_id} -> the world ends as the
+                      harness's own loop ends one (wiki.frame/finish-world!): the frame's
+                      own validators, :frame/saw, the refinements its fills propose, its
+                      summary; refused while a mandatory slot is to come unless it gives
+                      up (ticket:4292063f). Once: a later finish answers what the first
+                      did, and a fill, patch or switch after it is refused (E_FINISHED); an
+                      excuse is not (the frame's own checks are found only at the end).
+                      A world never finishes by itself: an agenda with nothing left says
+                      to call it
     frame_call        {world, tool, arguments} -> one of the world's read tools
                       (read_page, search_wiki, graph_query, view_page, run_script), read
                       under the world's capability and recorded on the world, as its
@@ -47,7 +56,7 @@
   call). A world is held in memory while the server runs and taken up again from its
   log and the stage after a restart.
 
-  **Idempotence** (the spec's API-1, as [[sync-spec]]): instantiate and every write (fill, patch, excuse, switch) carry a
+  **Idempotence** (the spec's API-1, as [[sync-spec]]): instantiate and every write (fill, patch, excuse, switch, finish) carry a
   writer-made `request_id`; the first answer to it is recorded in the world's log beside
   the write, and the same id again gets that answer and writes nothing — a refusal
   included, so a fill refused is sent again under a new id."
@@ -91,10 +100,16 @@
         (some? (get slot "default")) (assoc "default" (get slot "default"))
         (seq (get pending "items")) (assoc "items_so_far" (count (get pending "items")))))))
 
+(def ^:private nothing-left
+  "What a world is told when its agenda has nothing more to ask."
+  (str "nothing is left to fill: call frame_finish to end the world (the frame's own checks "
+       "run, what it was shown is laid on its frame, the refinements its fills propose are said)"))
+
 (defn agenda-answer
   "Where a world stands: the slot asked now (and its question, as the world's prompt
-  puts it), every slot in the agenda's order with what it has come to, and whether a
-  mandatory slot is open."
+  puts it), every slot in the agenda's order with what it has come to, whether a
+  mandatory slot is open, and — once nothing is asked — that it is to be finished
+  (frame_finish), or that it has been."
   [w]
   (let [{:keys [st record instance]} w
         rec     @record
@@ -102,9 +117,12 @@
         fills   (into {} (map (juxt #(get % "slot") identity) (get rec "fills")))
         given   (set (map #(get % "slot") (get rec "open")))]
     (merge {"world" instance
-            "next" (slot-info w now)
-            ;; the refinements its fills propose now (the spec's 5.4: a follow-up, never a switch)
-            "refinements" (not-empty (vec (for [l (frame/holding-links @(:conn (:reading w)) instance st "refines")]
+            "next" (slot-info w now)}
+           (cond
+             (get rec "finished") {"finished" true}
+             (nil? now) {"note" nothing-left})
+           ;; the refinements its fills propose now (the spec's 5.4: a follow-up, never a switch)
+           {"refinements" (not-empty (vec (for [l (frame/holding-links @(:conn (:reading w)) instance st "refines")]
                                             (select-keys l ["to" "why" "rank"]))))
             "agenda" (vec (for [s (frame/agenda st) :let [n (get s "name")]]
                             (cond-> {"slot" n
@@ -279,29 +297,40 @@
                     {:keys [answer tx]} (step w)
                     _      (when (seq tx) (stage/add! tx))
                     answer (merge {"world" (:instance w)} answer
-                                  (when (str/starts-with? (str (get answer "result")) "error:") {"code" "E_REFUSED"})
-                                  (select-keys (agenda-answer w) ["next" "complete" "mandatory_open" "unresolved" "switched"]))]
+                                  (when (and (str/starts-with? (str (get answer "result")) "error:")
+                                             (not (contains? answer "code")))
+                                    {"code" "E_REFUSED"})
+                                  (select-keys (agenda-answer w) ["next" "note" "finished" "complete" "mandatory_open" "unresolved" "switched"]))]
                 (swap! (:record w) assoc-in ["requests" rid] answer)
                 (persist! w)
                 {:answer answer :error? (contains? answer "code")}))))))))
+
+(defn- finished
+  "The refusal of a write that would change a finished world's fills, or nil."
+  [w what]
+  (when (get @(:record w) "finished")
+    {:answer {"result" (str "error: this world has finished (frame_finish): no " what " is made after its end")
+              "code" "E_FINISHED" "recorded" false}}))
 
 (defn fill!
   "frame_fill: fill the slot the world is asked now, as fill_slot does."
   [caller {:strs [world request_id] :as args}]
   (write! caller world request_id "fill"
           (fn [w]
-            (let [slot (get-in (frame/next-slot (:st w) @(:record w)) [1 "name"])
-                  {:keys [result filled? more? tx]} (frame/fill-slot! w (dissoc args "world" "request_id") nil)]
-              {:answer (merge {"slot" slot "result" result "recorded" (boolean filled?)} (when more? {"more" true}))
-               :tx tx}))))
+            (or (finished w "fill")
+                (let [slot (get-in (frame/next-slot (:st w) @(:record w)) [1 "name"])
+                      {:keys [result filled? more? tx]} (frame/fill-slot! w (dissoc args "world" "request_id") nil)]
+                  {:answer (merge {"slot" slot "result" result "recorded" (boolean filled?)} (when more? {"more" true}))
+                   :tx tx})))))
 
 (defn patch!
   "frame_patch: fill again a slot the world filled, as patch_slot does (wiki.frame/patch-slot!)."
   [caller {:strs [world request_id slot] :as args}]
   (write! caller world request_id "patch"
           (fn [w]
-            (let [{:keys [result patched? tx]} (frame/patch-slot! w (dissoc args "world" "request_id") nil)]
-              {:answer {"slot" (str slot) "result" result "recorded" (boolean patched?)} :tx tx}))))
+            (or (finished w "patch")
+                (let [{:keys [result patched? tx]} (frame/patch-slot! w (dissoc args "world" "request_id") nil)]
+                  {:answer {"slot" (str slot) "result" result "recorded" (boolean patched?)} :tx tx})))))
 
 (defn excuse!
   "frame_excuse: excuse a serious or trivial violation recorded on the world, as excuse
@@ -318,8 +347,59 @@
   [caller {:strs [world request_id] :as args}]
   (write! caller world request_id "switch"
           (fn [w]
-            (let [{:keys [result switched? tx]} (frame/switch-world! w (dissoc args "world" "request_id"))]
-              {:answer {"result" result "recorded" (boolean switched?)} :tx tx}))))
+            (or (finished w "switch")
+                (let [{:keys [result switched? tx]} (frame/switch-world! w (dissoc args "world" "request_id"))]
+                  {:answer {"result" result "recorded" (boolean switched?)} :tx tx})))))
+
+(defn- to-come
+  "The slots of the agenda a world has not done with, in its order -> [slot map]; none
+  for a world that switched (its end is said)."
+  [st rec]
+  (if (get rec "switched")
+    []
+    (let [done (frame/settled-slots rec)]
+      (filterv #(not (done (get % "name"))) (frame/agenda st)))))
+
+(defn finish!
+  "frame_finish: end the world as the harness's own loop ends one (wiki.frame/finish-world!):
+  its frame's own validators run over the whole of it, what it was shown laid on its
+  frame (:frame/saw), the refinements its fills propose recorded (:frame/refinement).
+  A mandatory slot still to come refuses it, unless `give_up` is true — then every slot
+  still to come is given up, as run-world gives up a slot its steps ran out on (the items
+  recorded first filled, the slot open, `why` the reason kept); a slot that is not
+  mandatory still to come is given up so in any case. Once only: a world finished answers
+  every later frame_finish with what the first did, and refuses fills, patches and
+  switches (E_FINISHED). -> the validators of the frame, the refinements, whether it is
+  complete, and its summary (the Markdown the judge reads)."
+  [caller {:strs [world request_id give_up why]}]
+  (write! caller world request_id "finish"
+          (fn [w]
+            (let [{:keys [st record]} w
+                  rec @record]
+              (if-let [done (get rec "finished")]
+                {:answer done}
+                (let [left  (to-come st rec)
+                      must  (filterv #(true? (get % "mandatory")) left)
+                      give? (contains? #{true "true"} give_up)]
+                  (if (and (seq must) (not give?))
+                    {:answer {"result" (str "error: a mandatory slot is still to come ("
+                                            (str/join ", " (map #(get % "name") must))
+                                            "): fill it, or finish with give_up true to leave it open")
+                              "recorded" false}}
+                    (let [n0    (count (get rec "staged"))
+                          why   (if (blank? why) "not filled before the world finished" (str "given up at the end: " (str/trim (str why))))
+                          _     (doseq [_ left] (frame/give-up-current! w why nil))
+                          fin   (frame/finish-world! w)
+                          tx    (vec (drop n0 (get @record "staged")))
+                          done  (merge {"result" "finished" "recorded" true
+                                        "validations" (vec (for [v (get fin "validations") :when (nil? (get v "slot"))]
+                                                             (select-keys v ["name" "kind" "grade" "message" "outcome" "rows" "why"])))
+                                        "refinements" (vec (get fin "refinements"))
+                                        "summary" (frame/summary-md st fin)}
+                                       (when (seq left) {"given_up" (mapv #(get % "name") left)})
+                                       (select-keys fin ["complete" "mandatory_open" "unresolved" "switched"]))]
+                      (swap! record assoc "finished" done)
+                      {:answer done :tx tx}))))))))
 
 (defn call!
   "frame_call: one of the world's read tools, under its capability -> {:text :error?

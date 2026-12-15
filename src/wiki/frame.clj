@@ -2092,22 +2092,30 @@
                      :filled? true
                      :tx tx})))))))))
 
-(defn give-up-slot!
-  "The slot the world is asked now, given up when it was not filled in `max-steps`:
+(defn give-up-current!
+  "The slot the world is asked now, given up, `why` (the reason its record keeps):
   the items it recorded first are filled (inferred), and the slot is open. -> the
-  tx-data of that fill, or nil."
-  [w max-steps step]
+  tx-data of that fill, or nil (nil too where no slot is asked)."
+  [w why step]
   (let [{:keys [st record]} w
-        [_ slot] (next-slot st @record)
-        items    (get-in @record ["pending" "items"])
-        tx       (when (seq items)
-                   (let [fill (pending-fill record slot "inferred" items step)]
-                     (record-fill! w slot fill (fill-checks w slot fill))))]
-    (swap! record update "open" conj
-           {"slot" (get slot "name")
-            "why" (str "not filled in " max-steps " steps"
-                       (when (seq items) (str " (" (count items) " items recorded before)")))})
-    tx))
+        [_ slot] (next-slot st @record)]
+    (when slot
+      (let [items (get-in @record ["pending" "items"])
+            tx    (when (seq items)
+                    (let [fill (pending-fill record slot "inferred" items step)]
+                      (record-fill! w slot fill (fill-checks w slot fill))))]
+        (swap! record (fn [r] (-> r
+                                  (dissoc "pending")
+                                  (update "open" conj
+                                          {"slot" (get slot "name")
+                                           "why" (str why (when (seq items) (str " (" (count items) " items recorded before)")))}))))
+        tx))))
+
+(defn give-up-slot!
+  "The slot the world is asked now, given up when it was not filled in `max-steps`
+  (`give-up-current!`). -> the tx-data of the fill of its items, or nil."
+  [w max-steps step]
+  (give-up-current! w (str "not filled in " max-steps " steps") step))
 
 ;; ------------------------------------------------- patch, excuse, switch, refine
 ;;

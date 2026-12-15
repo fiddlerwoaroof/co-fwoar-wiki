@@ -135,7 +135,7 @@
   },
   {
    "name": "frame_agenda",
-   "description": "Where a world stands: the slot asked now, with its question, shape and what it makes or must have read; every slot in the agenda's order with what it has come to; whether a mandatory slot is still open.",
+   "description": "Where a world stands: the slot asked now, with its question, shape and what it makes or must have read; every slot in the agenda's order with what it has come to; whether a mandatory slot is still open; once nothing is left to fill, a note to call frame_finish (or that the world has finished).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -354,6 +354,36 @@
     "required": [
      "world",
      "why",
+     "request_id"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "frame_finish",
+   "description": "End the world, as the harness ends one of its own: the frame's own checks run over the whole of it, what it was shown is laid on its frame, and the refinements its fills propose are recorded (follow-ups, never a switch). Call it once nothing is left to fill (frame_agenda says so), or after frame_switch. A mandatory slot still to come refuses it unless give_up is true; every slot still to come is then given up, as the harness gives up a slot its steps ran out on. Answers the frame's validations, the refinements, whether it is complete, and its summary. Once only: a later call answers what the first did, and the world takes no fill, patch or switch after it (an excuse it still takes).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "world": {
+      "type": "string",
+      "description": "the world's frame, as frame_instantiate answered (frame:task-<id>/<stem>)"
+     },
+     "give_up": {
+      "type": "boolean",
+      "description": "true to end it with mandatory slots still to come: they are left open, and the world is not complete"
+     },
+     "why": {
+      "type": "string",
+      "description": "why the slots still to come are given up (kept on the world)"
+     },
+     "request_id": {
+      "type": "string",
+      "description": "a writer-made id for this write: the same id sent again gets the first answer and writes nothing"
+     }
+    },
+    "required": [
+     "world",
      "request_id"
     ],
     "additionalProperties": false

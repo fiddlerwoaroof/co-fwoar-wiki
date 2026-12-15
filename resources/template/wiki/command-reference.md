@@ -746,14 +746,21 @@ the stereotype; a frame's version is the transaction that last changed it
   before, `frame_excuse {world, validator, slot?, why, kind?, request_id}` excuses a serious or
   trivial violation recorded on the world, and `frame_switch {world, why, to?, request_id}`
   ends the world because its stereotype does not fit (patch_slot, excuse and switch_frame:
-  ticket:9f2a17e4).
+  ticket:9f2a17e4). `frame_finish {world, give_up?, why?, request_id}` ends a world as the
+  harness ends its own (`finish-world!`, ticket:4292063f): the frame's own validators, what it
+  was shown on its frame, the refinements its fills propose, and its summary. A mandatory
+  slot still to come refuses it unless `give_up` is true, which gives up every slot left; one
+  not mandatory is given up anyway. A world never finishes by itself: once nothing is left,
+  `frame_agenda` says to call `frame_finish`. It finishes once, and later calls get the first
+  answer. After it a fill, patch or switch is refused (`E_FINISHED`); an excuse is not.
   `frame_call {world, tool, arguments}` runs a world's read tool: read_page, search_wiki,
   graph_query, view_page (answered as an image) or run_script. Each call reads under the
   request's token narrowed to that world (`wiki.frame/world-token`), and a world answers
   only the token that opened it. Its writes go to the stage, and its log is
   `scratch/frames/tasks/<task>/`. A write sent again under the same `request_id` gets its
   first answer and writes nothing. An error answers `{code, error}` (`E_BAD_REQUEST`,
-  `E_NOT_VISIBLE`, `E_UNKNOWN_REF`, `E_GATED`; a fill refused, `E_REFUSED`). Mint such a
+  `E_NOT_VISIBLE`, `E_UNKNOWN_REF`, `E_GATED`; a fill refused, `E_REFUSED`; a write to a
+  finished world, `E_FINISHED`). Mint such a
   token as `cap mint --allow mcp,read,embed,world`.
 - `bin/wiki cap mint|attenuate|inspect|revoke [TOKEN] [--allow OPS] [--ns NAMES] [--model
   IDS] [--ref REFS] [--expires WHEN] [--note TEXT]` — the macaroon tokens (caveats `allow`, `ns`,
