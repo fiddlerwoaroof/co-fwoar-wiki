@@ -25,11 +25,14 @@
 
 (defn quotations
   "The quotations of a Markdown text: what stands between double quotes, at least
-  `min-length` long, outside code."
+  `min-length` long, outside code. A double quote after a digit or a vulgar fraction is
+  an inch mark (`½\" dice`, `9\" pan`), not a quotation's start or end
+  (ticket:013a1e19)."
   [markdown]
   (let [t (-> (str markdown)
               (str/replace #"(?s)```.*?```" " ")
               (str/replace #"`[^`\n]*`" " ")
+              (str/replace #"([\p{N}\u00BC-\u00BE\u2150-\u215E])\"" "$1\u2033")
               (str/replace #"\s+" " "))]
     (vec (distinct
           (for [[_ a b] (re-seq #"\"([^\"]+)\"|“([^”]+)”" t)

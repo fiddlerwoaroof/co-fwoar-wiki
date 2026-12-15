@@ -316,7 +316,10 @@ the stereotype; a frame's version is the transaction that last changed it
   text the world was told (a judgment with a key or a value the schema does not take is
   refused whole, never trimmed), and the rest are shown to be looked at — among them a
   quotation not found in the extractions a page or an edit cites (`wiki.quotes`: letters and
-  digits compared, so line breaks, hyphenation and an OCR's stray spaces do not count). The
+  digits compared, so line breaks, hyphenation and an OCR's stray spaces do not count; a
+  double quote after a digit or a fraction is an inch mark, `½" dice`, not a quotation —
+  ticket:013a1e19). Any slot that `:slot/makes` graph judgments is staged so: ingest-recipe's
+  `recipe_record` proposes the page's `:recipe/*` record that way. The
   writer's own guards stand behind them, and where the graph has no prototype of a kind the
   dry run says so. Without `--apply` it writes nothing and says what it would do and what
   does not hold; `--skip` leaves out what the session declines. After `--apply` it makes
