@@ -182,7 +182,10 @@ the stereotype; a frame's version is the transaction that last changed it
   stereotype's chain, or HEAD where that change is not committed. Given a world's frame, it
   runs from the world's pin to TO (the one argument): what an upgrade reads. The past is
   read from a store with history (`wiki.graph.temporal`); without one it fails and says
-  why (`ticket:9fc5c1ac`).
+  why (`ticket:9fc5c1ac`). A change to the frame's difference pointers (`differs`) or
+  refinement links (`refines`) is said link by link, by the stereotype each leads to:
+  added, removed, or changed in its why, its condition, its rank or the frame it is the own
+  of (in `--json`, the change's `links`; `ticket:7c657e6f`).
 - `bin/wiki frame candidates "TASK" [--data DOC]…` — every stereotype with its words on when
   it applies and how each of its gates (its own and its prototypes') comes out for the task,
   those that apply first. A gate is a map of one kind: `data_min`, `data_max`,
@@ -235,7 +238,10 @@ the stereotype; a frame's version is the transaction that last changed it
   at the top and writes why. A choice below the top is overruled, and the note says so. The
   verdicts are staged on the instances, each with its summary frame (`:frame/summary`), and
   it prints the chosen frame's ref (the author's instruction;
-  frame-store-harness-for-llm-agents, "The judge's order is fixed").
+  frame-store-harness-for-llm-agents, "The judge's order is fixed"). A world that
+  switched to an entry stereotype not tried yet is followed once by a world of it, begun
+  with the switched world's fills for the slots it has by the same name (SEM-14,
+  `ticket:7c657e6f`).
 - `bin/wiki frame judge TASK [--json]` — check a task's judgment after the fact, without a
   model. It ranks the task's worlds by the same order twice: from the summary frames
   recorded with the verdicts, and from the frames as the graph holds them now. It prints
@@ -258,6 +264,17 @@ the stereotype; a frame's version is the transaction that last changed it
   `:validation/as-of`); with `--record`, `--stereotype` is refused. Cleanup runs
   `--when applied --record` after `build-index`: the post-apply validators over the
   knowledge base as applied (ticket:f7830d62).
+- `bin/wiki frame refine WORLD TO [--model ID] [--max-steps N]` — take up a refinement
+  proposed for a world (SEM-15): the refinement link of the world's stereotype to TO must
+  hold over its fills now, and the world must not have switched or been refined before. A
+  world of TO is begun on the same task (its text and documents read again from the task's
+  log; they must make the same task), pinned at TO's version now, with the world's fills
+  carried over: each slot TO has by the same name, checked again by TO's validators, a
+  fatal violation leaving the slot open. It is staged, and the world refined is marked
+  `:frame/refined-to` it. Without `--model` no model is asked: the new world is begun,
+  ended where it stands and filed, its other slots open (`not_run`). With one, it is run as
+  `frame run` runs a world, asked only the slots left open (frame-store-harness-for-llm-agents,
+  `ticket:7c657e6f`).
 - `bin/wiki frame switches [STEREOTYPE]` — the worlds that switched because their
   stereotype did not fit (`switch_frame`), of STEREOTYPE where given: each with its complaint,
   the stereotype it switched to, and the difference pointer it followed. A switch that no

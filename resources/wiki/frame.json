@@ -250,6 +250,8 @@
   "switched": "switched: this world ends here, its complaint recorded; it followed the difference pointer to {to} ({why}). Call no more tools.",
   "switched_candidate": "switched: this world ends here, its complaint recorded (to {to}: no pointer of the frame leads there, so it is kept as a candidate). Call no more tools.",
   "switched_already": "error: this world has switched: it ends here",
+  "carried_note": "This world begins with fills carried over from {from}, {why}: {slots}. They were checked again by this frame's validators, and they are this world's fills now: patch any that does not fit this frame (patch_slot, saying why). The harness asks only the slots still open.\n\n",
+  "carry_refused_note": "Not carried over, so asked again: {slots}.\n\n",
   "refine_note": "\nNote: your fills so far make this frame propose a more specific one as a follow-up, {to}: {why}. Go on filling this frame.",
   "differs_note": "\nNote: your fills so far match a difference that leads to {to}: {why}. If this frame does not fit the task, switch_frame says so; if it does, go on.",
   "item_recorded": "recorded: {n} item(s) of \"{name}\" so far. Read what the next needs and send it (more true while others follow); the call without more ends the slot.",

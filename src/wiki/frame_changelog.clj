@@ -52,10 +52,38 @@
 
 (defn- slot-names [fr] (map #(get % "name") (get fr "slots")))
 
+(def ^:private link-fields
+  "What a difference pointer or refinement link says (`wiki.frame/frame-map`'s \"differs\"
+  and \"refines\"): its label, its condition, its rank, and the frame it is the own of."
+  ["why" "when" "rank" "from"])
+
+(defn links-change
+  "How a frame's difference pointers or refinement links changed, by the stereotype each
+  leads to -> {\"added\" [link] \"removed\" [link] \"changed\" [{\"to\" \"changes\"
+  [{\"field\" \"old\" \"new\"}]}]}, a field one of `link-fields`."
+  [old new]
+  (let [by  (fn [ls] (into (sorted-map) (for [l (when (sequential? ls) ls) :when (map? l)] [(get l "to") l])))
+        o   (by old)
+        n   (by new)]
+    {"added"   (vec (for [[k l] n :when (not (contains? o k))] l))
+     "removed" (vec (for [[k l] o :when (not (contains? n k))] l))
+     "changed" (vec (for [[k l] n
+                          :let [a (o k)]
+                          :when a
+                          :let [fs (vec (for [f link-fields
+                                              :let [x (get a f) y (get l f)]
+                                              :when (not= x y)]
+                                          (cond-> {"field" f} (some? x) (assoc "old" x) (some? y) (assoc "new" y))))]
+                          :when (seq fs)]
+                      {"to" k "changes" fs}))}))
+
+(def ^:private link-keys "A frame map's keys that hold links." #{"differs" "refines"})
+
 (defn changelog
   "The difference between two readings of a frame, `old` and `new` (either may be nil:
   the frame was not there) ->
-  {\"frame\"   [{\"field\" \"old\" \"new\"}]            what the frame says changed
+  {\"frame\"   [{\"field\" \"old\" \"new\"}]            what the frame says changed (of its
+                                                   pointers and links, \"links\": `links-change`)
    \"added\"   [slot map]                            slots `new` has and `old` has not
    \"removed\" [slot map]                            slots `old` has and `new` has not
    \"changed\" [{\"name\" n \"changes\" [{\"field\" \"old\" \"new\" (\"old_from\" \"new_from\")}]}]
@@ -65,7 +93,11 @@
   (let [by-name (fn [fr] (into {} (map (juxt #(get % "name") identity)) (get fr "slots")))
         os      (by-name old)
         ns'     (by-name new)
-        frame   (fields old new frame-skip)
+        ;; a change of the pointers or links says which were added, removed and changed
+        frame   (mapv (fn [f] (if (link-keys (get f "field"))
+                                (assoc f "links" (links-change (get f "old") (get f "new")))
+                                f))
+                      (fields old new frame-skip))
         added   (vec (for [n (slot-names new) :when (not (contains? os n))] (ns' n)))
         removed (vec (for [n (slot-names old) :when (not (contains? ns' n))] (os n)))
         changed (vec (for [n (slot-names new)
@@ -123,12 +155,32 @@
                                  (part "removed" (for [[k v] o :when (not (contains? n k))] v))
                                  (part "changed" (for [[k v] n :when (and (contains? o k) (not= v (o k)))] v))]))))
 
-(defn- change-line [ref {:strs [field old new old_from new_from origin]}]
-  (if (and (= "validators" field) (every? #(or (nil? %) (and (sequential? %) (every? map? %))) [old new]))
+(defn- link-text
+  "How a frame's pointers or links changed (`links-change`), as a person reads it."
+  [{:strs [added removed changed]}]
+  (let [one  (fn [l] (str (get l "to") " (" (shown (get l "why"))
+                          (when (get l "when") ", when its condition holds")
+                          (when-let [r (get l "rank")] (str ", rank " r))
+                          (when-let [f (get l "from")] (str ", of " f)) ")"))
+        part (fn [label xs f] (when (seq xs) (str label " " (str/join "; " (map f xs)))))]
+    (str/join "; " (remove nil? [(part "added" added one)
+                                 (part "removed" removed one)
+                                 (part "changed" changed
+                                       (fn [{:strs [to changes]}]
+                                         (str to ": " (str/join ", " (for [{:strs [field old new]} changes]
+                                                                       (str field " " (shown old) " → " (shown new)))))))]))))
+
+(defn- change-line [ref {:strs [field old new old_from new_from origin links]}]
+  (cond
+    links
+    (str "- `" field "` (" (if (= "differs" field) "difference pointers" "refinement links") "): "
+         (link-text links) (from-note ref origin) "\n")
+    (and (= "validators" field) (every? #(or (nil? %) (and (sequential? %) (every? map? %))) [old new]))
     (str "- `validators`: " (validator-change old new) (from-note ref origin) "\n")
-  (str "- `" field "`: " (shown old) (when old_from (str " (from " old_from ")"))
-       " → " (shown new) (when new_from (str " (from " new_from ")"))
-       (from-note ref origin) "\n")))
+    :else
+    (str "- `" field "`: " (shown old) (when old_from (str " (from " old_from ")"))
+         " → " (shown new) (when new_from (str " (from " new_from ")"))
+         (from-note ref origin) "\n")))
 
 (defn- moment [{:strs [commit asked version absent]}]
   (str (cond commit (str "commit " (subs commit 0 (min 8 (count commit))))

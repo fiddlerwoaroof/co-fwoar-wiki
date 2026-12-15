@@ -1384,6 +1384,13 @@
     ":graph/label": "switched via",
     ":graph/inverse": "followed by"
   },
+  ":frame/refined-to": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's frame: the world a refinement proposed for it was taken up in (frame refine, the spec's SEM-15) — a world of the more specific stereotype, on the same task, begun with this world's fills carried over (:slot/carried-from). How often a refinement link is accepted is a query over these, never a count stored (SEM-16).",
+    ":graph/label": "refined to",
+    ":graph/inverse": "refinement of"
+  },
   ":frame/refinement": {
     ":db/valueType": ":db.type/ref",
     ":db/cardinality": ":db.cardinality/many",
@@ -1537,6 +1544,13 @@
     ":graph/doc": "What a filler rests on: pages, sources or facts the world read.",
     ":graph/label": "basis",
     ":graph/inverse": "basis of"
+  },
+  ":slot/carried-from": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's slot: the slot of another world of the same task its fill was carried over from, when this world began — a world of the stereotype the other switched to (SEM-14), or of a refinement taken up (frame refine, SEM-15). The fill's status is the other world's (how the filler was got); this says where it was got. Checked again by this world's validators before it was carried; a patch replaces it.",
+    ":graph/label": "carried from",
+    ":graph/inverse": "carried into"
   },
   ":superseded/of": {
     ":db/valueType": ":db.type/ref",

@@ -1441,12 +1441,12 @@
       items)))))
 
 (defn fill-tx
-  "A fill as tx-data: the instance's slot node, its value as text, its status, and the
-  basis it names that the reading knows (the rest is kept in the world's log only); then
+  "A fill as tx-data: the instance's slot node, its value as text, its status, where it
+  was carried over from (its \"carried\": {\"world\" \"slot\"}), and the basis it names that the reading knows (the rest is kept in the world's log only); then
   its items, each an entity (`items-tx`), by what the frame says of the slot (`slot-map`,
   a slot of `frame-map`: what it makes, its shape)."
   ([reading instance fill] (fill-tx reading instance fill nil))
-  ([{:keys [conn]} instance {:strs [slot status basis value]} slot-map]
+  ([{:keys [conn]} instance {:strs [slot status basis value carried]} slot-map]
    (let [db    @conn
          known (filter #(and (string? %) (d/entid db [:node/ref %])) basis)
          ref   (str instance "/" slot)]
@@ -1455,7 +1455,9 @@
              [[":node/ref" ref] [":slot/of" (lookup instance)] [":slot/name" slot]
               [":slot/value" (if (string? value) value (canonical value))]
               [":slot/status" status]
-              [":slot/basis" (when (seq known) (mapv lookup known))]])]
+              [":slot/basis" (when (seq known) (mapv lookup known))]
+              ;; a fill carried over from another world of the task (`carry-over!`)
+              [":slot/carried-from" (when carried (lookup (str (get carried "world") "/" (get carried "slot"))))]])]
            (items-tx ref slot-map value #(promotion-basis db %))))))
 
 ;; ------------------------------------------------------------ what a fill must hold
@@ -2117,6 +2119,89 @@
   [w max-steps step]
   (give-up-current! w (str "not filled in " max-steps " steps") step))
 
+;; ------------------------------------------------------- fills carried over
+;;
+;; A world begun after another world of the same task — of the stereotype the other
+;; switched to (SEM-14: "we do not want to start all over again"), or of a refinement
+;; taken up (`frame refine`, SEM-15) — begins with the other's fills (`carry-over!`).
+;;
+;;   which    a fill of a slot the new frame has by the same name. The name is the
+;;            terminal ("a slot of a prototype and one of its instance with the same name
+;;            are the same terminal"); whether its value fits the new slot is what the
+;;            new frame's validators say, so no other test of shape is made
+;;   checked  as a fill is, by the new frame: the built-in validators and its item
+;;            validators (`part-problems`, against what the old world read), then the
+;;            slot's own over the reading with the fill laid over (`fill-checks`). A
+;;            fatal violation keeps it from being carried: the slot stays open and is
+;;            asked, and the world is told why. A serious or trivial one is recorded,
+;;            as on any fill
+;;   marked   its status stays the old fill's (how the filler was got: observed,
+;;            inferred ...); where it was got is :slot/carried-from, the old world's
+;;            slot, and the record's fill "carried"
+;;   read     the old world's read_page reads and what it was shown come with them
+;;            (each read marked "carried_from"), for the fills rest on them: a later
+;;            check of what a slot must have read, and :frame/saw, say so
+;;   told     the world's opening names the slots carried and from which world, and
+;;            those refused and why; it may patch a carried fill as any of its own
+;;   judged   a carried fill is the world's own for the judge: the world's frame holds
+;;            it, the world could patch it and did not
+;;
+;; The old world's record and frame are not touched.
+
+(defn carry-over!
+  "Begin world `w` with the fills of another world of its task, `from` ({:instance its
+  frame, :record its record, :why how the two are related, as the opening says it}):
+  each fill of a slot `w`'s frame has by the same name, in `w`'s agenda order, checked by
+  `w`'s validators as a fill is and recorded (`record-fill!`, marked \"carried\"), unless a
+  fatal one is violated. -> {:carried [{\"slot\" \"from\"}] :refused [{\"slot\" \"from\" \"why\"}]},
+  also kept in the record (\"carried\", \"carry_refused\", \"carried_from\")."
+  [{:keys [st record] :as w} {:keys [instance why] old :record}]
+  (let [old-fills (into {} (map (juxt #(get % "slot") identity)) (get old "fills"))]
+    (swap! record (fn [r] (-> r
+                              (assoc "carried_from" (cond-> {"world" instance} why (assoc "why" why)))
+                              (update "reads" into (for [x (get old "reads") :when (= "read_page" (get x "tool"))]
+                                                     (assoc x "carried_from" instance)))
+                              (update "saw" #(vec (distinct (into (vec %) (get old "saw"))))))))
+    (doseq [slot (agenda st)
+            :let [n (get slot "name") of (old-fills n)]
+            :when of]
+      (let [fill     (-> (select-keys of ["slot" "status" "basis" "value"])
+                         (update "basis" #(vec (or % [])))
+                         (assoc "carried" {"world" instance "slot" n}))
+            problems (part-problems w slot (read-files (get @record "reads")) (get fill "value"))
+            results  (when (empty? problems) (fill-checks w slot fill))
+            fatal    (filter fatal? results)]
+        (if (or (seq problems) (seq fatal))
+          (swap! record update "carry_refused" (fnil conj [])
+                 {"slot" n "from" instance "why" (str/join "; " (concat problems (map violation-text fatal)))})
+          (do (record-fill! w slot fill results)
+              (swap! record update "carried" (fnil conj []) {"slot" n "from" instance})))))
+    {:carried (vec (get @record "carried")) :refused (vec (get @record "carry_refused"))}))
+
+(defn carry-note
+  "What a world's opening says of the fills carried into it (`carry-over!`), or nil."
+  [rec]
+  (let [{:strs [carried carry_refused carried_from]} rec]
+    (when carried_from
+      (str (fill-in (get @spec "carried_note")
+                    {:from (get carried_from "world")
+                     :why (or (get carried_from "why") "another world of this task")
+                     :slots (if (seq carried) (str/join ", " (map #(str "`" (get % "slot") "`") carried)) "none")})
+           (when (seq carry_refused)
+             (fill-in (get @spec "carry_refused_note")
+                      {:slots (str/join "; " (map #(str "`" (get % "slot") "` (" (get % "why") ")") carry_refused))}))))))
+
+(defn opening-question
+  "The first question a world is asked: which frame is its own, what was carried into it
+  (`carry-note`), then the slot asked now — the agenda's first, unless fills were carried
+  over. nil when nothing is left to ask."
+  [w]
+  (when-let [[i slot] (next-slot (:st w) @(:record w))]
+    (str (when (pos? i)
+           (fill-in (get @spec "instance_note") {:instance (:instance w) :stereotype (get-in w [:st "ref"])}))
+         (carry-note @(:record w))
+         (slot-question w i slot))))
+
 ;; ------------------------------------------------- patch, excuse, switch, refine
 ;;
 ;; What a world may do besides fill the slot it is asked (the spec's 5.4; ticket:9f2a17e4,
@@ -2545,8 +2630,7 @@
   slot was left open."
   [w {:keys [conn max-steps on-first-call] :or {max-steps 12 on-first-call (fn [])}}]
   (let [{:keys [st task-text images record]} w
-        messages (atom (first-messages task-text (vec images) (render-stereotype st)
-                                       (let [[i slot] (next-slot st @record)] (slot-question w i slot))))
+        messages (atom (first-messages task-text (vec images) (render-stereotype st) (or (opening-question w) "")))
         first?   (atom true)
         ask!     (fn [slot-name]
                    (let [{:keys [message usage]}
@@ -2720,6 +2804,13 @@
                 (apply str (for [{:strs [slot n why superseded]} ps]
                              (str "- " slot " (patch " n "): " why "; it was (" (get superseded "status") "): "
                                   (let [v (get superseded "value")] (if (string? v) v (json/write-str v))) "\n")))))
+         (when-let [{:strs [world why]} (get rec "carried_from")]
+           (str "\n## Carried over\n\nThe world began with fills of " world (when why (str ", " why)) ": "
+                (if-let [cs (seq (get rec "carried"))] (str/join ", " (map #(get % "slot") cs)) "none") ".\n"
+                (apply str (for [{:strs [slot why]} (get rec "carry_refused")]
+                             (str "- not carried, " slot ": " why "\n")))))
+         (when (get rec "not_run")
+           "\n**Not run:** no model was asked; the slots not carried over are open.\n")
          (when-let [rs (seq (get rec "refinements"))]
            (str "\n## Refinements proposed\n\n"
                 (apply str (for [{:strs [to why]} rs] (str "- " to ": " why "\n")))))
@@ -2728,8 +2819,9 @@
                 (apply str (for [{:strs [slot script arguments description]} (get rec "scripts")]
                              (str "- " script " " (json/write-str arguments) " (slot " slot "): " description "\n")))))
          (apply str
-                (for [{:strs [slot status basis value patched]} (get rec "fills")]
-                  (str "\n## " slot " (" status (when patched (str ", patched " (if (= 1 patched) "once" (str patched " times")))) ")\n\n"
+                (for [{:strs [slot status basis value patched carried]} (get rec "fills")]
+                  (str "\n## " slot " (" status (when carried (str ", carried from " (get carried "world")))
+                       (when patched (str ", patched " (if (= 1 patched) "once" (str patched " times")))) ")\n\n"
                        (when (seq basis) (str "Basis: " (str/join ", " basis) "\n\n"))
                        (if (string? value) value (str "```json\n" (pretty value) "```")) "\n")))
          (when (seq (get rec "open"))
@@ -2824,7 +2916,9 @@
   [{:keys [dir stem st task docs model]} rec]
   (when-not (.exists (io/file dir "task.json"))
     (spit (io/file dir "task.json")
-          (with-out-str (json/pprint {"task" (.getName ^java.io.File dir) "text" task "data" (mapv :ref docs)}))))
+          (with-out-str (json/pprint {"task" (.getName ^java.io.File dir) "text" task "data" (mapv :ref docs)
+                                      ;; each as `doc-for` is given it again (frame refine): a raw document by its raw: ref
+                                      "docs" (mapv #(or (:raw %) (:ref %)) docs)}))))
   (text/spit-whole! (io/file dir (str stem ".json"))
                     (with-out-str (json/pprint (assoc (cond-> rec (get rec "messages") (update "messages" without-images))
                                                       "task" (.getName ^java.io.File dir) "model" model
@@ -2838,18 +2932,86 @@
   committed to one frame too early), filed beside it. The world fills its frame in a
   reading of `db` (the snapshot unless given), under a capability of its own
   (`world-token`: `token`, the runner's, narrowed — else one minted); when it ends the
-  task, the frame and its fills are staged (unless `stage?` is false). -> {:dir :id
-  :stem :world :instance}."
-  [{:keys [conn model st task docs max-steps on-first-call db stage? token]
+  task, the frame and its fills are staged (unless `stage?` is false). `carry`, another
+  world of the task ({:instance :record :why}), has its fills carried over before the
+  world is asked anything (`carry-over!`). With no `conn` no model is asked: the world
+  is begun (its carried fills), ended where it stands and filed, its other slots open
+  (\"not_run\"). -> {:dir :id :stem :world :instance}."
+  [{:keys [conn model st task docs max-steps on-first-call db stage? token carry]
     :or {max-steps 12 on-first-call (fn []) stage? true}}]
   ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
   (plugin/ensure-loaded!)
   (let [w   (open-world {:st st :task task :docs docs :model model :db db
                          :authorize (fn [instance id data] (cap/authority (world-token token instance id data)))})
-        rec (run-world w {:conn conn :max-steps max-steps :on-first-call on-first-call})]
+        _   (when carry (carry-over! w carry))
+        rec (if conn
+              (run-world w {:conn conn :max-steps max-steps :on-first-call on-first-call})
+              (do (on-first-call) (assoc (finish-world! w) "not_run" true)))]
     (when stage? (stage/add! (into (:opening w) (get rec "staged"))))
     (file-world! w rec)
     {:dir (:dir w) :id (:id w) :stem (:stem w) :world rec :instance (:instance w)}))
+
+;; ------------------------------------------------------- a refinement taken up
+;;
+;; A world that fits proposes the refinements whose condition holds over its fills
+;; (:frame/refinement); nothing takes one up by itself. `frame refine WORLD TO` does, for
+;; the operator or the session (SEM-15): a world of the more specific stereotype, on the
+;; same task, pinned at its version now, begun with the world's fills carried over
+;; (`carry-over!`, as after a switch), staged; and the world refined marked
+;; :frame/refined-to the new one. The spec says "in the same world": here a world's frame
+;; is an instance of one stereotype, so the refinement is a new world of the task that
+;; the old one names. Without a model nothing is asked: the new world is begun and filed,
+;; its other slots open. With one (--model) it is run, as `frame run` runs a world.
+
+(defn- world-log
+  "A world's log and its task's, as the harness filed them: frame:task-<id>/<stem> ->
+  [id record task]."
+  [ref]
+  (let [[_ id stem] (or (re-matches #"frame:task-([^/\s]+)/([^/\s]+)" ref)
+                        (fail "not a world's frame: " ref " (frame:task-<id>/<stem>)"))
+        f (io/file (scratch) "tasks" id (str stem ".json"))
+        t (io/file (scratch) "tasks" id "task.json")]
+    (when-not (.isFile f) (fail "no log of " ref " under " (.getPath (io/file (scratch) "tasks" id))))
+    (when-not (.isFile t) (fail "no task.json beside " ref "'s log"))
+    [id (json/read-str (slurp f)) (json/read-str (slurp t))]))
+
+(defn refine-world
+  "Take up the refinement of world `world` (its frame's ref) to stereotype `to`: the link
+  of its stereotype to `to` must hold over its fills in `db` (the snapshot unless given)
+  now, and the world must not have switched or been refined before. A world of `to` on
+  the world's task (read again from the task's log: its text and documents, which must
+  make the same task), begun with the world's fills carried over, run with `conn` where
+  given (`model` its name) and else only begun; staged unless `stage?` is false, with the
+  mark on the world refined (:frame/refined-to). -> run-task's result with :link and
+  :mark (that mark's tx-data)."
+  [{:keys [world to conn model max-steps db token stage?] :or {max-steps 12 stage? true}}]
+  (let [db     (or db (snapshot))
+        world  (str/trim (str world))
+        e      (some->> (d/entid db [:node/ref world]) (d/entity db))
+        _      (when-not (and e (= "instance" (:frame/kind e))) (fail "no world's frame " world " in the graph"))
+        _      (when-let [r (:frame/refined-to e)] (fail world " was refined already, to " (:node/ref r)))
+        _      (when (:frame/complaint e) (fail world " switched (its frame did not fit): a world that switched is not refined"))
+        proto  (or (some-> e :frame/prototype :node/ref) (fail world " names no stereotype"))
+        old-st (or (frame-map db proto) (fail "no stereotype " proto " in the graph"))
+        to-ref (frame-ref (id-of (str/trim (str to))))
+        held   (holding-links db world old-st "refines")
+        link   (first (filter #(= to-ref (get % "to")) held))
+        _      (when-not link
+                 (fail "no refinement link of " proto " to " to-ref " holds over " world "'s fills"
+                       (if (seq held) (str " (those that hold: " (str/join ", " (map #(get % "to") held)) ")") " (none holds)")))
+        st     (stereotype db to-ref)
+        [id rec task] (world-log world)
+        text   (get task "text")
+        docs   (mapv #(doc-for % {:db db}) (or (get task "docs") (get task "data") []))
+        _      (when-not (= id (task-id (render-task text docs)))
+                 (fail "the task's documents read differently now than when " world " was run: its refinement would be another task"))
+        r      (run-task {:conn conn :model (or model "none") :st st :task text :docs docs :db db
+                          :max-steps max-steps :token token :stage? stage?
+                          :carry {:instance world :record rec
+                                  :why (str "which this frame refines (" (get link "why") ")")}})
+        mark   [(array-map ":node/ref" world ":frame/refined-to" (lookup (:instance r)))]]
+    (when stage? (stage/add! mark))
+    (assoc r :link link :mark mark)))
 
 ;; --------------------------------------------------------------- orchestrator
 
@@ -2906,33 +3068,39 @@
         _          (when (empty? candidates) (fail "no stereotype's gates pass for this task (see frame candidates)"))
         {:keys [frames] picked-why :why} (pick {:conn conn :task-text task-text :candidates candidates :n n})
         _          (log (str "picked " (str/join ", " (map #(get % "id") frames)) ": " picked-why))
-        go         (fn [st on-first]
+        go         (fn go
+                     ([st on-first] (go st on-first nil))
+                     ([st on-first carry]
                      (future (let [r (run-task {:conn world-conn :model world-model :st st :task task :docs docs
-                                                :max-steps max-steps :on-first-call on-first :db db})]
+                                                :max-steps max-steps :on-first-call on-first :db db :carry carry})]
                                (log (str "world " (:stem r) ": " (count (get-in r [:world "fills"])) "/"
                                          (count (get st "slots")) " filled"
                                          (when-let [o (seq (get-in r [:world "mandatory_open"]))]
                                            (str "; incomplete: mandatory " (str/join ", " o) " open"))
                                          (when-let [e (get-in r [:world "error"])] (str "; error: " e))))
-                               (assoc r :st st))))
+                               (assoc r :st st)))))
         warm       (promise)
         first-w    (go (first frames) #(deliver warm true))
         _          (deref warm)
         runs       (into [@first-w] (map deref (doall (for [st (rest frames)] (go st (fn []))))))
         ;; a world that switched to a stereotype not tried yet: one world of it on the same
         ;; task, where it is a candidate (an entry stereotype whose gates pass), and once —
-        ;; a world of it that switches again is not followed. Its fills are not carried over
-        ;; (SEM-14's SHOULD): it starts from the task
+        ;; a world of it that switches again is not followed. It begins with the fills of
+        ;; the first world that switched there, for the slots it has by the same name
+        ;; (SEM-14, `carry-over!`)
         tried      (set (map #(get % "id") frames))
         follow     (vec (for [to (distinct (keep #(some-> (get-in % [:world "switched" "to"]) id-of) runs))
                               :when (not (tried to))
-                              :let [st (first (filter #(= to (get % "id")) candidates))
-                                    _  (log (if st
-                                              (str "a world switched to " to ": running a world of it")
-                                              (str "a world switched to " to ", not a candidate for this task (not an entry stereotype, or its gates fail): not run")))]
+                              :let [st   (first (filter #(= to (get % "id")) candidates))
+                                    from (first (filter #(= to (some-> (get-in % [:world "switched" "to"]) id-of)) runs))
+                                    _    (log (if st
+                                                (str "a world switched to " to ": running a world of it, with the fills of " (:stem from))
+                                                (str "a world switched to " to ", not a candidate for this task (not an entry stereotype, or its gates fail): not run")))]
                               :when st]
-                          st))
-        runs       (into runs (map deref (doall (for [st follow] (go st (fn []))))))
+                          [st from]))
+        runs       (into runs (map deref (doall (for [[st from] follow]
+                                                  (go st (fn []) {:instance (:instance from) :record (:world from)
+                                                                  :why (str "which switched to this frame: " (get-in from [:world "switched" "why"]))})))))
         id         (:id (first runs))
         dir        (:dir (first runs))
         verdict    (judge {:conn conn :task-text task-text
@@ -2946,7 +3114,7 @@
     (spit (io/file dir (str "judgment-" (:choice verdict) ".json"))
           (with-out-str (json/pprint {"task" id "orchestrator" model "world_model" world-model
                                       "picked" (mapv #(get % "id") frames) "picked_why" picked-why
-                                      "followed" (mapv #(get % "id") follow)
+                                      "followed" (mapv #(get (first %) "id") follow)
                                       "worlds" (mapv :stem runs) "choice" (:choice verdict)
                                       "why" (:why verdict) "runner_up" (:runner-up verdict)
                                       "overruled" (:overruled verdict)
@@ -3079,6 +3247,11 @@
                     :options [{:long "--model" :key :model :arg "ID" :doc "the model the world asks (a models.json id); required"}
                               {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about: a source:, raw: or wiki ref, a world's frame (frame:task-…/…, which the world may then read), or a path (repeatable)"}
                               {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
+    ["refine"      {:doc "take up a refinement proposed for a world (SEM-15): its stereotype's refinement link to TO must hold over its fills; a world of TO on the same task is begun with the world's fills carried over (each slot TO has by the same name, checked again by TO's validators: a fatal violation leaves the slot open), staged, and the world marked :frame/refined-to it. Without --model no model is asked: the new world is begun and filed, its other slots open"
+                    :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}
+                                  {:name "TO" :required true :doc "the more specific stereotype its refinement link leads to (an id or frame: ref)"}]
+                    :options [{:long "--model" :key :model :arg "ID" :doc "run the new world, asking this model (a models.json id); without it, nothing is asked"}
+                              {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
     ["changelog"   {:doc "what changed in a stereotype between two commits, slot by slot (read through the rules, so a prototype's changes show); of a world, its stereotype from the world's pin to now"
                     :positionals [{:name "REF" :required true :doc "a stereotype id or frame: ref, or a world's frame"}
                                   {:name "FROM" :doc "a commit, a day or now (default: before the stereotype's last change; a world: its pin, and then the one argument is TO)"}
@@ -3123,6 +3296,21 @@
 
        "promote"
        ((requiring-resolve 'wiki.frame-promote/run) (first pos) {:apply? (boolean (:apply opts))})
+
+       "refine"
+       (let [[w to] pos
+             model (:model opts)
+             {:keys [instance world dir stem]}
+             (refine-world {:world w :to to :model model :conn (when model (connection model))
+                            :max-steps (:max-steps opts)})]
+         (println (str instance ": " (count (get world "carried")) " fill(s) carried over from " w
+                       (when-let [c (seq (get world "carried"))] (str " (" (str/join ", " (map #(get % "slot") c)) ")"))
+                       (if (get world "not_run") "; not run (no --model)" (str "; " (count (get world "fills")) " filled in all"))
+                       (when-let [o (seq (get world "mandatory_open"))] (str "; mandatory open: " (str/join ", " o)))))
+         (doseq [{:strs [slot why]} (get world "carry_refused")]
+           (println (str "  not carried, " slot ": " why)))
+         (println (str "staged, with " w " marked refined to it; its log " stem " in " (.getPath ^java.io.File dir)))
+         0)
 
        "changelog"
        (let [db  (snapshot)
