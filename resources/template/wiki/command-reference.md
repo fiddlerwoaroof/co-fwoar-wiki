@@ -203,8 +203,10 @@ the stereotype; a frame's version is the transaction that last changed it
   (`read_page`, `search_wiki`, `graph_query`), the scripts it ran (`run_script`: only the
   frame's, each answered with a description of what it did) and its `fill_slot` call. It
   may also patch a slot it filled before (`patch_slot`), excuse a serious or trivial
-  violation (`excuse`), or end by saying its frame does not fit (`switch_frame`): see
-  frame-store-harness-for-llm-agents (ticket:9f2a17e4).
+  violation (`excuse`), or say its frame does not fit and go on in one that does
+  (`switch_frame`: its prototype re-pointed, its fills kept and judged again, the new
+  frame's slots asked in the same conversation; the author's instruction): see
+  frame-store-harness-for-llm-agents (ticket:9f2a17e4, ticket:5ab01786).
   **A fill is checked before it is recorded** (the author's instruction, the author's instruction): a
   page a field of `reads` names must have been read with `read_page` in the world; a `page`
   filler is a new page, whole (a ref no page has, its Markdown with a `## Sources`); an
@@ -233,7 +235,9 @@ the stereotype; a frame's version is the transaction that last changed it
   [--frame ID]… [--max-steps N]` — the same three steps done by a model: of the stereotypes whose gates
   pass, the orchestrator's model picks the most relevant (at most N), or `--frame` names the
   first worlds' stereotypes instead (each must pass its gates; nothing is picked) — the way
-  to test a switch, a world started where it does not fit; a world of each is run
+  to test a switch, a world started where it does not fit (`--frame ingest-source` with a
+  recipe for data: the world switches to `ingest-recipe` in place and goes on); a world of
+  each is run
   (the first alone, the rest once its first request is answered, so they find the cache
   warm), and the worlds are judged. They are ranked by a fixed order over their summary
   frames: no unexcused fatal violation, then fewer mandatory slots open, then a lower cost
@@ -242,9 +246,9 @@ the stereotype; a frame's version is the transaction that last changed it
   verdicts are staged on the instances, each with its summary frame (`:frame/summary`), and
   it prints the chosen frame's ref (the author's instruction;
   frame-store-harness-for-llm-agents, "The judge's order is fixed"). A world that
-  switched to an entry stereotype not tried yet is followed once by a world of it, begun
-  with the switched world's fills for the slots it has by the same name (SEM-14,
-  `ticket:7c657e6f`).
+  switches goes on in the stereotype it switched to and is judged as a world of it; no
+  other world is started for it, and the judgment file names the worlds that switched
+  (`switched`; ticket:5ab01786, the author's instruction).
 - `bin/wiki frame judge TASK [--json]` — check a task's judgment after the fact, without a
   model. It ranks the task's worlds by the same order twice: from the summary frames
   recorded with the verdicts, and from the frames as the graph holds them now. It prints
@@ -269,7 +273,8 @@ the stereotype; a frame's version is the transaction that last changed it
   knowledge base as applied (ticket:f7830d62).
 - `bin/wiki frame refine WORLD TO [--model ID] [--max-steps N]` — take up a refinement
   proposed for a world (SEM-15): the refinement link of the world's stereotype to TO must
-  hold over its fills now, and the world must not have switched or been refined before. A
+  hold over its fills now, and the world must not have been refined before (a world that
+  switched is refined from the stereotype it switched to). A
   world of TO is begun on the same task (its text and documents read again from the task's
   log; they must make the same task), pinned at TO's version now, with the world's fills
   carried over: each slot TO has by the same name, checked again by TO's validators, a
@@ -278,12 +283,15 @@ the stereotype; a frame's version is the transaction that last changed it
   ended where it stands and filed, its other slots open (`not_run`). With one, it is run as
   `frame run` runs a world, asked only the slots left open (frame-store-harness-for-llm-agents,
   `ticket:7c657e6f`).
-- `bin/wiki frame switches [STEREOTYPE]` — the worlds that switched because their
-  stereotype did not fit (`switch_frame`), of STEREOTYPE where given: each with its complaint,
-  the stereotype it switched to, and the difference pointer it followed. A switch that no
-  pointer led is marked a *candidate pointer*, for the generalizer to propose as one (SEM-17;
-  frame-store-harness-for-llm-agents, ticket:9f2a17e4). It reads the graph and writes
-  nothing.
+- `bin/wiki frame switches [STEREOTYPE]` — the switches of worlds whose stereotype did not
+  fit (`switch_frame`; each a `:switch/*` entity, numbered within its world), from
+  STEREOTYPE where given: each with its complaint, the stereotype switched to, and the
+  difference pointer it followed. A switch that no pointer led is marked a *candidate
+  pointer*, for the generalizer to propose as one (SEM-17); one that named nothing where no
+  pointer held went nowhere, and the world stayed in its frame. Worlds that switched before
+  switches were made in place are listed too, marked as having ended
+  (frame-store-harness-for-llm-agents, ticket:9f2a17e4, ticket:5ab01786). It reads the
+  graph and writes nothing.
 - `bin/wiki frame upgrade WORLD [--to COMMIT|now] [--record] [--json]` — upgrade a world's
   frame to its stereotype as of TO (default now), in a reading made for the purpose. It
   prints the changelog from the pin, what the rebase did for each slot (kept, a conflict
@@ -770,8 +778,8 @@ the stereotype; a frame's version is the transaction that last changed it
   `frame_patch {world, slot, value, status, basis, why, request_id}` fills again a slot filled
   before, `frame_excuse {world, validator, slot?, why, kind?, request_id}` excuses a serious or
   trivial violation recorded on the world, and `frame_switch {world, why, to?, request_id}`
-  ends the world because its stereotype does not fit (patch_slot, excuse and switch_frame:
-  ticket:9f2a17e4). `frame_finish {world, give_up?, why?, request_id}` ends a world as the
+  re-points the world's frame to a stereotype that fits and answers its new agenda, the world
+  going on in it (patch_slot, excuse and switch_frame: ticket:9f2a17e4, ticket:5ab01786). `frame_finish {world, give_up?, why?, request_id}` ends a world as the
   harness ends its own (`finish-world!`, ticket:4292063f): the frame's own validators, what it
   was shown on its frame, the refinements its fills propose, and its summary. A mandatory
   slot still to come refuses it unless `give_up` is true, which gives up every slot left; one

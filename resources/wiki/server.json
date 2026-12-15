@@ -330,7 +330,7 @@
   },
   {
    "name": "frame_switch",
-   "description": "Say the world's stereotype does not fit the task, as the harness's switch_frame: the world ends, its complaint recorded, following a difference pointer of the stereotype whose condition holds (to the stereotype named, where one is), or else leaving a candidate pointer for the generalizer.",
+   "description": "Say the world's frame does not fit the task, and go on in one that does, as the harness's switch_frame: the world's frame then delegates to the stereotype named (by a difference pointer of its stereotype whose condition holds, or, with none leading there, as a candidate pointer for the generalizer), its fills kept and judged again by that frame (a fatal violation reopens a slot; a slot it lacks is orphaned), and the answer is the new agenda. With no stereotype named and no pointer holding, the complaint is kept and the world goes on in its frame.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -344,7 +344,7 @@
      },
      "to": {
       "type": "string",
-      "description": "the id of the stereotype that would fit (leave it out if you know of none)"
+      "description": "the id of the stereotype that would fit (leave it out to follow the pointer whose difference holds)"
      },
      "request_id": {
       "type": "string",
@@ -361,7 +361,7 @@
   },
   {
    "name": "frame_finish",
-   "description": "End the world, as the harness ends one of its own: the frame's own checks run over the whole of it, what it was shown is laid on its frame, and the refinements its fills propose are recorded (follow-ups, never a switch). Call it once nothing is left to fill (frame_agenda says so), or after frame_switch. A mandatory slot still to come refuses it unless give_up is true; every slot still to come is then given up, as the harness gives up a slot its steps ran out on. Answers the frame's validations, the refinements, whether it is complete, and its summary. Once only: a later call answers what the first did, and the world takes no fill, patch or switch after it (an excuse it still takes).",
+   "description": "End the world, as the harness ends one of its own: the frame's own checks run over the whole of it, what it was shown is laid on its frame, and the refinements its fills propose are recorded (follow-ups, never a switch). Call it once nothing is left to fill (frame_agenda says so). A mandatory slot still to come refuses it unless give_up is true; every slot still to come is then given up, as the harness gives up a slot its steps ran out on. Answers the frame's validations, the refinements, whether it is complete, and its summary. Once only: a later call answers what the first did, and the world takes no fill, patch or switch after it (an excuse it still takes).",
    "inputSchema": {
     "type": "object",
     "properties": {

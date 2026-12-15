@@ -1290,7 +1290,7 @@
   ":frame/prototype": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "llm",
-    ":graph/doc": "The frame this one inherits from: a slot it does not fill reads through to this one's, and so on up the chain (wiki page frame-store-harness-for-llm-agents).",
+    ":graph/doc": "The frame this one inherits from: a slot it does not fill reads through to this one's, and so on up the chain (wiki page frame-store-harness-for-llm-agents). A world's frame that switched delegates to the stereotype it switched to: the switch re-points this (a new fact replaces it; its switches are :switch/* entities, ticket:5ab01786).",
     ":graph/label": "prototype",
     ":graph/inverse": "inherited by"
   },
@@ -1382,21 +1382,72 @@
   },
   ":frame/complaint": {
     ":graph/layer": "llm",
-    ":graph/doc": "Of a world's frame: the world's complaint when it switched — why its stereotype does not fit the task (SEM-14, ticket:9f2a17e4). A complaint with no :frame/switched-via is a candidate difference pointer for the generalizer (SEM-17): from the world's stereotype to :frame/switched-to where it named one."
+    ":graph/doc": "Of a world's frame that switched and ended, before switches were made in place (ticket:9f2a17e4): the world's complaint — why its stereotype does not fit the task (SEM-14). A complaint with no :frame/switched-via is a candidate difference pointer for the generalizer (SEM-17): from the world's stereotype to :frame/switched-to where it named one. A world now switches in place and goes on: its switches are :switch/* entities (ticket:5ab01786), and this is no longer written."
   },
   ":frame/switched-to": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "llm",
-    ":graph/doc": "Of a world's frame that switched: the stereotype it said fits instead, where it named one.",
+    ":graph/doc": "Of a world's frame that switched and ended (before switches were made in place, :switch/to now): the stereotype it said fits instead, where it named one.",
     ":graph/label": "switched to",
     ":graph/inverse": "switched from"
   },
   ":frame/switched-via": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "llm",
-    ":graph/doc": "Of a world's frame that switched: the difference pointer it followed (its condition held over the world's fills). How often a pointer is followed is a query over these, never a count stored (SEM-16).",
+    ":graph/doc": "Of a world's frame that switched and ended (before switches were made in place, :switch/via now): the difference pointer it followed (its condition held over the world's fills). How often a pointer is followed is a query over these and :switch/via, never a count stored (SEM-16).",
     ":graph/label": "switched via",
     ":graph/inverse": "followed by"
+  },
+  ":switch/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a switch (switch_frame, frame_switch; ticket:5ab01786, facts#5c25a844): the world's frame that switched. A world whose frame does not fit re-points its prototype (:frame/prototype) to a stereotype that does and goes on in it, in the same world, its fills kept: prototype delegation. The switch is `<world>/~switch-<n>`, its history; a world may switch more than once.",
+    ":graph/label": "switch of",
+    ":graph/inverse": "switches"
+  },
+  ":switch/order": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a switch: which of its world's switches it was, from 1."
+  },
+  ":switch/from": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a switch: the stereotype the world's frame delegated to before it.",
+    ":graph/label": "from",
+    ":graph/inverse": "switched away from"
+  },
+  ":switch/to": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a switch: the stereotype the world's frame delegates to after it. None: a complaint that led nowhere — no stereotype named and no pointer holding — after which the world went on in its frame.",
+    ":graph/label": "to",
+    ":graph/inverse": "switched into"
+  },
+  ":switch/why": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a switch: the world's complaint, why the frame it left does not fit the task (SEM-14)."
+  },
+  ":switch/via": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a switch: the difference pointer it followed (its condition held over the world's fills). None: no pointer led there, so the switch is a candidate pointer for the generalizer (SEM-17). How often a pointer is followed is a query over these, never a count stored (SEM-16).",
+    ":graph/label": "via",
+    ":graph/inverse": "followed in"
+  },
+  ":switch/kept": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a switch: the slots whose fills the world kept, judged again by the frame switched to and not refused (names)."
+  },
+  ":switch/reopened": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a switch: the slots the frame switched to reopened, a fatal violation of its validators found in their fills (names): each old fill kept as a superseded fill (:superseded/*), the slot asked again."
+  },
+  ":switch/orphaned": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a switch: the slots the world had filled that the frame switched to lacks (names): their fills stay on the world's frame, no longer asked or judged, as an upgrade keeps a fill of a slot the new version lacks."
   },
   ":frame/refined-to": {
     ":db/valueType": ":db.type/ref",
@@ -1562,7 +1613,7 @@
   ":slot/carried-from": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "llm",
-    ":graph/doc": "Of a world's slot: the slot of another world of the same task its fill was carried over from, when this world began — a world of the stereotype the other switched to (SEM-14), or of a refinement taken up (frame refine, SEM-15). The fill's status is the other world's (how the filler was got); this says where it was got. Checked again by this world's validators before it was carried; a patch replaces it.",
+    ":graph/doc": "Of a world's slot: the slot of another world of the same task its fill was carried over from, when this world began — a world of a refinement taken up (frame refine, SEM-15), or (before switches were made in place, ticket:5ab01786) of the stereotype the other switched to. The fill's status is the other world's (how the filler was got); this says where it was got. Checked again by this world's validators before it was carried; a patch replaces it.",
     ":graph/label": "carried from",
     ":graph/inverse": "carried into"
   },

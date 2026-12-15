@@ -470,8 +470,10 @@
   derives their check entities. 26: an attribute's moves are declared in the schema and
   derived as move entities (`move-def`, :move/* — ticket e55c0e87), with the built-in
   views `object-moves` and `move-values`; /graph is the built-in document `graph`
-  (ticket bb09a1a9); the framework's command table gains `query-run`."
-  26)
+  (ticket bb09a1a9); the framework's command table gains `query-run`. 27: the built-in
+  view `frame-world` reads a world's switches (:switch/*, a switch made in place —
+  ticket 5ab01786), and the types gain `frame-switch`."
+  27)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

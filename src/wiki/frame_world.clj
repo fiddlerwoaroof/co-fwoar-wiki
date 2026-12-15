@@ -21,8 +21,11 @@
                       kept as superseded, the checks that read it judged again
     frame_excuse      {world, validator, slot?, why, kind?, request_id} -> a serious or
                       trivial violation recorded on the world, excused
-    frame_switch      {world, why, to?, request_id} -> the world ends: its stereotype does
-                      not fit, by a difference pointer or as a candidate one (ticket:9f2a17e4)
+    frame_switch      {world, why, to?, request_id} -> the world's frame does not fit, and
+                      it goes on in one that does: its prototype re-pointed (by a
+                      difference pointer, or to a stereotype named, a candidate pointer),
+                      its fills kept and judged again, and the new agenda answered
+                      (ticket:9f2a17e4, ticket:5ab01786)
     frame_finish      {world, give_up?, why?, request_id} -> the world ends as the
                       harness's own loop ends one (wiki.frame/finish-world!): the frame's
                       own validators, :frame/saw, the refinements its fills propose, its
@@ -108,15 +111,18 @@
 (defn agenda-answer
   "Where a world stands: the slot asked now (and its question, as the world's prompt
   puts it), every slot in the agenda's order with what it has come to, whether a
-  mandatory slot is open, and — once nothing is asked — that it is to be finished
-  (frame_finish), or that it has been."
+  mandatory slot is open, the stereotype its frame delegates to now, and — once nothing
+  is asked — that it is to be finished (frame_finish), or that it has been."
   [w]
-  (let [{:keys [st record instance]} w
+  (let [{:keys [record instance]} w
+        st      (frame/world-st w)
         rec     @record
         now     (frame/next-slot st rec)
         fills   (into {} (map (juxt #(get % "slot") identity) (get rec "fills")))
         given   (set (map #(get % "slot") (get rec "open")))]
     (merge {"world" instance
+            ;; the stereotype its frame delegates to now (another after a switch)
+            "stereotype" (get st "ref")
             "next" (slot-info w now)}
            (cond
              (get rec "finished") {"finished" true}
@@ -150,11 +156,13 @@
           (when (= "mcp" (get rec "over"))
             (let [task (let [t (io/file (frame/scratch) "tasks" id "task.json")]
                          (when (.isFile t) (json/read-str (slurp t))))
+                  ;; the stereotype its frame delegates to now: the record's, which a switch re-points
+                  st   (frame/stereotype db (get rec "world"))
                   rd   (frame/reading db)
                   own? (fn [r] (let [r (str r)]
                                  (or (= r ref) (str/starts-with? r (str ref "/")) (= r (str "task:" id)))))]
               (frame/transact! rd (filter #(and (map? %) (own? (get % ":node/ref"))) (stage/items)))
-              {:st (frame/stereotype db (get rec "world")) :task (get task "text")
+              {:st st :proto (atom st) :task (get task "text")
                :docs (mapv (fn [r] {:ref r}) (get task "data")) :images []
                :id id :dir (.getParentFile f) :stem stem :instance ref :reading rd :model (get rec "model")
                :record (atom (dissoc rec "task" "model" "stereotype"))})))))))
@@ -300,7 +308,7 @@
                                   (when (and (str/starts-with? (str (get answer "result")) "error:")
                                              (not (contains? answer "code")))
                                     {"code" "E_REFUSED"})
-                                  (select-keys (agenda-answer w) ["next" "note" "finished" "complete" "mandatory_open" "unresolved" "switched"]))]
+                                  (select-keys (agenda-answer w) ["next" "note" "finished" "complete" "mandatory_open" "unresolved" "switches" "orphaned" "stereotype"]))]
                 (swap! (:record w) assoc-in ["requests" rid] answer)
                 (persist! w)
                 {:answer answer :error? (contains? answer "code")}))))))))
@@ -318,7 +326,7 @@
   (write! caller world request_id "fill"
           (fn [w]
             (or (finished w "fill")
-                (let [slot (get-in (frame/next-slot (:st w) @(:record w)) [1 "name"])
+                (let [slot (get-in (frame/next-slot (frame/world-st w) @(:record w)) [1 "name"])
                       {:keys [result filled? more? tx]} (frame/fill-slot! w (dissoc args "world" "request_id") nil)]
                   {:answer (merge {"slot" slot "result" result "recorded" (boolean filled?)} (when more? {"more" true}))
                    :tx tx})))))
@@ -342,23 +350,25 @@
               {:answer {"validator" (str validator) "result" result "recorded" (boolean excused?)} :tx tx}))))
 
 (defn switch!
-  "frame_switch: the world says its stereotype does not fit, as switch_frame does
-  (wiki.frame/switch-world!); it ends."
+  "frame_switch: the world says its frame does not fit, as switch_frame does
+  (wiki.frame/switch-world!), and goes on in the one it switches to: the answer is the
+  switch (\"result\" says what was kept, reopened and orphaned, and the frame it now
+  fills) and the new agenda (\"next\", the slot that frame asks now). A complaint that
+  led nowhere (no stereotype named, no pointer holding) is recorded, and the world goes
+  on in its frame (\"recorded\" true, \"switched\" false)."
   [caller {:strs [world request_id] :as args}]
   (write! caller world request_id "switch"
           (fn [w]
             (or (finished w "switch")
-                (let [{:keys [result switched? tx]} (frame/switch-world! w (dissoc args "world" "request_id"))]
-                  {:answer {"result" result "recorded" (boolean switched?)} :tx tx})))))
+                (let [{:keys [result switched? complained? tx]} (frame/switch-world! w (dissoc args "world" "request_id"))]
+                  {:answer {"result" result "recorded" (boolean (or switched? complained?)) "switched" (boolean switched?)}
+                   :tx tx})))))
 
 (defn- to-come
-  "The slots of the agenda a world has not done with, in its order -> [slot map]; none
-  for a world that switched (its end is said)."
+  "The slots of the agenda a world has not done with, in its order -> [slot map]."
   [st rec]
-  (if (get rec "switched")
-    []
-    (let [done (frame/settled-slots rec)]
-      (filterv #(not (done (get % "name"))) (frame/agenda st)))))
+  (let [done (frame/settled-slots rec)]
+    (filterv #(not (done (get % "name"))) (frame/agenda st))))
 
 (defn finish!
   "frame_finish: end the world as the harness's own loop ends one (wiki.frame/finish-world!):
@@ -374,7 +384,8 @@
   [caller {:strs [world request_id give_up why]}]
   (write! caller world request_id "finish"
           (fn [w]
-            (let [{:keys [st record]} w
+            (let [{:keys [record]} w
+                  st  (frame/world-st w)
                   rec @record]
               (if-let [done (get rec "finished")]
                 {:answer done}
@@ -397,7 +408,7 @@
                                         "refinements" (vec (get fin "refinements"))
                                         "summary" (frame/summary-md st fin)}
                                        (when (seq left) {"given_up" (mapv #(get % "name") left)})
-                                       (select-keys fin ["complete" "mandatory_open" "unresolved" "switched"]))]
+                                       (select-keys fin ["complete" "mandatory_open" "unresolved" "switches" "orphaned"]))]
                       (swap! record assoc "finished" done)
                       {:answer done :tx tx}))))))))
 

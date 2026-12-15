@@ -512,6 +512,31 @@
                  (into {} (for [[k attrs] inherited-attrs :when (not-any? #(seq (get e %)) attrs)] [k (get st k)]))
                  {"slots" (vec (sort-by (fn [s] [(or (get s "order") Long/MAX_VALUE) (get s "name")]) slots))}))))
 
+(defn- switch-history
+  "The switches of the world's frame `e` (an entity) in `db`, in order: [{\"n\" \"from\"
+  \"to\" \"via\" \"why\"}] (`switch-world!`)."
+  [db e]
+  (let [refof (fn [x] (some-> x :node/ref))]
+    (vec (sort-by #(get % "n")
+                  (for [[s] (d/q '[:find ?s :in $ ?w :where [?s :switch/of ?w]] db (:db/id e))
+                        :let [x (d/entity db s)]]
+                    (into (sorted-map) (remove (comp nil? second))
+                          {"n" (:switch/order x) "from" (refof (:switch/from x)) "to" (refof (:switch/to x))
+                           "via" (refof (:switch/via x)) "why" (:switch/why x)}))))))
+
+(defn- with-history
+  "An instance's map (`fr`) with its switches (\"switches\", where it has any) and each
+  own slot the stereotype it delegates to lacks (`names`, that stereotype's slot names)
+  marked \"orphaned\": a fill kept from a frame it switched from."
+  [db fr names]
+  (let [e  (d/entity db [:node/ref (get fr "ref")])
+        sw (switch-history db e)
+        names (set names)]
+    (cond-> (update fr "slots" (fn [ss] (mapv #(if (and (contains? % "value") (not (names (get % "name"))))
+                                                (assoc % "orphaned" true) %)
+                                             ss)))
+      (seq sw) (assoc "switches" sw))))
+
 (defn world-map
   "A frame as `frame-map` reads it, a world's frame read through its pin: what it
   inherits is its stereotype's chain as of the commit pinned, its own fillers over it.
@@ -520,7 +545,10 @@
   now, \"why\" (read live: why)}. It is read live, and says why, where the world has no
   pin (made before pins), no commit (its stereotype was not committed when it ran), or
   the past cannot be read here (no store with history), or the store's stereotype as of
-  the commit is not the version pinned."
+  the commit is not the version pinned. A world that switched (`switch-world!`) is read
+  through the stereotype it switched to, its prototype now, and its map says so:
+  \"switches\" [{\"n\" \"from\" \"to\" \"via\" \"why\"}], and a slot it filled that the
+  stereotype lacks \"orphaned\"."
   [db ref]
   (when-let [fr (frame-map db ref)]
     (let [proto (get fr "prototype")]
@@ -531,7 +559,8 @@
               pinned (:frame/pinned-version e)
               now    (some-> (frame-map db proto) version)
               said   (cond-> {} commit (assoc "commit" commit) pinned (assoc "version" pinned) now (assoc "now" now))
-              live   (fn [why] (assoc fr "pin" (assoc said "reading" "live" "why" why)))]
+              live   (fn [why] (with-history db (assoc fr "pin" (assoc said "reading" "live" "why" why))
+                                 (map #(get % "name") (get (frame-map db proto) "slots"))))]
           (cond
             (and (nil? commit) (nil? pinned)) (live "made before worlds were pinned: no pin is recorded")
             (nil? commit) (live uncommitted)
@@ -545,7 +574,7 @@
                 (live (str "the store's " proto " as of " (short-commit commit) " is version " (version st)
                            ", not the version pinned"))
                 :else
-                (assoc (through-pin fr st e)
+                (assoc (with-history db (through-pin fr st e) (map #(get % "name") (get st "slots")))
                        "changed_in" (changed-in db (:db/id e) true)
                        "pin" (cond-> (assoc said "reading" "pin")
                                ;; how much it has changed since, for an upgrade (`frame changelog`)
@@ -2033,9 +2062,17 @@
 ;; (`open-world`), asked what to fill next (`next-slot`, `slot-question`), reads through
 ;; its tools (`world-read!`) and fills (`fill-slot!`, `give-up-slot!`). The steps are one
 ;; implementation for both: the same checks, the same record, the same tx-data laid over
-;; the world's reading. A world `w` is a map: its stereotype :st, its frame :instance,
-;; its :reading (whose :authority is what its token may read), the task's :task-text and
-;; :images, and its :record, an atom of the record its log keeps.
+;; the world's reading. A world `w` is a map: its stereotype :st (the one it was opened
+;; in), :proto (an atom of the stereotype its frame delegates to now: a switch re-points
+;; it, `switch-world!`; read it with `world-st`), its frame :instance, its :reading
+;; (whose :authority is what its token may read), the task's :task-text and :images, and
+;; its :record, an atom of the record its log keeps.
+
+(defn world-st
+  "The stereotype world `w`'s frame delegates to now (its prototype): the one a switch
+  re-pointed it to (`switch-world!`), else the one it was opened in."
+  [w]
+  (if-let [p (:proto w)] @p (:st w)))
 
 (defn settled-slots
   "The slots a world's record has done with: filled, or given up (its \"open\")."
@@ -2043,20 +2080,20 @@
   (into (set (map #(get % "slot") (get rec "fills"))) (map #(get % "slot") (get rec "open"))))
 
 (defn next-slot
-  "The slot a world is asked now: the first of the agenda it has not done with ->
-  [i slot] (`i` its place in the agenda), or nil once it has done with them all, or has
-  switched (`switch-world!`)."
+  "The slot a world is asked now: the first of the agenda of `st` (the stereotype its
+  frame delegates to now, `world-st`) it has not done with -> [i slot] (`i` its place in
+  the agenda), or nil once it has done with them all. After a switch the agenda is the
+  target's: its slots the world has filled are done with, the rest are asked."
   [st rec]
-  (when-not (get rec "switched")
-    (let [done (settled-slots rec)]
-      (first (keep-indexed (fn [i s] (when-not (done (get s "name")) [i s])) (agenda st))))))
+  (let [done (settled-slots rec)]
+    (first (keep-indexed (fn [i s] (when-not (done (get s "name")) [i s])) (agenda st)))))
 
 (defn slot-question
   "The question about `slot`, the `i`th the agenda asks, as the world is asked it."
   [w i slot]
-  (slot-prompt (:st w) slot i (:instance w)))
+  (slot-prompt (world-st w) slot i (:instance w)))
 
-(defn- current-name [w] (some-> (next-slot (:st w) @(:record w)) second (get "name")))
+(defn- current-name [w] (some-> (next-slot (world-st w) @(:record w)) second (get "name")))
 
 (def fill-statuses "The statuses a fill may have." #{"observed" "inferred" "default" "open"})
 
@@ -2101,11 +2138,10 @@
   text, :filled? true and :tx its tx-data where it was recorded, :more? where an item
   was kept for a list still being filled}. A fill refused records nothing."
   [w args step]
-  (let [{:keys [st record]} w
-        [_ slot]  (next-slot st @record)
+  (let [{:keys [record]} w
+        [_ slot]  (next-slot (world-st w) @record)
         slot-name (get slot "name")]
     (cond
-      (get @record "switched") {:result (get @spec "switched_already")}
       (nil? slot) {:result "error: every slot of this frame has been filled or given up"}
       (not= slot-name (get args "slot"))
       {:result (str "error: the harness asked for slot \"" slot-name "\", not \"" (get args "slot") "\"")}
@@ -2153,8 +2189,8 @@
   the items it recorded first are filled (inferred), and the slot is open. -> the
   tx-data of that fill, or nil (nil too where no slot is asked)."
   [w why step]
-  (let [{:keys [st record]} w
-        [_ slot] (next-slot st @record)]
+  (let [{:keys [record]} w
+        [_ slot] (next-slot (world-st w) @record)]
     (when slot
       (let [items (get-in @record ["pending" "items"])
             tx    (when (seq items)
@@ -2175,9 +2211,10 @@
 
 ;; ------------------------------------------------------- fills carried over
 ;;
-;; A world begun after another world of the same task — of the stereotype the other
-;; switched to (SEM-14: "we do not want to start all over again"), or of a refinement
-;; taken up (`frame refine`, SEM-15) — begins with the other's fills (`carry-over!`).
+;; A world begun after another world of the same task — of a refinement taken up
+;; (`frame refine`, SEM-15) — begins with the other's fills (`carry-over!`). (A switch
+;; no longer begins another world: the world re-points its own prototype and goes on,
+;; its fills its own, `switch-world!`; ticket:5ab01786, [[facts#5c25a844]].)
 ;;
 ;;   which    a fill of a slot the new frame has by the same name. The name is the
 ;;            terminal ("a slot of a prototype and one of its instance with the same name
@@ -2209,8 +2246,9 @@
   `w`'s validators as a fill is and recorded (`record-fill!`, marked \"carried\"), unless a
   fatal one is violated. -> {:carried [{\"slot\" \"from\"}] :refused [{\"slot\" \"from\" \"why\"}]},
   also kept in the record (\"carried\", \"carry_refused\", \"carried_from\")."
-  [{:keys [st record] :as w} {:keys [instance why] old :record}]
-  (let [old-fills (into {} (map (juxt #(get % "slot") identity)) (get old "fills"))]
+  [{:keys [record] :as w} {:keys [instance why] old :record}]
+  (let [st        (world-st w)
+        old-fills (into {} (map (juxt #(get % "slot") identity)) (get old "fills"))]
     (swap! record (fn [r] (-> r
                               (assoc "carried_from" (cond-> {"world" instance} why (assoc "why" why)))
                               (update "reads" into (for [x (get old "reads") :when (= "read_page" (get x "tool"))]
@@ -2250,9 +2288,9 @@
   (`carry-note`), then the slot asked now — the agenda's first, unless fills were carried
   over. nil when nothing is left to ask."
   [w]
-  (when-let [[i slot] (next-slot (:st w) @(:record w))]
+  (when-let [[i slot] (next-slot (world-st w) @(:record w))]
     (str (when (pos? i)
-           (fill-in (get @spec "instance_note") {:instance (:instance w) :stereotype (get-in w [:st "ref"])}))
+           (fill-in (get @spec "instance_note") {:instance (:instance w) :stereotype (get (world-st w) "ref")}))
          (carry-note @(:record w))
          (slot-question w i slot))))
 
@@ -2271,12 +2309,16 @@
 ;;           is excused (:validation/outcome), its rows kept, its why the world's words; a
 ;;           fatal one is never excused, for the harness refused the fill it was found in —
 ;;           a patch or a switch is the way on
-;;   switch  say its stereotype does not fit (`switch-world!`): it follows a difference
-;;           pointer of its stereotype whose condition holds (:frame/switched-via), or, with
-;;           none, leaves a candidate pointer for the generalizer (SEM-17: its complaint
-;;           and the stereotype it named, with no pointer); either way it ends, its summary
-;;           carrying the complaint, and the orchestrator runs a world of the stereotype
-;;           named on the same task
+;;   switch  say its frame does not fit (`switch-world!`), and go on in one that does: it
+;;           follows a difference pointer of its stereotype whose condition holds
+;;           (:switch/via), or switches to the stereotype it names that no pointer leads
+;;           to (a candidate pointer for the generalizer, SEM-17). In the same world: its
+;;           prototype re-pointed and re-pinned, its fills kept and judged again by the
+;;           target (a fatal violation reopens a slot; a slot the target lacks is
+;;           orphaned), the switch an entity of its own (:switch/*), and the agenda the
+;;           target's, asked in the same conversation (prototype delegation: ticket:5ab01786,
+;;           [[facts#5c25a844]]). Naming none where no pointer holds keeps the complaint and
+;;           the world goes on in its frame
 ;;   refine  nothing the world does: a refinement link of its stereotype whose condition
 ;;           holds over its fills is proposed as a follow-up when it ends (:frame/refinement),
 ;;           never switched to by itself
@@ -2310,9 +2352,10 @@
 (defn- links-note
   "What a world is told of the links that hold now and it was not told of before (and
   they are marked told): a refinement its fills would propose, a pointer it could follow."
-  [{:keys [reading instance st record]}]
+  [{:keys [reading instance record] :as w}]
   (when reading
-    (let [db    @(:conn reading)
+    (let [st    (world-st w)
+          db    @(:conn reading)
           told  (set (get @record "told"))
           fresh (fn [k] (remove #(told (get % "ref")) (holding-links db instance st k)))
           rs    (fresh "refines")
@@ -2406,15 +2449,16 @@
   as superseded, and the validators of the other slots filled that need this one judged
   again (what they find is told, never refused). -> {:result :patched? :tx}."
   [w args step]
-  (let [{:keys [st record reading instance]} w
+  (let [{:keys [record reading instance]} w
+        st        (world-st w)
         slot-name (str (get args "slot"))
         slot      (first (filter #(= slot-name (get % "name")) (get st "slots")))
         old       (fill-of @record slot-name)
         status    (get args "status" "inferred")
         why       (str/trim (str (or (get args "why") "")))]
     (cond
-      (get @record "switched") {:result (get @spec "switched_already")}
-      (nil? slot) {:result (str "error: the frame has no slot \"" slot-name "\"")}
+      (nil? slot) {:result (str "error: the frame has no slot \"" slot-name "\""
+                                (when (fill-of @record slot-name) " (its fill is orphaned: the frame it switched to lacks the slot)"))}
       (nil? old) {:result (fill-in (get @spec "patch_unfilled") {:name slot-name})}
       (not (fill-statuses status))
       {:result (str "error: a fill's status is one of " (str/join ", " (sort fill-statuses)) ", not \"" status "\"")}
@@ -2485,7 +2529,6 @@
                       (get @record "validations"))
         [v & more] found]
     (cond
-      (get @record "switched") {:result (get @spec "switched_already")}
       (str/blank? why) {:result "error: an excuse says why the misfit is no fault of the fill (\"why\")"}
       (and kind (not (excuse-kinds kind)))
       {:result (str "error: an excuse's kind is one of " (str/join ", " (sort excuse-kinds)) ", or left out")}
@@ -2510,59 +2553,228 @@
                                   (cond-> (seq warn) (update "warnings" (fnil into []) warn)))))
         {:result "excused" :excused? true :tx tx}))))
 
+(def max-switches
+  "How many times one world may switch (a complaint that led nowhere counts too): enough
+  to find the frame that fits, not enough to go round in circles."
+  3)
+
+(defn- refs-under
+  "The refs of the entities that `attr` points at `ref` with, in `db`."
+  [db attr ref]
+  (vec (sort (map first (d/q [:find '?r :in '$ '?s :where ['?se :node/ref '?s] ['?x attr '?se] ['?x :node/ref '?r]] db ref)))))
+
+(defn- revalidate-tx
+  "A slot's (`sref`'s) validators' `results` as tx-data, with what results of others —
+  validators the frame it now delegates to lacks — said retracted."
+  [{:keys [conn vocab]} sref results]
+  (let [db  @conn
+        tx  (validation-tx sref results)
+        now (set (map #(get % ":node/ref") tx))]
+    (into (stale-tx db vocab tx (remove now (refs-under db :validation/of sref))) tx)))
+
+(defn- reopen-tx
+  "The world's slot `slot-name`, filled with `old`, reopened by a switch: the old fill kept
+  as a superseded fill, the `n`th (`<slot ref>~<n>`, its items under it, as a patch keeps
+  one; `old-slot` the slot as the frame it was made in read it), and what the slot held —
+  its value, status, basis, where it was carried from, its items, its validations —
+  retracted; its name stays, so that it is asked again."
+  [{:keys [conn vocab]} instance slot-name old-slot old n why]
+  (let [db   @conn
+        sref (str instance "/" slot-name)
+        kept (str sref "~" n)
+        oldv (get old "value")]
+    (vec (concat
+          [(ordered-map
+            (remove (comp nil? second))
+            [[":node/ref" kept] [":superseded/of" (lookup sref)] [":superseded/order" n]
+             [":superseded/value" (if (string? oldv) oldv (canonical oldv))]
+             [":superseded/status" (get old "status")] [":superseded/why" why]])]
+          (items-tx kept old-slot oldv)
+          (stale-tx db vocab [{":node/ref" sref ":slot/of" (lookup instance) ":slot/name" slot-name}]
+                    (concat (refs-under db :item/of sref) (refs-under db :validation/of sref)))))))
+
+(defn- slot-names [st] (mapv #(get % "name") (get st "slots")))
+
+(defn- switch-target
+  "Where a switch goes: the stereotype named (`to`, a frame: ref), or the first pointer of
+  `st` whose condition holds over the world's frame — to `to` where one is named ->
+  {:to ref-or-nil :via pointer-or-nil :target frame-map-or-nil :refused text-or-nil}."
+  [db instance st to]
+  (let [held   (if db (holding-links db instance st "differs") [])
+        via    (first (filter #(or (nil? to) (= to (get % "to"))) held))
+        to     (or to (get via "to"))
+        target (when (and to db) (frame-map db to))]
+    {:to to :via via :target target
+     :refused (cond
+                (nil? to) nil
+                (nil? db) "error: a world with no reading cannot switch"
+                (not= "stereotype" (get target "kind")) (str "error: no stereotype " to " (leave \"to\" out where you know of none)")
+                (= to (get st "ref")) "error: this frame delegates to that stereotype already: name another, or go on"
+                (not= "entry" (get target "phase")) (str "error: " to " is a stereotype of the " (get target "phase") " phase, not a frame a task is worked in")
+                (empty? (get target "slots")) (str "error: " to " has no slots"))}))
+
+(defn- rejudge-kept!
+  "A switch's second half: each fill of the world's record judged again by the frame it
+  now delegates to, `target`, in the reading where the prototype has changed — the
+  built-in validators and its item validators, then the slot's own run at fill time. A
+  fill of a slot `target` lacks is orphaned (it stays; its validations go); one a fatal
+  violation is found in is reopened (`reopen-tx`); the rest are kept, their validations
+  replaced by the target's. `old-st` the frame the fills were made in, `n` the switch's
+  number. Each step's tx-data is laid over the reading as it is made. -> {:kept :reopened
+  [{\"slot\" \"why\"}] :orphaned :tx}."
+  [{:keys [record reading instance] :as w} old-st target n]
+  (let [by     (fn [st] (into {} (map (juxt #(get % "name") identity)) (get st "slots")))
+        tslots (by target)
+        oslots (by old-st)
+        reads  (read-files (get @record "reads"))
+        order  (into {} (map-indexed (fn [i s] [(get s "name") i])) (agenda target))
+        fills  (sort-by #(get order (get % "slot") Long/MAX_VALUE) (get @record "fills"))
+        out    (atom {:kept [] :reopened [] :orphaned [] :tx []})
+        lay!   (fn [tx] (transact! reading tx) (swap! out update :tx into tx))]
+    (doseq [{sn "slot" :as fill} fills
+            :let [slot (tslots sn) sref (str instance "/" sn)]]
+      (if (nil? slot)
+        (do (lay! (stale-tx @(:conn reading) (:vocab reading) [] (refs-under @(:conn reading) :validation/of sref)))
+            (swap! record update "validations" (fn [vs] (vec (remove #(= sn (get % "slot")) vs))))
+            (swap! out update :orphaned conj sn))
+        (let [problems (part-problems w slot reads (get fill "value"))
+              results  (when (empty? problems) (fill-checks w slot fill))
+              fatal    (concat problems (map violation-text (filter fatal? results)))]
+          (if (seq fatal)
+            (let [pn  (inc (count (filter #(= sn (get % "slot")) (get @record "patches"))))
+                  why (str "the frame switched to " (get target "ref") ", whose checks refuse it: " (str/join "; " fatal))]
+              (lay! (reopen-tx reading instance sn (or (oslots sn) slot) fill pn why))
+              (swap! record (fn [r] (-> r
+                                        (update "fills" (fn [fs] (vec (remove #(= sn (get % "slot")) fs))))
+                                        (update "patches" (fnil conj []) {"slot" sn "n" pn "why" why "superseded" fill "switch" n})
+                                        (update "validations" (fn [vs] (vec (remove #(= sn (get % "slot")) vs)))))))
+              (swap! out update :reopened conj {"slot" sn "why" (str/join "; " fatal)}))
+            (do (lay! (revalidate-tx reading sref results))
+                (swap! record update "validations"
+                       (fn [vs] (into (vec (remove #(= sn (get % "slot")) vs)) (map #(assoc % "slot" sn) results))))
+                (swap! out update :kept conj sn))))))
+    @out))
+
+(defn- names-text [xs] (if (seq xs) (str/join ", " (map #(str "`" % "`") xs)) "none"))
+
 (defn switch-world!
-  "switch_frame: the world says its stereotype does not fit (`args`: why, the complaint;
-  to, a stereotype that would, where it names one). It follows the first pointer of its
-  stereotype to `to` (any, where it names none) whose condition holds; with none, what
-  it said is a candidate pointer (SEM-17). The world ends: its frame says why
-  (:frame/complaint), where to (:frame/switched-to) and by which pointer
-  (:frame/switched-via). -> {:result :switched? :tx}."
+  "switch_frame: the world says its frame does not fit (`args`: why, the complaint; to, a
+  stereotype that would, where it names one) — and goes on in the one that does
+  ([[facts#5c25a844]]: the world updates its prototype pointer and continues in the new
+  frame; prototype delegation, as in Self). It follows the first pointer of its frame's
+  stereotype to `to` (any, where it names none) whose condition holds; a stereotype named
+  that no pointer leads to is switched to too, the switch kept as a candidate pointer for
+  the generalizer (SEM-17). In the same world:
+
+    the prototype   :frame/prototype re-pointed to the target, the pin to the target's
+                    version (:frame/pinned-to, :frame/pinned-version) — staged, as every
+                    fact of a world is; the reading the world works in sees it at once
+    its fills       kept on its own slots, judged again by the target (`rejudge-kept!`):
+                    a fatal violation reopens the slot (its fill kept as superseded), a
+                    slot the target lacks is orphaned (it stays, no longer asked or judged)
+    the history     a switch entity, `<world>/~switch-<n>` (:switch/of, /order, /from, /to,
+                    /why, /via, /kept, /reopened, /orphaned), and the record's \"switches\"
+    the agenda      the target's: what it asks next is asked in the same conversation
+
+  With no stereotype named and no pointer holding, there is nowhere to go: the complaint is
+  kept (a switch entity with no :switch/to, a candidate pointer) and the world goes on in
+  its frame. -> {:result :switched? :complained? :tx}."
   [w args]
-  (let [{:keys [st record reading instance]} w
+  (let [{:keys [record reading instance]} w
+        st   (world-st w)
         why  (str/trim (str (or (get args "why") "")))
         to   (some-> (get args "to") str str/trim not-empty id-of frame-ref)
         db   (when reading @(:conn reading))
-        held (if db (holding-links db instance st "differs") [])
-        via  (first (filter #(or (nil? to) (= to (get % "to"))) held))
-        to   (or to (get via "to"))]
+        n    (inc (count (get @record "switches")))
+        {:keys [to via target refused]} (switch-target db instance st to)
+        from (get st "ref")
+        entity (fn [extra]
+                 [(ordered-map (remove (comp nil? second))
+                               (into [[":node/ref" (str instance "/~switch-" n)] [":switch/of" (lookup instance)]
+                                      [":switch/order" n] [":switch/from" (lookup from)] [":switch/why" why]]
+                                     extra))])]
     (cond
-      (get @record "switched") {:result (get @spec "switched_already")}
       (str/blank? why) {:result "error: a switch says why the frame does not fit (\"why\"): it is the complaint the world leaves"}
-      (and to db (not= "stereotype" (some->> (d/entid db [:node/ref to]) (d/entity db) :frame/kind)))
-      {:result (str "error: no stereotype " to " (leave \"to\" out where you know of none)")}
-      (= to (get st "ref")) {:result "error: a world switches to another stereotype than its own"}
-      :else
-      (let [tx   [(ordered-map (remove (comp nil? second))
-                               [[":node/ref" instance] [":frame/complaint" why]
-                                [":frame/switched-to" (when to (lookup to))]
-                                [":frame/switched-via" (when via (lookup (get via "ref")))]])]
-            warn (when reading (transact! reading tx))
-            sw   (into (sorted-map) (remove (comp nil? second))
-                       {"from" (get st "ref") "to" to "via" (get via "ref") "why" why
-                        "label" (get via "why") "candidate" (nil? via)})]
+      (> n max-switches) {:result (fill-in (get @spec "switches_exhausted") {:max max-switches})}
+      refused {:result refused}
+
+      (nil? to)
+      (let [tx   (entity [])
+            warn (when reading (transact! reading tx))]
         (swap! record (fn [r] (-> r
-                                  (assoc "switched" sw)
-                                  (dissoc "pending")
+                                  (update "switches" (fnil conj []) {"n" n "from" from "why" why "candidate" true})
                                   (update "staged" into tx)
                                   (cond-> (seq warn) (update "warnings" (fnil into []) warn)))))
-        {:result (fill-in (get @spec (if via "switched" "switched_candidate"))
-                          {:to (or to "no stereotype named") :why (or (get via "why") "")})
+        {:result (get @spec "switch_nowhere") :complained? true :tx tx})
+
+      :else
+      (let [pin   (pin-of target)
+            e     (d/entity db [:node/ref instance])
+            old-c (:frame/pinned-to e)
+            ;; the delegation re-pointed: a new fact replaces the prototype and the pin
+            ;; (card one); a pin with no commit retracts the old one
+            ptx   (into (if (and old-c (not= old-c (get pin "commit")))
+                          [[":db/retract" (lookup instance) ":frame/pinned-to" old-c]] [])
+                        [(ordered-map (remove (comp nil? second))
+                                      [[":node/ref" instance] [":frame/prototype" (lookup to)]
+                                       [":frame/pinned-to" (get pin "commit")] [":frame/pinned-version" (get pin "version")]])])
+            warn  (transact! reading ptx)
+            _     (swap! record dissoc "pending")
+            {:keys [kept reopened orphaned] jtx :tx} (rejudge-kept! w st target n)
+            stx   (entity [[":switch/to" (lookup to)] [":switch/via" (when via (lookup (get via "ref")))]
+                           [":switch/kept" (not-empty kept)] [":switch/reopened" (not-empty (mapv #(get % "slot") reopened))]
+                           [":switch/orphaned" (not-empty orphaned)]])
+            warn  (into (vec warn) (transact! reading stx))
+            tx    (vec (concat ptx jtx stx))
+            sw    (into (sorted-map) (remove (comp nil? second))
+                        {"n" n "from" from "to" to "via" (get via "ref") "why" why "label" (get via "why")
+                         "candidate" (nil? via) "kept" kept "reopened" reopened "orphaned" orphaned
+                         "version" (get pin "version")})]
+        (reset! (:proto w) target)
+        (swap! record (fn [r] (-> r
+                                  (assoc "world" (get target "id")
+                                         "pin" (if (get pin "commit") (assoc pin "reading" "pin")
+                                                   (assoc pin "reading" "live" "why" uncommitted)))
+                                  (update "switches" (fnil conj []) sw)
+                                  (update "staged" into tx)
+                                  (cond-> (seq warn) (update "warnings" (fnil into []) warn)))))
+        ;; the frame's text and what is asked next put in last, so that nothing in them
+        ;; is read as a placeholder
+        {:result (-> (fill-in (get @spec (if via "switched" "switched_candidate"))
+                              {:to to :from from :why (or (get via "why") "") :version (get pin "version")
+                               :kept (names-text kept)
+                               :reopened (if (seq reopened)
+                                           (str/join "; " (map #(str "`" (get % "slot") "` (" (get % "why") ")") reopened))
+                                           "none")
+                               :orphaned (names-text orphaned)})
+                     (str/replace "{next}" (if-let [[_ s] (next-slot target @record)]
+                                             (fill-in (get @spec "switched_next") {:name (get s "name")})
+                                             (get @spec "switched_done")))
+                     (str/replace "{frame}" (render-stereotype target)))
          :switched? true :tx tx}))))
 
 (defn switches
-  "The worlds in `db` that switched, of the stereotype `st-ref` where given (a frame:
-  ref): [{\"world\" \"from\" \"to\" \"via\" \"why\" \"candidate\"}], a candidate being a switch
-  no pointer led — what the generalizer reads to propose a pointer (SEM-17). How often a
-  pointer is followed is the count of these that name it (SEM-16)."
+  "The switches of the worlds in `db` — from the stereotype `st-ref` where given (a frame:
+  ref): [{\"world\" \"n\" \"from\" \"to\" \"via\" \"why\" \"candidate\"}], a candidate being a
+  switch no pointer led — what the generalizer reads to propose a pointer (SEM-17); one
+  with no \"to\" a complaint that led nowhere (the world went on in its frame). How often a
+  pointer is followed is the count of these that name it (SEM-16). A switch is an entity
+  of its world (:switch/*); a world that switched before switches were made in place
+  (ticket:5ab01786) said so on its frame (:frame/complaint, it ended), read here as its
+  one switch."
   [db st-ref]
-  (let [one (fn [w a] (d/q [:find '?r '. :in '$ '?w :where ['?w a '?x] ['?x :node/ref '?r]] db w))]
-    (vec (sort-by #(get % "world")
-                  (for [[w r c] (d/q '[:find ?w ?r ?c :where [?w :frame/complaint ?c] [?w :node/ref ?r]] db)
-                        :let [from (one w :frame/prototype) via (one w :frame/switched-via)]
-                        :when (or (nil? st-ref) (= st-ref from))]
-                    (into (sorted-map) (remove (comp nil? second))
-                          {"world" r "from" from "to" (one w :frame/switched-to) "via" via "why" c
-                           "candidate" (nil? via)}))))))
+  (let [one (fn [x a] (d/q [:find '?r '. :in '$ '?w :where ['?w a '?x] ['?x :node/ref '?r]] db x))
+        new (for [[s n c] (d/q '[:find ?s ?n ?c :where [?s :switch/of _] [?s :switch/order ?n] [?s :switch/why ?c]] db)
+                  :let [via (one s :switch/via) to (one s :switch/to)]]
+              {"world" (one s :switch/of) "n" n "from" (one s :switch/from) "to" to "via" via "why" c
+               "candidate" (nil? via)})
+        old (for [[w r c] (d/q '[:find ?w ?r ?c :where [?w :frame/complaint ?c] [?w :node/ref ?r]] db)
+                  :let [via (one w :frame/switched-via)]]
+              {"world" r "n" 1 "from" (one w :frame/prototype) "to" (one w :frame/switched-to) "via" via "why" c
+               "candidate" (nil? via) "ended" true})]
+    (vec (sort-by (juxt #(get % "world") #(get % "n"))
+                  (for [s (concat new old) :when (or (nil? st-ref) (= st-ref (get s "from")))]
+                    (into (sorted-map) (remove (comp nil? second)) s))))))
 
 (defn refinements-tx
   "The refinement links of the world's stereotype whose condition holds over its frame,
@@ -2596,7 +2808,8 @@
   :saw the refs it showed the world that it had not been shown before}. `images?` false:
   the world is shown no images."
   [w name args {:keys [images? slot] :or {images? true}}]
-  (let [{:keys [st record reading]} w
+  (let [{:keys [record reading]} w
+        st        (world-st w)
         slot-name (or slot (current-name w))
         authority (:authority reading)
         saw!      (fn [refs]
@@ -2639,22 +2852,28 @@
          (cond-> {"validator" name} slot (assoc "slot" slot)))))
 
 (defn world-status
-  "Where a world stands: \"complete\" (no mandatory slot open, and it did not switch)
-  and, where there are, \"mandatory_open\", \"unresolved\" (its serious violations
-  neither patched away nor excused) and \"switched\"."
+  "Where a world stands: \"complete\" (no mandatory slot of the frame it delegates to now
+  open) and, where there are, \"mandatory_open\", \"unresolved\" (its serious violations
+  neither patched away nor excused), \"switches\" (`switch-world!`: a world that switched
+  is a world of its final stereotype, judged as any) and \"orphaned\" (its fills of slots
+  that stereotype lacks)."
   [w]
   (let [rec  @(:record w)
-        open (mandatory-open (:st w) (get rec "fills"))
-        un   (unresolved rec)]
-    (cond-> {"complete" (and (empty? open) (not (get rec "switched")))}
+        st   (world-st w)
+        open (mandatory-open st (get rec "fills"))
+        un   (unresolved rec)
+        orph (vec (remove (set (slot-names st)) (map #(get % "slot") (get rec "fills"))))]
+    (cond-> {"complete" (empty? open)}
       (seq open) (assoc "mandatory_open" open)
       (seq un) (assoc "unresolved" un)
-      (get rec "switched") (assoc "switched" (get rec "switched")))))
+      (seq (get rec "switches")) (assoc "switches" (get rec "switches"))
+      (seq orph) (assoc "orphaned" orph))))
 
 (defn finish-world!
   "A world's end: what it was shown laid on its frame (`saw-tx`), and where it stands.
   -> its record."
-  [{:keys [reading instance record st] :as w}]
+  [{:keys [reading instance record] :as w}]
+  (let [st (world-st w)]
   ;; the frame's own validators, over the whole of it
   (when (and reading (some #(runs-at? % "fill") (get st "validators")))
     (let [results (frame-checks @(:conn reading) instance st)
@@ -2667,14 +2886,13 @@
     (let [warn (transact! reading tx)]
       (swap! record update "staged" into tx)
       (when (seq warn) (swap! record update "warnings" (fnil into []) warn))))
-  ;; the refinements its fills propose, for a world that did not switch
-  (when-let [[ls tx] (when (and reading (not (get @record "switched")))
-                       (refinements-tx @(:conn reading) instance st))]
+  ;; the refinements its fills propose (of the frame it delegates to at its end)
+  (when-let [[ls tx] (when reading (refinements-tx @(:conn reading) instance st))]
     (let [warn (transact! reading tx)]
       (swap! record assoc "refinements" (mapv #(select-keys % ["ref" "to" "why" "rank"]) ls))
       (swap! record update "staged" into tx)
       (when (seq warn) (swap! record update "warnings" (fnil into []) warn))))
-  (merge (dissoc @record "pending") (world-status w)))
+  (merge (dissoc @record "pending") (world-status w))))
 
 (defn run-world
   "Fill every slot of world `w` (`open-world`'s) by asking the model `conn`, in the
@@ -2683,9 +2901,11 @@
   conversation; \"complete\" false and \"mandatory_open\" the names where a mandatory
   slot was left open."
   [w {:keys [conn max-steps on-first-call] :or {max-steps 12 on-first-call (fn [])}}]
-  (let [{:keys [st task-text images record]} w
-        messages (atom (first-messages task-text (vec images) (render-stereotype st) (or (opening-question w) "")))
+  (let [{:keys [task-text images record]} w
+        messages (atom (first-messages task-text (vec images) (render-stereotype (world-st w)) (or (opening-question w) "")))
         first?   (atom true)
+        ;; a switch in the last turn: the next slot is asked though it is the agenda's first
+        resumed  (atom false)
         ask!     (fn [slot-name]
                    (let [{:keys [message usage]}
                          (try (call-model conn @messages)
@@ -2695,13 +2915,15 @@
                      message))]
     (try
       (loop []
-        (when-let [[i slot] (next-slot st @record)]
+        (when-let [[i slot] (next-slot (world-st w) @record)]
           (let [slot-name (get slot "name")]
-            (when (pos? i) (swap! messages conj {"role" "user" "content" (slot-question w i slot)}))
+            (when (or (pos? i) @resumed) (swap! messages conj {"role" "user" "content" (slot-question w i slot)}))
+            (reset! resumed false)
             (loop [step 1]
               (let [message (ask! slot-name)
                     calls   (get message "tool_calls")
                     filled  (atom false)
+                    switched (atom false)
                     fresh   (atom false)
                     ;; the images this turn asked to see, given after its tool results
                     seen    (atom [])]
@@ -2710,17 +2932,20 @@
                               result
                               (case name
                                 "fill_slot"
-                                (if (and @filled (not (get @record "switched")))
-                                  "error: this slot is filled already; the harness will ask the next one"
+                                (cond
+                                  @switched (get @spec "switched_this_turn")
+                                  @filled "error: this slot is filled already; the harness will ask the next one"
+                                  :else
                                   (let [{:keys [result filled? more?]} (fill-slot! w args step)]
                                     (when filled? (reset! filled true))
                                     (when more? (reset! fresh true))
                                     result))
                                 "patch_slot" (:result (patch-slot! w args step))
                                 "excuse" (:result (excuse! w args))
-                                ;; a switch ends the world: no slot is asked after it
+                                ;; a switch re-points the frame: the slot asked now ends,
+                                ;; and the next is the new frame's, asked in this conversation
                                 "switch_frame" (let [{:keys [result switched?]} (switch-world! w args)]
-                                                 (when switched? (reset! filled true))
+                                                 (when switched? (reset! filled true) (reset! switched true) (reset! resumed true))
                                                  result)
                                 (let [{:keys [result image]} (world-read! w name args {:images? (not (false? (:images conn)))
                                                                                        :slot slot-name})]
@@ -2851,20 +3076,20 @@
 (defn- pretty [v] (with-out-str (json/pprint v)))
 
 (defn summary-md
-  "A world's record as Markdown, for the judge to read."
+  "A world's record as Markdown, for the judge to read: `st` the stereotype its frame
+  delegates to (after a switch, the one it switched to)."
   [st rec]
   (let [usage (get rec "calls")
-        tot   (fn [k] (reduce + (map #(get % k 0) usage)))]
+        tot   (fn [k] (reduce + (map #(get % k 0) usage)))
+        names (set (slot-names st))
+        sws   (get rec "switches")]
     (str "# World " (get rec "world") " — " (get st "title") " (" (get st "id") " " (version st) ")\n\n"
          (when-let [p (get rec "pin")] (str (pin-text p) "\n\n"))
          (when-let [e (get rec "error")] (str "**Stopped by an error:** " e "\n\n"))
-         (when-let [{:strs [to via why label]} (get rec "switched")]
-           (str "**Switched:** the world found its frame does not fit: " why "\n"
-                (cond via (str "It followed the difference pointer to " to " (" label ").\n")
-                      to (str "It named " to "; no pointer of the frame leads there: a candidate pointer for the generalizer.\n")
-                      :else "It named no frame to switch to: a candidate pointer for the generalizer.\n")
-                "\n"))
-         (count (get rec "fills")) " of " (count (get st "slots")) " slots filled; "
+         (when-let [ss (seq (filter #(get % "to") sws))]
+           (str "**Switched** from " (get (first ss) "from") ": the world found its frame does not fit, and went on in "
+                (get st "ref") " (its prototype re-pointed; the fills below are the world's own).\n\n"))
+         (count (filter #(names (get % "slot")) (get rec "fills"))) " of " (count (get st "slots")) " slots filled; "
          (count (get rec "reads")) " reads; " (count (get rec "scripts")) " scripts run; " (count usage) " requests: "
          (tot "prompt") " prompt tokens, of them " (tot "cache_read") " read from the cache and "
          (tot "cache_written") " written to it; " (tot "output") " output.\n"
@@ -2881,6 +3106,18 @@
                 (apply str (for [v vs]
                              (str "- " (get v "grade") ", " (or (get v "slot") "the frame") ": " (violation-text v)
                                   " — excused" (when-let [k (get v "excuse_kind")] (str " (" k ")")) ": " (get v "excuse") "\n")))))
+         (when (seq sws)
+           (str "\n## Switches\n\n"
+                (apply str (for [{:strs [n from to via label why kept reopened orphaned]} sws]
+                             (str n ". " from " -> " (or to "nowhere (no stereotype named, no pointer held: it went on in its frame)")
+                                  (cond (nil? to) ", a candidate pointer"
+                                        via (str ", by the difference pointer " via " (" label ")")
+                                        :else ", named by the world: no pointer leads there, a candidate pointer")
+                                  ": " why
+                                  (when to (str "; kept " (names-text kept)
+                                                "; reopened " (if (seq reopened) (names-text (map #(get % "slot") reopened)) "none")
+                                                "; orphaned " (names-text orphaned)))
+                                  "\n")))))
          (when-let [ps (seq (get rec "patches"))]
            (str "\n## Patched\n\n"
                 (apply str (for [{:strs [slot n why superseded]} ps]
@@ -2902,7 +3139,8 @@
                              (str "- " script " " (json/write-str arguments) " (slot " slot "): " description "\n")))))
          (apply str
                 (for [{:strs [slot status basis value patched carried]} (get rec "fills")]
-                  (str "\n## " slot " (" status (when carried (str ", carried from " (get carried "world")))
+                  (str "\n## " slot " (" status (when-not (names slot) ", orphaned: a slot the frame lacks")
+                       (when carried (str ", carried from " (get carried "world")))
                        (when patched (str ", patched " (if (= 1 patched) "once" (str patched " times")))) ")\n\n"
                        (when (seq basis) (str "Basis: " (str/join ", " basis) "\n\n"))
                        (if (string? value) value (str "```json\n" (pretty value) "```")) "\n")))
@@ -2984,7 +3222,7 @@
         pin       (pin-of st)
         opening   (into (task-tx id task docs) (instance-tx instance st id model pin))
         warnings  (transact! rd opening)]
-    {:st st :task task :docs docs :task-text task-text :images (vec (keep :image docs))
+    {:st st :proto (atom st) :task task :docs docs :task-text task-text :images (vec (keep :image docs))
      :id id :dir dir :stem stem :instance instance :reading rd :opening opening :pin pin :model model
      :record (atom (cond-> {"world" (get st "id") "fills" [] "open" [] "reads" [] "saw" [] "scripts" []
                             "calls" [] "staged" [] "instance" instance "token_id" (:id authority)
@@ -2994,8 +3232,10 @@
 
 (defn file-world!
   "File a world's log under its task's directory: the task (once), the record `rec` as
-  JSON (its conversation's images left out) and as Markdown for the judge."
-  [{:keys [dir stem st task docs model]} rec]
+  JSON (its conversation's images left out) and as Markdown for the judge, under the
+  stereotype its frame delegates to now (`world-st`)."
+  [{:keys [dir stem task docs model] :as w} rec]
+  (let [st (world-st w)]
   (when-not (.exists (io/file dir "task.json"))
     (spit (io/file dir "task.json")
           (with-out-str (json/pprint {"task" (.getName ^java.io.File dir) "text" task "data" (mapv :ref docs)
@@ -3006,7 +3246,7 @@
                                                       "task" (.getName ^java.io.File dir) "model" model
                                                       "stereotype" {"ref" (get st "ref") "version" (version st)
                                                                     "changed_in" (get st "changed_in")}))))
-  (text/spit-whole! (io/file dir (str stem ".md")) (summary-md st rec)))
+  (text/spit-whole! (io/file dir (str stem ".md")) (summary-md st rec))))
 
 (defn run-task
   "Run one world of stereotype `st` on a task: one frame tried. Worlds of other
@@ -3018,7 +3258,8 @@
   world of the task ({:instance :record :why}), has its fills carried over before the
   world is asked anything (`carry-over!`). With no `conn` no model is asked: the world
   is begun (its carried fills), ended where it stands and filed, its other slots open
-  (\"not_run\"). -> {:dir :id :stem :world :instance}."
+  (\"not_run\"). -> {:dir :id :stem :world :instance :st}, :st the stereotype its frame
+  delegates to at its end (another than `st` where it switched)."
   [{:keys [conn model st task docs max-steps on-first-call db stage? token carry]
     :or {max-steps 12 on-first-call (fn []) stage? true}}]
   ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
@@ -3031,7 +3272,7 @@
               (do (on-first-call) (assoc (finish-world! w) "not_run" true)))]
     (when stage? (stage/add! (into (:opening w) (get rec "staged"))))
     (file-world! w rec)
-    {:dir (:dir w) :id (:id w) :stem (:stem w) :world rec :instance (:instance w)}))
+    {:dir (:dir w) :id (:id w) :stem (:stem w) :world rec :instance (:instance w) :st (world-st w)}))
 
 ;; ------------------------------------------------------- a refinement taken up
 ;;
@@ -3039,10 +3280,10 @@
 ;; (:frame/refinement); nothing takes one up by itself. `frame refine WORLD TO` does, for
 ;; the operator or the session (SEM-15): a world of the more specific stereotype, on the
 ;; same task, pinned at its version now, begun with the world's fills carried over
-;; (`carry-over!`, as after a switch), staged; and the world refined marked
-;; :frame/refined-to the new one. The spec says "in the same world": here a world's frame
-;; is an instance of one stereotype, so the refinement is a new world of the task that
-;; the old one names. Without a model nothing is asked: the new world is begun and filed,
+;; (`carry-over!`), staged; and the world refined marked :frame/refined-to the new one.
+;; The spec says "in the same world", and a switch now is (`switch-world!`); a refinement
+;; is taken up after the world has ended, by a command with no world in memory to go on
+;; in, so it is still a new world of the task that the old one names. Without a model nothing is asked: the new world is begun and filed,
 ;; its other slots open. With one (--model) it is run, as `frame run` runs a world.
 
 (defn- world-log
@@ -3060,7 +3301,8 @@
 (defn refine-world
   "Take up the refinement of world `world` (its frame's ref) to stereotype `to`: the link
   of its stereotype to `to` must hold over its fills in `db` (the snapshot unless given)
-  now, and the world must not have switched or been refined before. A world of `to` on
+  now, and the world must not have been refined before (one that switched is refined
+  from the stereotype it switched to, its prototype now). A world of `to` on
   the world's task (read again from the task's log: its text and documents, which must
   make the same task), begun with the world's fills carried over, run with `conn` where
   given (`model` its name) and else only begun; staged unless `stage?` is false, with the
@@ -3072,7 +3314,7 @@
         e      (some->> (d/entid db [:node/ref world]) (d/entity db))
         _      (when-not (and e (= "instance" (:frame/kind e))) (fail "no world's frame " world " in the graph"))
         _      (when-let [r (:frame/refined-to e)] (fail world " was refined already, to " (:node/ref r)))
-        _      (when (:frame/complaint e) (fail world " switched (its frame did not fit): a world that switched is not refined"))
+        _      (when (:frame/complaint e) (fail world " switched and ended (before switches were made in place): it is not refined"))
         proto  (or (some-> e :frame/prototype :node/ref) (fail world " names no stereotype"))
         old-st (or (frame-map db proto) (fail "no stereotype " proto " in the graph"))
         to-ref (frame-ref (id-of (str/trim (str to))))
@@ -3143,7 +3385,9 @@
   starts alone and the others once its first request is answered. The judgment is
   filed beside the worlds. Given `start` (stereotype ids), those are the first worlds and
   nothing is picked: each must be a candidate (an entry stereotype whose gates pass) —
-  as a test of a switch, a world started where it does not fit. -> {:dir :id :choice
+  as a test of a switch, a world started where it does not fit. A world that switches
+  goes on in the stereotype it switched to (`switch-world!`): no other world is started
+  for it, and it is judged as a world of its final stereotype. -> {:dir :id :choice
   stem :ref ... }."
   [{:keys [conn model world-conn world-model task docs n max-steps log db start] :or {n 3 max-steps 12 log (fn [_])}}]
   (plugin/ensure-loaded!)
@@ -3159,39 +3403,25 @@
             {:frames (mapv (comp by-id id-of) (distinct start)) :why "named by --frame, not picked"})
           (pick {:conn conn :task-text task-text :candidates candidates :n n}))
         _          (log (str "picked " (str/join ", " (map #(get % "id") frames)) ": " picked-why))
-        go         (fn go
-                     ([st on-first] (go st on-first nil))
-                     ([st on-first carry]
-                     (future (let [r (run-task {:conn world-conn :model world-model :st st :task task :docs docs
-                                                :max-steps max-steps :on-first-call on-first :db db :carry carry})]
-                               (log (str "world " (:stem r) ": " (count (get-in r [:world "fills"])) "/"
-                                         (count (get st "slots")) " filled"
+        go         (fn [st on-first]
+                     (future (let [r   (run-task {:conn world-conn :model world-model :st st :task task :docs docs
+                                                  :max-steps max-steps :on-first-call on-first :db db})
+                                   fin (or (:st r) st)]
+                               (log (str "world " (:stem r) ": "
+                                         (when-let [sw (seq (filter #(get % "to") (get-in r [:world "switches"])))]
+                                           (str "switched " (str/join ", then " (map #(str (get % "from") " -> " (get % "to")) sw)) "; "))
+                                         (count (filter (set (slot-names fin)) (map #(get % "slot") (get-in r [:world "fills"])))) "/"
+                                         (count (get fin "slots")) " filled"
                                          (when-let [o (seq (get-in r [:world "mandatory_open"]))]
                                            (str "; incomplete: mandatory " (str/join ", " o) " open"))
                                          (when-let [e (get-in r [:world "error"])] (str "; error: " e))))
-                               (assoc r :st st)))))
+                               (assoc r :st fin))))
         warm       (promise)
         first-w    (go (first frames) #(deliver warm true))
         _          (deref warm)
+        ;; a world that switched went on in the stereotype it switched to: it is a world
+        ;; of that one now, and no other world is started for it (ticket:5ab01786)
         runs       (into [@first-w] (map deref (doall (for [st (rest frames)] (go st (fn []))))))
-        ;; a world that switched to a stereotype not tried yet: one world of it on the same
-        ;; task, where it is a candidate (an entry stereotype whose gates pass), and once —
-        ;; a world of it that switches again is not followed. It begins with the fills of
-        ;; the first world that switched there, for the slots it has by the same name
-        ;; (SEM-14, `carry-over!`)
-        tried      (set (map #(get % "id") frames))
-        follow     (vec (for [to (distinct (keep #(some-> (get-in % [:world "switched" "to"]) id-of) runs))
-                              :when (not (tried to))
-                              :let [st   (first (filter #(= to (get % "id")) candidates))
-                                    from (first (filter #(= to (some-> (get-in % [:world "switched" "to"]) id-of)) runs))
-                                    _    (log (if st
-                                                (str "a world switched to " to ": running a world of it, with the fills of " (:stem from))
-                                                (str "a world switched to " to ", not a candidate for this task (not an entry stereotype, or its gates fail): not run")))]
-                              :when st]
-                          [st from]))
-        runs       (into runs (map deref (doall (for [[st from] follow]
-                                                  (go st (fn []) {:instance (:instance from) :record (:world from)
-                                                                  :why (str "which switched to this frame: " (get-in from [:world "switched" "why"]))})))))
         id         (:id (first runs))
         dir        (:dir (first runs))
         verdict    (judge {:conn conn :task-text task-text
@@ -3205,7 +3435,9 @@
     (spit (io/file dir (str "judgment-" (:choice verdict) ".json"))
           (with-out-str (json/pprint {"task" id "orchestrator" model "world_model" world-model
                                       "picked" (mapv #(get % "id") frames) "picked_why" picked-why
-                                      "followed" (mapv #(get (first %) "id") follow)
+                                      "switched" (into {} (for [r runs :let [to (get (:st r) "ref")]
+                                                                :when (seq (filter #(get % "to") (get-in r [:world "switches"])))]
+                                                            [(:stem r) to]))
                                       "worlds" (mapv :stem runs) "choice" (:choice verdict)
                                       "why" (:why verdict) "runner_up" (:runner-up verdict)
                                       "overruled" (:overruled verdict)
@@ -3292,13 +3524,18 @@
          (when-let [{:strs [file commit]} (get fr "changed_in")]
            (str "; last changed by " file (when commit (str " at " (subs commit 0 (min 8 (count commit)))))))
          ".\n"
+         (when-let [ss (seq (get fr "switches"))]
+           (apply str "\n" (for [{:strs [n from to via why]} ss]
+                              (str "Switch " n ": " (if to (str "from " from " to " to) (str "a complaint of " from ", which led nowhere"))
+                                   (cond (nil? to) "" via (str " (by " via ")") :else " (a candidate pointer)")
+                                   " — " why "\n"))))
          (when-let [open (seq (mandatory-open fr))]
            (str "\n" (fill-in (get @spec "incomplete") {:slots (str/join ", " (map #(str "`" % "`") open))})))
          (when-let [p (get fr "pin")] (str "\n" (pin-text p) "\n"))
          (apply str
-                (for [{:strs [name value status default from mandatory] :as slot} (get fr "slots")]
+                (for [{:strs [name value status default from mandatory orphaned] :as slot} (get fr "slots")]
                   (str "\n## " name (when (true? mandatory) (get @spec "slot_mandatory")) (after-text slot)
-                       (cond value (str " (" (or status "filled") ")\n\n" value)
+                       (cond value (str " (" (or status "filled") (when orphaned ", orphaned: a slot of a frame it switched from") ")\n\n" value)
                              default (str " (inherited from " from ")\n\n" default)
                              :else " (open)\n")
                        "\n")))
@@ -3331,7 +3568,7 @@
                               {:long "--world-model" :key :world-model :arg "ID" :doc "the model the worlds ask (the orchestrator's unless given)"}
                               {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about (repeatable)"}
                               {:long "--frames" :key :frames :arg "N" :type :long :default 3 :doc "how many frames to try at most"}
-                              {:long "--frame" :key :frame :arg "ID" :repeat true :doc "start a world of this stereotype instead of picking (repeatable; each must pass its gates): a switch it makes is followed as any is"}
+                              {:long "--frame" :key :frame :arg "ID" :repeat true :doc "start a world of this stereotype instead of picking (repeatable; each must pass its gates): a world that finds it does not fit switches in place and goes on in the stereotype it switches to"}
                               {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
     ["run"         {:doc "one world: fill stereotype ID for the task described; its frame is staged beside the task's other worlds"
                     :positionals [{:name "STEREOTYPE" :required true :doc "the frame to try (a stereotype id)"}
@@ -3358,7 +3595,7 @@
                               {:long "--when" :key :when :arg "WHEN" :default "all" :doc "the validators run at this time: fill, applied or all (the default)"}
                               {:long "--now" :key :now :doc "judge every validator as of now, the world's then not read"}
                               {:long "--record" :key :record :doc "stage the results, each on what it checked (:validation/*, with the commit it was judged as of)"}]}]
-    ["switches"    {:doc "the worlds that switched because their stereotype did not fit: each with its complaint, where it switched to, and the difference pointer it followed — or none, a candidate pointer for the generalizer (SEM-17)"
+    ["switches"    {:doc "the switches of worlds whose stereotype did not fit (each world went on in the one it switched to): each with its complaint, where it switched to, and the difference pointer it followed — or none, a candidate pointer for the generalizer (SEM-17)"
                     :positionals [{:name "STEREOTYPE" :doc "only the worlds of this stereotype (an id or frame: ref)"}] :options []}]
     ["promote"     {:doc "act on the operator's answer to a promotion (a review item frame write filed): an answer beginning accept stages its tx-data citing the answer, unless the stereotype has changed since; one beginning reject stages nothing; either is resolved; any other is the operator's critique, recorded on the item, which is resolved as sent back, and the command printed that runs the generalizer again with it as data. A dry run unless --apply"
                     :positionals [{:name "ITEM" :required true :doc "the review item (review:<id>)"}]
@@ -3436,9 +3673,10 @@
 
        "switches"
        (let [sw (switches (snapshot) (some-> (first pos) id-of frame-ref))]
-         (doseq [{:strs [world from to via why candidate]} sw]
-           (println (str world "  " from " -> " (or to "(none named)")
-                         (if candidate "  candidate pointer" (str "  via " via))))
+         (doseq [{:strs [world n from to via why candidate ended]} sw]
+           (println (str world " #" n "  " from " -> " (or to "(none named: it went on in its frame)")
+                         (if candidate "  candidate pointer" (str "  via " via))
+                         (when ended "  (it ended: before switches were made in place)")))
            (println (str "    " why)))
          (when (empty? sw) (println "no world has switched"))
          0)
@@ -3518,11 +3756,13 @@
              _     (when-not applies?
                      (fail "stereotype '" sid "' does not apply to this task: its gate "
                            (str/join ", " (for [[g ok] gates :when (not ok)] (json/write-str g))) " fails"))
-             {:keys [dir stem world instance]} (run-task {:conn conn :model model :st st :task task :docs docs
-                                                             :max-steps (:max-steps opts)})
+             {:keys [dir stem world instance] fin :st} (run-task {:conn conn :model model :st st :task task :docs docs
+                                                                      :max-steps (:max-steps opts)})
              calls (get world "calls")
              tot   #(reduce + (map (fn [c] (get c % 0)) calls))]
-         (println (str instance ": " (count (get world "fills")) "/" (count (get st "slots"))
+         (println (str instance ": "
+                       (when (not= (get fin "ref") (get st "ref")) (str "switched to " (get fin "ref") "; "))
+                       (count (filter (set (slot-names fin)) (map #(get % "slot") (get world "fills")))) "/" (count (get fin "slots"))
                        " filled, " (count (get world "reads")) " reads, " (count calls) " requests; prompt "
                        (tot "prompt") " (cache read " (tot "cache_read") ", written " (tot "cache_written") ")"
                        (when-let [o (seq (get world "mandatory_open"))] (str "; incomplete: mandatory " (str/join ", " o) " open"))

@@ -1,7 +1,8 @@
 ;; A world's frame: the task it was tried on and its data, the model that filled it,
-;; the judge's verdict, what applying it came to (a run is done only then), each fill with its status and what it rests on, and the other
+;; the judge's verdict, what applying it came to (a run is done only then), each fill with its status and what it rests on, the
+;; stereotypes it switched from and to (a switch re-points its prototype: ticket:5ab01786), and the other
 ;; worlds of the same task, a retired one left out (frame-store-harness-for-llm-agents).
-{:doc      "a world's frame: its task and data, the model, the verdict, what applying it came to, each fill with its status and basis, and the task's other worlds"
+{:doc      "a world's frame: its task and data, the model, the verdict, what applying it came to, each fill with its status and basis, its switches, and the task's other worlds"
  :presents :frame
  :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
  :title    "World"
@@ -20,6 +21,10 @@
                       :inputs [[:rules :frame] [:prop :object]]}
             :basis   {:query [:find ?slot ?b :in $ ?f :where [?s :slot/of ?f] [?s :slot/name ?slot] [?s :slot/basis ?b]]
                       :inputs [[:prop :object]]}
+            :switches {:query [:find ?n ?from ?to ?why :in $ ?f
+                               :where [?s :switch/of ?f] [?s :switch/order ?n] [?s :switch/why ?why]
+                               [?s :switch/from ?fe] [?fe :node/ref ?from] [?s :switch/to ?te] [?te :node/ref ?to]]
+                       :inputs [[:prop :object]]}
             :others  {:query [:find ?w ?verdict :in $ ?f
                               :where [?f :frame/task ?t] [?w :frame/task ?t] [(not= ?w ?f)]
                               (not [?w :frame/retired true])
@@ -35,4 +40,5 @@
             [:list {:source :data :title "Its data"}]
             [:table {:source :fills :title "Its fills: status and value"}]
             [:table {:source :basis :title "What each fill rests on"}]
+            [:table {:source :switches :title "Switched: from, to, why"}]
             [:table {:source :others :title "The task's other worlds"}]]}

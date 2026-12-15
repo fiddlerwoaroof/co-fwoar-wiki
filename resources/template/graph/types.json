@@ -541,6 +541,13 @@
       "doc": "A fill a world patched: the value its slot held before, kept beside it with its items (patch_slot; wiki page frame-store-harness-for-llm-agents).",
       "when": "[:find ?s :where [?s :superseded/of _]]"
     },
+    "frame-switch": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A switch of a world whose frame did not fit: from the stereotype it delegated to, to the one it went on in (or none, a complaint that led nowhere), why, by which pointer, and which fills were kept, reopened and orphaned (switch_frame; wiki page frame-store-harness-for-llm-agents).",
+      "when": "[:find ?s :where [?s :switch/of _]]"
+    },
     "difference-pointer": {
       "isa": [
         "record"
