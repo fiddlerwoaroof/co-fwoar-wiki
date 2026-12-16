@@ -4,9 +4,11 @@
 ;; from being done and what to look at, and the capability Apply is done under: the acts
 ;; of the steps accepted, and nothing else. Check records the plan as of now; Apply does
 ;; the accepted steps, each only as that capability allows (POST /api/frame-apply, under
-;; the request's token narrowed to the plan); once applied, Check runs the post-apply
-;; validators over the knowledge base as it now is, and Clean up hands the world to
-;; cleanup (POST /api/frame-cleanup, wiki.frame-cleanup: it commits, so it needs edit).
+;; the request's token narrowed to the plan) — and approving it is the run's only click:
+;; its cleanup begins by itself (ticket:99c6f1c2; wiki.frame-cleanup/after-apply!), which
+;; runs the post-apply validators among its steps. Clean up again begins it by hand, where
+;; one stopped (POST /api/frame-cleanup: it commits, so it needs edit); its steps are
+;; idempotent.
 ;; Beside Apply, Retry: a world whose verification found a fault not yet acted on is
 ;; restarted in place from it (POST /api/frame-retry, wiki.frame-retry; ticket:aa09dd2d),
 ;; asking the model the reader chooses in the sheet the command's signature makes.
@@ -63,7 +65,7 @@
             :applied {:doc "Check what was applied: the post-apply validators over the knowledge base as it now is"
                       :args [[:world :frame]] :do [[:frame-check :world]] :ops ["apply"]
                       :when {:query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}
-            :cleanup {:doc "Clean up after the run: what cleanup does once a world is applied"
+            :cleanup {:doc "Clean up after the run again: applying begins cleanup by itself; this begins it by hand where one stopped"
                       :args [[:world :frame]] :do [[:frame-cleanup :world]] :ops ["edit"]
                       :when {:query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}}
  :layout   [:stack
@@ -75,8 +77,7 @@
              [:button {:command [:check [:prop :object]] :label "Check the plan"}]
              [:button {:command [:apply [:prop :object]] :label "Apply the accepted steps"}]
              [:button {:command [:retry [:prop :object]] :label "Retry from its verification"}]
-             [:button {:command [:applied [:prop :object]] :label "Check what was applied"}]
-             [:button {:command [:cleanup [:prop :object]] :label "Clean up"}]]
+             [:button {:command [:cleanup [:prop :object]] :label "Clean up again"}]]
             [:table {:source :steps :title "Its steps: what each does, accepted or skipped, and what came of it (open one to accept it or leave it out)"}]
             [:table {:source :problems :title "Not to be done: what keeps a step from it"}]
             [:table {:source :warnings :title "To look at before applying"}]

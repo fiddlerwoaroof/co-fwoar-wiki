@@ -79,11 +79,15 @@
     POST /api/ticket-done      {object, text}: a ticket closed, `text` what was done
     POST /api/ticket-drop      {object, text}: a ticket dropped, `text` why
     POST /api/review-resolve   {object, text}: a review item resolved, `text` what was done
+    POST /api/frame-check      {world}: a world's plan checked and recorded; `apply`
+    POST /api/frame-apply      {world}: its accepted steps applied under the capability made
+                               of them; then its cleanup begins by itself (\"cleanup\": the
+                               job, wiki.frame-cleanup/after-apply!); `apply`
     POST /api/frame-cleanup    {world, dry_run?, fact?}: cleanup after a world was applied
                                (wiki.frame-cleanup), on a thread of its own — the graph's
                                store laid over, never applied; 409 while one runs; `edit`
     POST /api/frame-cleanup-status {world}: that cleanup's steps so far, and whether it
-                               runs, ended or stopped; `edit`
+                               runs, ended or stopped; `apply` (whoever approved follows it)
     POST /api/frame-retry      {world, from?, model}: a world restarted in place from what
                                its verification found, then verified again
                                (wiki.frame-retry), as a task run -> {id}; `ask` of the model
@@ -1975,8 +1979,11 @@
     ("/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/reply" "/api/ticket") ["annotate" nil]
     "/api/save-page" ["edit" {:ns (:name (first (nss/split-ref (str (get req "ref" "")))))}]
     "/api/file-answer" ["file" nil]
-    ;; cleanup after a world was applied: it writes the journals, the graph, commits
-    ("/api/frame-cleanup" "/api/frame-cleanup-status") ["edit" nil]
+    ;; cleanup after a world was applied, begun by hand: it writes the journals, the graph,
+    ;; commits. (An apply begins it by itself, under the approval: ticket:99c6f1c2.) Its
+    ;; steps are followed by whoever may apply, as the approver follows the cleanup it woke
+    "/api/frame-cleanup" ["edit" nil]
+    "/api/frame-cleanup-status" ["apply" nil]
     ;; the operator's uploads: the only way anything but the operator writes raw/
     ("/api/ingest" "/api/ingest-file") ["ingest" nil]
     ("/api/share" "/api/share-preview") ["share" nil]
@@ -2186,9 +2193,12 @@
             (refuse 400 "this checks or applies a world: {\"world\": \"frame:task-<id>/<stem>\"}"))
           (let [out (if (= path "/api/frame-check")
                       (frame-write/check! db world)
-                      (frame-write/apply-recorded! db world (plan-authority request)))]
+                      (frame-write/apply-recorded! db world (plan-authority request)))
+                ;; an apply wakes the run's cleanup: the approval is the only click (ticket:99c6f1c2)
+                job (when (= path "/api/frame-apply")
+                      ((requiring-resolve 'wiki.frame-cleanup/after-apply!) world out))]
             (reindex!)
-            (respond-json 200 out)))
+            (respond-json 200 (cond-> out job (assoc "cleanup" job)))))
         (write-endpoints path) (respond-json 200 (write-endpoint path req))
         :else (respond-json 404 {"error" "unknown endpoint"})))
     (catch Exception exc ; a conflict (409) says so; everything else is a bad request

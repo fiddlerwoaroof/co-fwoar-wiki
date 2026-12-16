@@ -1842,7 +1842,10 @@ once and one in chunks are the same store, and each chunk's end is the fold of i
   by a cut — which `unknown` knew only one at a time (`ticket:6bcbd488`). Since then a case
   is said of one differing fact at a time, and a store that differs from the fold is known
   when each fact missing or extra is explained by some case; a fact none explains still
-  fails.
+  fails. The third case no longer
+  excuses anything (`ticket:9f27534d`): replayed on both engines, the store and the fold
+  agree on a minted ref later linked from a page, so a `finding:minted` a store has and the
+  fold has not now fails like any other difference.
 - **What it costs** (2026-12-12, on the operator's laptop): about 2.7 minutes added to the
   Datahike suite (5 random cases in 95 s — two or three stores on disk each, a fold at every
   mark — and the written and found cases), about 2 minutes to `clojure -M:test:run-tests`

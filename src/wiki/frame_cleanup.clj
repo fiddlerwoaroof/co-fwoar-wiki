@@ -673,6 +673,22 @@
 
 (defonce ^:private jobs (atom {}))
 
+(declare start!)
+
+(defn after-apply!
+  "What an apply wakes (ticket:99c6f1c2, facts#59149650): approving the plan is the only
+  click of a run, so once a world's steps are applied (`out`, frame-write/apply-recorded!'s
+  answer) its cleanup begins by itself — the run's fact, statements, index, checks, lint,
+  embeddings, log and commits. Nothing is woken where no step was done. The approval
+  carries the cleanup's authority: cleanup-run is a script, and a script acts as a
+  capability (facts#87706098). -> the cleanup job as it begins, {\"refused\" why} where one
+  could not begin (another running), or nil."
+  [world out]
+  (when (seq (get out "done"))
+    (try (start! world {})
+         (catch clojure.lang.ExceptionInfo e
+           {"refused" (ex-message e)}))))
+
 (defn job
   "The cleanup of `world` running or last run in this process: {\"world\" \"status\"
   running|done|stopped \"steps\" [{n name status said}] \"started\" \"ended\"}, or nil."

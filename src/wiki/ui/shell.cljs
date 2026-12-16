@@ -323,9 +323,7 @@
 ;; a world's plan checked and recorded, applied, and cleaned up after (below; the commands of the
 ;; view frame-plan): the world is all the server is told — what is applied is the plan
 ;; as recorded and decided on, under the request's token narrowed to it (wiki.frame-write)
-(doseq [[effect what path] [["frame-check" "Check the plan" "/api/frame-check"]
-                            ["frame-apply" "Apply the plan" "/api/frame-apply"]]]
-  (client/effect! effect (fn [[w] _] (filed! what path {:world (str (plain w))}))))
+(client/effect! "frame-check" (fn [[w] _] (filed! "Check the plan" "/api/frame-check" {:world (str (plain w))})))
 
 ;; a world restarted in place from what its verification found (POST /api/frame-retry,
 ;; wiki.frame-retry): the world and the model the reader chose in the sheet; with no model
@@ -354,6 +352,18 @@
                  (page/tell! (str "Cleanup of " world (if (= "done" status) ": done" ": stopped"))
                              (vec (for [{:strs [n name status said]} steps] (str n " " name " (" status "): " said)))))))
       (.catch (fn [e] (page/tell! "Clean up after the run" (.-message e))))))
+;; applying a world's plan: the approval is the run's only click, and its cleanup begins
+;; by itself on the server (ticket:99c6f1c2) — followed here as when begun by hand
+(client/effect! "frame-apply"
+                (fn [[w] _]
+                  (let [world (str (plain w))]
+                    (-> (dom/post-json "/api/frame-apply" {:world world})
+                        (.then (fn [{:strs [cleanup]}]
+                                 (cond
+                                   (get cleanup "refused") (page/tell! "Clean up after the run" (get cleanup "refused"))
+                                   cleanup (cleanup-said! world))
+                                 (show-again!)))
+                        (.catch (fn [e] (page/tell! "Apply the plan" (.-message e)) false))))))
 (client/effect! "frame-cleanup"
                 (fn [[a] _]
                   (let [world (str (plain a))]

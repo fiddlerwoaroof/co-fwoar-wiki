@@ -404,9 +404,12 @@ the stereotype; a frame's version is the transaction that last changed it
   cleanup does nothing; it stops at a step that fails. It does not begin where nothing of the
   world is applied, or where a page the run edited has other changes too; it files only the
   run's own staged statements and leaves what else is staged (the author's instruction). `--dry-run` says what each step would do and writes nothing.
-  The viewer's command `frame-cleanup` runs it on the server (`POST /api/frame-cleanup`,
-  operation `edit`, in the background; `POST /api/frame-cleanup-status` its steps so far),
-  which lays the graph over the store and never applies it.
+  In the viewer it begins by itself once Apply has done a step (`POST /api/frame-apply`
+  answers with the job, `"cleanup"`; ticket:99c6f1c2, the author's instruction), and the command
+  `frame-cleanup` (Clean up again) begins it by hand (`POST /api/frame-cleanup`, operation
+  `edit`); either runs on the server in the background, `POST /api/frame-cleanup-status`
+  (operation `apply`) giving its steps so far, and lays the graph over the store, never
+  applying it.
 
   **A document of the data that is not UTF-8 text is extracted first** (`frame run` and
   `frame orchestrate`; the author's instruction): a document of raw/ (a PDF, a Word file …) is read

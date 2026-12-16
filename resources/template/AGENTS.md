@@ -667,6 +667,11 @@ a graph attribute they query.
   (`wiki.text/spit-whole!`), and no test rebuilds this knowledge base's own graph.
 - A new server route names the operation it needs in `wiki.server/operation`; every read by
   a client-supplied ref goes through `wiki.namespaces/readable-file`.
+- **The full Datahike and UI suites run only on main** ([[facts#daa8c423]]): on a ticket's or an
+  integration branch run the subsets the change bears on (`UI_E2E_ONLY="part,part"
+  test/ui/run.sh`; on Datahike, the namespaces or tests it touches), and say which and why.
+  **Testing an integration branch takes five minutes at most** ([[facts#f6606a22]]): choose what fits,
+  run it side by side where ports and builds allow, and leave the rest to main. Where a rule here names one of these suites, that is what it asks of a branch.
 - **Before committing changes under `src/`, `libs/` or `plugins/`**: `nix develop -c clj-kondo --lint
   libs test dev build.clj plugins` at zero errors and warnings, and `clojure -M:test:run-tests`. After changing
   the UIs' code or example documents: `test/ui/run.sh`; after changing the framework's
