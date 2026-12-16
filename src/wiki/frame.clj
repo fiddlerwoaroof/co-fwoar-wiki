@@ -207,6 +207,7 @@
                         {"name" (:validator/name e) "kind" (:validator/kind e) "grade" (:validator/grade e)
                          "message" (:validator/message e) "prose" (:validator/prose e) "query" (:validator/query e)
                          "script" (:validator/script e) "when" (:validator/when e) "ref" (:node/ref e) "from" from
+                         "over" (:validator/over e)
                          "needs" (not-empty (vec (sort (:validator/needs e))))})))))
 
 (defn- links-of
@@ -749,16 +750,17 @@
   "A validator written as JSON — {\"name\" \"kind\" \"grade\" \"message\" \"prose\" \"query\"
   \"script\" \"when\" \"needs\" [slot names]} — of the node `of` (a slot's ref or a frame's), as
   tx-data."
-  [where of {:strs [name kind grade message prose query script needs] at "when"}]
+  [where of {:strs [name kind grade message prose query script needs over] at "when"}]
   (let [bad (fn [& m] (apply fail where ", validator " name ": " m))
         off (= off-grade grade)]
     (when-not (and (string? name) (re-matches #"[a-z][a-z0-9-]*" name)) (fail where ": a validator's name is lower-case words joined by hyphens: " (pr-str name)))
     (when-not (or off (validator-kinds kind)) (bad "kind is one of " (str/join ", " (sort validator-kinds))))
     (when-not (or off (some #{grade} grades)) (bad "grade is one of " (str/join ", " (conj grades off-grade))))
-    (when (and off (or kind prose query script needs at))
+    (when (and off (or kind prose query script needs at over))
       (bad "a validator switched off (grade off) says only its name, and why in its message"))
     (when (and (not off) (str/blank? (str message))) (bad "it needs a message, what it holds in words"))
     (when-not (or (nil? at) (#{"fill" "applied"} at)) (bad "when is fill or applied"))
+    (when-not (or (nil? over) (and (= "judged" over) (= "datalog" kind))) (bad "over is judged, and only a datalog validator's"))
     (when-not (or (nil? needs) (and (sequential? needs) (every? string? needs))) (bad "needs is a list of slot names"))
     (case (if off "off" kind)
       "off" nil
@@ -774,6 +776,7 @@
      [[":node/ref" (str of "!" name)] [":validator/of" (lookup of)] [":validator/name" name]
       [":validator/kind" kind] [":validator/grade" grade] [":validator/message" message]
       [":validator/prose" prose] [":validator/query" query] [":validator/script" script] [":validator/when" at]
+      [":validator/over" over]
       [":validator/needs" (when (seq needs) (vec needs))]])))
 
 (defn- condition-problem
@@ -1016,9 +1019,18 @@
                                    (fill-in (get sp "script_arg")
                                             {:name a :doc (str ad (when (false? req) " (optional)"))}))))))))))
 
-(defn run-script
-  "Invoke a script the frame `st` names, with a world's arguments -> the description
-  of the invocation (what the script did, or why it was not run), as text."
+(defn- script-outputs
+  "The refs a script's answer names as what it made or found (its :outputs), as the
+  graph names them."
+  [outs]
+  (vec (distinct (keep #(when (and (string? %) (not (str/blank? %))) (pipeline/canon (str/trim %)))
+                       (if (sequential? outs) outs [outs])))))
+
+(defn invoke-script
+  "Invoke a script the frame `st` names, with a world's arguments -> {:description
+  what the script did, or why it was not run, as text; :outputs the refs of what it
+  made or found, where it names them (wiki.plugin/script!: a :run that answers
+  {:description :outputs})}."
   [st {:strs [script arguments]}]
   (let [{:keys [run args] :as reg} (get (plugin/scripts) script)
         given (cond (map? arguments) arguments
@@ -1029,16 +1041,27 @@
         missing (when (map? given)
                   (for [{:keys [name required?]} args :when (not (false? required?))
                         :when (str/blank? (str (get given name)))] name))
-        unknown (when (map? given) (remove names (keys given)))]
-    (cond
-      (not (some #{script} (get st "scripts")))
-      (str "error: this frame names no script \"" script "\"; it names: " (str/join ", " (get st "scripts")))
-      (nil? reg) (str "error: the script \"" script "\" is not available here")
-      (not (map? given)) "error: give the arguments as an object, name -> value"
-      (seq unknown) (str "error: \"" script "\" takes no argument " (str/join ", " unknown))
-      (seq missing) (str "error: \"" script "\" needs " (str/join ", " missing))
-      :else (try (str (run (into {} (for [[k v] given] [k (str v)]))))
-                 (catch Exception e (str "error: " (or (ex-message e) (str e))))))))
+        unknown (when (map? given) (remove names (keys given)))
+        out (cond
+            (not (some #{script} (get st "scripts")))
+            (str "error: this frame names no script \"" script "\"; it names: " (str/join ", " (get st "scripts")))
+            (nil? reg) (str "error: the script \"" script "\" is not available here")
+            (not (map? given)) "error: give the arguments as an object, name -> value"
+            (seq unknown) (str "error: \"" script "\" takes no argument " (str/join ", " unknown))
+            (seq missing) (str "error: \"" script "\" needs " (str/join ", " missing))
+            :else (try (let [r (run (into {} (for [[k v] given] [k (str v)])))]
+                         (if (map? r)
+                           {:description (str (or (:description r) (get r "description")))
+                            :outputs (script-outputs (or (:outputs r) (get r "outputs")))}
+                           {:description (str r) :outputs []}))
+                       (catch Exception e {:description (str "error: " (or (ex-message e) (str e))) :outputs []})))]
+    (if (string? out) {:description out :outputs []} out)))
+
+(defn run-script
+  "Invoke a script the frame `st` names, with a world's arguments -> the description
+  of the invocation (what the script did, or why it was not run), as text."
+  [st args]
+  (:description (invoke-script st args)))
 
 (defn- after-text
   "What a slot's heading says of the slots it is asked after, or \"\"."
@@ -1466,7 +1489,7 @@
   proposes ([[facts#106c167f]]): of the slot (:item/of), its place (:item/order), its JSON
   (:item/value); the page it names (:item/names, a node minted where there is none yet) —
   an object's \"ref\" (a page, an edit, a judgment), or the item itself where the slot's
-  shape is `[ref]`; for a page, what its Markdown links to and cites as the pipeline reads
+  shape is `[ref]` (or begins so); for a page, what its Markdown links to and cites as the pipeline reads
   a page (:item/links, :item/cites); for an edit, its old and new text; for a promotion,
   the stereotype it changes (:item/names), the worlds it rests on (:item/evidence) and
   the stereotype as the world read it (:item/basis-commit, :item/basis-version: `basis`,
@@ -1476,7 +1499,7 @@
   ([slot-ref slot value] (items-tx slot-ref slot value nil))
   ([slot-ref slot value basis]
   (let [makes (get slot "makes")
-        refs? (= "[ref]" (some-> (get slot "shape") str str/trim))
+        refs? (str/starts-with? (str (some-> (get slot "shape") str str/trim)) "[ref]")
         v     (parse-value value)
         items (cond makes (as-items v) (sequential? v) (vec v) :else [])]
     (vec
@@ -1602,7 +1625,9 @@
 ;;
 ;;   datalog  its query's rows are the violations; none, it holds. It is given what its
 ;;            :in names: $ the reading, % the frame rules, ?w the world's frame, ?slot
-;;            the world's slot it checks.
+;;            the world's slot it checks. One :validator/over judged reads the
+;;            reading with the world's judgments laid over too (`judged`): what the
+;;            graph would hold once the world is applied (ticket:f80162ff).
 ;;   script   a script (wiki.plugin/script!) with :violations, run on each item of the
 ;;            fill, given the item's fields by its arguments' names.
 ;;   fn       a function (wiki.plugin/validator!), given the reading, the world, the
@@ -1765,6 +1790,31 @@
       :else (or (some (fn [[_ r]] (when (and (map? r) (not= "holds" (get r "outcome"))) r)) outs)
                 {"outcome" "holds"}))))
 
+(defn judgments
+  "The judgments world `w` (an entity) proposes in `db`: every item of its slots that
+  make graph, as `frame write` would stage each (wiki.frame-proposals/graph-item, by the
+  schema the graph holds) — what the schema does not take of one left out (the slot's
+  proposal prototype refuses that) — as tx-data."
+  [db w]
+  (let [schema (proposals/graph-schema db)]
+    (vec (for [[_ _ v] (sort-by (juxt second last) (d/q '[:find ?i ?o ?v :in $ % ?w
+                                    :where [?s :slot/of ?w] [?s :slot/name ?n]
+                                    (slot-attr ?w ?n :slot/makes ?mk ?from) [(= ?mk "graph")]
+                                    [?i :item/of ?s] [?i :item/order ?o] [?i :item/value ?v]]
+                                  db (rules) w))
+               :let [it (try (json/read-str v) (catch Exception _ nil))
+                     m  (when (map? it) (:item (proposals/graph-item schema it)))]
+               :when m]
+           m))))
+
+(defn judged
+  "`db` with world `w`'s judgments laid over (`judgments`): the graph as it would be
+  once the world is applied, for a datalog validator :validator/over judged
+  (ticket:f80162ff). `db` itself where the world proposes none."
+  [db w]
+  (let [tx (judgments db w)]
+    (if (seq tx) (:db (laid-over db tx)) db)))
+
 (defn run-validator
   "Run one deterministic validator `v` (a map, as `frame-map` reads it) over a fill.
   `ctx`: {:db the reading :world the world's frame (an entity) :slot-entity the world's
@@ -1772,7 +1822,9 @@
   known) :only an item's place (from 1), to check that item alone; and what a fn
   validator is given besides (:text-of)}. A validator run on each item (`per-item?`) is
   given ?item, the item's entity (`<slot ref>#<n>`; a fn one, :item and :n), its
-  violations texts numbered by item where there are several. -> {\"outcome\"
+  violations texts numbered by item where there are several. A datalog validator
+  :validator/over judged reads `db` with the world's judgments laid over (`judged`).
+  -> {\"outcome\"
   holds|violated|n/a|error \"rows\" \"why\"}."
   [v {:keys [db world slot-entity slot value] :as ctx}]
   (try
@@ -1786,6 +1838,7 @@
       "datalog"
       (let [qd   (edn/read-string (str (get v "query")))
             in   (query-in qd)
+            db   (if (and db world (= "judged" (get v "over"))) (judged db world) db)
             bind {'$ db '% (rules) '?w world '?slot slot-entity}
             item? (some #{'?item} in)]
         (cond
@@ -2076,6 +2129,15 @@
     "read_page"   (when-not (str/starts-with? (str result) "error:") [(plain-ref (get args "ref"))])
     "search_wiki" (keep #(second (re-find #"^\[\[(.+?)\]\] — " %)) (str/split-lines (str result)))
     nil))
+
+(defn fetched-tx
+  "What a world's script made or found (`outs`, refs: the outputs its invocation's
+  record names), on its frame: :frame/fetched — part of the task's data for the checks
+  that ask what a page cites (ticket:2b5eab95). A ref the reading does not know yet
+  (a source fetched just now) is minted, as an item's citations are."
+  [instance outs]
+  (when (and instance (seq outs))
+    [(array-map ":node/ref" instance ":frame/fetched" (mapv lookup (distinct outs)))]))
 
 (defn saw-tx
   "What a world was shown, on its frame: :frame/saw, the refs the reading knows (the
@@ -2856,7 +2918,7 @@
   :saw the refs it showed the world that it had not been shown before}. `images?` false:
   the world is shown no images."
   [w name args {:keys [images? slot] :or {images? true}}]
-  (let [{:keys [record reading]} w
+  (let [{:keys [record reading instance]} w
         st        (world-st w)
         slot-name (or slot (current-name w))
         authority (:authority reading)
@@ -2877,9 +2939,15 @@
           {:result error :saw []}))
 
       (= name "run_script")
-      (let [r (run-script st args)]
-        (swap! record update "scripts" conj {"slot" slot-name "script" (get args "script")
-                                             "arguments" (get args "arguments") "description" r})
+      (let [{r :description outs :outputs} (invoke-script st args)]
+        (swap! record update "scripts" conj (cond-> {"slot" slot-name "script" (get args "script")
+                                                     "arguments" (get args "arguments") "description" r}
+                                              (seq outs) (assoc "outputs" outs)))
+        ;; what it made or found is the world's as its task's data is (ticket:2b5eab95)
+        (when-let [tx (when reading (fetched-tx instance outs))]
+          (let [warn (transact! reading tx)]
+            (swap! record update "staged" into tx)
+            (when (seq warn) (swap! record update "warnings" (fnil into []) warn))))
         {:result r :saw []})
 
       :else

@@ -233,6 +233,11 @@
     ":graph/label": "by",
     ":graph/inverse": "author of"
   },
+  ":work/anonymous": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a work: true when its author is unknown or unnamed — said explicitly, so that a work with no :work/author is an omission and never a judgment (facts#fd6deebe). A work marked anonymous has no :work/author; the ingest stereotypes' authors slot is filled with the word anonymous for one (ticket:f80162ff).",
+    ":graph/label": "anonymous"
+  },
   ":rel/about": {
     ":db/valueType": ":db.type/ref",
     ":db/cardinality": ":db.cardinality/many",
@@ -1433,6 +1438,14 @@
     ":graph/label": "saw",
     ":graph/inverse": "seen by"
   },
+  ":frame/fetched": {
+    ":db/valueType": ":db.type/ref",
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an instance frame: what its world's scripts made or found for it — the outputs a script names in its invocation's record (a source fetch-summa wrote, the extraction extract made or found; wiki.plugin/script!'s :outputs). Part of the task's data for the checks that ask what a page cites: a world that fetched its own document cites what it fetched (ticket:2b5eab95).",
+    ":graph/label": "fetched",
+    ":graph/inverse": "fetched by"
+  },
   ":frame/complaint": {
     ":graph/layer": "llm",
     ":graph/doc": "Of a world's frame that switched and ended, before switches were made in place (ticket:9f2a17e4): the world's complaint — why its stereotype does not fit the task (SEM-14). A complaint with no :frame/switched-via is a candidate difference pointer for the generalizer (SEM-17): from the world's stereotype to :frame/switched-to where it named one. A world now switches in place and goes on: its switches are :switch/* entities (ticket:5ab01786), and this is no longer written."
@@ -1945,6 +1958,13 @@
       "applied"
     ],
     ":graph/doc": "When a validator is run: fill (when the slot is filled, and by frame check; unset is fill) or applied (once the frame's proposals are applied: not run at fill time)."
+  },
+  ":validator/over": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "judged"
+    ],
+    ":graph/doc": "Of a datalog validator: what graph its query reads, where it is not the reading with the fill laid over. judged: that, with the world's judgments laid over besides — every item of its slots that make graph, as frame write would stage them (wiki.frame-proposals/graph-item) — so a query can say what the graph would hold of a page once the world is applied (the authors a work's judgment asserts: ticket:f80162ff)."
   },
   ":validator/needs": {
     ":db/cardinality": ":db.cardinality/many",

@@ -764,9 +764,12 @@
                         " (the last is the latest); read and cite the correction where it differs."))))))
 
 (defn- extract-script
-  "The script `extract`, as a frame's world runs it."
+  "The script `extract`, as a frame's world runs it -> {:description :outputs [the
+  source's ref, or the raw file's where it is text already]} (wiki.plugin/script!), or
+  a text saying why it was not run."
   [{:strs [path]}]
-  (try (describe-extraction (extract-raw! path))
+  (try (let [{:keys [raw source text?] :as r} (extract-raw! path)]
+         {:description (describe-extraction r) :outputs [(if text? raw source)]})
        (catch clojure.lang.ExceptionInfo e (str "not run: " (ex-message e)))))
 
 ;; the program's own script (registered as this namespace loads: no plugin's)

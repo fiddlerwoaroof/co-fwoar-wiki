@@ -24,7 +24,8 @@
 
     command!   a `wiki <name>` command: {:run (fn [args] -> exit code) :args :doc}
     script!    a script a frame may name (wiki.frame): {:run (fn [{arg value}] -> a
-               description of what it did) :doc :args [{:name :doc}]}; a world
+               description of what it did, or {:description text :outputs [ref]}
+               naming what it made or found) :doc :args [{:name :doc}]}; a world
                invokes it by name and sees only that description; with
                :violations (fn [{arg value}] -> [text]) it may also be a validator's
     validator! a function a frame's validator names (kind fn): {:run (fn [context]
@@ -94,8 +95,10 @@
   "Register a script a frame may name (wiki.frame): a deterministic function a world
   invokes by name and never reads. {:doc what it does, as the world is told
   :args [{:name :doc :required? (default true)}] :run (fn [{name value}] -> text, a
-  description of what the invocation did)}. A world sees only the doc, the
-  arguments and the description of each invocation. With :violations (fn [{name
+  description of what the invocation did; or {:description text :outputs [ref]},
+  the refs of what it made or found — a source it fetched or extracted — which the
+  world's record keeps and its frame says it fetched, :frame/fetched)}. A world sees
+  only the doc, the arguments and the description of each invocation. With :violations (fn [{name
   value}] -> [text], empty when it holds) a frame's validator of kind script may name
   it: it is run on each item of a fill, given the item's fields by the arguments'
   names."

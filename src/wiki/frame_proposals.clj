@@ -88,7 +88,8 @@
 (def aliases
   "Keys a world writes for an attribute without its namespace."
   {"type" ":entity/type" "category" ":node/category" "summary" ":node/summary" "aliases" ":entity/aliases"
-   "year" ":work/year" "author" ":work/author" "authors" ":work/author" "about" ":rel/about"})
+   "year" ":work/year" "author" ":work/author" "authors" ":work/author" "anonymous" ":work/anonymous"
+   "about" ":rel/about"})
 
 (defn graph-item
   "One judgment as tx-data in the LLM layer's form, by `schema` (graph/schema.json's
@@ -122,15 +123,18 @@
 
 (defn graph-schema
   "The schema as the graph `db` holds it — its attributes as entities (:attr/ident,
-  :attr/layer, :attr/values, :attr/kind) — in graph/schema.json's shape, as much of it
-  as `graph-item` checks by."
+  :attr/layer, :attr/values, :attr/kind), and which hold many values as the database's
+  own schema says (`(:schema db)`: without it a judgment of several authors would keep
+  one) — in graph/schema.json's shape, as much of it as `graph-item` checks by."
   [db]
-  (let [rows (d/q '[:find ?a ?k ?l :where [?s :attr/ident ?a] [?s :attr/kind ?k] [?s :attr/layer ?l]] db)
+  (let [many (set (for [[a spec] (:schema db) :when (= :db.cardinality/many (:db/cardinality spec))] a))
+        rows (d/q '[:find ?a ?k ?l :where [?s :attr/ident ?a] [?s :attr/kind ?k] [?s :attr/layer ?l]] db)
         vals (reduce (fn [m [a v]] (update m a (fnil conj []) v)) {}
                      (d/q '[:find ?a ?v :where [?s :attr/ident ?a] [?s :attr/values ?v]] db))]
     (into {} (for [[a k l] rows]
                [(str a) (cond-> {":graph/layer" l}
                           (= "ref" k) (assoc ":db/valueType" ":db.type/ref")
+                          (contains? many a) (assoc ":db/cardinality" ":db.cardinality/many")
                           (seq (get vals a)) (assoc ":graph/values" (vec (sort (get vals a)))))]))))
 
 ;; ------------------------------------------------------------------ the validators
