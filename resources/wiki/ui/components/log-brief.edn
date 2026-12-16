@@ -11,7 +11,8 @@
  :example  {:object "log:2026-12#2026-12-11-ingest-an-example-entry-three-invented-pages"}
  :sources  {:day      {:query [:find ?d . :in $ ?l :where [?l :log/date ?d]] :inputs [[:prop :object]]}
             :op       {:query [:find ?o . :in $ ?l :where [?l :log/op ?o]] :inputs [[:prop :object]]}
-            :done     {:query [:find ?t :in $ ?l :where [?l :log/title ?t]] :inputs [[:prop :object]]}
+            ;; the entry itself, so its title is a presentation of it
+            :done     {:query [:find ?l :in $ ?l :where [?l :log/title _]] :inputs [[:prop :object]]}
             :mentions {:query [:find ?p :in $ ?l :where [?l :log/mentions ?p]] :inputs [[:prop :object]]}}
  :layout   [:stack
             [:row {:min "7rem"}

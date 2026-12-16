@@ -19,5 +19,6 @@
              [:stat {:source :status :label "status"}]
              [:stat {:source :at :label "uploaded"}]
              [:stat {:source :done :label "ingested"}]]
-            [:list {:source :note :title "The operator's note"}]
+            [:section {:title "The operator's note"}
+             [:markdown {:source :note}]]
             [:list {:source :files :title "Filed as"}]]}

@@ -2,13 +2,16 @@
   "This wiki's own Markdown, as constructs on the engine (co.fwoar.markdown), over
   GitHub's (co.fwoar.markdown.gfm): wikilinks and annotation markers, footnotes,
   LaTeX math, and ids on headings. `dialect` is the one the wiki's pages are
-  written in; `parse` and `html` read and draw it.
+  written in; `parse` and `html` read and draw it. `text-dialect` (`parse-text`) is
+  the one for a piece of text that is no page — a ticket's detail, a review item's, a
+  fact, the log — where an object is named by its bare ref.
 
     [[ref]] [[ref|label]]         :wikilink {:ref :label}
     [[<ann:id]] … [[>ann:id]]     :ann-open / :ann-close {:id}
     [^id] and [^id]: note         :fnref {:id}; the notes in the :doc's
                                   :footnotes, drawn after the body
     $tex$ and $$ … $$             :math / :math-block
+    ticket:1a2b3c4d               (`text-dialect` only) a :wikilink to it
 
     ```datalog [view] … ```       a graph query, drawn as its result (also
                                   ```table / graph / tree / timeline holding one)
@@ -42,6 +45,11 @@
     :math       [:cat "$" [:as :tex [:cat :math-solid [:* [:cat [:* [:in " \t\r\f"]] :math-solid]]]] "$" [:! alnum]]
     ;; what a dollar sign follows when it is money, or escaped
     :not-math-before [:alt alnum [:in "\\$"]]
+    ;; an object named by its bare ref: a namespace whose names are ids of one fixed
+    ;; form, so nothing else reads as one; not the beginning of a longer name or a path
+    :hex        [:in ["0" "9"] ["a" "f"]]
+    :bare-ref   [:cat [:alt "ticket:" "facts#" "review:"] [:repeat :hex 8 8]
+                 [:! [:alt alnum "_" [:cat [:in "-/:#.%@="] alnum]]]]
     :math-fence [:cat :indent3 "$$" [:as :tail [:* :any]] :end]
     :footnote-def [:cat :indent3 "[^" [:as :id [:+ [:not-in "] \t\n\r\f"]]] "]:" [:* :sp] [:as :text [:* :any]] :end]
     :footnote-ref [:cat "[^" [:as :id [:+ [:not-in "] \t\n\r\f"]]] "]"]
@@ -74,6 +82,21 @@
   ;; as the viewer has always drawn a mark: what kind of annotation it is shows in its card
   (str "<mark class=\"ann\" data-ann=\"" (md/esc id) "\">"))
 (defmethod md/draw :ann-close [_ _] "</mark>")
+
+;; --------------------------------------------------------- objects named bare
+
+;; A ticket, a fact or a review item written as its ref alone (ticket:1a2b3c4d) is the
+;; link [[ticket:1a2b3c4d]] is — so it presents the object, or is marked missing, as that
+;; is — and says what was written. Not inside a word or an address, nor in a link's text;
+;; a code span has taken its own characters already.
+(defmethod md/starts :bare-ref [_] "tfr")
+(defmethod md/after :bare-ref [_]
+  {:not "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-/:#.@&=?%+~\\"})
+(defmethod md/inline :bare-ref [_ s i ctx]
+  (when-not (:in-link? ctx)
+    (when-let [{:keys [end]} (peg/match grammar :bare-ref s i)]
+      (let [ref (subs s i end)]
+        [end [:wikilink {:ref ref :label ref}]]))))
 
 ;; ---------------------------------------------------------------------- math
 
@@ -344,23 +367,57 @@
                       :languages ["datalog" "table" "graph" "tree" "timeline"]
                       :namespaces ['wiki.markdown.wiki]}))
 
+(def text-dialect
+  "The Markdown of a text that is no page: a ticket's detail and outcome, a review
+  item's, a fact, an entry of the log. The wiki's, with an object named by its bare
+  ref a link to it (:bare-ref), and without raw HTML: a tag in such a text is
+  something it speaks of (\"facts#<id>\"), and is drawn as written."
+  (-> dialect
+      (update :blocks (fn [kinds] (filterv #(not= :html-block %) kinds)))
+      (update :inlines (fn [kinds] (conj (filterv #(not= :html %) kinds) :bare-ref)))))
+
 (def html-opts
   "What drawing this dialect needs beyond the tree: headings carry ids (`html`
   gives each the id `headings` lists for it)."
   {:heading-id (fn [node] (slug (md/text-of node)))})
 
 (def ^:private parsed
-  "The trees of the texts parsed lately, by their text: every component that draws
-  from a page's text parses it, on every drawing, and a tree is a value."
+  "The trees of the texts parsed lately, by their text, a map for each dialect: every
+  component that draws from a page's text parses it, on every drawing, and a tree is
+  a value."
   (atom {}))
+
+(defn- parse-in
+  "Markdown text -> its tree in a dialect, kept under the key `k`."
+  [k dialect text]
+  (or (get-in @parsed [k text])
+      (let [tree (md/parse text dialect)]
+        (swap! parsed update k (fn [m] (assoc (if (< (count m) 64) m {}) text tree)))
+        tree)))
 
 (defn parse
   "Markdown text -> its tree, in the wiki's dialect."
   [text]
-  (or (get @parsed text)
-      (let [tree (md/parse text dialect)]
-        (swap! parsed (fn [m] (assoc (if (< (count m) 64) m {}) text tree)))
-        tree)))
+  (parse-in :page dialect text))
+
+(defn parse-text
+  "A piece of text that is no page -> its tree (`text-dialect`)."
+  [text]
+  (parse-in :text text-dialect text))
+
+(defn text-ref?
+  "Is what a ref names written as text is (`text-dialect`), and not as a page: a
+  month of the log or of the facts, or a place in one?"
+  [ref]
+  (let [ref (str ref)]
+    (or (contains? #{"log" "facts"} (first (str/split ref #"#" 2)))
+        (str/starts-with? ref "log:")
+        (str/starts-with? ref "facts:"))))
+
+(defn parse-of
+  "The text of what a ref names -> its tree, in the dialect it is written in."
+  [ref text]
+  (if (text-ref? ref) (parse-text text) (parse text)))
 
 (defn with-heading-ids
   "A tree with each heading's id, as `headings` lists it, in its attributes (:id):

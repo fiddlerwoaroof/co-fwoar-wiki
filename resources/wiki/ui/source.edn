@@ -41,7 +41,7 @@
               [:note-placement]
               [:annotate-selection {:object [:state :page]}]]
              [:region {:name "article"}
-              [:measure {:width "56rem"}
+              [:measure {:width "56rem" :object [:state :page]}
                [:standoff {:as :marked :source :anchors}
                 [:source-title {:object [:state :page]}]
                 [:markdown {:as :body :object [:state :page] :plain true}]]]]

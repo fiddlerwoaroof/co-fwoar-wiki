@@ -3,7 +3,7 @@
 ;;
 ;; Its example is an invented fact (said by nobody, and saying so), which the template
 ;; takes because a view's example names it (wiki.init): fact-card names it too.
-{:doc      "a fact in brief: when it was recorded, and what the operator said, drawn as it is on the facts' page"
+{:doc      "a fact in brief: when it was recorded, and what the operator said, drawn as it is on the facts' page, with the fact's ref, a link to it"
  :presents :fact
  :title    "Fact"
  :order    20
@@ -11,10 +11,14 @@
  :props    {:object {:type :object :required true :doc "the fact"}}
  :sources  {:when  {:query [:find ?t . :in $ ?f :where [?f :fact/time ?t]] :inputs [[:prop :object]]}
             :cited {:query [:find (count ?p) . :in $ ?f :where [?p :node/cites ?f]] :inputs [[:prop :object]]}
-            :said  {:query [:find ?x :in $ ?f :where [?f :fact/text ?x]] :inputs [[:prop :object]]}}
+            :said  {:query [:find ?x :in $ ?f :where [?f :fact/text ?x]] :inputs [[:prop :object]]}
+            ;; its ref, which as Markdown is a link that presents the fact: the way to it
+            ;; from a view that shows it inside another
+            :ref   {:query [:find ?r :in $ ?f :where [?f :node/ref ?r]] :inputs [[:prop :object]]}}
  :layout   [:stack
             [:row {:min "7rem"}
              [:stat {:source :when :label "recorded"}]
              [:stat {:source :cited :label "cited by"}]]
             [:section {:title "What was said"}
-             [:markdown {:source :said}]]]}
+             [:markdown {:source :said}]
+             [:markdown {:source :ref}]]]}

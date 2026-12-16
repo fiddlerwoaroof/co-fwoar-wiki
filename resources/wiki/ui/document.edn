@@ -15,7 +15,7 @@
               [:link-cards]
               [:scroll-observer {:as :scroll :source :sections}]]
              [:region {:name "article"}
-              [:measure {:width "56rem"}
+              [:measure {:width "56rem" :object [:state :page]}
                [:markdown {:as :body :object [:state :page] :plain true}]]]
              [:region {:name "toc"}
               [:contents {:source :sections :follows :reading}]]]}

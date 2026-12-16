@@ -61,6 +61,17 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
   index in the wiki itself, but in a share the page that was shared (the author's instruction,
   [[share-edge-mirror]]).
   Links to pages that don't exist yet render in a distinct "missing" style.
+- **A text that is no page has a dialect of its own** (`wiki.markdown.wiki/text-dialect`;
+  the author's instruction, `ticket:d28c2e40`): a ticket's detail and outcome, a review item's
+  question and detail, a fact, the log, an answer. It is the wiki's dialect with two
+  differences. An object named by its **bare ref** — `ticket:`, `facts#` or `review:` and the
+  eight hexadecimal digits of its id — is the link `[[…]]` would be, saying what was written;
+  not in a code span, in a link's text, or as part of a word, a path or an address. Only
+  these three, since their names are ids of one fixed form that nothing else reads as. And
+  **raw HTML is text**: `facts#<id>` written in a ticket means those characters, and a tag
+  is never an element. Wiki pages keep the page dialect: with bare refs on, 13 pages would
+  have gained 151 links, and the graph, which reads a page's links in the same dialect,
+  as many relations.
 - Federated pages (`wp:`, `rldev:`, `osdev:`, `lm:`) store raw wikitext cached locally and are
   parsed server-side into Markdown by `wiki.wikitext` (`wikitext/markdown`) with stand-off
   annotations anchored via `wiki.standoff`, arriving whole with `:sections`, ordered `:notes`,

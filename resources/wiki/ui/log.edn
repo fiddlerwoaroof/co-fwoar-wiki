@@ -20,7 +20,7 @@
               [:link-cards]
               [:scroll-observer {:as :scroll :source :sections}]]
              [:region {:name "article"}
-              [:measure {:width "56rem"}
+              [:measure {:width "56rem" :object [:state :page]}
                [:journal-pages {:source :months :journal "log" :title "Log" :object [:state :page]}]
                [:markdown {:as :body :object [:state :page] :plain true}]]]
              [:region {:name "toc"}

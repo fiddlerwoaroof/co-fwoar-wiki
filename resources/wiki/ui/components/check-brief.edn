@@ -7,7 +7,8 @@
  :order    20
  :props    {:object {:type :object :required true :doc "the health check"}}
  :example  {:object "check:untyped"}
- :sources  {:looks {:query [:find ?t :in $ ?c :where [?c :node/title ?t]] :inputs [[:prop :object]]}
+ :sources  {;; the check itself, so what it looks for, its title, is a presentation of it
+            :looks {:query [:find ?c :in $ ?c :where [?c :node/title _]] :inputs [[:prop :object]]}
             :level {:query [:find ?l . :in $ ?c :where [?c :check/level ?l]] :inputs [[:prop :object]]}
             :found {:query [:find (count ?f) . :in $ ?c :where [?f :finding/of ?c]] :inputs [[:prop :object]]}
             :hint  {:query [:find ?h :in $ ?c :where [?c :check/hint ?h]] :inputs [[:prop :object]]}}
@@ -16,4 +17,5 @@
              [:stat {:source :level :label "level"}]
              [:stat {:source :found :label "found"}]]
             [:list {:source :looks :title "Looks for"}]
-            [:list {:source :hint :title "What to do"}]]}
+            [:section {:title "What to do"}
+             [:markdown {:source :hint}]]]}

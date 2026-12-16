@@ -38,7 +38,7 @@
              ;; the page's measure: its text runs no wider than this, in a column
              ;; that may be wider (the shell's sets no width of its own)
              [:region {:name "article"}
-              [:measure {:width "56rem"}
+              [:measure {:width "56rem" :object [:state :page]}
                [:markdown {:as :body :object [:state :page] :plain true}]]]
              [:region {:name "toc"}
               [:contents {:source :sections :follows :reading}]]

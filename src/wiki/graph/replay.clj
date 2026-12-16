@@ -485,8 +485,12 @@
   (`run-task`, `task-run-stream`, `task-run-events`), and the types gain `task-run`. The runs
   recorded in .wiki-ingest/task-runs/ are local state, as the Ask runs are. 32: the view
   `frame-plan` gains the command `retry` (a world restarted from its verification —
-  ticket aa09dd2d), the effects gain `frame-retry`, and the types gain `frame-retry`."
-  32)
+  ticket aa09dd2d), the effects gain `frame-retry`, and the types gain `frame-retry`.
+  33: the component :measure may say whose drawing is in it (:object, ticket 69c71ea7), so
+  it and the documents that give it one are other entities.
+  34: the views of tickets, review items, checks, facts and the log draw their prose as
+  Markdown and their titles as the object (ticket d28c2e40)."
+  34)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

@@ -38,7 +38,7 @@
       (str/replace "\"" "&quot;")))
 
 (defn- markdown! [el text]
-  (dom/html! el (page/note-html text))
+  (dom/html! el (page/answer-html text))
   (math/typeset! el))
 
 (defn- actions!

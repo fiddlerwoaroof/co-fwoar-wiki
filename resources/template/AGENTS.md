@@ -337,7 +337,8 @@ a graph attribute they query.
   a presentation is under the `value` root and written `=value` in a slot or address.
 - **A view is a presentation of the object it presents** ([[facts#a6d3904d]]): the framework
   says so on what the view drew (`data-presents`, a pane's `"presents"`), and the innermost
-  presentation that answers a gesture wins. Nothing marks a view by hand, and a port draws
+  presentation that answers a gesture wins. Nothing marks a view by hand (a document that
+  draws an object's text itself gives the `:measure` around it the `:object`), and a port draws
   text that can be selected with `selectableText`, so that a click can answer on it.
 - **A view is designed as a document** named `view:<tag>`; saving writes
   `ui/components/<tag>.edn`.

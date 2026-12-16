@@ -6,10 +6,12 @@
  :order    20
  :props    {:object {:type :object :required true :doc "the ticket"}}
  :example  {:object "ticket:c01fe636"}
- :sources  {:title   {:query [:find ?n :in $ ?t :where [?t :node/title ?n]] :inputs [[:prop :object]]}
+ :sources  {;; the ticket itself, so its title is a presentation of it
+            :title   {:query [:find ?t :in $ ?t :where [?t :node/title _]] :inputs [[:prop :object]]}
             :status  {:query [:find ?s . :in $ ?t :where [?t :ticket/status ?s]] :inputs [[:prop :object]]}
             :kind    {:query [:find ?k . :in $ ?t :where [?t :ticket/kind ?k]] :inputs [[:prop :object]]}
             :opened  {:query [:find ?d . :in $ ?t :where [?t :ticket/opened ?d]] :inputs [[:prop :object]]}
+            :closed  {:query [:find ?d . :in $ ?t :where [?t :ticket/closed ?d]] :inputs [[:prop :object]]}
             :assignee {:query [:find ?a . :in $ ?t :where [?t :ticket/assignee ?a]] :inputs [[:prop :object]]}
             :about   {:query [:find ?p :in $ ?t :where [?t :ticket/about ?p]] :inputs [[:prop :object]]}
             :after   {:query [:find ?a ?s :in $ ?t :where [?t :ticket/after ?a] [?a :ticket/status ?s]] :inputs [[:prop :object]]}
@@ -19,6 +21,7 @@
              [:stat {:source :status :label "status"}]
              [:stat {:source :kind :label "kind"}]
              [:stat {:source :opened :label "opened"}]
+             [:stat {:source :closed :label "closed"}]
              [:stat {:source :assignee :label "assignee"}]]
             [:list {:source :title :title "The work"}]
             [:list {:source :about :title "About"}]

@@ -316,10 +316,13 @@
   "What a link to a page presents, in a drawing over `db`: the page itself, as any
   presentation of an entity (its type, its computed types, its id), so what can be
   done with the page — open, inspect, describe — can be done from the link; nil
-  where the graph has no such page."
+  where the graph has no such page. What is an object of its own at a place on a
+  page (a fact, facts#<id>; an entry of the log) is presented, and not the page."
   [db lattice target]
   (when db
-    (let [base (first (str/split (str target) #"#" 2))
+    (let [base (if (d/entid db [:node/ref (str target)])
+                 (str target)
+                 (first (str/split (str target) #"#" 2)))
           eid  (d/entid db [:node/ref base])]
       (when (and eid (:node/exists (d/entity db eid)))
         (let [type (g/primary-type db eid)
@@ -499,13 +502,14 @@
       :else
     (let [;; a source is drawn as it stands, its page markers as dividers (one parse of
           ;; the whole, so a footnote resolves across a page break)
-          tree (markdown/parse (cond
-                                 (source-ref? ref)
-                                 (str/replace text #"(?m)^--- page (\d+) ---$"
-                                              "\n\n<div class=\"source-page mono\">page $1</div>\n\n")
-                                 ;; a raw file is drawn as it stands
-                                 (file-ref? ref) text
-                                 :else (markdown/strip-frontmatter text)))
+          tree (markdown/parse-of
+                ref (cond
+                      (source-ref? ref)
+                      (str/replace text #"(?m)^--- page (\d+) ---$"
+                                   "\n\n<div class=\"source-page mono\">page $1</div>\n\n")
+                      ;; a raw file is drawn as it stands
+                      (file-ref? ref) text
+                      :else (markdown/strip-frontmatter text)))
           opts (markdown-opts snapshot ref)
           read (read-tree tree)]
       {:headings (:headings read)
@@ -545,15 +549,21 @@
   (fn [env] (fn [ref] (when-let [listing (:listing (:given env))] (listing ref)))))
 
 (m/capability! :markdown
-  "(fn [text]) -> a piece of Markdown drawn, as a page's is (its wikilinks the viewer's links, marked missing where the graph has no such page): for a component that holds text and not a page — a fact's line of facts.md."
+  "(fn [text]) -> a piece of Markdown drawn, as a page's is (its wikilinks the viewer's links, marked missing where the graph has no such page): for a component that holds text and not a page — a fact's line of facts.md, a ticket's detail. An object named by its bare ref (ticket:<id>) is a link to it, and a tag is drawn as written (wiki.markdown.wiki/text-dialect). (fn [text ref]): a piece of the page `ref`, read as that page is."
   ;; a piece of text is not a page: a query written in it stays the code it is
   (fn [{:keys [snapshot]}]
-    (fn [text] (markdown/html (markdown/parse (str text)) (dissoc (markdown-opts snapshot nil) :query-block)))))
+    (let [draw (fn [tree] (markdown/html tree (dissoc (markdown-opts snapshot nil) :query-block)))]
+      (fn
+        ([text] (draw (markdown/parse-text (str text))))
+        ([text ref] (draw (markdown/parse-of ref (str text))))))))
 
 (m/capability! :markdown-doc
-  "(fn [text]) -> a piece of Markdown as the tree a native port draws, as a page's is (its wikilinks the pages they name): for a component that holds text and not a page — an answer."
+  "(fn [text]) or (fn [text ref]) -> a piece of Markdown as the tree a native port draws, read as :markdown reads it (its wikilinks the pages they name): for a component that holds text and not a page — an answer."
   (fn [{:keys [snapshot]}]
-    (fn [text] (page-doc-of snapshot (markdown/parse (str text)) nil (dissoc (markdown-opts snapshot nil) :query-block)))))
+    (let [doc (fn [tree] (page-doc-of snapshot tree nil (dissoc (markdown-opts snapshot nil) :query-block)))]
+      (fn
+        ([text] (doc (markdown/parse-text (str text))))
+        ([text ref] (doc (markdown/parse-of ref (str text))))))))
 
 (m/capability! :describe
   "(fn [ref]) -> what the graph says of a page, as data and drawn presentations (wiki.views/page-panel): its facts, its typed relations by label, its statistics, its history, its neighbourhood drawn — or nil where the graph has no such node."
@@ -816,6 +826,7 @@
 
 (register! :graph-panel
   {:kind :control
+   :presents :entity
    :doc "a page's place in the graph, as the viewer shows it under the page: what kind of thing it is, its typed relations by label (a long group folds its rest away), its statistics, its last log entries, and its neighbourhood as a graph with a link to explore it (nothing where the graph has no such node)"
    :props {:object {:type :object :required true :doc "the page: a ref, or [:state slot] for the one a slot holds"}}
    :needs #{:describe :describe-data}
@@ -1620,12 +1631,12 @@
                          "meta"   (vec (remove blank? (map str [type category date])))
                          :excerpt (or ex "")}
                   (not (blank? summary)) (assoc "summary" (str summary))
-                  (not (blank? src))     (assoc "doc" (delay (markdown-doc ex))))))
-   :html (fn [{:strs [title href meta summary] :keys [excerpt]} {:keys [markdown]} _ _]
+                  (not (blank? src))     (assoc "doc" (delay (markdown-doc ex (str object)))))))
+   :html (fn [{:strs [title href meta summary] :keys [excerpt]} {:keys [markdown]} {:keys [object]} _]
            (str "<div class=\"lp-meta mono\">" (esc (str/join " · " meta)) "</div>"
                 "<a class=\"lp-title\" href=\"" (esc href) "\">" (esc title) "</a>"
                 (when summary (str "<p class=\"lp-summary\">" (esc summary) "</p>"))
-                "<div class=\"lp-body\">" (markdown (str excerpt)) "</div>"))})
+                "<div class=\"lp-body\">" (markdown (str excerpt) (str object)) "</div>"))})
 
 (register! :reply
   {:kind :control

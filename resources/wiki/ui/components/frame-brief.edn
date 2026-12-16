@@ -29,8 +29,10 @@
              [:stat {:source :slots :label "slots"}]
              [:stat {:source :open :label "open"}]]
             [:list {:source :title :title "Title"}]
-            [:list {:source :doc :title "What it is for"}]
+            [:section {:title "What it is for"}
+             [:markdown {:source :doc}]]
             [:table {:source :chain :title "Its prototypes, up the chain"}]
-            [:list {:source :applies :title "When it applies"}]
+            [:section {:title "When it applies"}
+             [:markdown {:source :applies}]]
             [:table {:source :gates :title "Gates, with the frame each is of (a nearer frame's gate of a kind replaces a farther one's)"}]
             [:table {:source :scripts :title "Scripts its worlds may run"}]]}

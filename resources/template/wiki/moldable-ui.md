@@ -265,7 +265,34 @@ the view drew is a presentation of it: what an `:object-view`, an inspector or a
 - **A plain click on a region does nothing, and it is not dragged**: it is there to be read
   and its text selected. It is marked only while a command is asking for such an object;
   then a click on it answers. Over a field or a link the menu is the browser's own.
+- **A page is one too** (the author's instruction): a document that draws an object's text itself,
+  with no view between, says whose it is on the `:measure` around it (`:object`), and the
+  article's whole area presents the page; `:graph-panel` presents its object the same way.
+- A finger held on words selects them; the region's menu is raised from beside them.
 - A view with no object in its slot presents nothing.
+
+**A text that names an object presents it too** (`ticket:d28c2e40`). Tickets, review items,
+facts and log entries name each other in prose, mostly by the ref alone (`ticket:69c71ea7`,
+`facts#a6d3904d`), and that prose was drawn as plain text. Now:
+
+- Such a text is read in a dialect of its own, `wiki.markdown.wiki/text-dialect`
+  ([[viewer]], "Rendering"), where a bare ref is the link `[[…]]` is: a presentation of the
+  object, or marked missing. It is what the `:markdown` component draws from a `:source` or
+  a `:text`, and what `/log` and `/facts` are drawn in — the browser's HTML and a port's
+  pane tree from the one parse. A wiki page is read as before.
+- **A view draws its object's prose with `[:markdown {:source …}]`**, under a `:section`
+  that titles it, not with a `:list` or a `:table`, which draw a value as plain text. So do
+  `ticket-card`, `review-card` and `review-brief`, `check-brief` (what to do),
+  `ingest-brief` (the note) and `frame-brief`. A source that holds nothing says *no
+  results*, as a list does.
+- The facts a ticket was asked in, its notes and a question's answers are each drawn by
+  `fact-brief`, so each is a region that presents the fact; under what was said `fact-brief`
+  puts the fact's ref, a link to it.
+- **A title shown by a view is the object**: the query finds the object, not its
+  `:node/title` (`[:find ?t :in $ ?t :where [?t :node/title _]]`), and a `:list` draws it as a
+  presentation. So `ticket-brief`, `check-brief` and `log-brief`. Not a review item's: its
+  title is its question cut short, so the question is drawn, as prose; nor a frame's, whose
+  title may be a prototype's.
 
 ### Larger views are made of smaller ones
 
@@ -670,7 +697,7 @@ translators: the browser from the HTML, a native port from the tree as data
 | a code block | `code-block` | its code | menu: `copy-text` |
 | a table | `markdown-table` | its header's text | — |
 | a link out | `link` | its address | select: `open-link`; menu: `copy-text` |
-| a wiki link (the wiki's) | the page's own type | the page | the page's: open, describe, inspect, explore |
+| a wiki link (the wiki's) | the page's own type | the page, or the fact or log entry it names | the page's: open, describe, inspect, explore |
 
 - The four types are the framework's own (`co.fwoar.moldable.markdown-presentations/types`),
   under `value`. They are in the global table's `:types`, beneath the graph's types and a
@@ -686,6 +713,8 @@ translators: the browser from the HTML, a native port from the tree as data
 - **An application resolves its own first** (`presentation-of`). The wiki presents a link to
   a page the graph has as the page itself: its type, its computed types, its id, and
   `href`, so the link goes to the section it names. A page the graph lacks presents nothing.
+  A link to what is an object of its own at a place on a page (`[[facts#id]]`, an entry of
+  the log) presents that object, not the page (the author's instruction).
 - A heading's id is put on its node once (`wiki.markdown.wiki/with-heading-ids`; the
   framework's `markdown-page` likewise). The HTML's id, the address's fragment and the
   heading's object are then the same value. This also fixed two headings that read alike
@@ -5132,7 +5161,7 @@ A fact and an entry of the log are objects with views found by their type
   is a note on, the review questions it answered, and the graph transactions that name it
   in `:tx/cites` (by its ref or by its id alone: a transaction cites as text).
 - **`log-brief`, then `log-card`** (type `log`). The brief: the day, the operation, what
-  was done, the pages the entry mentions. The card adds what the entry says, drawn as the
+  was done (the entry itself, by its title), the pages the entry mentions. The card adds what the entry says, drawn as the
   log's page draws it, and the other entries of the same day.
 - **Examples.** The log's views name an invented entry — *An example entry: three
   invented pages*, which mentions [[example-author]], [[example-work]] and

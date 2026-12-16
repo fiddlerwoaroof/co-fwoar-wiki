@@ -317,8 +317,7 @@ drawing a long page takes one the better part of a second, so the core has a thr
   engine's collector). Whatever is asked (`room.ask { try $0.run(…) }`) is answered one at a
   time, in the order it was asked. What was cancelled before its turn is not answered; a call
   begun is not interrupted. `Core` itself is not `Sendable`: it is given to its room, and
-  nothing else can call it. A second core — one for the graph and its drawings, one for
-  gestures and commands — would be a second room; there is one.
+  nothing else can call it. A session has two ("The database's thread", below).
 - **No view asks the core.** What a drawing needs of it is worked out before a tree is shown
   and published in the same turn of the main actor (`Interaction`; `Session.can`): the command
   table in force, the commands that may not be run, the toolbar's rows, what is being shown,
@@ -347,9 +346,77 @@ drawing a long page takes one the better part of a second, so the core has a thr
 Measured on this page opened from the copy (a debug build on a shared machine, so roughly): the
 main thread was held for 1.05 s at the longest before, and 1 to 3 ms after; opening takes about as
 long as it did or somewhat longer (1.5 s before, 1.9 s after), with the window answering
-meanwhile. Laying the page out in a window is SwiftUI's own and still holds the main thread:
+meanwhile. Laying the page out in a window is SwiftUI's own and was left holding the main thread:
 about 5 s of this page in that build, with the whole page in one `ScrollView` (6.6 s before,
-0.9 s of it the core's).
+0.9 s of it the core's) — since drawn as it comes into view (`ticket:8c314cee`, under "What is
+built").
+
+### The database's thread
+
+The operator: "separating the database thread from the logic thread is also worthwhile"
+(the author's instruction; `ticket:00cd00a0`). One thread kept the window free and still made a tap
+wait for whatever drawing was under way, so a session has two cores, of the same script, each
+a `CoreRoom` with its own thread and its own `JSVirtualMachine` (two contexts of one machine
+share its lock):
+
+| | `Session.room` | `Session.graph` |
+|---|---|---|
+| Answers | what a hand does: gestures, menus, `run`, what is enabled, the toolbar, completions, sheets, addresses, and the application's offers that read no graph (`offered`) | every drawing made here: `panes`, `viewDrawn`, `acceptPanes`, `editPanes`, `applicable`, a view made of the data the server sent (`viewAsked`, `viewAnswered`), and the offers that read the graph (`offeredByGraph`: what is near a page, the page a note is on) |
+| Holds | the history of what was pointed at; nothing is loaded in it | the copy's graph and components, and the views it has made |
+
+- **Neither asks the other.** The command table, the state, the answers of the tested
+  translators and what is shown are the session's and go with each call. The first core needs
+  neither the schema nor the components: the one call that uses them without the graph,
+  `viewAnswered`, has them with the server's data, and it is a drawing (it parses a page's
+  Markdown), so it is made with the drawings. Both ask the one host (the copy's texts, the
+  namespaces), each on its own thread.
+- **The graph is loaded when something reads it** (`Session.readied`), not because a copy is
+  kept: online the server draws. In the wiki's apps that is soon, since fetching ahead asks
+  the graph what is near the page shown; the generic app loads none until the server is out of
+  reach.
+- **A newer copy is loaded into a core beside the one in use** (`Session.renew`, the end of a
+  sync) and takes its place when it is ready; what is in use answers meanwhile. A copy that
+  came back unchanged (the same version, the same components) is not loaded again, and one that
+  cannot be read is said and leaves the one in use.
+- **A drawing is of one graph.** The core that drew what is shown is kept with it
+  (`Document.graph`), so which translators apply, and a view chosen later in an inspector, are
+  asked of the graph it was drawn over until it is drawn again. The older core is let go with
+  the last drawing that names it, on its own thread.
+
+Measured 2026-12-16 on an M4 Max Mac (release build, other work on it, over this knowledge base's copy: 11 MB of
+graph) as the apps run now, which is without a JIT, as on iOS:
+
+| | Time | Memory |
+|---|---|---|
+| a core begun, nothing loaded | 0.13 s | 21 MB the first, 7 to 13 MB the second |
+| the graph and the components loaded | 0.34 s | 52 to 55 MB |
+| the graph's core begun and loaded, in all | 0.47 s | 64 MB |
+| a newer copy beside it, until the older is let go | 0.47 s | 38 to 54 MB more |
+| a tap during a drawing of 1.5 s | 0.4 ms, where one core took 1517 ms | |
+
+Where the core's time goes in a page's first drawing from the copy (a build with timers in it,
+without a JIT; what a drawing reads of an entity outside a query is under "the drawing"):
+
+| | Whole | Queries | Markdown parsed | as data | The drawing | Written as JSON |
+|---|---|---|---|---|---|---|
+| [[moldable-ui]] (460 KB) | 2.2 s | 26 ms | 740 ms | 237 ms | 1.1 s | 45 ms |
+| this page (200 KB) | 1.0 s | 19 ms | 325 ms | 107 ms | 575 ms | 21 ms |
+| iroh | 120 ms | 17 ms | 7 ms | 7 ms | 88 ms | 3 ms |
+| the frame | 745 ms | 73 ms | | | 660 ms | 9 ms |
+| the graph explorer | 1.4 s | 400 ms | 2 ms | | 1.0 s | 28 ms |
+| the list of everything (`browse`) | 580 ms | 495 ms | | | 83 ms | 2 ms |
+
+So queries are 1 to 2% of a long page's drawing and 14% of a short one's: having the database
+answer only a view's data and drawing elsewhere would gain little for pages, and is not done.
+The pane tree read back into Swift costs about 0.5 s more for the longest page, on the
+drawing's thread.
+
+**The Mac apps run without a JIT**: a program signed as `swift.sh bundle` signs one, ad hoc
+and with no entitlement, gets none. (Found by measuring a small program of the same calls:
+signed with `com.apple.security.cs.allow-jit` as well it loads the graph in 88 ms and not 340,
+and draws the longest page in 0.3 s and not 2.4, its memory then at 660 MB and not 105 until
+the engine collects.) Whether to sign them with it is the
+operator's to say.
 
 ## 3. Iroh carries ordinary HTTP
 
@@ -949,6 +1016,9 @@ order:
     dropped on it, and while a command asks for such an object it is outlined and a click
     anywhere on it answers. Text that can be selected keeps a click to itself, so it cannot
     be selected for as long (`selectableText`, used instead of `textSelection`).
+  - The line saying what to point at floats over the page on the system's glass, over
+    enough of the background's colour that its words are read whatever scrolls under it
+    (the author's instruction).
   - How wide things side by side are is arithmetic of its own (`Widths`, tested without a
     window). A table's column is as wide as what its cells hold and no wider; where the
     columns do not fit, the widest give way first, down to a least width; where even that
@@ -2369,6 +2439,38 @@ order:
 
     **Not done:** a native designer; and a `"more"` that loads on scroll instead of a
     button (the web has a button too).
+
+- **A long page is drawn as it comes into view** (`ticket:8c314cee`; the author's instruction).
+  Laid out whole, this page held the Mac's main thread 1.2–1.4 s as it was opened, in a
+  release build, 0.2 s more just after, and 0.4 s whenever its width changed; drawn a row
+  at a time it holds it 0.06–0.2 s, then at most 0.07 s, and 0.02 s. A step of scrolling
+  costs up to 0.03 s, where it cost almost nothing.
+  (`LongPageTests.testHowLongALongPageTakes` is the measure: `MOLDABLE_LONG_PAGE` names the
+  Markdown file.)
+  - **Rows** (`MoldableSwiftUI/MarkdownRows.swift`): a document of thirty or more is a lazy
+    stack of its blocks, its lists opened into the blocks of their items, since one list is
+    often most of a page. A row says its markers, its indent being their width, and the
+    space under it, so it stands where the block drawn whole does (a test compares the two
+    pictures). A shorter document — a note, a card — is drawn whole, as before.
+  - **What is being read** is asked of the rows, not the headings (`ReadingPlace`): a
+    heading scrolled past is drawn no more, and one jumped over never was. Each row knows the
+    heading it is under, and one that says it is above the reading line says so for all
+    before it.
+  - **Jumping**: a row's id is its heading's, so a heading never drawn is gone to; a place
+    inside a row (a note's mark, a heading in a quotation) is found by its row
+    (`PagePlaces`). The scroll first goes by heights that are guessed, then once more to the
+    place itself, unless the reader has taken hold of it meanwhile.
+  - **What it costs**: the scroll bar's length is a guess until the rows are drawn, and text
+    selected is let go of when its row goes far out of view. Selection on the Mac was within
+    a block before, and is still.
+  - **Not done**: a plain text (a `pre` of prose: an extraction) is one run of text, so that
+    it can be selected across its lines, and is still laid out whole: about 0.75 s for
+    200 KB, 3 s for 800 KB.
+  - **A link in the text is a presentation on the Mac** (`LinkHandle`, over each link where it
+    was drawn): its menu under a right click, ⌥-click to describe, dragged, and dropped on.
+    A drag that begins on a link drags its object, where it used to select text.
+  - **A PDF is parsed off the main thread** (`PDFParse`), once for its bytes and not at each
+    drawing; finding in one is still the main thread's.
 
 ## Open questions
 

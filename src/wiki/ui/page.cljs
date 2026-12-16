@@ -149,17 +149,23 @@
       (.scrollIntoView m #js {:behavior "smooth" :block "center"}))))
 
 (defn note-html
-  "A piece of Markdown drawn in the browser — a note, an answer as it streams —
-  its wikilinks as the viewer's links."
+  "A piece of Markdown drawn in the browser, its wikilinks as the viewer's links: a
+  note, or — already parsed — an answer as it streams (`answer-html`)."
   [text]
-  (if (str/blank? text)
+  (if (and (string? text) (str/blank? text))
     ""
     (markdown/html
-     (markdown/parse text)
+     (if (string? text) (markdown/parse text) text)
      {:wikilink (fn [target label]
                   (str "<a class=\"wl" (when-not (js-invoke js/NS "exists" target) " missing") "\" href=\""
                        (esc (js-invoke js/NS "href" target)) "\">"
                        (esc (if (seq label) label (js-invoke js/NS "label" target))) "</a>"))})))
+
+(defn answer-html
+  "An answer drawn in the browser as it streams: a text that is no page, read as the
+  server reads one (wiki.markdown.wiki/text-dialect)."
+  [text]
+  (if (str/blank? text) "" (note-html (markdown/parse-text text))))
 
 (defn- browser-namespaces []
   (some-> (when (exists? js/NS) js/NS)
