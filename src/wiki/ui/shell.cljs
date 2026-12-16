@@ -319,6 +319,13 @@
                             ["drop-ticket" "Drop the ticket" "/api/ticket-drop"]
                             ["resolve-review" "Resolve the question" "/api/review-resolve"]]]
   (client/effect! effect (fn [[a b] _] (filed! what path {:object (str (plain a)) :text (value-text b)}))))
+;; a world's plan checked and recorded, applied, and cleaned up after (the commands of the
+;; view frame-plan): the world is all the server is told — what is applied is the plan
+;; as recorded and decided on, under the request's token narrowed to it (wiki.frame-write)
+(doseq [[effect what path] [["frame-check" "Check the plan" "/api/frame-check"]
+                            ["frame-apply" "Apply the plan" "/api/frame-apply"]
+                            ["frame-cleanup" "Clean up" "/api/frame-cleanup"]]]
+  (client/effect! effect (fn [[w] _] (filed! what path {:world (str (plain w))}))))
 ;; a note rewritten, a passage marked: one effect each, whichever way the command
 ;; was given its values — the card's own editor and the selection's panel, or a
 ;; sheet. Where the note is on the page being read it is shown in place

@@ -3607,10 +3607,11 @@
                     :options [{:long "--to" :key :to :arg "COMMIT" :default "now" :doc "the version to upgrade to: a commit, a day or now (the default)"}
                               {:long "--record" :key :record :doc "stage the upgrade record and file the fixes graded serious or fatal as review items"}
                               {:long "--json" :key :json :doc "print the report as JSON"}]}]
-    ["write"       {:doc "write what a world's frame proposes, as it proposed it: its new pages, its exact edits, its graph judgments (staged), its review items, its promotions (filed in the review queue, never staged); each page's quotations checked against the extractions it cites. A dry run unless --apply"
+    ["write"       {:doc "write what a world's frame proposes, as it proposed it: its new pages, its exact edits, its graph judgments (staged), its review items, its promotions (filed in the review queue, never staged); each page's quotations checked against the extractions it cites. Each step is done only as the capability the plan is made into allows (its acts: these pages of wiki/ written or edited, these refs' judgments staged, review items about these, nothing else — never code, never raw/). A dry run unless --apply"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref, as orchestrate prints it)"}]
                     :options [{:long "--apply" :key :apply :doc "do it (without it, say what would be done and what is wrong)"}
-                              {:long "--skip" :key :skip :arg "REF" :repeat true :doc "leave out what a proposal of this ref would write (repeatable)"}
+                              {:long "--record" :key :record :doc "stage the plan's record (each step a plan-step: what it does, its acts, its checks) for the apply view; with --apply, what applying came to on each step"}
+                              {:long "--skip" :key :skip :arg "STEP|REF" :repeat true :doc "leave out a step, by its id (slot#n, as the plan prints it in brackets) or by the ref a proposal would write (repeatable): the capability it is applied under is narrower by its acts"}
                               {:long "--corrected-by" :key :corrected-by :arg "VWORLD" :doc "a verification of WORLD (frame verify): its corrections taken in the proposals' text before they are checked and written, each checked again, and its review items filed with the rest"}]}]
     ["verify"      {:doc "verify a world before it is applied: a world of verify-world (the apply phase's first) given WORLD as its data reads its proposed pages and edits against the extractions they cite — claims checked, faults, exact corrections, review items, a verdict — staged as a world of its own task, WORLD left as it is (its findings are found from WORLD: frame show lists them; frame write --corrected-by takes them). Without --model nothing is asked: WORLD's verifications are listed"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame to verify (a frame: ref)"}]
@@ -3625,7 +3626,7 @@
    (fn [{:keys [sub pos opts]}]
      (case sub
        "write"
-       ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :skip (:skip opts)
+       ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :record? (boolean (:record opts)) :skip (:skip opts)
                                                               :corrected-by (:corrected-by opts)})
 
        "verify"

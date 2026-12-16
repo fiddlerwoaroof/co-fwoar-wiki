@@ -19,14 +19,27 @@
   (wiki.frame/item-checker, ticket:58bf9027): a fatal one refuses it with the text the
   world was given; the others are said (a quotation not found in the extractions it
   cites). Behind them, the writer's own guards. Without --apply nothing is written: it
-  says what would be, and what is wrong. A proposal may be left out by its ref (--skip).
+  says what would be, and what is wrong. A step may be left out by its id, `<slot>#<n>`,
+  or by the ref a proposal writes (--skip).
+
+  The plan is what applying is permitted, not only what it shows (facts#a993e3fc,
+  ticket:b6474c8d): each step needs acts on objects (`step-acts`), the steps that hold
+  and are not skipped are made into a token allowing those acts and nothing else — never
+  a path outside wiki/, no code, nothing of raw/ (`caveats`, the library's `act`
+  caveat) — and every write asks it first (`apply-steps!`). Recorded (`plan-tx`, each step
+  a plan-step on the stage), the plan is shown, accepted or skipped step by step, and
+  applied under the request's token narrowed to it by the apply view (`check!`,
+  `apply-recorded!`: POST /api/frame-check, /api/frame-apply).
   Once it is written, the world's stereotype's post-apply validators (:validator/when
   \"applied\") are run over the knowledge base as applied, printed, and their results
   staged on the world. What it does not do is the session's: to read the result, say
   what applying came to (:frame/applied) and commit."
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
+            [clojure.java.shell :as sh]
             [clojure.string :as str]
+            [co.fwoar.moldable.db :as d]
+            [wiki.cap :as cap]
             [wiki.frame :as frame]
             [wiki.frame-promote :as promote]
             [wiki.frame-verify :as verify]
@@ -91,21 +104,28 @@
   (if (and (empty? problems) guard) [guard] problems))
 
 (defn- indexed
-  "The items of a slot's fill with their places, from 1, those `skip` names left out."
-  [slot skip ref-of]
-  (for [[i it] (map-indexed vector (items (get slot "value")))
-        :when (not (skip (ref-of it)))]
-    [(inc i) it]))
+  "The items of a slot's fill with their places, from 1, those `skip` names left out:
+  by what `by-ref?` says of the item (the ref it writes is skipped), or by the step's
+  id — `<slot>#<n>`, the item's place in its slot's fill, stable for a given world — or
+  the item's whole ref, `<world>/<slot>#<n>`."
+  [instance slot skip by-ref?]
+  (let [sn (get slot "name")]
+    (for [[i it] (map-indexed vector (items (get slot "value")))
+          :let [id (str sn "#" (inc i))]
+          :when (not (or (by-ref? it) (skip id) (skip (str instance "/" id))))]
+      [(inc i) it])))
+
+(defn- by-ref [skip ref-of] (fn [it] (boolean (skip (ref-of it)))))
 
 (defn- checker [db instance slot] (frame/item-checker db instance slot (items (get slot "value"))))
 
 (defn- page-steps [db instance slot skip]
   (let [check (checker db instance slot)]
-    (for [[n {:strs [ref markdown] :as it}] (indexed slot skip #(strip-ref (get % "ref")))
+    (for [[n {:strs [ref markdown] :as it}] (indexed instance slot skip (by-ref skip #(strip-ref (get % "ref"))))
           :let [ref (strip-ref ref)]]
       (let [{:keys [problems warnings]} (checked (check n {}))
             file (nss/file "wiki" (str ref ".md"))]
-        {:kind "page" :ref ref :slot (get slot "name") :file file :text (str markdown) :item it
+        {:kind "page" :id (str (get slot "name") "#" n) :ref ref :slot (get slot "name") :file file :text (str markdown) :item it
          :problems (guarded problems (cond (not (proposals/slug? ref)) (str "\"" ref "\" is no page's name: a lowercase slug")
                                            (.exists file) (str ref " is a page already: propose an edit to it instead")))
          :warnings warnings}))))
@@ -120,7 +140,7 @@
     (vec
      (for [slot slots
            :let [check (checker db instance slot)]
-           [n {:strs [ref old new why]}] (indexed slot skip #(strip-ref (get % "ref")))
+           [n {:strs [ref old new why]}] (indexed instance slot skip (by-ref skip #(strip-ref (get % "ref"))))
            :let [ref (strip-ref ref)]]
        (let [{:keys [problems warnings]} (checked (check n {:text-of text-of}))
              f    (frame/page-file ref)
@@ -131,19 +151,19 @@
                                  (not= 1 (proposals/occurrences (text-of f) (str old)))
                                  (str "\"old\" occurs " (proposals/occurrences (text-of f) (str old)) " times in " ref ", not once")))]
          (when (empty? prob) (swap! texts assoc f (str/replace-first (text-of f) (str old) (str new))))
-         {:kind "edit" :ref ref :slot (get slot "name") :file (when f (io/file f)) :old (str old) :new (str new) :why why
+         {:kind "edit" :id (str (get slot "name") "#" n) :ref ref :slot (get slot "name") :file (when f (io/file f)) :old (str old) :new (str new) :why why
           :problems prob :warnings warnings})))))
 
 (defn- graph-steps [db instance slots skip]
   (let [schema (json/read-str (slurp (nss/file "graph" "schema.json")))]
     (vec (for [slot slots
                :let [check (checker db instance slot)]
-               [n it] (indexed slot skip #(when (map? %) (strip-ref (get % "ref"))))
+               [n it] (indexed instance slot skip (by-ref skip #(when (map? %) (strip-ref (get % "ref")))))
                :when (map? it)
                :let [ref (strip-ref (get it "ref"))]]
            (let [{:keys [item dropped]} (proposals/graph-item schema it)
                  {:keys [problems warnings]} (checked (check n {}))]
-             {:kind "graph" :ref ref :slot (get slot "name") :item item :dropped dropped
+             {:kind "graph" :id (str (get slot "name") "#" n) :ref ref :slot (get slot "name") :item item :dropped dropped
               :problems (guarded problems (when-not item "nothing the schema takes"))
               :warnings warnings})))))
 
@@ -151,13 +171,14 @@
   (vec (for [slot slots
              :let [check (checker db instance slot)]
              [n {:strs [question kind about detail] :as it}]
-             (indexed slot (fn [about] (some skip about))
-                      #(when (map? %) (let [a (get % "about")] (mapv strip-ref (if (sequential? a) a (remove nil? [a]))))))
+             (indexed instance slot skip
+                      (fn [it] (boolean (when (map? it)
+                                          (let [a (get it "about")] (some skip (map strip-ref (if (sequential? a) a (remove nil? [a])))))))))
              :when (map? it)
              :let [about (mapv strip-ref (if (sequential? about) about (remove nil? [about])))]]
          (let [{:keys [problems warnings]} (checked (check n {}))
                kind (or (not-empty kind) "question")]
-           {:kind "review" :slot (get slot "name") :question question :kind-of kind
+           {:kind "review" :id (str (get slot "name") "#" n) :slot (get slot "name") :question question :kind-of kind
             :about about :detail detail
             :problems (guarded problems (cond (str/blank? (str question)) "no question"
                                               (not (contains? review/kinds kind)) (str "unknown kind " kind)))
@@ -177,7 +198,11 @@
   `corrected-by`, a verification of the world (wiki.frame-verify, ticket:c2cc05a7): its
   corrections are taken in the proposals' text first (`verify/corrected`: those that do
   not apply are said in :notes and left out), so every check below meets the corrected
-  text, and its review items are filed with the world's."
+  text, and its review items are filed with the world's.
+  Each step has an :id, `<slot>#<n>` (its item's place in its slot's fill: stable for a
+  given world), and its :world. `skip` leaves out a step by its id (or its item's whole
+  ref), or by the ref it writes (a page's, an edit's, a judgment's, a review item's
+  about, a promotion's stereotype)."
   [db ref {:keys [skip corrected-by] :or {skip #{}}}]
   (let [fr0   (or (frame/world-map db ref) (frame/world-map db (str "frame:" ref))
                   (fail "no frame '" ref "' in the graph"))
@@ -196,43 +221,324 @@
                         :when (not-any? frame/per-item? (mapcat #(get % "validators") (get by k)))]
                     (str "no proposal prototype of " k " in the graph: its items are checked by the writer's own guards alone"
                          " (frame import libs/wiki/resources/wiki/frame-proposals.json stages them)")))
-     :steps (vec (concat (mapcat #(page-steps db inst % skip) (get by "page"))
-                         (edit-steps db inst (get by "edit") skip)
-                         (graph-steps db inst (get by "graph") skip)
-                         (review-steps db inst (get by "review") skip)
-                         (when vref (review-steps db vref vrev skip))
-                         (promote/steps db fr skip)))}))
+     :steps (vec (for [s (concat (mapcat #(page-steps db inst % skip) (get by "page"))
+                                 (edit-steps db inst (get by "edit") skip)
+                                 (graph-steps db inst (get by "graph") skip)
+                                 (review-steps db inst (get by "review") skip)
+                                 (when vref (review-steps db vref vrev skip))
+                                 (map #(assoc % :id (subs (str (:item %)) (inc (count inst)))) (promote/steps db fr skip)))]
+                   (assoc s :world inst)))}))
+
+;; ------------------------------------------------------------------ the capability
+;;
+;; The plan is what applying is permitted, not only what it shows (facts#a993e3fc): each
+;; step says what doing it needs — an act on an object, as the `act` caveat lists it
+;; (co.fwoar.moldable.cap) — and the steps accepted are made into a token that allows
+;; those acts and nothing else. Every write below asks that token first, of the object it
+;; is about to write; a step it does not cover is refused, and said. Nothing that is not
+;; a page of wiki/ is ever an act of a plan (no code, nothing of raw/): such a step is
+;; left out of the token, so it is refused however it was proposed.
+
+(defn step-acts
+  "What doing `step` needs -> [[act ref] ...]: write or edit the page's file (its path,
+  wiki/<page>.md), stage judgments of a ref, file a review item about each ref it is
+  about (the world, where it names none), promote a stereotype."
+  [{:keys [kind file ref about world]}]
+  (case kind
+    "page"      [["write" (if file (rel file) (str "wiki/" ref ".md"))]]
+    "edit"      [["edit" (if file (rel file) (str ref))]]
+    "graph"     [["stage" (str ref)]]
+    "review"    (if (seq about) (mapv #(vector "review" %) about) [["review" (str world)]])
+    "promotion" [["promote" (str ref)]]
+    []))
+
+(defn act-text "An act as a step's record and the caveat write it: act=ref." [[act ref]] (str act "=" ref))
+
+(defn- act-of [t] (let [i (str/index-of (str t) "=")] (when i [(subs t 0 i) (subs t (inc i))])))
+
+(defn uncoverable
+  "Why the act [act ref] is never part of a plan's capability, or nil where it may be:
+  a file written or edited is a page of wiki/ (its path wiki/….md, made canonical:
+  nothing under libs/, src/, plugins/, scripts/ or raw/, no code); a judgment is never
+  staged on a frame (a stereotype changes only by a promotion)."
+  [[act ref]]
+  (let [ref (str ref)]
+    (case act
+      ("write" "edit") (when-not (and (str/starts-with? ref "wiki/") (str/ends-with? ref ".md")
+                                      (not (str/includes? ref "..")))
+                         (str ref " is not a page of wiki/: a plan writes no other file (no code, nothing of raw/)"))
+      "stage"   (when (or (str/blank? ref) (str/starts-with? ref "frame:"))
+                  (str "a judgment of " (if (str/blank? ref) "nothing" ref) " is not staged: a frame changes only by a promotion"))
+      ("review" "promote" "record") (when (str/blank? ref) (str "an act " act " of nothing"))
+      (str "no act " act))))
+
+(defn caveats
+  "The capability the plan of `world` is made into, from its steps that hold (no
+  :problems), or the acts given (`[[act ref] ...]`, a recorded plan's) -> {:caveats
+  [`allow apply`, `act …`, a note] :acts the acts it allows :uncovered [[step-id act
+  why]]}. A step with an act that cannot be covered (`uncoverable`) gives nothing; its
+  others are left out with it. The world's own record (`record=<world>`: what applying
+  came to, staged on the world) is always allowed."
+  ([world steps] (caveats world steps nil))
+  ([world steps given]
+   (let [judged (for [s steps :when (empty? (:problems s))]
+                  [s (keep (fn [a] (when-let [why (uncoverable a)] [(:id s) a why])) (step-acts s))])
+         acts   (distinct (concat (or given (for [[s bad] judged :when (empty? bad) a (step-acts s)] a))
+                                  [["record" world]]))
+         acts   (remove uncoverable acts)]
+     {:caveats ["allow apply"
+                (str "act " (str/join "," (for [[a r] acts] (cap/act-item a r))))
+                (str "note the plan of " world)]
+      :acts (vec acts)
+      :uncovered (vec (mapcat second judged))})))
+
+(defn permitting
+  "(fn [act ref]) asking a list of caveats alone (no token, no signature): what the plan
+  allows, for a caller that holds no token — frame write's own steps, a test."
+  [cvs]
+  (fn [act ref] (cap/permits? {:caveats cvs} {:op "apply" :act (str act) :ref (str ref)})))
+
+(defn minting
+  "(fn [caveats]) -> (fn [act ref]): the capability `frame write --apply` is done under —
+  a token minted with the knowledge base's root secret, carrying the plan's caveats (the
+  command line holds the secret; the server narrows the request's token instead)."
+  [cvs]
+  (cap/acts (cap/mint cvs)))
 
 ;; ------------------------------------------------------------------ doing it
 
-(defn apply!
-  "Do the steps that hold -> the steps done."
-  [steps]
-  (let [ok (filter #(empty? (:problems %)) steps)]
-    (doseq [{:keys [file text]} (filter #(= "page" (:kind %)) ok)]
-      (io/make-parents file)
-      (text/spit-whole! file (if (str/ends-with? text "\n") text (str text "\n"))))
-    (doseq [[f edits] (group-by :file (filter #(= "edit" (:kind %)) ok))]
-      (text/spit-whole! f (reduce (fn [t {:keys [old new]}] (str/replace-first t old new))
-                                  (slurp f) edits)))
-    (when-let [xs (seq (keep :item (filter #(= "graph" (:kind %)) ok)))]
-      (stage/add! xs))
-    (doseq [{:keys [question kind-of about detail]} (filter #(= "review" (:kind %)) ok)]
-      (review/add! {:question question :kind kind-of :about about :detail detail}))
-    (doseq [step (filter #(= "promotion" (:kind %)) ok)]
-      (promote/file! step))
-    (vec ok)))
+(defn- refusal
+  "Why `step` is not done under `may?`, or nil: its first problem, else the first act
+  the capability does not allow."
+  [step may?]
+  (or (first (:problems step))
+      (some (fn [[a r]] (when-not (may? a r) (str "the capability it is applied under does not allow " a " " r)))
+            (step-acts step))))
 
-(defn- describe-step [{:keys [kind ref file text old new item dropped question about problems warnings] :as step}]
-  (str (case kind
-         "page"   (str "write " (rel file) " (" (count (remove str/blank? (str/split (str text) #"\s+"))) " words)")
-         "edit"   (str "edit " (if file (rel file) ref) ": " (count old) " characters → " (count new))
-         "graph"  (str "stage " ref ": " (str/join " " (rest (keys item))))
-         "review" (str "file a review item about " (str/join ", " about) ": " question)
-         "promotion" (promote/describe step))
+(defn- do-step!
+  "Write one step; `texts` holds the pages edited so far. -> nil, or why it could not be
+  done after all (the writer's guards, asked again as it writes)."
+  [{:keys [kind file text old new item question kind-of about detail] :as step} texts]
+  (case kind
+    "page"   (if (.exists (io/file file))
+               (str (rel file) " exists now: never written over")
+               (do (io/make-parents file)
+                   (text/spit-whole! file (if (str/ends-with? text "\n") text (str text "\n")))
+                   nil))
+    "edit"   (let [t (get @texts file (slurp file))
+                   n (proposals/occurrences t old)]
+               (if (not= 1 n)
+                 (str "\"old\" occurs " n " times in " (rel file) " now, not once")
+                 (do (swap! texts assoc file (str/replace-first t old new)) nil)))
+    "graph"  (do (when item (stage/add! [item])) nil)
+    "review" (do (review/add! {:question question :kind kind-of :about about :detail detail}) nil)
+    "promotion" (do (promote/file! step) nil)
+    (str "no step of kind " kind)))
+
+(defn apply-steps!
+  "Do the steps of a plan, each only where it holds and `may?` — (fn [act ref]), the
+  capability the plan was made into — allows every act it needs -> {:done [step]
+  :refused [[step why]]}. Edits of one page are made in order, each to what the earlier
+  made of it, and written once."
+  [steps may?]
+  (let [texts (atom {})
+        out   (reduce (fn [acc s]
+                        (if-let [why (or (refusal s may?) (do-step! s texts))]
+                          (update acc :refused conj [s why])
+                          (update acc :done conj s)))
+                      {:done [] :refused []} steps)]
+    (doseq [[f t] @texts] (text/spit-whole! f t))
+    out))
+
+(defn apply!
+  "Do the steps that hold -> the steps done: under the capability they themselves make
+  (`caveats` of their own acts), or `may?` where it is given."
+  ([steps] (apply! steps (permitting (:caveats (caveats (:world (first steps)) steps)))))
+  ([steps may?] (:done (apply-steps! steps may?))))
+
+(defn- describe-head
+  "What a step does, in a line (a promotion's change log left out)."
+  [{:keys [kind ref file text old new item question about] :as step}]
+  (case kind
+    "page"   (str "write " (rel file) " (" (count (remove str/blank? (str/split (str text) #"\s+"))) " words)")
+    "edit"   (str "edit " (if file (rel file) ref) ": " (count old) " characters → " (count new))
+    "graph"  (str "stage " ref ": " (str/join " " (rest (keys item))))
+    "review" (str "file a review item about " (str/join ", " about) ": " question)
+    "promotion" (first (str/split-lines (promote/describe step)))
+    (str kind " " ref)))
+
+(defn- describe-step [{:keys [kind id dropped problems warnings] :as step}]
+  (str "[" id "] "
+       (if (= "promotion" kind) (promote/describe step) (describe-head step))
        (apply str (for [p problems] (str "\n    NOT DONE: " p)))
        (when (empty? problems) (apply str (for [d dropped] (str "\n    left out: " d))))
        (apply str (for [w warnings] (str "\n    look at: " w)))))
+
+;; ------------------------------------------------------------------ the record
+;;
+;; The plan recorded, so that it can be shown and decided on (the apply view): each step
+;; an entity `<world>/<slot>#<n>!step` on the stage (:step/*, type plan-step) — what it
+;; does, the acts it needs, its problems and warnings as checked, the reviewer's decision
+;; (accepted, or skipped: the `change` command, `change!`), and what applying it came to.
+;; A record is a judgment as of a commit, as a validation is; checking again records the
+;; plan anew (a decision kept), and a step the plan no longer has is withdrawn.
+
+(defn step-ref "The record of the step `id` of `world`." [world id] (str world "/" id "!step"))
+
+(defn- head-commit []
+  (let [{:keys [exit out]} (sh/sh "git" "--no-optional-locks" "rev-parse" "HEAD" :dir (str nss/*root*))]
+    (when (zero? exit) (str/trim out))))
+
+(defn recorded
+  "The plan of `world` as `db` holds it -> [{:ref :id :order :kind :does :acts
+  [[act ref]] :problems :warnings :decision :outcome :why}], in its order."
+  [db world]
+  (if-let [w (d/entid db [:node/ref world])]
+    (->> (d/q '[:find [?s ...] :in $ ?w :where [?s :step/of ?w]] db w)
+         (map #(d/entity db %))
+         (map (fn [e] {:ref (:node/ref e) :id (:step/id e) :order (:step/order e) :kind (:step/kind e)
+                       :does (:step/does e) :acts (vec (sort-by act-text (keep act-of (:step/acts e))))
+                       :problems (vec (sort (:step/problem e))) :warnings (vec (sort (:step/warning e)))
+                       :decision (:step/decision e) :outcome (:step/outcome e) :why (:step/why e)}))
+         (sort-by (juxt #(or (:order %) 0) :id))
+         vec)
+    []))
+
+(defn- many-tx
+  "Retractions of what the record `e` holds of the many-valued `attr` that `now` does not."
+  [ref e attr now]
+  (vec (for [v (sort (get e (keyword (subs attr 1)))) :when (not (contains? (set now) v))]
+         [":db/retract" [":node/ref" ref] attr v])))
+
+(defn plan-tx
+  "tx-data recording `steps` (a `plan`'s, nothing skipped) as the plan of `world` in `db`,
+  checked at `commit`: each step's record, a decision already made kept (else accepted),
+  its outcome planned; a step recorded before that the plan no longer has, withdrawn."
+  [db world steps commit]
+  (let [rec  (into {} (map (juxt :id identity)) (recorded db world))
+        ids  (set (map :id steps))]
+    (vec
+     (concat
+      (mapcat
+       (fn [i {:keys [id problems warnings] :as s}]
+         (let [ref  (step-ref world id)
+               e    (some->> (d/entid db [:node/ref ref]) (d/entity db))
+               acts (mapv act-text (step-acts s))
+               iref (str world "/" id)]
+           (concat
+            (when e
+              (concat (many-tx ref e ":step/acts" acts) (many-tx ref e ":step/problem" problems)
+                      (many-tx ref e ":step/warning" warnings)
+                      (when (:step/why e) [[":db/retract" [":node/ref" ref] ":step/why" (:step/why e)]])))
+            [(apply array-map
+                    (mapcat identity
+                            (remove (comp nil? second)
+                                    [[":node/ref" ref] [":step/of" [":node/ref" world]]
+                                     [":step/item" (when (d/entid db [:node/ref iref]) [":node/ref" iref])]
+                                     [":step/id" id] [":step/order" (inc i)] [":step/kind" (:kind s)] [":step/does" (describe-head s)]
+                                     [":step/acts" (not-empty acts)] [":step/problem" (not-empty (vec problems))]
+                                     [":step/warning" (not-empty (vec warnings))]
+                                     [":step/decision" (or (get-in rec [id :decision]) "accepted")]
+                                     [":step/outcome" "planned"] [":step/as-of" commit]])))])))
+       (range) steps)
+      (for [[id r] (sort-by key rec) :when (and (not (ids id)) (not= "withdrawn" (:outcome r)))]
+        {":node/ref" (:ref r) ":step/outcome" "withdrawn"})))))
+
+(defn- outcomes
+  "tx-data recording what applying came to on the plan of `world`: each step `done`,
+  each `refused` ([step why]) with its why, each step `skipped` (its decision so) — of
+  the steps `has?` says are recorded; `commit` (where there is one) what it was done at."
+  [world {:keys [done refused]} skipped commit has?]
+  (let [one (fn [id & kvs] (cond-> (apply array-map ":node/ref" (step-ref world id) kvs)
+                             commit (assoc ":step/as-of" commit)))]
+    (vec (concat (for [s done :when (has? (:id s))] (one (:id s) ":step/outcome" "done"))
+                 (for [[s why] refused :when (has? (:id s))] (one (:id s) ":step/outcome" "refused" ":step/why" (str why)))
+                 (for [id (sort skipped) :when (has? id)] (one id ":step/decision" "skipped" ":step/outcome" "skipped"))))))
+
+(defn outcome-tx
+  "`apply-steps!`'s result `out` and the steps `skipped` (ids) as tx-data on the plan of
+  `world` recorded in `db` (a step it has no record of is not recorded)."
+  [db world out skipped commit]
+  (outcomes world out skipped commit #(d/entid db [:node/ref (step-ref world %)])))
+
+(defn change!
+  "A view's change to a step of a plan (co.fwoar.moldable.change has checked it against
+  the graph and held it to the moves of :step/decision): its decision, staged. Compared
+  again with what the stage says of it last, under the stage's lock being taken by
+  add!; nothing but a step's decision is changed from a view."
+  [{:keys [ref attr old new]} _who]
+  (when-not (and (= attr ":step/decision") (str/ends-with? (str ref) "!step"))
+    (throw (ex-info (str attr " of " ref " is not changed from a view") {:status 400})))
+  (let [last-staged (some #(when (and (map? %) (= ref (get % ":node/ref")) (contains? % ":step/decision"))
+                             (get % ":step/decision"))
+                          (rseq (vec (stage/items))))]
+    (when (and last-staged (not= last-staged old))
+      (throw (ex-info (str ref " is " last-staged ", not " old) {:status 409 :current last-staged})))
+    (stage/add! [{":node/ref" ref ":step/decision" new}])
+    {"ref" ref "attr" attr "new" new}))
+
+;; ------------------------------------------------------------------ the apply view's routes
+
+(defn- applied? [rec] (boolean (some #(= "done" (:outcome %)) rec)))
+
+(defn- verified-by
+  "The verification the apply view's plan is corrected by: the world's verification
+  (wiki.frame-verify/verifications) that has a verdict, the last by ref where there are
+  several; nil where there is none."
+  [db world]
+  (some-> (filter #(get % "verdict") (verify/verifications db world)) last (get "ref")))
+
+(defn check!
+  "The apply view's Check (POST /api/frame-check): before the world is applied, its plan
+  checked as of now and recorded (`plan-tx`, staged); once applied, the world's
+  stereotype's post-apply validators run over `db` — the knowledge base as it now is —
+  and their results staged on the world. -> what it came to, JSON-ready."
+  [db world]
+  (let [rec (recorded db world)]
+    (if (applied? rec)
+      (let [rs (frame/applied-checks db world)
+            tx (frame/checks-tx db world rs)]
+        (when (seq tx) (stage/add! tx))
+        {"world" world "checked" "applied" "validators" (count rs)
+         "violated" (count (filter #(= "violated" (get % "outcome")) rs))})
+      (let [{:keys [steps]} (plan db world {:corrected-by (verified-by db world)})
+            tx (plan-tx db world steps (head-commit))]
+        (when (seq tx) (stage/add! tx))
+        {"world" world "checked" "plan" "steps" (count steps)
+         "not_to_be_done" (count (remove #(empty? (:problems %)) steps))}))))
+
+(defn apply-recorded!
+  "The apply view's Apply (POST /api/frame-apply): the plan of `world` as it was recorded
+  and decided on, applied. The capability is made of the recorded steps accepted — their
+  acts, those that held when checked — and `derive` (fn [caveats]) -> (fn [act ref])
+  makes it a token (the server: the request's own token narrowed by them); then the plan
+  is made again as of now, the skipped steps left out, and each step done only as that
+  token allows: a step not in the plan as checked, or with an act the recorded one did not
+  have, is refused. What it came to is recorded on the steps (staged). Refused (409) when
+  nothing is recorded or the world is applied already. -> {\"done\" ids \"refused\"
+  [[id why]] \"skipped\" ids}."
+  [db world derive]
+  (let [rec (recorded db world)]
+    (when (empty? rec)
+      (throw (ex-info (str "the plan of " world " is not checked: check it first (it is what applying may do)") {:status 409})))
+    (when (applied? rec)
+      (throw (ex-info (str world " is applied already") {:status 409})))
+    (let [live    (remove #(= "withdrawn" (:outcome %)) rec)
+          skipped (set (keep #(when (= "skipped" (:decision %)) (:id %)) live))
+          taken   (filter #(and (not= "skipped" (:decision %)) (empty? (:problems %))) live)
+          cvs     (:caveats (caveats world nil (mapcat :acts taken)))
+          may?    (derive cvs)
+          known   (set (map :id live))
+          {:keys [steps]} (plan db world {:skip skipped :corrected-by (verified-by db world)})
+          out     (apply-steps! (for [s steps]
+                                  (if (known (:id s)) s
+                                      (update s :problems conj "not in the plan as it was checked: check it again")))
+                                may?)]
+      (stage/add! (outcome-tx db world out skipped (head-commit)))
+      {"world" world
+       "done" (mapv :id (:done out))
+       "refused" (mapv (fn [[s why]] [(:id s) why]) (:refused out))
+       "skipped" (vec (sort skipped))})))
 
 (defn after-write
   "The knowledge base as applied: graph/db.json made again from what the checkout has now
@@ -259,25 +565,48 @@
     rs))
 
 (defn run
-  "`frame write WORLD [--apply] [--skip REF]… [--corrected-by VWORLD]`. With --apply, once it is written, the
+  "`frame write WORLD [--apply] [--record] [--skip STEP|REF]… [--corrected-by VWORLD]`. With --apply each step is
+  done under the capability the plan is made into (`caveats`: its steps that hold, those
+  skipped left out — `mint`, (fn [caveats]) -> (fn [act ref]), makes it a token; by
+  default one minted with the root secret, `minting`), and once it is written the
   world's stereotype's post-apply validators are run over the knowledge base as applied
-  (`check-applied!`). `db` and `reading` (the graph before, and a function giving it after
-  the write) are graph/db.json and `after-write` unless given."
-  [world {:keys [apply? skip db reading corrected-by] :or {reading after-write}}]
-  (let [{:keys [frame steps notes]} (plan (or db (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
-                                    world {:skip (set (map strip-ref skip)) :corrected-by corrected-by})
-        bad (count (remove #(empty? (:problems %)) steps))]
-    (println (str (get frame "ref") ": " (count steps) " step(s)" (when (pos? bad) (str ", " bad " not to be done"))
+  (`check-applied!`). --record stages the plan's record (`plan-tx`; with --apply, what
+  applying came to on each step) for the apply view. `db` and `reading` (the graph
+  before, and a function giving it after the write) are graph/db.json and `after-write`
+  unless given."
+  [world {:keys [apply? record? skip db reading mint corrected-by] :or {reading after-write mint minting}}]
+  (let [db0 (or db (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
+        skip (set (map strip-ref skip))
+        {:keys [frame steps notes]} (plan db0 world {:skip skip :corrected-by corrected-by})
+        inst (get frame "ref")
+        bad (count (remove #(empty? (:problems %)) steps))
+        {cvs :caveats :keys [acts uncovered]} (caveats inst steps)]
+    (println (str inst ": " (count steps) " step(s)" (when (pos? bad) (str ", " bad " not to be done"))
+                  (when (seq skip) (str ", " (count skip) " left out by --skip"))
                   (if apply? "" " — a dry run: --apply does it")))
     (when-let [p (get frame "pin")] (println (frame/pin-text p)))
     (doseq [n notes] (println (str "note: " n)))
     (doseq [s steps] (println (str "- " (describe-step s))))
     (when (empty? steps)
       (println "nothing to write: no slot of this frame says what it makes (:slot/makes), or none is filled"))
+    (println (str "the capability it is applied under: " (count acts) " act(s) — "
+                  (str/join ", " (map act-text acts))))
+    (doseq [[id a why] uncovered] (println (str "  not covered: [" id "] " (act-text a) " — " why)))
+    (when (and record? (not apply?))
+      (let [n (stage/add! (plan-tx db0 inst (:steps (plan db0 inst {})) (head-commit)))]
+        (println (str "recorded the plan on the stage (" n " statement(s) staged): the apply view shows it"))))
     (when apply?
-      (let [done (apply! steps)]
+      (let [{:keys [done refused] :as out} (apply-steps! steps (mint cvs))]
+        (doseq [[s why] refused] (println (str "  refused: [" (:id s) "] " why)))
         (println (str "done: " (count done) " step(s)."))
-        (check-applied! (reading) (get frame "ref"))
+        (when record?
+          (let [all     (:steps (plan db0 inst {}))
+                planned (set (map :id steps))
+                commit  (head-commit)]
+            (stage/add! (concat (plan-tx db0 inst all commit)
+                                (outcomes inst out (remove planned (map :id all)) commit (constantly true)))))
+          (println "recorded what applying came to on each step (staged)"))
+        (check-applied! (reading) inst)
         (println (str "Now read what was written, say what applying came to "
-                      "(:frame/applied on " (get frame "ref") ", staged), and clean up after the run."))))
+                      "(:frame/applied on " inst ", staged), and clean up after the run."))))
     0))

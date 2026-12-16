@@ -258,8 +258,10 @@
                     (get e ":node/ref")])
         ;; the invented frames a shipped view's example names (graph/llm/, frames and
         ;; tasks alone, pointing at nothing but themselves and these pages): their
-        ;; transaction comes too, after the documentation's, citing the template's fact
-        frames   (for [^File f (sort (filter #(str/ends-with? (.getName ^File %) ".json")
+        ;; transactions come too, after the documentation's, as one, citing the
+        ;; template's fact — several where what one names says more of what another
+        ;; does (an example world's plan: its steps point at the world)
+        cands    (for [^File f (sort (filter #(str/ends-with? (.getName ^File %) ".json")
                                              (or (seq (.listFiles (io/file root "graph" "llm"))) [])))
                        :let [items (try (json/read-str (slurp f :encoding "UTF-8")) (catch Exception _ nil))
                              ents  (filter #(and (map? %) (get % ":node/ref")) items)
@@ -272,18 +274,21 @@
                                        r)]
                        :when (and (seq ents) (= (count items) (inc (count ents))) meta
                                   (some examples subjects)
-                                  (every? #(or (str/starts-with? % "frame:") (str/starts-with? % "task:")) subjects)
-                                  (every? #(or (subjects %) (kept %)) pointed))]
-                   [(str "graph/llm/0002-" (str/replace (.getName f) #"^\d+-" ""))
-                    (str "[\n"
-                         (str/join (for [e ents]
-                                     (str (json/write-str e :escape-unicode false :escape-slash false) ",\n")))
-                         (json/write-str (assoc meta ":tx/cites" [(:id fact)]) :escape-slash false)
-                         "\n]\n")])]
+                                  (every? #(or (str/starts-with? % "frame:") (str/starts-with? % "task:")) subjects))]
+                   {:file f :ents ents :meta meta :subjects subjects :pointed pointed})
+        all-subjects (set (mapcat :subjects cands))
+        chosen   (filter (fn [{:keys [pointed]}] (every? #(or (all-subjects %) (kept %)) pointed)) cands)
+        frames   (when-let [{:keys [^File file meta]} (first chosen)]
+                   [[(str "graph/llm/0002-" (str/replace (.getName file) #"^\d+-" ""))
+                     (str "[\n"
+                          (str/join (for [e (mapcat :ents chosen)]
+                                      (str (json/write-str e :escape-unicode false :escape-slash false) ",\n")))
+                          (json/write-str (cond-> (assoc meta ":tx/cites" [(:id fact)])
+                                            (next chosen) (assoc ":tx/label" (str/join "; " (map #(get-in % [:meta ":tx/label"]) chosen))))
+                                          :escape-slash false)
+                          "\n]\n")]])]
     (when (empty? pages)
       (fail "no template here: " root " has no index.md listing pages under " (get cfg "meta_category")))
-    (when (> (count frames) 1)
-      (fail "more than one transaction of example frames: " (str/join ", " (map first frames))))
     (into (sorted-map)
           (concat
            (for [rel (get cfg "files") :let [t (text rel)] :when t] [rel t])

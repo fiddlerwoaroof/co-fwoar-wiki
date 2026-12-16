@@ -83,6 +83,7 @@ holder can hand on a narrower token without asking the server.
 | `endpoint <id>` | the request came over Iroh from this endpoint, as the connection proved it: a paired device's token ([[moldable-native]]) |
 | `once` | the token is being spent: holds only on a route that revokes it as it uses it (`/api/pair`) |
 | `confine <prefixes> <owns>` | the request is for a page, and a page whose ref begins with one of the prefixes is one of the owns or under one (`own/…`). Like `ref`, it never opens what serves everything. A world's token carries it: `confine frame:task-,task: <its frame>,task:<its task>` (frame-store-harness-for-llm-agents) |
+| `act write=wiki/a.md,stage=b,…` | the request says what it does and to what (`:act`, `:ref`), and that pair is listed; one that names no act is refused. What a world's plan is made into, applying it: its steps' acts and nothing else, never a path outside wiki/ (`wiki.frame-write/caveats`; frame-store-harness-for-llm-agents, the author's instruction) |
 | `note …`, `mode …` | labels; always hold (`mode` is a share's `page` or `viewer`, or a pairing token's `device <ops>`) |
 
 An unknown caveat fails closed. The operations, and the routes that need them:
@@ -103,6 +104,7 @@ An unknown caveat fails closed. The operations, and the routes that need them:
 | `pair` | `/api/pair`: a device pairing over Iroh, with a pairing token that is spent (`once`) |
 | `change` | `/api/change`: one attribute of the object a view presents, from one value to another. Always asked of the request's token **narrowed to that object** (its `Moldable-Scope` header; `wiki.cap/scoped?`), never of the token as it came; a change with no scope is refused ([[moldable-ui]], "A view changes the object it presents"). Also `/api/ticket-start`, `/api/ticket-done`, `/api/ticket-drop` and `/api/review-resolve` (`{object, text}`): a ticket taken, closed or dropped and a review item resolved from their documents, asked of the token narrowed to the object the body names ([[tickets]], [[review-queue]]; `ticket:70d62a9f`) |
 | `world` | the world's MCP tools, `frame_instantiate`, `frame_agenda`, `frame_read`, `frame_fill`, `frame_patch`, `frame_excuse`, `frame_switch`, `frame_finish` and `frame_call` (`wiki.frame-world`, `ticket:b4dbca50`, `ticket:9f2a17e4`, `ticket:4292063f`): asked of the request's token with the world's frame as its ref, beside the `mcp` that opens the endpoint. A world answers only the token that opened it (matched by id). What it reads it reads under that token narrowed to it for each call (`wiki.frame/world-token`, the `endpoint` of a device's token kept), and what it writes is proposals on the stage (frame-store-harness-for-llm-agents) |
+| `apply` | `/api/frame-check`, `/api/frame-apply`: a world's plan checked and recorded, then applied — each step only as the request's token narrowed to the plan's acts (`act`) allows (frame-store-harness-for-llm-agents, "Applying a world: the plan made a capability"; `ticket:b6474c8d`) |
 
 **No ambient reads.** Reaching `/mcp` or `/api/ask` gives the engines behind them no
 authority of their own: they read on the caller's behalf, so every read is checked against

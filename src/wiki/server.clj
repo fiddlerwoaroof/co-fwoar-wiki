@@ -145,6 +145,7 @@
             [wiki.fetch :as fetch]
             [wiki.frame :as frame]
             [wiki.frame-world :as frame-world]
+            [wiki.frame-write :as frame-write]
             [wiki.graph.commands :as graph]
             [wiki.graph.derived :as derived]
             [wiki.graph.present :as present]
@@ -1788,6 +1789,9 @@
     ("/api/ingest" "/api/ingest-file") ["ingest" nil]
     ("/api/share" "/api/share-preview") ["share" nil]
     "/api/ui-save" ["design" nil]
+    ;; a world's plan checked and recorded, or applied: applying is done under the
+    ;; request's token narrowed to the plan's acts (wiki.frame-write, `plan-authority`)
+    ("/api/frame-check" "/api/frame-apply") ["apply" nil]
     ;; a device pairing over Iroh, with a token that is spent as it is used
     "/api/pair" ["pair" {:spend true}]
     ;; a view's change to its object needs `change` — asked by the route itself, of
@@ -1809,6 +1813,18 @@
                                                          :endpoint (request-endpoint request)})
                       (contains? (anonymous-ops request) "change"))))
       (refuse 403 "this needs the 'change' capability on " scope))))
+
+(defn- plan-authority
+  "(fn [caveats]) -> (fn [act ref]): what a world's plan is applied under from a page —
+  the request's own token narrowed by the plan's caveats (wiki.frame-write/caveats; an
+  attenuation, so it can allow nothing the request's token does not), or, where the
+  request carries none (the server run without capabilities, or one whose anonymous
+  visitor may apply), a token minted with the root secret carrying them alone. Every
+  act is then asked of that token (wiki.cap/acts), as the request says of itself."
+  [request]
+  (fn [cvs]
+    (cap/acts (if-let [t (presented-token request)] (cap/attenuate t cvs) (cap/mint cvs))
+              {:endpoint (request-endpoint request)})))
 
 (defn- handle-post [path request]
   (try
@@ -1956,6 +1972,18 @@
             (reindex!)
             (respond-json 200 {"ref" (get e ":node/ref")
                                "status" (get e (str ":" kind "/status"))})))
+        ;; the apply view's Check and Apply (wiki.frame-write/check!, apply-recorded!):
+        ;; over the graph as it is; nothing waits for the rebuild that follows
+        (#{"/api/frame-check" "/api/frame-apply"} path)
+        (let [world (str/trim (str (get req "world" "")))
+              db    (or (:db (web/load-snapshot)) (refuse 503 "the graph is not built yet"))]
+          (when-not (str/starts-with? world "frame:")
+            (refuse 400 "this checks or applies a world: {\"world\": \"frame:task-<id>/<stem>\"}"))
+          (let [out (if (= path "/api/frame-check")
+                      (frame-write/check! db world)
+                      (frame-write/apply-recorded! db world (plan-authority request)))]
+            (reindex!)
+            (respond-json 200 out)))
         (write-endpoints path) (respond-json 200 (write-endpoint path req))
         :else (respond-json 404 {"error" "unknown endpoint"})))
     (catch Exception exc ; a conflict (409) says so; everything else is a bad request

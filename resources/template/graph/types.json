@@ -569,6 +569,13 @@
       "doc": "A validator of the frame harness: what a slot's fills (or a frame's) must hold, of one kind — prose for a model to judge, a Datalog query, a script or a function — and graded trivial, serious or fatal (wiki page frame-store-harness-for-llm-agents).",
       "when": "[:find ?v :where [?v :validator/of _]]"
     },
+    "plan-step": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A step of a world's plan: what frame write would do with one item of its fill — a page written, an edit made, judgments staged, a review item or a promotion filed — as it was checked, accepted or skipped, and what applying it came to (wiki page frame-store-harness-for-llm-agents).",
+      "when": "[:find ?s :where [?s :step/of _]]"
+    },
     "validation": {
       "isa": [
         "record"

@@ -1,0 +1,72 @@
+;; A world's plan (wiki.frame-write, facts#a993e3fc): each step frame write would take
+;; with the world's fill, as it was last checked and recorded — what it does, accepted or
+;; skipped (a step opened, plan-step, has the moves), what came of it — what keeps steps
+;; from being done and what to look at, and the capability Apply is done under: the acts
+;; of the steps accepted, and nothing else. Check records the plan as of now; Apply does
+;; the accepted steps, each only as that capability allows (POST /api/frame-apply, under
+;; the request's token narrowed to the plan); once applied, Check runs the post-apply
+;; validators over the knowledge base as it now is, and Clean up hands the world to
+;; cleanup (POST /api/frame-cleanup: the cleanup command's, registered beside it).
+{:doc      "a world's plan: its steps as checked, accepted or skipped, what keeps them from being done, the capability Apply is done under, and what applying came to"
+ :presents :frame
+ :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
+ :title    "Plan"
+ :order    12
+ :props    {:object {:type :object :required true :doc "a world's frame (an instance)"}}
+ :example  {:object "frame:task-example/example-ingest-work"}
+ :sources  {:count    {:query [:find (count ?s) . :in $ ?f :where [?s :step/of ?f] (not [?s :step/outcome "withdrawn"])]
+                       :inputs [[:prop :object]]}
+            :accepted {:query [:find (count ?s) . :in $ ?f :where [?s :step/of ?f] [?s :step/decision "accepted"]
+                               (not [?s :step/problem _]) (not [?s :step/outcome "withdrawn"])]
+                       :inputs [[:prop :object]]}
+            :done     {:query [:find (count ?s) . :in $ ?f :where [?s :step/of ?f] [?s :step/outcome "done"]] :inputs [[:prop :object]]}
+            :steps    {:query [:find ?order ?s ?decision ?outcome ?does :in $ ?f
+                               :where [?s :step/of ?f] [?s :step/order ?order] [?s :step/decision ?decision]
+                               [?s :step/outcome ?outcome] [?s :step/does ?does]]
+                       :inputs [[:prop :object]]}
+            :problems {:query [:find ?s ?p :in $ ?f :where [?s :step/of ?f] [?s :step/problem ?p] (not [?s :step/outcome "withdrawn"])]
+                       :inputs [[:prop :object]]}
+            :warnings {:query [:find ?s ?w :in $ ?f :where [?s :step/of ?f] [?s :step/warning ?w] (not [?s :step/outcome "withdrawn"])]
+                       :inputs [[:prop :object]]}
+            :acts     {:query [:find ?a :in $ ?f :where [?s :step/of ?f] [?s :step/decision "accepted"] [?s :step/outcome "planned"]
+                               (not [?s :step/problem _]) [?s :step/acts ?a]]
+                       :inputs [[:prop :object]]}
+            :refused  {:query [:find ?s ?why :in $ ?f :where [?s :step/of ?f] [?s :step/outcome "refused"] [?s :step/why ?why]]
+                       :inputs [[:prop :object]]}
+            :checked  {:query [:find ?of ?name ?outcome :in $ ?f
+                               :where (or-join [?of ?f] (and [?of :frame/kind "instance"] [(= ?of ?f)]) [?of :slot/of ?f])
+                               [?c :validation/of ?of] [?c :validation/validator ?v] [?v :validator/when "applied"]
+                               [?v :validator/name ?name] [?c :validation/outcome ?outcome]]
+                       :inputs [[:prop :object]]}}
+ :commands {:check   {:doc "Check the plan as of now and record it: each step, the acts it needs, what keeps it from being done"
+                      :args [[:world :frame]] :do [[:frame-check :world]] :ops ["apply"]
+                      :when {:query [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]
+                                     (not-join [?f] [?d :step/of ?f] [?d :step/outcome "done"])]
+                             :inputs [[:arg :world]]}}
+            :apply   {:doc "Apply the accepted steps, each only as the capability made of them allows"
+                      :args [[:world :frame]] :do [[:frame-apply :world]] :ops ["apply"]
+                      :when {:query [:find ?f . :in $ ?f :where [?s :step/of ?f] [?s :step/outcome "planned"] [?s :step/decision "accepted"]
+                                     (not [?s :step/problem _]) (not-join [?f] [?d :step/of ?f] [?d :step/outcome "done"])]
+                             :inputs [[:arg :world]]}}
+            :applied {:doc "Check what was applied: the post-apply validators over the knowledge base as it now is"
+                      :args [[:world :frame]] :do [[:frame-check :world]] :ops ["apply"]
+                      :when {:query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}
+            :cleanup {:doc "Clean up after the run: what cleanup does once a world is applied"
+                      :args [[:world :frame]] :do [[:frame-cleanup :world]] :ops ["apply"]
+                      :when {:query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}}
+ :layout   [:stack
+            [:row
+             [:stat {:source :count :label "steps"}]
+             [:stat {:source :accepted :label "accepted"}]
+             [:stat {:source :done :label "done"}]]
+            [:row
+             [:button {:command [:check [:prop :object]] :label "Check the plan"}]
+             [:button {:command [:apply [:prop :object]] :label "Apply the accepted steps"}]
+             [:button {:command [:applied [:prop :object]] :label "Check what was applied"}]
+             [:button {:command [:cleanup [:prop :object]] :label "Clean up"}]]
+            [:table {:source :steps :title "Its steps: what each does, accepted or skipped, and what came of it (open one to accept it or leave it out)"}]
+            [:table {:source :problems :title "Not to be done: what keeps a step from it"}]
+            [:table {:source :warnings :title "To look at before applying"}]
+            [:list {:source :acts :title "The capability Apply is done under: these acts, and nothing else"}]
+            [:table {:source :refused :title "Refused when applied"}]
+            [:table {:source :checked :title "What was planned, checked once applied"}]]}

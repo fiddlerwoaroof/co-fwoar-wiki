@@ -28,6 +28,11 @@
                             reading (wiki.frame), kept from every other world's
                             frame and task (`confine frame:task-,task:
                             frame:task-<id>/<stem>,task:<id>`)
+    act <act>=<ref>,...     the request does one of these acts to one of these
+                            objects: the capability a world's plan is made into
+                            (wiki.frame-write/caveats) — write=wiki/<page>.md,
+                            edit=wiki/<page>.md, stage=<ref>, review=<ref>,
+                            promote=<stereotype>, record=<world> — and nothing else
     mode <page|viewer>      always holds; how a share is shown (wiki.share)
     before <instant>        the time is before this (ISO-8601, e.g. 2026-12-31T00:00:00Z)
     note <text>             always holds; a label for humans
@@ -52,6 +57,9 @@
               answers only the token that opened it (by its id), reads under that
               token narrowed to it (wiki.frame/world-token), and writes only
               proposals on the stage
+    apply     apply a world's plan (wiki.frame-write: frame write --apply, the apply
+              view): record it, then do its steps — each only as the token narrowed
+              to the plan allows (`acts`, the `act` caveat), never more
 
   The root secret is $WIKI_SECRET (hex), else the hidden file .wiki-secret in the
   knowledge base, created on first use; the server never serves hidden files. A
@@ -74,7 +82,7 @@
 ;; are the framework's (co.fwoar.moldable.cap). Here is what makes them the wiki's:
 ;; its operations, its prefix, and where its secret and revocations are kept.
 
-(def ops ["read" "embed" "fetch" "ask" "mcp" "annotate" "edit" "file" "share" "design" "ingest" "pair" "change" "world"])
+(def ops ["read" "embed" "fetch" "ask" "mcp" "annotate" "edit" "file" "share" "design" "ingest" "pair" "change" "world" "apply"])
 (def ^:private prefix "wk1_")
 
 (defn secret
@@ -114,6 +122,7 @@
   (cap/attenuate (keeper) token caveats))
 
 (def ^{:doc "A ref as it is written in a `ref` caveat (co.fwoar.moldable.cap/ref-item)."} ref-item cap/ref-item)
+(def ^{:doc "What an `act` caveat lists for doing an act to a ref: act=ref (co.fwoar.moldable.cap/act-item)."} act-item cap/act-item)
 
 (defn scoped?
   "Does `token`, narrowed to the operation `op` on the object `scope`, allow it
@@ -152,6 +161,19 @@
       :may-graph? (may "read" {:ns "*"})
       :may-embed? (may "embed" nil)
       :id         (:id t)})))
+
+(defn acts
+  "What a token made of a plan may do (the `act` caveat): (fn [act ref]) -> may it do
+  `act` to `ref` — asked as the operation `apply`, of a token minted with the root
+  secret (or `root`, for a test) and not revoked; `base` is what the request says of
+  itself in every check (its :endpoint). A token that is not authentic may do nothing."
+  ([token] (acts token nil))
+  ([token base] (acts nil nil token base))
+  ([root revoked-ids token base]
+   (let [t  (decode token)
+         ok (boolean (and t (if root (authentic? root revoked-ids t) (authentic? t))))]
+     (fn [act ref]
+       (boolean (and ok (permits? t (merge base {:op "apply" :act (str act) :ref (str ref)}))))))))
 
 (defn revoke!
   "Revoke a token by its identifier (a token spent: a pairing token, used once)."

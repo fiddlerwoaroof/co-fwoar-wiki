@@ -28,3 +28,6 @@
       (throw (ex-info (str "nothing writes a change to " ref) {:status 400})))))
 
 (writer! "ticket" tickets/change!)
+;; a step of a world's plan accepted or skipped from the apply view (its :step/decision,
+;; staged: wiki.frame-write/change!) — the only change a view makes to a frame:… ref
+(writer! "frame" (fn [change who] ((requiring-resolve 'wiki.frame-write/change!) change who)))

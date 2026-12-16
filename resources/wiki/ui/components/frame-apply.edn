@@ -1,0 +1,14 @@
+;; Applying a world (facts#a993e3fc): the filled frame — each fill with its status and
+;; basis, its switches (frame-world) — and then its plan, which asks whether it should be
+;; applied (frame-plan: Check, each step accepted or skipped, Apply under the capability
+;; the plan is made into, then what was done and the post-apply checks).
+{:doc      "applying a world: its filled frame, then its plan — checked, each step accepted or skipped, applied under the capability made of it, and what came of it"
+ :presents :frame
+ :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
+ :title    "Apply"
+ :order    5
+ :props    {:object {:type :object :required true :doc "a world's frame (an instance)"}}
+ :example  {:object "frame:task-example/example-ingest-work"}
+ :layout   [:stack
+            [:frame-world {:object [:prop :object]}]
+            [:frame-plan {:object [:prop :object]}]]}

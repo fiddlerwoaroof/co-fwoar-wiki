@@ -95,7 +95,8 @@
   "The promotions a world's frame `fr` (`frame/world-map`'s) proposes, in the graph `db`:
   for each item of a slot that makes promotion, a step {:kind \"promotion\" :ref the
   stereotype :slot :item the item's ref :change :tx :basis :evidence :changelog (lines)
-  :problems}. `skip` leaves out the stereotypes it names."
+  :problems}. `skip` leaves out the stereotypes it names, and the steps whose ids
+  (`<slot>#<n>`, or the item's ref) it names."
   [db fr skip]
   (let [world (get fr "ref")
         w     (d/entid db [:node/ref world])]
@@ -111,8 +112,11 @@
                                :when (#{"independent" "given" "pinned-before" "revises"} (get v "name"))]
                            [v (frame/run-validator v {:db db :world w :slot-entity s :slot slot :value items})])]
            [i it] (map-indexed vector items)
-           :let [target (when (map? it) (frame/promotion-target it))]
-           :when (not (skip target))]
+           :let [target (when (map? it) (frame/promotion-target it))
+                 id     (str (get slot "name") "#" (inc i))]
+           ;; left out by the stereotype it changes, or by its step's id (slot#n, or
+           ;; the item's whole ref: wiki.frame-write)
+           :when (not (or (skip target) (skip id) (skip (str sref "#" (inc i)))))]
        (let [iref     (str sref "#" (inc i))
              e        (item-entity db iref)
              shape    (frame/promotion-problems it)

@@ -735,7 +735,11 @@ Full reference: [[command-reference]].
   and cleaned up after** ([[facts#33d43aa7]]). **A world confines; apply and cleanup act on
   the live knowledge base**: a world focuses an agent's context on one task and writes only
   proposals on its own frame, and only the apply and cleanup phases change the wiki
-  ([[facts#8ffe3abb]]). The model is the operator's to name (no
+  ([[facts#8ffe3abb]]). **A plan is applied only under the capability made of it**
+  (`wiki.frame-write/caveats`, the `act` caveat; [[facts#a993e3fc]]): each step only as a
+  token listing the accepted steps' acts allows — pages of wiki/, judgments, review items,
+  promotions; never code, never raw/ — and from a page, under the request's token narrowed
+  to it (the apply view: Check, accept or skip each step, Apply). The model is the operator's to name (no
   request goes to a model the person was not shown).
 - **A world does the work its frame asks for, and the harness holds it to it**
   ([[facts#fda09020]], [[facts#6499c0bf]]): a slot that yields pages, edits, judgments or

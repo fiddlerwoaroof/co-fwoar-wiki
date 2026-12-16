@@ -472,8 +472,11 @@
   views `object-moves` and `move-values`; /graph is the built-in document `graph`
   (ticket bb09a1a9); the framework's command table gains `query-run`. 27: the built-in
   view `frame-world` reads a world's switches (:switch/*, a switch made in place —
-  ticket 5ab01786), and the types gain `frame-switch`."
-  27)
+  ticket 5ab01786), and the types gain `frame-switch`. 28: the built-in views
+  `frame-apply`, `frame-plan` and `plan-step` (a world's plan made a capability, its
+  steps accepted or skipped — tickets 79020460, b6474c8d), the effects frame-check,
+  frame-apply and frame-cleanup, the type `plan-step`, and :step/decision's moves."
+  28)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

@@ -302,7 +302,7 @@ the stereotype; a frame's version is the transaction that last changed it
   which files the serious and fatal fixes as review items and stages an upgrade record
   (`upgrade:<world>/<from>-<to>`). It needs a store with history, as the pin is read in the
   past (frame-store-harness-for-llm-agents, the author's instruction, `ticket:29cd28f4`).
-- `bin/wiki frame write WORLD [--apply] [--skip REF]… [--corrected-by VWORLD]` — what a world's frame proposes,
+- `bin/wiki frame write WORLD [--apply] [--record] [--skip STEP|REF]… [--corrected-by VWORLD]` — what a world's frame proposes,
   written as it proposed it: the apply phase's deterministic part (the author's instruction). Each
   filled slot that says what it `makes` is written its way: new pages to `wiki/<ref>.md`
   (never over a page that exists), exact edits of wiki/ pages (each `old` text found once,
@@ -322,7 +322,23 @@ the stereotype; a frame's version is the transaction that last changed it
   `recipe_record` proposes the page's `:recipe/*` record that way. The
   writer's own guards stand behind them, and where the graph has no prototype of a kind the
   dry run says so. Without `--apply` it writes nothing and says what it would do and what
-  does not hold; `--skip` leaves out what the session declines. After `--apply` it makes
+  does not hold. Each step is printed with its id in brackets, `[<slot>#<n>]` (its item's
+  place in its slot's fill, stable for a given world). `--skip` leaves out what the session
+  declines, by a step's id, the item's whole ref (`<world>/<slot>#<n>`), or the ref a
+  proposal would write. **Each step is done only as the capability the plan is made into
+  allows** (the author's instruction, the author's instruction, `ticket:b6474c8d`): a token, minted with
+  the root secret, that allows `apply` and lists in an `act` caveat the acts of the steps
+  that hold and are not skipped. Those acts are `write=wiki/<page>.md`, `edit=wiki/<page>.md`,
+  `stage=<ref>`, `review=<ref>`, `promote=<stereotype>` and `record=<world>`, and nothing that
+  is not a page of wiki/: no code, nothing of raw/. The dry run prints the acts, and any
+  step's act that cannot be covered. A step the token does not cover is refused, and said
+  (`refused: [id] …`). `--record` stages the plan's record for the apply view (each step a
+  `plan-step`, `<world>/<slot>#<n>!step`: what it does, its acts, its problems and warnings,
+  accepted or skipped); with `--apply`, what came of each step too
+  (frame-store-harness-for-llm-agents, "Applying a world: the plan made a capability").
+  The view's Check and Apply are `POST /api/frame-check` and `POST /api/frame-apply`
+  (`{"world": …}`, the operation `apply`). Apply is done under the request's token narrowed
+  to the recorded plan's accepted steps. After `--apply` it makes
   `graph/db.json` again from the checkout as written (it applies nothing to a store), runs
   the world's stereotype's post-apply validators (`:validator/when "applied"`) over it,
   prints them, and stages their results on the world (ticket:f7830d62). Saying what

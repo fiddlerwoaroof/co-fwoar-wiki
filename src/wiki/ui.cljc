@@ -85,6 +85,13 @@
    :finish-ticket      {:doc "close a ticket as done, saying what was done" :arity 2}
    :drop-ticket        {:doc "close a ticket as dropped, saying why" :arity 2}
    :resolve-review     {:doc "mark a review item resolved, saying what was done about it" :arity 2}
+   ;; the apply view's (frame-plan, wiki.frame-write): a world's plan checked and
+   ;; recorded (or, once applied, its post-apply validators run), applied under the
+   ;; capability made of it, and handed to cleanup (POST /api/frame-cleanup: the cleanup
+   ;; command's route, registered beside this)
+   :frame-check        {:doc "check a world's plan and record it, or, once it is applied, what was applied" :arity 1}
+   :frame-apply        {:doc "apply a world's accepted steps under the capability made of them" :arity 1}
+   :frame-cleanup      {:doc "clean up after a world was applied" :arity 1}
    :focus-note         {:doc "bring the note to attention" :arity 1}
    :show-mark          {:doc "show the text it marks" :arity 1}
    :edit-in-place      {:doc "edit the note where it is" :arity 1}

@@ -1715,6 +1715,90 @@
     ":graph/label": "revises",
     ":graph/inverse": "revised by"
   },
+  ":step/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a step of a world's plan (`<item ref>!step`), the world's frame it is a step of: what `frame write` would do with one item of a fill, recorded when the plan is checked (frame write --record, the apply view's Check) so that it can be shown, accepted or skipped, and then applied under the capability the recorded plan is made into (wiki.frame-write, facts#a993e3fc).",
+    ":graph/label": "step of",
+    ":graph/inverse": "plan"
+  },
+  ":step/item": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a step of a world's plan: the item of the fill it writes (`<world>/<slot>#<n>`).",
+    ":graph/label": "writes",
+    ":graph/inverse": "step"
+  },
+  ":step/id": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a step of a world's plan: its id, `<slot>#<n>` — the item's place in its slot's fill, so stable for a given world — by which `frame write --skip` leaves it out."
+  },
+  ":step/order": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a step of a world's plan: its place in the plan, from 1 (pages, edits, judgments, review items, promotions, as frame write does them)."
+  },
+  ":step/kind": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "page",
+      "edit",
+      "graph",
+      "review",
+      "promotion"
+    ],
+    ":graph/doc": "Of a step of a world's plan: what it writes — a new page, an exact edit, graph judgments (staged), a review item, a promotion (filed for the operator)."
+  },
+  ":step/does": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a step of a world's plan: what it does, in a line, as frame write prints it."
+  },
+  ":step/acts": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a step of a world's plan: what doing it needs, each `<act>=<ref>` as the `act` caveat lists it (write=wiki/<page>.md, edit=wiki/<page>.md, stage=<ref>, review=<ref>, promote=<stereotype>). The steps accepted give the capability applying is done under: their acts and nothing else, never a path outside wiki/ (wiki.frame-write/caveats)."
+  },
+  ":step/problem": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a step of a world's plan, as it was checked: what keeps it from being done (a fatal validator's violation, the writer's own guard). A step with one is never done."
+  },
+  ":step/warning": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a step of a world's plan, as it was checked: what to look at before accepting it — a serious or trivial validator's violation (a quotation not found in the extraction it cites, mathematics not in LaTeX), a validator that could not be run."
+  },
+  ":step/decision": {
+    ":graph/layer": "llm",
+    ":graph/writable": true,
+    ":graph/values": [
+      "accepted",
+      "skipped"
+    ],
+    ":graph/moves": [
+      {"from": "accepted", "to": "skipped", "label": "Skip", "doc": "leave this step out: the plan applied without it, and the capability it is applied under narrower by its acts"},
+      {"from": "skipped", "to": "accepted", "label": "Accept", "doc": "put this step back in the plan to be applied"}
+    ],
+    ":graph/doc": "Of a step of a world's plan: whether the reviewer accepts it (the default) or skips it. Applying does the accepted steps only, under a capability made of their acts; a step skipped narrows it."
+  },
+  ":step/outcome": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "planned",
+      "done",
+      "refused",
+      "skipped",
+      "withdrawn"
+    ],
+    ":graph/doc": "Of a step of a world's plan: planned (checked, not yet applied), done, refused (its problems, or an act the capability does not cover: its why says), skipped (by the reviewer), or withdrawn (the plan, checked again, no longer has it)."
+  },
+  ":step/why": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a step of a world's plan refused when it was applied: why."
+  },
+  ":step/as-of": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a step of a world's plan: the commit the plan was checked (or applied) at."
+  },
   ":validator/of": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "llm",
