@@ -2896,14 +2896,29 @@
       (when (seq warn) (swap! record update "warnings" (fnil into []) warn))))
   (merge (dissoc @record "pending") (world-status w))))
 
+(defn slot-event
+  "What a world tells of a step it took (run-world's `on-event`): {\"type\" \"slot\"
+  \"world\" its stem \"instance\" its frame \"slot\" \"action\" filled|item|patched|excused|switched
+  \"text\" a line saying so}, and `extra` (a switch's \"to\")."
+  [w action slot-name extra]
+  (merge {"type" "slot" "world" (:stem w) "instance" (:instance w) "slot" slot-name "action" action
+          "text" (str "world " (:stem w) ": " slot-name " "
+                      (case action
+                        "filled" "filled" "item" "an item kept" "patched" "patched" "excused" "a violation excused"
+                        "switched" (str "-> switched to " (get extra "to"))
+                        action))}
+         extra))
+
 (defn run-world
   "Fill every slot of world `w` (`open-world`'s) by asking the model `conn`, in the
   order the agenda ranks them, a step at a time. `on-first-call` is called once its
-  first request has been answered (or has failed). -> the world's record, with the
-  conversation; \"complete\" false and \"mandatory_open\" the names where a mandatory
-  slot was left open."
-  [w {:keys [conn max-steps on-first-call] :or {max-steps 12 on-first-call (fn [])}}]
+  first request has been answered (or has failed). `on-event` is told of each slot
+  filled, item kept, patch, excuse and switch as it is made (`slot-event`). -> the
+  world's record, with the conversation; \"complete\" false and \"mandatory_open\" the
+  names where a mandatory slot was left open."
+  [w {:keys [conn max-steps on-first-call on-event] :or {max-steps 12 on-first-call (fn []) on-event (fn [_])}}]
   (let [{:keys [task-text images record]} w
+        told!    (fn [action slot-name extra] (on-event (slot-event w action slot-name extra)))
         messages (atom (first-messages task-text (vec images) (render-stereotype (world-st w)) (or (opening-question w) "")))
         first?   (atom true)
         ;; a switch in the last turn: the next slot is asked though it is the agenda's first
@@ -2939,15 +2954,21 @@
                                   @filled "error: this slot is filled already; the harness will ask the next one"
                                   :else
                                   (let [{:keys [result filled? more?]} (fill-slot! w args step)]
-                                    (when filled? (reset! filled true))
-                                    (when more? (reset! fresh true))
+                                    (when filled? (reset! filled true) (told! "filled" slot-name nil))
+                                    (when more? (reset! fresh true) (told! "item" slot-name nil))
                                     result))
-                                "patch_slot" (:result (patch-slot! w args step))
-                                "excuse" (:result (excuse! w args))
+                                "patch_slot" (let [{:keys [result patched?]} (patch-slot! w args step)]
+                                               (when patched? (told! "patched" (str (get args "slot")) nil))
+                                               result)
+                                "excuse" (let [{:keys [result excused?]} (excuse! w args)]
+                                           (when excused? (told! "excused" (str (or (get args "slot") slot-name)) nil))
+                                           result)
                                 ;; a switch re-points the frame: the slot asked now ends,
                                 ;; and the next is the new frame's, asked in this conversation
                                 "switch_frame" (let [{:keys [result switched?]} (switch-world! w args)]
-                                                 (when switched? (reset! filled true) (reset! switched true) (reset! resumed true))
+                                                 (when switched?
+                                                   (reset! filled true) (reset! switched true) (reset! resumed true)
+                                                   (told! "switched" slot-name {"to" (get (world-st w) "ref")}))
                                                  result)
                                 (let [{:keys [result image]} (world-read! w name args {:images? (not (false? (:images conn)))
                                                                                        :slot slot-name})]
@@ -3260,17 +3281,20 @@
   world of the task ({:instance :record :why}), has its fills carried over before the
   world is asked anything (`carry-over!`). With no `conn` no model is asked: the world
   is begun (its carried fills), ended where it stands and filed, its other slots open
-  (\"not_run\"). -> {:dir :id :stem :world :instance :st}, :st the stereotype its frame
-  delegates to at its end (another than `st` where it switched)."
-  [{:keys [conn model st task docs max-steps on-first-call db stage? token carry]
-    :or {max-steps 12 on-first-call (fn []) stage? true}}]
+  (\"not_run\"). `on-event` is told the world has begun ({\"type\" \"world\"}) and each
+  step it takes (run-world's). -> {:dir :id :stem :world :instance :st}, :st the
+  stereotype its frame delegates to at its end (another than `st` where it switched)."
+  [{:keys [conn model st task docs max-steps on-first-call db stage? token carry on-event]
+    :or {max-steps 12 on-first-call (fn []) stage? true on-event (fn [_])}}]
   ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
   (plugin/ensure-loaded!)
   (let [w   (open-world {:st st :task task :docs docs :model model :db db
                          :authorize (fn [instance id data] (cap/authority (world-token token instance id data)))})
+        _   (on-event {"type" "world" "world" (:stem w) "instance" (:instance w) "stereotype" (get st "ref")
+                       "text" (str "world " (:stem w) " begun, of " (get st "ref"))})
         _   (when carry (carry-over! w carry))
         rec (if conn
-              (run-world w {:conn conn :max-steps max-steps :on-first-call on-first-call})
+              (run-world w {:conn conn :max-steps max-steps :on-first-call on-first-call :on-event on-event})
               (do (on-first-call) (assoc (finish-world! w) "not_run" true)))]
     (when stage? (stage/add! (into (:opening w) (get rec "staged"))))
     (file-world! w rec)
@@ -3381,6 +3405,17 @@
   [opts]
   ((requiring-resolve 'wiki.frame-judge/judge) opts))
 
+(def printed-kinds
+  "The kinds of orchestrator event the command line prints, a line each: the pick, each
+  world done, the choice."
+  #{"pick" "world-done" "chosen"})
+
+(defn printed-event
+  "An orchestrator's `on-event` that gives `log` the line of each event the command line
+  prints (`printed-kinds`), and passes over the rest."
+  [log]
+  (fn [ev] (when (printed-kinds (get ev "type")) (log (get ev "text")))))
+
 (defn orchestrate
   "Pick the frames for a task, run a world of each, judge them: the orchestrator's
   model (`conn`) picks and judges, the worlds ask `world-conn`. The first world
@@ -3389,11 +3424,18 @@
   nothing is picked: each must be a candidate (an entry stereotype whose gates pass) —
   as a test of a switch, a world started where it does not fit. A world that switches
   goes on in the stereotype it switched to (`switch-world!`): no other world is started
-  for it, and it is judged as a world of its final stereotype. -> {:dir :id :choice
-  stem :ref ... }."
-  [{:keys [conn model world-conn world-model task docs n max-steps log db start] :or {n 3 max-steps 12 log (fn [_])}}]
+  for it, and it is judged as a world of its final stereotype. Each thing done is an
+  event (a map: \"type\", \"text\" a line saying it, and what it names) given to
+  `on-event`: the pick (\"pick\": \"frames\", \"why\"), each world begun (\"world\") and each
+  step it takes (\"slot\": run-world's), each world done (\"world-done\": \"filled\" of
+  \"slots\"), the judge's choice (\"chosen\": \"choice\", \"ref\", \"why\"). Without one, the
+  lines the command line prints (`printed-event`) are given to `log`. `token` is the
+  capability the worlds' are narrowed from (run-task's). -> {:dir :id :choice stem :ref ... }."
+  [{:keys [conn model world-conn world-model task docs n max-steps log db start on-event token]
+    :or {n 3 max-steps 12 log (fn [_])}}]
   (plugin/ensure-loaded!)
-  (let [db         (or db (snapshot))
+  (let [emit!      (or on-event (printed-event log))
+        db         (or db (snapshot))
         task-text  (render-task task docs)
         candidates (filterv #(:applies? (applies % task docs)) (entry-stereotypes db))
         _          (when (empty? candidates) (fail "no stereotype's gates pass for this task (see frame candidates)"))
@@ -3404,19 +3446,23 @@
               (fail "not a candidate for this task (not an entry stereotype, or its gates fail): " (str/join ", " no)))
             {:frames (mapv (comp by-id id-of) (distinct start)) :why "named by --frame, not picked"})
           (pick {:conn conn :task-text task-text :candidates candidates :n n}))
-        _          (log (str "picked " (str/join ", " (map #(get % "id") frames)) ": " picked-why))
+        _          (emit! {"type" "pick" "frames" (mapv #(get % "id") frames) "why" picked-why
+                               "text" (str "picked " (str/join ", " (map #(get % "id") frames)) ": " picked-why)})
         go         (fn [st on-first]
                      (future (let [r   (run-task {:conn world-conn :model world-model :st st :task task :docs docs
-                                                  :max-steps max-steps :on-first-call on-first :db db})
-                                   fin (or (:st r) st)]
-                               (log (str "world " (:stem r) ": "
-                                         (when-let [sw (seq (filter #(get % "to") (get-in r [:world "switches"])))]
-                                           (str "switched " (str/join ", then " (map #(str (get % "from") " -> " (get % "to")) sw)) "; "))
-                                         (count (filter (set (slot-names fin)) (map #(get % "slot") (get-in r [:world "fills"])))) "/"
-                                         (count (get fin "slots")) " filled"
-                                         (when-let [o (seq (get-in r [:world "mandatory_open"]))]
-                                           (str "; incomplete: mandatory " (str/join ", " o) " open"))
-                                         (when-let [e (get-in r [:world "error"])] (str "; error: " e))))
+                                                  :max-steps max-steps :on-first-call on-first :db db
+                                                  :on-event emit! :token token})
+                                   fin (or (:st r) st)
+                                   filled (count (filter (set (slot-names fin)) (map #(get % "slot") (get-in r [:world "fills"]))))]
+                               (emit! {"type" "world-done" "world" (:stem r) "instance" (:instance r) "stereotype" (get fin "ref")
+                                       "filled" filled "slots" (count (get fin "slots"))
+                                       "text" (str "world " (:stem r) ": "
+                                                   (when-let [sw (seq (filter #(get % "to") (get-in r [:world "switches"])))]
+                                                     (str "switched " (str/join ", then " (map #(str (get % "from") " -> " (get % "to")) sw)) "; "))
+                                                   filled "/" (count (get fin "slots")) " filled"
+                                                   (when-let [o (seq (get-in r [:world "mandatory_open"]))]
+                                                     (str "; incomplete: mandatory " (str/join ", " o) " open"))
+                                                   (when-let [e (get-in r [:world "error"])] (str "; error: " e)))})
                                (assoc r :st fin))))
         warm       (promise)
         first-w    (go (first frames) #(deliver warm true))
@@ -3444,11 +3490,12 @@
                                       "why" (:why verdict) "runner_up" (:runner-up verdict)
                                       "overruled" (:overruled verdict)
                                       "ranking" ((requiring-resolve 'wiki.frame-judge/ranking-json) (:ranking verdict))})))
-    (log (str "chose " (:choice verdict) ": " (:why verdict) " (its log: "
-              (.getPath (io/file "scratch" "frames" "tasks" id (str (:choice verdict) ".md"))) ")"))
+    (emit! {"type" "chosen" "choice" (:choice verdict) "ref" ref "why" (:why verdict) "task" id
+            "text" (str "chose " (:choice verdict) ": " (:why verdict) " (its log: "
+                        (.getPath (io/file "scratch" "frames" "tasks" id (str (:choice verdict) ".md"))) ")")})
     {:dir dir :id id :choice (:choice verdict) :ref ref :picked frames :verdict verdict}))
 
-(defn- connection
+(defn connection
   "A models.json id -> the options a world or the orchestrator asks it with."
   [model]
   (when (str/blank? (str model))
@@ -3764,7 +3811,7 @@
              {:keys [ref]} (orchestrate {:conn conn :model model :world-conn wconn :world-model wm
                                          :task (first pos) :docs (mapv #(doc-for % {:log log}) (:data opts))
                                          :n (max 1 (:frames opts)) :max-steps (:max-steps opts)
-                                         :start (seq (:frame opts)) :log log})]
+                                         :start (seq (:frame opts)) :on-event (printed-event log)})]
          (println ref)
          0)
 

@@ -1,0 +1,15 @@
+;; A document to give a task: a raw file or an extraction of one, chosen among those of
+;; the graph. It :edits the kind of value "document" — what the command run-task's source
+;; is (`[:source :any "document"]`) — so wherever a task's document is asked for, it is
+;; asked for here: a field that completes among the raw: and source: refs (fifty sent,
+;; the store asked for the rest as it is typed) and accepts nothing else, or nothing.
+;; What it gives is the document's ref.
+{:doc     "a document to give a task: a raw: or source: ref, chosen among those of the graph"
+ :edits   "document"
+ :title   "Document"
+ :props   {:value {:type :string :doc "the document as it stands: its ref"}}
+ :value   :chosen
+ :sources {:documents {:query [:find ?e :where [?e :node/ns ?ns] [(contains? #{"raw" "source"} ?ns)] [?e :node/exists true]]}
+           :chosen    {:from :document :relation :value}}
+ :layout  [:field {:as :document :label "document" :source :documents :strict true :code true :value [:prop :value]
+                   :placeholder "optional: raw:… or source:…"}]}

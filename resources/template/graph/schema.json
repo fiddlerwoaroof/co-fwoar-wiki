@@ -1061,7 +1061,7 @@
   },
   ":ingest/status": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "Where a request to ingest what the operator uploaded stands: pending, ingesting (an agent has taken it) or done. A request is a file of the ingest queue (.wiki-ingest/queue/<id>.json, written by wiki.ingest — local state, not committed); it has no page, its ref is ingest:<id>, its :node/ns its type, ingest, and its :node/title the name the upload was given."
+    ":graph/doc": "Where a request to ingest what the operator uploaded stands: pending, ingesting (an agent has taken it), ready (a task run through the frame harness finished: its chosen world waits to be applied, verified and cleaned up after — facts#cfb3884a) or done. A request is a file of the ingest queue (.wiki-ingest/queue/<id>.json, written by wiki.ingest — local state, not committed); it has no page, its ref is ingest:<id>, its :node/ns its type, ingest, and its :node/title the name the upload was given."
   },
   ":ingest/at": {
     ":graph/layer": "pipeline",
@@ -1078,6 +1078,10 @@
   ":ingest/commit": {
     ":graph/layer": "pipeline",
     ":graph/doc": "The commit an upload was filed in raw/ by."
+  },
+  ":ingest/world": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The world the judge chose of the task run that made a request ready (frame:task-<id>/<stem>, as a ref's text): what is integrated next (facts#cfb3884a)."
   },
   ":ingest/path": {
     ":db/valueType": ":db.type/ref",
@@ -1139,6 +1143,54 @@
     ":graph/doc": "The tool calls an Ask run's model made, each an object of its own (tool-call:<run id>/<nnn>).",
     ":graph/label": "tool calls",
     ":graph/inverse": "a call of"
+  },
+  ":task-run/task": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The task a task run put to the frame harness's orchestrator, as typed. A run is a file of .wiki-ingest/task-runs/<id>.json (written by wiki.task-runs as it begins and when it ends — local state, never committed); it has no page, its ref is task-run:<id>, its :node/ns its type, task-run, and its :node/title its task in one line. Only a capability that may ask reads one (facts#a993e3fc, facts#7e89f3a1)."
+  },
+  ":task-run/source": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The document a task run was given with its task (a raw: or source: ref), where it was given one.",
+    ":graph/label": "given",
+    ":graph/inverse": "given to a task run",
+    ":graph/quiet": true
+  },
+  ":task-run/model": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The model a task run's orchestrator asked (to pick the frames and judge the worlds), by its models.json id."
+  },
+  ":task-run/world-model": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The model a task run's worlds asked, by its models.json id."
+  },
+  ":task-run/at": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When a task run began."
+  },
+  ":task-run/ms": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "How long a task run took, in milliseconds."
+  },
+  ":task-run/status": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where a task run stands: running, done (the judge chose a world) or failed (an error ended it)."
+  },
+  ":task-run/error": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What ended a task run that failed."
+  },
+  ":task-run/choice": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The stem of the world the judge chose, of a task run that is done."
+  },
+  ":task-run/world": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The frame of the world the judge chose (frame:task-<id>/<stem>), as a ref's text: the world is staged, laid over the reading after the runs."
+  },
+  ":task-run/log": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a task run did, a line an event: the extraction, the frames picked and why, each world begun, each slot filled, patched or switched, each world done, the judge's choice and why."
   },
   ":tool-call/name": {
     ":graph/layer": "pipeline",

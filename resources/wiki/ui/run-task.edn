@@ -1,0 +1,36 @@
+;; A task run through the frame harness, from the viewer (facts#a993e3fc, facts#7e89f3a1;
+;; frame-store-harness-for-llm-agents, "Running a task from the viewer"): the entry phase
+;; of a task's three (facts#afebb807). Say what the task is, give it a document if it has
+;; one, choose the model, and run it: the orchestrator picks the frames that fit, a world
+;; of each fills its frame, and the judge chooses one. The run goes on on the server
+;; (wiki.task-runs; it outlives the page) and its events are drawn as they come — a live
+;; relation the script publishes (wiki.ui.task-run), followed by the list — ending with
+;; the world chosen, whose frame is shown below by its view (frame-world): what is applied
+;; next. A page that comes back while a run is going follows it again from its start.
+;; The runs are local state, read only under the `ask` operation, as the Ask runs are.
+{:ui/title "Run a task"
+ :ui/doc   "Run a task through the frame harness: the frames that fit are picked, a world of each fills its frame, and the judge chooses one. What it does is shown as it happens, ending with the world chosen. Below, the runs so far."
+ :ui/exemplifies [:task-runner :task-run-stream :task-run-events]
+ :ui/state {:run nil :world nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:run {:type :task-run} :world {:type :frame}}
+ :ui/sources
+ {:runs   {:query [:find ?r ?status ?at
+                   :where [?r :entity/isa "task-run"] [?r :task-run/status ?status] [?r :task-run/at ?at]]}
+  :going  {:query [:find ?r ?at :where [?r :task-run/status "running"] [?r :task-run/at ?at]]}
+  :events {:from :stream :relation :events}}
+ :ui/commands
+ {:show-run   {:doc "Read what this task run did", :args [[:run :entity]], :do [[:set :run :run]]}
+  ;; the list's last row names the world the judge chose (wiki.task-run-ui/events-html)
+  :show-world {:doc "See the world chosen: its frame", :args [[:world :entity]], :do [[:set :world :world]]}}
+ :ui/translators [{:from :task-run, :gesture :select, :command [:show-run :object]}]
+ :ui/layout
+ [:stack
+  [:task-runner {}]
+  [:task-run-stream {:as :stream :source :going}]
+  [:task-run-events {:source :events}]
+  [:inspector {:slot :world, :empty "The world the judge chooses is shown here: its frame, to be applied."}]
+  [:row
+   {:ratio [2 3] :min "13rem"}
+   [:table {:source :runs, :title "Runs"}]
+   [:inspector {:slot :run, :empty "Click a run to read what it did."}]]]}

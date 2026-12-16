@@ -68,7 +68,8 @@ edits of a raw page in the [[viewer]].
 ## The queue
 
 A request is a small file, `.wiki-ingest/queue/<id>.json`: `{id, name, paths, note, at,
-commit, status}`, `status` being `pending`, `ingesting` (an agent has taken it) or `done`. The directory is local state and
+commit, status}`, `status` being `pending`, `ingesting` (an agent has taken it), `ready`
+(below) or `done`. The directory is local state and
 gitignored: the durable record of an upload is its commit, and the graph's
 `uningested-raw` health check ([[graph-store]]) still names any raw file no page cites.
 
@@ -80,11 +81,12 @@ is a query and a request an object:
 |---|---|
 | `:node/ref` | `ingest:<id>` — a request has no page; its namespace is its type, `ingest` (a `record`) |
 | `:node/title` | the name the upload was given |
-| `:ingest/status` | `pending` → `ingesting` → `done` |
+| `:ingest/status` | `pending` → `ingesting` → `done`, or `pending` → `ingesting` → `ready` → `done` for an upload a task run took |
 | `:ingest/at`, `:ingest/done` | when it was filed, and when it was marked ingested |
 | `:ingest/note` | the operator's note |
 | `:ingest/commit` | the commit that filed it in `raw/` |
 | `:ingest/path` | the raw files it was filed as (references, kept where the file is there) |
+| `:ingest/world` | the world a finished task run chose, where the item is `ready` (a frame's ref, as text) |
 
 `[?r :entity/isa "open-ingest"]` finds what is not yet ingested, a computed type declared
 in `graph/types.json`. The files are still local state: a request is in the graph of the
@@ -96,11 +98,32 @@ The same local state holds the Ask runs, `.wiki-ingest/asks/` (the author's inst
 to the Query, recorded and laid over the graph the same way, and read only under `ask`
 ([[viewer]], "Every run is recorded").
 
+**A finished task run waits here for integration** (the author's instruction). A task run started
+from the viewer (frame-store-harness-for-llm-agents, "Running a task from the viewer")
+ends with the world the judge chose. That is the entry phase only: the world still has to
+be applied, verified and cleaned up after. So a run that ends `done` puts an item in the
+queue with the status **`ready`**, between `ingesting` and `done`:
+
+- if the run was started from an upload (`POST /api/run-task` with `item`, which needs
+  `ingest` too), that upload is the item. The run takes it as it begins (`ingesting`), and
+  its first file is the run's document where none is named. A run that fails gives the
+  upload back (`pending`);
+- otherwise a new item of the run's own (`run-ready!`): `{id, name, task, model,
+  world_model, data, run, world, at, status}`, with no paths.
+
+The item names the world in **`world`** (the frame's ref, `frame:task-<id>/<stem>`) and
+the run in `run` (its id; the run is `task-run:<run>`). A ready item wakes `ingest-queue
+wait` as a pending one does, so a session watching the queue integrates it. `start` takes
+it: it stays `ready`, marked `integrating`, and wakes no watcher. When cleanup has
+finished, `done` closes it. `ingest-queue list --ready` lists only the ready items, each
+with its world.
+
 ```
-bin/wiki ingest-queue                  # what is pending or being ingested
+bin/wiki ingest-queue                  # what is pending, being ingested, or ready for integration
+bin/wiki ingest-queue list --ready     # only the finished task runs waiting for integration
 bin/wiki ingest-queue list --all       # every request
-bin/wiki ingest-queue wait [--timeout SECONDS]   # block until one is pending, print it, exit
-bin/wiki ingest-queue start ID         # take one: it no longer wakes a watcher
+bin/wiki ingest-queue wait [--timeout SECONDS]   # block until one is pending or ready, print it, exit
+bin/wiki ingest-queue start ID         # take one: it no longer wakes a watcher (a ready one stays ready)
 bin/wiki ingest-queue done ID          # mark one ingested
 ```
 

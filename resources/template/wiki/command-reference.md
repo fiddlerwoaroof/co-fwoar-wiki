@@ -248,7 +248,10 @@ the stereotype; a frame's version is the transaction that last changed it
   frame-store-harness-for-llm-agents, "The judge's order is fixed"). A world that
   switches goes on in the stereotype it switched to and is judged as a world of it; no
   other world is started for it, and the judgment file names the worlds that switched
-  (`switched`; ticket:5ab01786, the author's instruction).
+  (`switched`; ticket:5ab01786, the author's instruction). The same run can be started from the
+  viewer (`/ui/run-task`, `POST /api/run-task`), where it is a job of the server's and its
+  events are streamed as it goes (frame-store-harness-for-llm-agents, "Running a task
+  from the viewer"; the author's instruction). The lines printed here are its events' lines.
 - `bin/wiki frame judge TASK [--json]` — check a task's judgment after the fact, without a
   model. It ranks the task's worlds by the same order twice: from the summary frames
   recorded with the verdicts, and from the frames as the graph holds them now. It prints
@@ -513,12 +516,15 @@ the stereotype; a frame's version is the transaction that last changed it
 
 **Ingest queue**
 
-- `bin/wiki ingest-queue [list [--all]] | wait [--timeout SECONDS] | start ID | done ID` — the
+- `bin/wiki ingest-queue [list [--all | --ready]] | wait [--timeout SECONDS] | start ID | done ID` — the
   [[ingest-queue]]: sources the operator uploaded at `/ui/ingest`, which the server filed
-  in `raw/` and committed. `wait` blocks until a request is pending, prints it and exits —
-  run in the background by an agent session, its exit is what wakes the session; `start`
-  takes a request (it no longer wakes a watcher) and `done` marks it ingested. With no
-  arguments it lists what is pending or being ingested.
+  in `raw/` and committed, and finished task runs waiting for integration (`ready`, the
+  world chosen named on the item; the author's instruction). `wait` blocks until a request is
+  pending, or ready and not taken, prints it and exits — run in the background by an
+  agent session, its exit is what wakes the session; `start` takes a request (it no
+  longer wakes a watcher; a ready one stays ready, marked integrating) and `done` marks it
+  done. With no arguments it lists what is pending, being ingested or ready; `--ready`
+  only the ready items, each with its world.
 
 **Journal**
 

@@ -1,0 +1,21 @@
+;; A task to run through the frame harness (frame-store-harness-for-llm-agents): what is
+;; to be done, a document to give it (optional: a raw: or source: ref, chosen with
+;; completion — an :acceptor of "document"), and the model to ask (an :acceptor of
+;; "model": the registry's models, the default chosen, shown before anything is asked).
+;; It :accepts the command run-task and has its own button for it: pressed, the command
+;; is given what the box holds (:args) and asks in no sheet. The orchestrator picks the
+;; frames, a world of each fills its frame, the judge chooses one: the run goes on on the
+;; server, and its events are drawn as they come (the document run-task).
+{:doc     "a task run through the frame harness: what is to be done, a document to give it, the model to ask — begun when its button is pressed"
+ :accepts :run-task
+ :title   "Run a task"
+ :props   {:button {:type :string :default "Run" :doc "the button's text"}}
+ :args    {:task :written :source :given :model :chosen}
+ :sources {:written {:from :task :relation :value}
+           :given   {:from :document :relation :value}
+           :chosen  {:from :model :relation :value}}
+ :layout  [:stack {:class "ui-task-runner"}
+           [:field {:as :task :label "task" :lines 3 :placeholder "what is to be done: Ingest this recipe…"}]
+           [:acceptor {:type "document" :as :document}]
+           [:acceptor {:type "model" :as :model}]
+           [:button {:command [:run-task] :label [:prop :button]}]]}

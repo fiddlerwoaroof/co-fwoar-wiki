@@ -745,6 +745,14 @@ a page's panels leave out a quiet reference pointing at it: the graph panel (its
 groups and its neighbourhood) and the Facts view's "Pointed at by". The run keeps
 them: its card lists its seeds and what its calls read, and `/ui/asks` is unchanged.
 
+**A task run is recorded the same way** (the author's instruction, the author's instruction,
+ticket:38b6cd7d). A task run through the frame harness from `/ui/run-task` is a job of the
+server's. It starts with `POST /api/run-task`, which needs `ask` and is refused unless it
+names the models, and its events are followed with `POST /api/task-run-events`, as
+Server-Sent Events. Each run is a file in `.wiki-ingest/task-runs/` and an object of type
+`task-run` in the graph, local state read only under `ask` like an Ask run
+(frame-store-harness-for-llm-agents, "Running a task from the viewer").
+
 **MCP endpoint.** The wiki is exposed to MCP clients (Claude Code/Desktop, &c.) at `POST /mcp` — a
 stateless JSON-RPC **Model Context Protocol** server over the Streamable HTTP transport
 (`initialize` / `tools/list` / `tools/call`; notifications get `202`, a `GET` gets `405`). Four

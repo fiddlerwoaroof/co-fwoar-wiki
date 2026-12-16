@@ -470,6 +470,12 @@
       ],
       "doc": "A question put to the wiki's Query (Ask), with its answer and its tool calls: local state, read only under the ask operation."
     },
+    "task-run": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A task run through the frame harness's orchestrator from the viewer: the frames picked, a world of each, the judge's choice — local state, read only under the ask operation."
+    },
     "tool-call": {
       "isa": [
         "record"

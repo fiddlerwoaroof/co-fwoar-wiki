@@ -159,6 +159,7 @@
             [wiki.graph.temporal :as temporal]
             [wiki.index :as index]
             [wiki.ask-runs :as ask-runs]
+            [wiki.task-runs :as task-runs]
             [wiki.ingest :as ingest]
             [wiki.models :as models]
             [wiki.namespaces :as nss]
@@ -747,7 +748,7 @@
   `wiki review`, `wiki ingest-queue`, `wiki ask` and the runs it records: each a file
   moved into place, so the directory's
   own time says when)."
-  [tickets/dir review/dir (str ingest/state-dir "/queue") ask-runs/dir])
+  [tickets/dir review/dir (str ingest/state-dir "/queue") ask-runs/dir task-runs/dir])
 
 (defn- notice-journals!
   "Rebuild when a ticket or a review item was written after the graph was last built
@@ -882,6 +883,124 @@
                           (try (frame! {"type" "error" "message" (or (ex-message exc) (str exc))})
                                (catch Exception _ nil))))
                       (finally (http/close ch))))))})))))))
+
+;; ------------------------------------------------------------- a task run
+
+(defn- sse
+  "A response that streams Server-Sent Events: `produce` (fn [frame!]) is given the
+  function that sends one event (a map) as a `data:` frame, and the stream ends when it
+  returns. Over Iroh the body is written as a stream (:co.fwoar.moldable/stream), over
+  HTTP through http-kit's channel — as ask-sse does."
+  [request produce]
+  (let [headers {"Content-Type" "text/event-stream; charset=utf-8" "Cache-Control" "no-store" "X-Accel-Buffering" "no"}
+        failed  (fn [frame! ^Exception exc]
+                  (when-not (::gone (ex-data exc))
+                    (try (frame! {"type" "error" "message" (or (ex-message exc) (str exc))}) (catch Exception _ nil))))]
+    (if (request-endpoint request)
+      {:status 200 :headers headers
+       :co.fwoar.moldable/stream
+       (fn [^java.io.OutputStream out]
+         (let [frame! (fn [ev]
+                        (try (.write out (.getBytes (str "data: " (json/write-str ev) "\n\n") "UTF-8"))
+                             (.flush out)
+                             (catch java.io.IOException _ (throw (ex-info "client went away" {::gone true})))))]
+           (try (produce frame!) (catch Exception exc (failed frame! exc)))))}
+      (http/as-channel
+       request
+       {:on-open
+        (fn [ch]
+          (http/send! ch {:status 200 :headers headers} false)
+          (future
+            (let [frame! (fn [ev]
+                           (when-not (http/send! ch (str "data: " (json/write-str ev) "\n\n") false)
+                             (throw (ex-info "client went away" {::gone true}))))]
+              (try (produce frame!)
+                   (catch Exception exc (failed frame! exc))
+                   (finally (http/close ch))))))}))))
+
+(defn- run-task!
+  "POST /api/run-task {task, source?, item?, model, world_model?}: a task run through the frame
+  harness's orchestrator (wiki.frame/orchestrate), begun in the background as a job of
+  the server's (wiki.task-runs) -> {id} at once; follow it with /api/task-run-events.
+  The orchestrator asks `model` and the worlds `world_model` (else the same): each is
+  named by the request — with none named nothing is asked (400) — and each is a model
+  the request's token may ask. The source, a raw: or source: ref the reader may read,
+  is given the worlds as the task's data (extracted first where it must be). The
+  worlds' capabilities are narrowed from the request's token (wiki.frame/run-task). A
+  run of the same task and source still going is not begun again: 409, naming it.
+
+  `item`, an upload of the ingest queue (ingest:<id>, pending; it needs `ingest` too), is
+  taken by the run (wiki.ingest/start!) and its first file is the source where none is
+  given. A run that ends done waits in the ingest queue for integration (facts#cfb3884a):
+  that item, else a new one of the run's, made ready with the world chosen
+  (wiki.ingest/ready!, run-ready!); a run that fails gives its item back (pending)."
+  [request req]
+  (let [task   (text/strip (str (get req "task" "")))
+        item   (not-empty (str/replace (text/strip (str (get req "item" ""))) #"^ingest:" ""))
+        upload (when item (first (filter #(= item (get % "id")) (ingest/requests))))
+        source (or (not-empty (text/strip (str (get req "source" ""))))
+                   (some-> upload (get "paths") first nss/ref-for-path)
+                   "")
+        model  (text/strip (str (get req "model" "")))
+        wm     (or (not-empty (text/strip (str (get req "world_model" "")))) model)]
+    (cond
+      (= "" task) (respond-json 400 {"error" "say what the task is"})
+      (and item (nil? upload)) (respond-json 404 {"error" (str "no upload ingest:" item " in the ingest queue")})
+      (and upload (not= "pending" (get upload "status")))
+      (respond-json 409 {"error" (str "ingest:" item " is " (get upload "status") ", not pending: it is not taken again")})
+      (= "" model) (respond-json 400 {"error" "choose the model to ask: none is chosen for you"})
+      (and (seq source) (not (or (str/starts-with? source "raw:") (str/starts-with? source "source:"))))
+      (respond-json 400 {"error" (str "a task's source is a raw: or source: ref, not " source)})
+      :else
+      (do
+        (when (not= wm model) (authorize! request "ask" {:model wm}))
+        (when item (authorize! request "ingest" nil))
+        (when (seq source)
+          (authorize! request "read" {:ns (:name (first (nss/split-ref source))) :ref source}))
+        (let [conns (try [(frame/connection model) (if (= wm model) nil (frame/connection wm))]
+                         (catch clojure.lang.ExceptionInfo e e))]
+          (if (instance? Throwable conns)
+            (respond-json 400 {"error" (ex-message conns)})
+            (let [[conn wconn] conns
+                  token (presented-token request)
+                  ;; (taken before the run begins: a run that ends at once gives it back after)
+                  _     (when item (ingest/start! item))
+                  out   (task-runs/start!
+                         {:task task :source source :model model :world-model wm :via "viewer"
+                          :work (fn [emit]
+                                  (let [docs (if (seq source)
+                                               [(frame/doc-for source {:log #(emit {"type" "extract" "text" %})})]
+                                               [])]
+                                    (emit {"type" "begun" "text" (str "the orchestrator asks " model
+                                                                      (when (not= wm model) (str ", the worlds " wm)))})
+                                    (frame/orchestrate {:conn conn :model model :world-conn (or wconn conn) :world-model wm
+                                                        :task task :docs docs :token token :on-event emit})))
+                          ;; a finished run waits in the ingest queue for integration (facts#cfb3884a)
+                          :on-end (fn [run]
+                                    (cond
+                                      (not= "done" (get run "status")) (when item (ingest/release! item))
+                                      item (ingest/ready! item {:world (get run "world") :run (get run "id")})
+                                      :else (ingest/run-ready! {:task task :model model :world-model wm
+                                                                :data (when (seq source) [source])
+                                                                :run (get run "id") :world (get run "world")}))
+                                    (reindex!))})]
+              (if-let [other (:running out)]
+                (do (when item (ingest/release! item))
+                    (respond-json 409 {"error" (str "this task is being run already: task-run:" other) "id" other}))
+                (do (reindex!) ; the run's file is local state the graph lays over
+                    (respond-json 200 {"id" (:id out) "ref" (str "task-run:" (:id out))}))))))))))
+
+(defn- task-run-sse
+  "POST /api/task-run-events {id, after?}: a task run's events as Server-Sent Events,
+  one `data:` frame each — every event so far (after the `after`th), then each as it
+  comes, until the run ends (wiki.task-runs/follow): a page that comes back to a run
+  is shown what it has done. 404 for no such run."
+  [request req]
+  (let [id    (str/replace (text/strip (str (get req "id" ""))) #"^task-run:" "")
+        after (let [a (get req "after")] (if (integer? a) a 0))]
+    (if-not (task-runs/read-run id)
+      (respond-json 404 {"error" (str "no task run " id)})
+      (sse request (fn [frame!] (task-runs/follow id after frame!))))))
 
 ;; ------------------------------------------------------------------------ MCP
 
@@ -1792,6 +1911,10 @@
     ["ask" {:model (or (not-empty (str (get req "model" "")))
                        (get (models/load-models) "default" ""))}]
     "/mcp" ["mcp" nil]
+    ;; a task run through the frame harness asks models as Ask does; following one reads
+    ;; a run, which only `ask` reads (wiki.task-runs). The model must be named: none is chosen here
+    "/api/run-task" ["ask" {:model (str (get req "model" ""))}]
+    "/api/task-run-events" ["ask" nil]
     "/api/embed-query" ["embed" nil]
     ;; a drawing, as GET /api/ui/<name> is: what is read is cut to the reader's authority
     ("/api/ui-panes" "/api/ui-records" "/api/ui-view") ["read" nil]
@@ -1884,6 +2007,8 @@
         (= path "/api/pair")
         (respond-json 200 (devices/pair! (presented-token request) (request-endpoint request) (get req "name")))
         (= path "/api/ask") (ask-sse request req)
+        (= path "/api/run-task") (run-task! request req)
+        (= path "/api/task-run-events") (task-run-sse request req)
         ;; a UI's pane tree in a state too long for an address (an answer to draw)
         (= path "/api/ui-panes")
         (ui-drawing request (str (get req "name" "")) (let [v (get req "state")] (if (map? v) v {})) true

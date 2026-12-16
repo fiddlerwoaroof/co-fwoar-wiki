@@ -35,10 +35,14 @@
 
 (def dir "Where the runs are kept: local state under the root, gitignored." ".wiki-ingest/asks")
 
-(def kinds "The namespaces (and types) of what a run is in the graph." ["ask-run" "tool-call"])
+(def kinds
+  "The namespaces (and types) of what a run is in the graph: an Ask run and its tool
+  calls, and a task run through the frame harness (wiki.task-runs), read under `ask` too."
+  ["ask-run" "tool-call" "task-run"])
 
 (defn ref?
-  "Is `ref` a run's or a tool call's? Such a ref is read only under `ask`."
+  "Is `ref` a run's (an Ask run's, a task run's) or a tool call's? Such a ref is read
+  only under `ask`."
   [ref]
   (let [ref (str ref)]
     (boolean (some #(str/starts-with? ref (str % ":")) kinds))))

@@ -22,6 +22,7 @@
             [wiki.ui.page :as page]
             [wiki.coverage :as coverage]
             [wiki.ui.share :as share]
+            [wiki.ui.task-run]
             [wiki.views :as views]
             [co.fwoar.moldable.route :as route]
             [co.fwoar.moldable.views :as mv]))

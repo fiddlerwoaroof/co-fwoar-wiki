@@ -35,6 +35,7 @@
             [wiki.pyjson :as pyjson]
             [wiki.graph.records :as records]
             [wiki.ask-runs :as ask-runs]
+            [wiki.task-runs :as task-runs]
             [wiki.ingest :as ingest]
             [wiki.markdown.wiki :as markdown]
             [wiki.review :as review]
@@ -682,19 +683,22 @@
         ;; facts that answer it, the tickets it waits on) is a reference, kept only
         ;; where the thing is a node
         ;; and the ingest queue (wiki.ingest): the operator's uploads, local state;
-        ;; and the Ask runs with their tool calls (wiki.ask-runs), local state too
-        [review-tx ticket-tx ingest-tx ask-tx]
+        ;; and the Ask runs with their tool calls (wiki.ask-runs), local state too, and
+        ;; the task runs (wiki.task-runs)
+        [review-tx ticket-tx ingest-tx ask-tx task-run-tx]
         (let [reviews (review/items)
               tickets (tickets/tickets)
               uploads (if *local-state* (ingest/graph-items) [])
               [asks calls] (ask-runs/graph-items *local-state*)
+              task-runs (task-runs/graph-items *local-state*)
               known   (into (set (keys @nodes))
                             (concat (keep #(get % ":node/ref") records-tx)
                                     (map #(get % ":node/ref") reviews)
                                     (map #(get % ":node/ref") tickets)
                                     (map #(get % ":node/ref") uploads)
                                     (map #(get % ":node/ref") asks)
-                                    (map #(get % ":node/ref") calls)))
+                                    (map #(get % ":node/ref") calls)
+                                    (map #(get % ":node/ref") task-runs)))
               ref?    (fn [v] (and (vector? v) (seq v)
                                    (or (= ":node/ref" (first v))
                                        (every? #(and (vector? %) (= ":node/ref" (first %))) v))))
@@ -719,7 +723,8 @@
            (items uploads "ingest" ingest/graph-attrs)
            ;; every run and call first, then their references: a run's points at its calls
            (let [es (concat (items asks "ask-run" ask-runs/graph-attrs) (items calls "tool-call" ask-runs/call-attrs))]
-             (vec (concat (filter #(contains? % ":node/ns") es) (remove #(contains? % ":node/ns") es))))])
+             (vec (concat (filter #(contains? % ":node/ns") es) (remove #(contains? % ":node/ns") es))))
+           (items task-runs "task-run" task-runs/graph-attrs)])
 
         ;; ---- the type hierarchy: graph/types.json, one entity per type
         types-tx
@@ -769,6 +774,7 @@
                            ["tickets" ticket-tx]
                            ["ingest queue" ingest-tx]
                            ["ask runs" ask-tx]
+                           ["task runs" task-run-tx]
                            ["types" types-tx]]
                :when (seq tx)]
            (conj (vec tx) (tx-meta label))))))

@@ -479,8 +479,12 @@
   `frame-cleanup` (cleanup after a world was applied — ticket a029553b). 30: the
   framework's command table gains `new-view`, and `design` a third argument (ticket
   27b7c3fc); the check `minted` counts only what an attribute that holds an object says,
-  so a number equal to a node's id is no reference to it (ticket 196a72de)."
-  30)
+  so a number equal to a node's id is no reference to it (ticket 196a72de). 31: the UI in the graph has a document
+  and two views more (`run-task`, `task-runner`, `document-chooser`: a task run through the
+  frame harness from the viewer — ticket 38b6cd7d), a command and components of the wiki's
+  (`run-task`, `task-run-stream`, `task-run-events`), and the types gain `task-run`. The runs
+  recorded in .wiki-ingest/task-runs/ are local state, as the Ask runs are."
+  31)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
