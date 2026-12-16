@@ -916,13 +916,15 @@ the stereotype; a frame's version is the transaction that last changed it
   writes), so a device reaches it from off the home network at once. `--text`
   prints the code's text as well, to paste where there is no camera (`wiki-app --pair`, the
   iOS app's paste field); it is as much a credential as the QR code.
-- `bin/wiki device list | add ENDPOINT-ID --allow OPS [--name NAME] | modify ENDPOINT-ID
-  --allow OPS [--name NAME] | remove ENDPOINT-ID | ticket` —
+- `bin/wiki device list | add ENDPOINT-ID --allow OPS [--name NAME] | modify DEVICE
+  [--allow OPS] [--name NAME] | remove DEVICE | ticket` —
   the paired devices (`.wiki-devices`, a secret: never commit or print it). `add` pairs a
   device by the id it shows, without a code; `modify` gives a paired device a new token
-  with the operations named (all it is to have, not ones to add) and revokes the old one,
+  with the operations named — all it is to have, or, each written with a `+`, ones added to
+  what it has (`modify ouranos --allow +design`) — and revokes the old one,
   the device's next request carrying the new — no pairing again; `remove` revokes its
-  token. `--allow` is required, and a device is never given `pair`. The registry holds,
+  token. `DEVICE` is its name, or its id or the beginning of it as `list` prints them.
+  `add` requires `--allow`, and a device is never given `pair`. The registry holds,
   for each endpoint, its token and when it was paired, and nothing else: what a device may
   do and what it is called are read from the token (`list` shows them so), because a
   copy beside it could say something the token does not — a registry edited by hand to

@@ -487,7 +487,7 @@ the device never holds a bearer token (the author's instruction, the author's in
   (the author's instruction) — and marks the pairing token used. A route without a QR
   code: the phone shows its id, and the operator approves it with
   `wiki device add <id> --allow …`. What a paired device may do is changed with
-  `wiki device modify <id> --allow …`: a new token, the old one revoked, in effect on the
+  `wiki device modify <its name> --allow +design`: a new token, the old one revoked, in effect on the
   device's next request. The registry keeps only each endpoint's token and date; its
   operations and name are the token's own and are not written beside it
   (the author's instruction, the author's instruction).

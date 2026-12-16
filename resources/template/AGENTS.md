@@ -566,8 +566,13 @@ a graph attribute they query.
   effect of the wiki's own is registered (`client/effect!`), as is what it adds to a drawing
   (`on-draw!`, `on-attach!`) — all from `wiki.ui.shell`. Any
   root-relative address the viewer builds by hand must be prefixed with `WIKI_BASE`.
-- Keep `wiki.views` and `wiki.ui` portable (`.cljc`, no JVM-only calls outside reader
-  conditionals) and `wiki.ui` a pure function of document + library + snapshot.
+- **Portable code is called from the platform's; it does not branch on the platform**
+  ([[facts#0c3716df]]): what differs between the JVM and the browser is behind a protocol, a
+  multimethod or a function given to it, whose implementation is in a `.clj` or `.cljs` file.
+  A function only one side has is not in a `.cljc` file, and logic is never written twice in
+  the two branches of a reader conditional. One is left only for a small primitive (a
+  character's code, what `catch` names), kept in one place and not copied.
+- Keep `wiki.views` and `wiki.ui` portable (`.cljc`, with no JVM-only calls) and `wiki.ui` a pure function of document + library + snapshot.
 - **The server and the browser must draw the same HTML, byte for byte** (`test/ui/run.sh`
   compares them for every UI document). Nothing drawn may depend on a set's or a hash map's
   order: take rows from `wiki.graph.core/to-rows`, and print data with `print-form`, not

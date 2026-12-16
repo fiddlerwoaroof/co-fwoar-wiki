@@ -137,6 +137,45 @@
         true)
     false))
 
+(defn- refuse [message]
+  (throw (ex-info message {:wiki/error true :status 400})))
+
+(defn- called
+  "A paired device as a person reads it: its name, and as much of its id as `list` prints."
+  [endpoint-id]
+  (str (device-name endpoint-id) " (" (subs endpoint-id 0 16) "…)"))
+
+(defn find-device
+  "The endpoint id of the paired device a person named: by its name, by its whole id, or
+  by the beginning of it as `list` prints it (with its … or without). Throws, saying which
+  devices there are, where it names none or more than one."
+  [text]
+  (let [said   (str/trim (str text))
+        prefix (str/lower-case (str/trim (str/replace said "…" "")))
+        ids    (sort (keys (all)))
+        named  (filter #(= (str/lower-case said) (str/lower-case (str (device-name %)))) ids)
+        begun  (when (re-matches #"[0-9a-f]{4,64}" prefix) (filter #(str/starts-with? % prefix) ids))
+        ;; a whole id is that device, whatever another is called
+        found  (or (seq (filter #(= prefix %) ids)) (distinct (concat named begun)))
+        listed (fn [ids] (str/join ", " (map called ids)))]
+    (cond
+      (= 1 (count found)) (first found)
+      (seq found)         (refuse (str "more than one device is " (pr-str said) ": " (listed found)
+                                       ". Give more of the id."))
+      (empty? ids)        (refuse "no paired devices")
+      :else               (refuse (str "no paired device is " (pr-str said) ". Paired: " (listed ids))))))
+
+(defn allowing
+  "The operations `--allow` asks for a device that has `held`: those it names; or, where
+  each is written with a +, those besides what it has (`+design`). nil for none named."
+  [held text]
+  (when-let [asked (seq (remove str/blank? (map str/trim (str/split (str text) #","))))]
+    (let [more (filter #(str/starts-with? % "+") asked)]
+      (cond
+        (empty? more)                    (vec asked)
+        (= (count more) (count asked))   (vec (distinct (concat held (map #(subs % 1) more))))
+        :else (refuse "write every operation with a + (added to what the device has), or none (all it is to have)")))))
+
 (defn pairing-token
   "A token that pairs one device, once, before `expires` (an Instant), with `ops`."
   [{:keys [ops expires]}]
@@ -234,11 +273,11 @@
                :options [{:long "--allow" :arg "OPS" :doc "comma-separated operations"}
                          {:long "--name" :arg "NAME" :doc "human-readable device label"}]}]
     ["modify" {:doc "give a paired device a new token with these operations (the old one is revoked)"
-               :positionals [{:name "ENDPOINT-ID" :required true :doc "64-hex endpoint id"}]
-               :options [{:long "--allow" :arg "OPS" :doc "comma-separated operations: all the device is to have"}
+               :positionals [{:name "DEVICE" :required true :doc "its name, or its id or the beginning of it, as `list` prints them"}]
+               :options [{:long "--allow" :arg "OPS" :doc "comma-separated operations: all the device is to have, or each with a + to add to those it has (+design)"}
                          {:long "--name" :arg "NAME" :doc "a new label (default: the one it has)"}]}]
     ["remove" {:doc "unpair a device and revoke its token"
-               :positionals [{:name "ENDPOINT-ID" :required true :doc "64-hex endpoint id"}]
+               :positionals [{:name "DEVICE" :required true :doc "its name, or its id or the beginning of it, as `list` prints them"}]
                :options []}]
     ["ticket" {:doc "this server's ticket (its endpoint id and relay; no credential), for a device paired by `add`"
                :positionals []
@@ -301,13 +340,19 @@
                                                :name (opts "--name")})))
            0)
        "modify"
-       (if-let [entry (modify! (first pos) {:ops (some-> (opts "--allow") (str/split #","))
-                                            :name (opts "--name")})]
-         (do (println (pr-str entry)) 0)
-         (do (println "no such device") 1))
+       (let [id     (find-device (first pos))
+             before (ops id)
+             ;; a new name alone leaves what it may do as it is
+             asked  (or (allowing before (opts "--allow")) (when (opts "--name") before))
+             entry  (modify! id {:ops asked :name (opts "--name")})]
+         (println (str (called id) " may now: " (str/join "," (get entry "ops"))))
+         (println "In effect on the device's next request; an app that is open may need to be opened again.")
+         0)
        "remove"
-       (if (remove! (first pos))
-         (do (println "removed, and its token revoked") 0)
-         (do (println "no such device") 1))
+       (let [id (find-device (first pos))
+             said (called id)]
+         (remove! id)
+         (println (str said " removed, and its token revoked"))
+         0)
        "ticket"
        (do (println (server-ticket)) 0)))))
