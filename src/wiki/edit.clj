@@ -438,6 +438,22 @@
 (defn git-repo? []
   (zero? (first (git nil "rev-parse" "--is-inside-work-tree"))))
 
+(defn- merge-onto
+  "A merge commit of `commit` into `base` (the HEAD found after `commit` was made on
+  an older one): first parent `base`, its tree git's three-way merge of the two. A
+  conflict throws, naming what conflicts."
+  [base commit message]
+  (let [[rc out] (git nil "merge-tree" "--write-tree" "--name-only" "--no-messages" base commit)
+        [tree & conflicted] (str/split-lines out)]
+    (when-not (zero? rc)
+      (throw (ex-info (str "HEAD moved and merging into it conflicts in " (str/join ", " (remove str/blank? conflicted))
+                           " (the commit " (subs commit 0 (min 8 (count commit))) " is kept, unreferenced)")
+                      {::git true})))
+    (let [[rc out] (git nil "commit-tree" tree "-p" base "-p" commit
+                        "-m" (str "Merge: " (first (str/split-lines message)) "\n\nHEAD moved while it was committed; merged, not rebased (facts#051fbeed)."))]
+      (when-not (zero? rc) (throw (ex-info (str "commit-tree failed: " out) {::git true})))
+      out)))
+
 (defn git-commit!
   "Append one commit to the current branch changing exactly `rels` to their
   on-disk contents, using only plumbing, so the real index and working tree are
@@ -445,7 +461,13 @@
   committed onto HEAD, and the branch ref moved with a compare-and-swap. (`git add`
   + `git commit -- paths` would disturb whatever is staged, and is refused
   mid-merge.) -> [committed? detail]; detail is \"nothing to commit\" when the paths
-  already match HEAD."
+  already match HEAD.
+
+  When HEAD moved meanwhile, the commit is merged into it, never given up on
+  (facts#051fbeed) nor rebased: a merge commit whose first parent is the HEAD found,
+  its tree git's three-way merge of the two (`merge-tree --write-tree`), so the
+  branch's first-parent line only grows. Only a conflicting merge gives up, naming the
+  paths; the commit made is then still in the repository, unreferenced."
   [rels message]
   (let [[rc head] (git nil "rev-parse" "HEAD")]
     (if-not (zero? rc)
@@ -466,12 +488,20 @@
               (let [commit (second (let [[rc out] (git nil "commit-tree" tree "-p" head "-m" message)]
                                      (when-not (zero? rc) (throw (ex-info (str "commit-tree failed: " out) {::git true})))
                                      [rc out]))
-                    [rc out] (git nil "update-ref" "HEAD" commit head)] ; fails if HEAD moved
-                (if-not (zero? rc)
-                  [false (str "update-ref failed: " out)]
-                  (do ;; resync the real index for just these paths, so the tree reads clean
-                    (apply git nil "reset" "-q" "--" rels)
-                    [true commit])))))
+                    done   (fn [c] ;; resync the real index for just these paths, so the tree reads clean
+                             (apply git nil "reset" "-q" "--" rels)
+                             [true c])]
+                (loop [base head, tries 5]
+                  (let [target   (if (= base head) commit (merge-onto base commit message))
+                        [rc out] (git nil "update-ref" "HEAD" target base)] ; fails if HEAD moved
+                    (cond
+                      (zero? rc) (done target)
+                      (zero? tries) [false (str "update-ref failed: " out)]
+                      :else ;; HEAD moved: merge into where it is now (facts#051fbeed)
+                      (let [[rc moved] (git nil "rev-parse" "HEAD")]
+                        (if (or (not (zero? rc)) (= moved base))
+                          [false (str "update-ref failed: " out)]
+                          (recur moved (dec tries))))))))))
           (catch clojure.lang.ExceptionInfo e
             (if (::git (ex-data e)) [false (ex-message e)] (throw e)))
           (finally (.delete idx)))))))
