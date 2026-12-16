@@ -10,7 +10,7 @@
     the snapshot    GET /graph.json (graph/db.json; in a share, the share's own
                     cut-down graph.json), loaded into datascript once
     the library     GET /api/ui's \"library\": the composite components as written
-    the namespaces  GET /namespaces.json, bound as wiki.views/*namespaces*
+    the namespaces  GET /namespaces.json, bound as wiki.namespaces/*namespaces*
 
   What a component cannot do here is what only the server has: a query that
   calls a granted function (wiki/search over the search index). A document that
@@ -47,11 +47,12 @@
   `render` is exported as window.uiLocalRender for the browser test, which
   compares it with the server's drawing of every UI."
   (:require [clojure.string :as str]
-            [co.fwoar.moldable.graph :as g]
             [co.fwoar.moldable.local :as mlocal]
+            [co.fwoar.moldable.snapshot :as sent]
             [co.fwoar.moldable.ui :as ui]
             [shadow.cljs.modern :refer [js-await]]
             [wiki.markdown.wiki :as markdown]
+            [wiki.namespaces :as nss]
             [wiki.views :as views]))
 
 (defonce ^:private loaded (atom nil)) ; a promise of {:snapshot :library :namespaces}
@@ -71,8 +72,8 @@
                 ;; in a share: its own listing, the documents it may draw and their components
                 (js-await [listing (fetch-json (if (share?) "/ui.json" "/api/ui"))]
                   (js-await [nss (fetch-json "/namespaces.json")]
-                    {:snapshot   (g/load-snapshot snap)
-                     :library    (ui/load-library (.-library ^js listing))
+                    {:snapshot   (sent/load-snapshot snap)
+                     :library    (sent/load-library (.-library ^js listing))
                      :documents  (js->clj (or (.-documents ^js listing) #js {}))
                      :namespaces (js->clj nss :keywordize-keys true)}))))))
 
@@ -91,7 +92,7 @@
   keeps them) and no /api/markdown."
   [ref namespaces]
   (if (share?)
-    (-> (file-text (str (get (binding [views/*namespaces* namespaces] (views/describe-ref ref)) "path")))
+    (-> (file-text (str (get (binding [nss/*namespaces* namespaces] (views/describe-ref ref)) "path")))
         (.then (fn [text] (swap! texts assoc ref (if (string? text) text :none)))))
     (-> (js/fetch (str "/api/markdown?ref=" (js/encodeURIComponent ref)))
         (.then (fn [^js r] (if (.-ok r) (.json r) nil)))
@@ -150,7 +151,7 @@
                      (js-await [texts (js/Promise.all (clj->js (map file-text bare)))]
                        (let [text (zipmap bare (array-seq texts))]
                          (swap! searches assoc k
-                                (assoc (binding [views/*namespaces* namespaces]
+                                (assoc (binding [nss/*namespaces* namespaces]
                                          (views/search-hits out {:docs docs :db (:db snapshot) :text text}))
                                        :mode mode))))))))
         (.catch (fn [_] (swap! searches assoc k :none))))))
@@ -210,7 +211,7 @@
            unmodeled (volatile! false)
            unlikened (volatile! #{})
            uncovered? (volatile! false)
-           out (binding [views/*namespaces* namespaces]
+           out (binding [nss/*namespaces* namespaces]
                  (draw snapshot (ui/parse source)
                             (merge
                              {:library library
@@ -353,7 +354,7 @@
           (js-await [out (drawn (fn [snapshot doc opts] (ui/view-drawing snapshot doc opts object view as)) text state)]
             (:html out)))))
     (js-await [nss (namespaces!)]
-      (mlocal/view-html asked {:around (fn [draw] (binding [views/*namespaces* nss] (draw)))}))))
+      (mlocal/view-html asked {:around (fn [draw] (binding [nss/*namespaces* nss] (draw)))}))))
 
 (defn ^:export view-html-js
   "For JavaScript and the browser test: ({name, source, state, object, view, type})

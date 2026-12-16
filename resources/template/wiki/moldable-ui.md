@@ -1051,6 +1051,12 @@ The client and the designer were first written as plain JavaScript and then port
   accepting an argument, redrawing what differs.
 - `designer.cljs` — the designer as the browser shows it: its listeners, its canvas, its
   drawing. What its commands do is `working_copy.cljc` (*The designer's logic is portable*).
+- `platform.clj` and `platform.cljs` (`co.fwoar.moldable.platform`) — **what the JVM and
+  JavaScript do each in its own way, in one place** (the author's instruction): a URL's component
+  written and read, JSON read, a number as JavaScript prints it, an instant's text, a
+  character's code, where a pattern occurs. Two files that define the same names and give the
+  same answers (`platform_test.cljc` holds both to one list), so the portable code asks for
+  them without knowing its side and has no reader conditional but for what `catch` names.
 - `dom.cljs` — DOM helpers, JSON over fetch as Clojure data, and the calls into the
   hand-written viewer (`drawArticle`, `NS.href`, …), each by a string so
   that advanced compilation cannot rename it.
@@ -5701,9 +5707,10 @@ the browser showed one. Now:
   draws it.
 - **A drawing's data** (`co.fwoar.moldable.cut`). A drawing asks the graph three kinds
   of thing — a query, an entity, a stretch of an index — and a capability one, a call.
-  On the server `cut/recording` gives a graph (a `co.fwoar.moldable.db/Database` laid
+  On the server `recording/recording` (`co.fwoar.moldable.recording`, JVM only, as the
+  recording is; `cut` holds the portable half, the author's instruction) gives a graph (a `co.fwoar.moldable.db/Database` laid
   over the real one, whichever engine it is) and capabilities that answer as the real
-  ones do and keep what was asked; `cut/data` is what they kept: `"snapshot"` (the
+  ones do and keep what was asked; `recording/data` is what they kept: `"snapshot"` (the
   datoms read, in the form a snapshot is written in), `"answers"` (each query run and
   what it gave, as EDN; a query that failed, with what it said), `"calls"` (each
   capability called and what it answered) and `"given"` (the capabilities there were).

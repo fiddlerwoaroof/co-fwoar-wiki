@@ -131,7 +131,7 @@
   which sets an HttpOnly, SameSite=Strict cookie; the viewer does that when opened
   at /#cap=<token> (a fragment is never sent to a server or logged) and then
   removes it from the address bar. GET /api/session reports what the caller may
-  do; DELETE signs out.
+  do (and, in words, what it may not; and what a paired device is called); DELETE signs out.
 
   While it runs, the server also starts an nREPL server for live development:
   bound to 127.0.0.1 only (an nREPL is remote code execution — never expose it), on
@@ -375,14 +375,28 @@
                     (share/readable-db (or (presented-token request) [:anonymous (sort (anonymous-ops request))])
                                        may-read? then))))}))
 
-(defn- session-info [request]
+(defn- session-ops
+  "What a request may do: the operations of its token, else the anonymous ones."
+  [request]
+  (let [t (some-> (presented-token request) cap/decode)]
+    (cond (not (:enabled @auth)) cap/ops
+          (and t (cap/authentic? t)) (cap/allowed-ops (:caveats t) {:endpoint (request-endpoint request)})
+          :else (filterv (anonymous-ops request) cap/ops))))
+
+(defn- session-info
+  "What a session is told of itself: what it may do (\"ops\"), the same in words for an app
+  that says so (\"operations\": [{\"name\" \"says\" \"held\"} …], those a person meets) and,
+  for a paired device, what it is called here (\"device\")."
+  [request]
   (let [t (some-> (presented-token request) cap/decode)
-        valid? (boolean (and t (cap/authentic? t)))]
-    {"auth" (:enabled @auth)
-     "signed_in" valid?
-     "ops" (cond (not (:enabled @auth)) cap/ops
-                 valid? (cap/allowed-ops (:caveats t) {:endpoint (request-endpoint request)})
-                 :else (filterv (anonymous-ops request) cap/ops))}))
+        ops (session-ops request)
+        device (some-> (request-endpoint request) devices/device-name)]
+    (cond-> {"auth" (:enabled @auth)
+             "signed_in" (boolean (and t (cap/authentic? t)))
+             "ops" ops
+             "operations" (vec (for [[op says] cap/in-an-app]
+                                 {"name" op "says" says "held" (boolean (some #{op} ops))}))}
+      device (assoc "device" device))))
 
 (defn- session-cookie [request token max-age]
   (str "wiki_cap=" token "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" max-age
@@ -2252,7 +2266,7 @@
         resp  (binding [;; what this session may do, for the command tables drawn for it: a
                         ;; command that names operations is enabled only where they are
                         ;; held (a share's reader is told its own, where it is served)
-                        mui/*operations* (get (session-info request) "ops")]
+                        mui/*operations* (session-ops request)]
                (cond
                 ;; over Iroh nothing is anonymous, and nothing is read but by a grant: a
                 ;; request whose token does not allow `read` (an endpoint not paired, a

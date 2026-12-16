@@ -300,20 +300,23 @@ prefix, directory, suffix, `annotatable`, `standoff`, `federated`, and (federate
 and attaches its own **behavior** on top, which can't be serialized since it calls into that
 side's own functions:
 
-- `wiki.namespaces` (the backend) loads it into namespace records, plus `split-ref` /
-  `resolve-rel` / `ref-for-path` / `slugify-ref` and two small per-namespace decisions used by
+- `wiki.refs` (portable) works out what a ref means — `split-ref` / `resolve-rel` /
+  `ref-for-path` — as pure functions of the list of namespaces, for the server and the browser
+  alike (the author's instruction).
+- `wiki.namespaces` (the backend) loads it into namespace records and asks `wiki.refs` over
+  them, plus `slugify-ref` and two small per-namespace decisions used by
   the annotation machinery: `contiguous-quote-match?` (does a stand-off anchor's quote match
   contiguously against the raw file, or only as a subsequence — source:/raw: `.txt` vs. `.md`/
   wikitext) and `markdown-file?` (used by `bin/wiki bulk-highlight` to decide whether to strip
   markdown link syntax before matching).
-- `wiki.views` (portable `.cljc`; ClojureScript callers bind `*namespaces*` from the
+- `wiki.views` (portable `.cljc`; ClojureScript callers bind `wiki.namespaces/*namespaces*` from the
   knowledge base's `namespaces.json` — no hardcoded fallback list) defines `describe-ref` — returning
   canonical `ref`, `kind`, `ns`, `rest`, `ui` (`shown-by`), `href`, `path`, `kicker`, `label`,
   fallback `title`, and `annotatable` — called alike by `wiki.ui.shell` (`shown-as`,
   `show-page`, `show-annotation`) and by `WikiKit` via `wiki-core.js` (`ticket:5b983ddd`).
 - `libs/wiki/resources/viewer/namespaces.js`'s `NS.init()` fetches the same JSON once during the viewer's boot
   (awaited before anything else touches `NS.registry`) and merges in `href` / `filePath` /
-  `label` / `exists` per namespace (which `wiki.ui.shell` binds into `wiki.views/*namespaces*`).
+  `label` / `exists` per namespace (which `wiki.ui.shell` binds into `wiki.namespaces/*namespaces*`).
   `NS` is a script's `const`: a global name but **not a property of `window`**, so the
   ClojureScript reads it as `js/NS`. (It read `window.NS`, which is always undefined; while
   there was a built-in list to fall back on that went unnoticed, and once there was none

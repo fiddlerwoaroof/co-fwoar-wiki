@@ -7,7 +7,8 @@
   characters are whitespace, what ends a line, what a regex `\\w` is, whether a
   string is indexed by code point — so the ported code goes through these helpers
   rather than the nearest clojure.string function."
-  (:require [clojure.string :as str])
+  (:require [clojure.string :as str]
+            [wiki.refs :as refs])
   (:import (java.nio ByteBuffer)
            (java.nio.charset CharacterCodingException CodingErrorAction StandardCharsets)
            (java.nio.file Files)))
@@ -21,18 +22,10 @@
       (= cp 0x85)))
 
 (defn strip
-  "str.strip(): trim Unicode whitespace from both ends."
+  "str.strip(): trim Unicode whitespace from both ends (as wiki.refs does for a ref,
+  on every side)."
   ^String [^String s]
-  (let [n (count s)
-        start (loop [i 0]
-                (if (and (< i n) (space? (.codePointAt s i)))
-                  (recur (+ i (Character/charCount (.codePointAt s i))))
-                  i))
-        end (loop [j n]
-              (if (and (> j start) (space? (.codePointBefore s j)))
-                (recur (- j (Character/charCount (.codePointBefore s j))))
-                j))]
-    (subs s start end)))
+  (refs/strip s))
 
 (defn strip-chars
   "str.strip(chars) for a set of characters."

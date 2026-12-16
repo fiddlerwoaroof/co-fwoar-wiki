@@ -85,6 +85,19 @@
 (def ops ["read" "embed" "fetch" "ask" "mcp" "annotate" "edit" "file" "share" "design" "ingest" "pair" "change" "world" "apply"])
 (def ^:private prefix "wk1_")
 
+(def in-an-app
+  "The operations a person using one of the apps meets, each with what it lets them do, in
+  the order an app lists them. (The others are an agent's, or one step's of the server's.)"
+  [["read" "Read pages"]
+   ["ask" "Ask questions of a model"]
+   ["annotate" "Annotate, reply and file tickets"]
+   ["edit" "Edit pages"]
+   ["change" "Change what a view offers to change"]
+   ["design" "Design views"]
+   ["share" "Share pages"]
+   ["ingest" "Upload files for ingest"]
+   ["apply" "Apply a task’s plan"]])
+
 (defn secret
   "The root secret's bytes: $WIKI_SECRET, else .wiki-secret in the knowledge
   base, created (readable by its owner only) if it does not exist."

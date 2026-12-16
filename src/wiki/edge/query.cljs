@@ -14,7 +14,7 @@
             [wiki.graph.api :as api]
             [co.fwoar.moldable.graph :as mg]
             [wiki.graph.core :as g]
-            [wiki.views :as views]))
+            [wiki.namespaces :as nss]))
 
 ;; What a query may call, as on the JVM (wiki.graph.core): only the listed
 ;; built-ins and aggregates, plus whatever the caller grants for one call
@@ -188,7 +188,7 @@
   "Run one graph function -> {:status :body} (body JSON-ready)."
   [snapshot namespaces ^js search-idx fname args]
   (try
-    (binding [views/*namespaces* namespaces]
+    (binding [nss/*namespaces* namespaces]
       {:status 200
        :body {"built" (:built snapshot)
               "result" (api/graph-call snapshot fname args (search-grant search-idx))}})

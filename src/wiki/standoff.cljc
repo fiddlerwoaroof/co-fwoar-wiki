@@ -15,7 +15,15 @@
   Where the two can differ is text a script makes after the page is drawn (a
   formula, typeset): a quote whose words also occur inside one could be counted
   differently. Portable: no \\s, no trim."
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [co.fwoar.moldable.platform :as platform]))
+
+(defn- code-of
+  "The number its digits write in this radix — or, past any character there is, some
+  number that is past them too."
+  [digits radix]
+  (reduce (fn [n c] (if (< n 0x10000) (+ (* radix n) (str/index-of "0123456789abcdef" (str c))) n))
+          0 (str/lower-case digits)))
 
 (defn- unescape
   "A text token's characters: the entities a drawing writes, read back."
@@ -26,9 +34,7 @@
                  (fn [[whole e]]
                    (case e
                      "amp" "&" "lt" "<" "gt" ">" "quot" "\"" "apos" "'" "nbsp" " "
-                     (let [n (if (#{\x \X} (second e))
-                               #?(:clj (Integer/parseInt (subs e 2) 16) :cljs (js/parseInt (subs e 2) 16))
-                               #?(:clj (Integer/parseInt (subs e 1)) :cljs (js/parseInt (subs e 1) 10)))]
+                     (let [n (if (#{\x \X} (second e)) (code-of (subs e 2) 16) (code-of (subs e 1) 10))]
                        (if (< 0 n 0x10000) (str (char n)) whole)))))))
 
 (defn- escape [s]
@@ -48,15 +54,7 @@
   (let [words (re-seq #"[A-Za-z0-9]+" (str quote))]
     (if (empty? words)
       []
-      (let [pattern (str/join "[^A-Za-z0-9]*" words)]
-        #?(:clj  (let [m (re-matcher (re-pattern pattern) hay)]
-                   (loop [found []]
-                     (if (.find m) (recur (conj found [(.start m) (.end m)])) found)))
-           :cljs (let [re (js/RegExp. pattern "g")]
-                   (loop [found []]
-                     (if-let [m (.exec re hay)]
-                       (recur (conj found [(.-index m) (+ (.-index m) (count (aget m 0)))]))
-                       found))))))))
+      (platform/spans (str/join "[^A-Za-z0-9]*" words) hay))))
 
 (defn occurrences
   "How many times a quote occurs in drawn HTML."

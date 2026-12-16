@@ -12,7 +12,7 @@
     text(ref)       a page's Markdown, or null where the copy lacks it (the page is
                     then drawn as it is wherever its text is not at hand)
     namespaces()    the knowledge base's namespaces.json, as its text (bound as
-                    wiki.views/*namespaces*, as the browser binds it)
+                    wiki.namespaces/*namespaces*, as the browser binds it)
     neighbours(ref) what the server last said is like a document (wiki.neighbours/of's
                     answer, as JSON text), or null where the copy holds none: the
                     :neighbours capability — the vectors are the server's, so offline
@@ -84,6 +84,7 @@
             [wiki.graph.core]
             [wiki.graph.said :as said]
             [wiki.math :as math]
+            [wiki.namespaces :as nss]
             [wiki.ui]
             [wiki.views :as views]))
 
@@ -122,7 +123,7 @@
              :schema (fn [] (views/schema-view snapshot))
              :query-presets views/query-presets})
   :around (fn [draw]
-            (binding [views/*namespaces* (active-namespaces)] (draw)))})
+            (binding [nss/*namespaces* (active-namespaces)] (draw)))})
 
 (api/offer! "mathml" (fn [tex display] (math/html tex (= display "block"))))
 
@@ -144,11 +145,11 @@
             (fn [id] (js/JSON.stringify #js [annotation-page-query (str "ann:" id)])))
 
 (api/offer! "shown-by"
-            (fn [ref] (binding [views/*namespaces* (active-namespaces)] (views/shown-by ref))))
+            (fn [ref] (binding [nss/*namespaces* (active-namespaces)] (views/shown-by ref))))
 
 (api/offer! "describe-ref"
             (fn [ref]
-              (binding [views/*namespaces* (active-namespaces)]
+              (binding [nss/*namespaces* (active-namespaces)]
                 (js/JSON.stringify (clj->js (views/describe-ref ref))))))
 
 ;; what is being shown, for the frame's :router (its live :current): a page's

@@ -7,16 +7,17 @@
   It names the framework's functions too, so the wiki's code asks one namespace.
 
   Portable: the server renders with it, and so does the share edge mirror's
-  Worker (src/wiki/edge/), which binds *namespaces* to the share's
-  namespaces.json, since it has no knowledge base to read the registry from."
+  Worker (src/wiki/edge/). Which namespaces there are is wiki.namespaces' to say:
+  read from the knowledge base on the JVM, bound by whoever draws elsewhere."
   (:require [clojure.string :as str]
             [co.fwoar.moldable.graph :as mg]
             [co.fwoar.moldable.views :as mv]
             [co.fwoar.moldable.db :as d]
+            [co.fwoar.moldable.interact :as interact]
+            [co.fwoar.moldable.platform :as platform]
             [wiki.graph.core :as g]
-            #?(:clj [wiki.namespaces :as nss]))
-  #?(:clj (:import (java.net URLDecoder URLEncoder)
-                   (java.nio.charset StandardCharsets))))
+            [wiki.namespaces :as nss]
+            [wiki.refs :as refs]))
 
 (def max-rows mv/max-rows)
 (def max-nodes mv/max-nodes)
@@ -40,41 +41,9 @@
 (def explorer-href mv/explorer-href)
 (def block mv/block)
 
-(def ^:dynamic *namespaces*
-  "ClojureScript only: the namespace registry (namespaces.json, keywordized), for
-  href and describe-ref. Must be bound before resolving refs in ClojureScript; the JVM
-  reads it through wiki.namespaces."
-  nil)
+(defn- split-ref "[namespace rest] for a ref (wiki.refs)." [ref] (refs/split-ref (nss/all) ref))
 
-(defn- namespaces-list []
-  #?(:clj (nss/all)
-     :cljs (or *namespaces*
-               (throw (ex-info "wiki.views/*namespaces* is not bound: load namespaces.json before resolving refs" {})))))
-
-(defn- split-ref
-  "[namespace rest] for a ref, as wiki.namespaces/split-ref."
-  [ref]
-  #?(:clj (nss/split-ref ref)
-     :cljs (let [ref (str/trim ref)
-                 nss (namespaces-list)]
-             (or (some (fn [ns]
-                         (when (and (seq (:prefix ns)) (str/starts-with? ref (:prefix ns)))
-                           [ns (str/trim (subs ref (count (:prefix ns))))]))
-                       nss)
-                 [(or (first (filter #(= "wiki" (:name %)) nss)) {:name "wiki" :prefix "" :directory "wiki" :suffix ".md"})
-                  ref]))))
-
-(defn- enc
-  "A string as one URL component, as the viewer's encodeURIComponent writes it:
-  everything but letters, digits and - _ . ! ~ * ' ( ) escaped."
-  [s]
-  #?(:clj (-> (URLEncoder/encode (str s) StandardCharsets/UTF_8)
-              ;; URLEncoder writes a space as + and escapes ! ' ( ) ~, which encodeURIComponent leaves
-              (str/replace "+" "%20") (str/replace "%21" "!") (str/replace "%27" "'")
-              (str/replace "%28" "(") (str/replace "%29" ")") (str/replace "%7E" "~"))
-     :cljs (js/encodeURIComponent (str s))))
-
-(defn- enc-path [s] (str/join "/" (map enc (str/split (str s) #"/" -1))))
+(defn- enc-path [s] (str/join "/" (map url-encode (str/split (str s) #"/" -1))))
 
 (defn federated
   "For a ref in a federated wiki's namespace (wp:, lm: …): [the namespace's name,
@@ -105,11 +74,10 @@
       (re-find #"^(source|raw):" ref)                  "folder"
       :else                                            "page")))
 
-(defn url-decode
-  "Decode one URL component encoded with `url-encode`."
-  [s]
-  #?(:clj (URLDecoder/decode (str/replace (str s) "+" "%2B") StandardCharsets/UTF_8)
-     :cljs (try (js/decodeURIComponent (str s)) (catch :default _ (str s)))))
+(def url-decode
+  "Decode one URL component encoded with `url-encode`; one that cannot be read is
+  returned as it is."
+  interact/decode-component)
 
 (defn ref-of-href
   "Turn a local viewer path (`/Thomas_Aquinas`, `/wp:Thomas_Aquinas#sec`) into
@@ -130,40 +98,16 @@
             (seq anchor) (str "#" (url-decode anchor))))))))
 
 (defn- path-of-ref
-  "The file behind a ref, relative to the knowledge base, as
-  wiki.namespaces/resolve-rel; nil when it names none."
+  "The file behind a ref, relative to the knowledge base; nil when it names none.
+  (A journal is a file a month, and which is its newest only the server knows: it is
+  its directory here.)"
   [ref]
-  #?(:clj (nss/resolve-rel ref)
-     :cljs (let [base (first (str/split (str/trim (str ref)) #"#" 2))
-                 nss  (namespaces-list)]
-             ;; (a journal is a file a month: which is its newest the server knows)
-             (or ({"index" "index.md" "log" "log/" "facts" "facts/"} base)
-                 (let [[ns rest] (split-ref base)
-                       ns   (if (:directory ns) ns (first (filter #(= "wiki" (:name %)) nss)))
-                       rest (cond
-                              (:federated ns)             (str/replace rest " " "_")
-                              (= "raw" (:name ns))        (str/replace rest #"^/+|/+$" "")
-                              :else                       rest)
-                       tail (str rest (:suffix ns))]
-                   (when (and ns (not (str/starts-with? tail "/")))
-                     (->> (concat (str/split (:directory ns) #"/")
-                                  (str/split tail #"/"))
-                          (remove #{"" "."})
-                          (str/join "/"))))))))
+  (refs/resolve-rel (nss/all) {"index" "index.md" "log" "log/" "facts" "facts/"} (str ref)))
 
 (defn- ref-of-path
-  "The ref of a file, as wiki.namespaces/ref-for-path; nil when no namespace holds it."
+  "The ref of a file; nil when no namespace holds it."
   [path]
-  #?(:clj (nss/ref-for-path path)
-     :cljs (let [nss  (namespaces-list)
-                 wiki (first (filter #(= "wiki" (:name %)) nss))]
-             (some (fn [ns]
-                     (let [prefix (str (:directory ns) "/")
-                           suffix (or (:suffix ns) "")]
-                       (when (and (str/starts-with? path prefix)
-                                  (or (= "" suffix) (str/ends-with? path suffix)))
-                         (str (:prefix ns) (subs path (count prefix) (- (count path) (count suffix)))))))
-                   (cons wiki (filter #(seq (:prefix %)) nss))))))
+  (refs/ref-for-path (nss/all) path))
 
 (defn- strip-wikitext-lite
   "Wikitext made readable enough for a search snippet: templates, references,
@@ -197,8 +141,8 @@
   a search alike. `docs` is the catalog's documents by path, `db` the graph (nil
   leaves the facets out), `text` (fn [path]) a document's text or nil."
   [out {:keys [docs db text]}]
-  (let [nss        (namespaces-list)
-        ann-dir    (str (:directory (first (filter #(= "ann" (:name %)) nss))) "/")
+  (let [nss        (nss/all)
+        ann-dir    (str (:directory (refs/by-name nss "ann")) "/")
         federated? (fn [path] (some #(and (:federated %) (str/starts-with? path (str (:directory %) "/"))) nss))
         facet (fn [ref ann?]
                 (or (when (and db (seq ref))
@@ -235,8 +179,8 @@
   and the router's fragment matching write it); anything else is URI-encoded."
   [anchor]
   (if (str/starts-with? anchor "ann:")
-    (str "ann:" (enc (subs anchor 4)))
-    (enc anchor)))
+    (str "ann:" (url-encode (subs anchor 4)))
+    (url-encode anchor)))
 
 (defn href
   "The viewer's clean URL for a ref (NS.href)."
@@ -245,15 +189,15 @@
         [base anchor] (str/split ref #"#" 2)
         special {"index" "/index" "log" "/log" "facts" "/facts"}]
     (if-let [h (special base)]
-      (str h (when anchor (str "#" (enc anchor))))
+      (str h (when anchor (str "#" (url-encode anchor))))
       (let [[ns rest] (split-ref ref)]
         (cond
-          (= "wiki" (:name ns)) (str "/" (enc rest))
+          (= "wiki" (:name ns)) (str "/" (url-encode rest))
           (:federated ns)       (str "/" (:prefix ns) (enc-path (str/replace rest " " "_")))
           ;; a month of a journal, and a place on its page: an entry of the log is
           ;; named by its month and its heading's id there (log:2026-12#<id>)
           (and (#{"log" "facts"} (:name ns)) anchor)
-          (str "/" (:prefix ns) (enc-path (first (str/split rest #"#" 2))) "#" (enc anchor))
+          (str "/" (:prefix ns) (enc-path (first (str/split rest #"#" 2))) "#" (url-encode anchor))
           :else                 (str "/" (:prefix ns) (enc-path rest)))))))
 
 (defn label
@@ -268,7 +212,7 @@
         (if (#{"wiki" "raw"} (:name ns)) rest (str/replace rest "_" " "))))))
 
 (defn describe-ref
-  "Everything a port or shell asks of a ref, from the knowledge base's `namespaces.json` (`*namespaces*`):
+  "Everything a port or shell asks of a ref, from the knowledge base's `namespaces.json` (wiki.namespaces):
   {\"ref\" (canonical: federated spaces as underscores, raw/source slashes trimmed)
    \"kind\" (\"index\" | \"log\" | \"facts\" | \"federated\" | \"raw\" | \"source\" | \"ann\" | \"page\")
    \"ns\" (the namespace's name, or nil for specials)
@@ -368,8 +312,7 @@
 (defn- fold
   "Text for comparing: lower case, accents off."
   [s]
-  (-> #?(:clj  (java.text.Normalizer/normalize (str s) java.text.Normalizer$Form/NFD)
-         :cljs (.normalize (str s) "NFD"))
+  (-> (platform/decomposed s)
       (str/replace #"[̀-ͯ]" "")
       str/lower-case))
 
@@ -379,7 +322,7 @@
   (let [c (str c)]
     (cond (re-find #"^[ \t\n\r ]$" c) 0
           (str/includes? punctuation c) (inc (str/index-of punctuation c))
-          :else (+ 1000 #?(:clj (int (first c)) :cljs (.charCodeAt c 0))))))
+          :else (+ 1000 (platform/code-at c 0)))))
 
 (defn- natural-key
   "What a title is ordered by (see natural-compare): its runs of digits, as numbers,
@@ -388,7 +331,7 @@
   [s]
   (vec (for [[_ digits text] (re-seq #"([0-9]+)|([^0-9]+)" (fold s))]
          (if digits
-           [0 #?(:clj (Double/parseDouble digits) :cljs (js/parseFloat digits)) nil]
+           [0 (parse-double digits) nil]
            [1 0 (mapv rank text)]))))
 
 (defn- natural-compare

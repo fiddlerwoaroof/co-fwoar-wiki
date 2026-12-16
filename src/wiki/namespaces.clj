@@ -5,7 +5,9 @@
   wp: -> wikipedia/<slug>.wikitext, source: -> sources/<name>, raw: -> raw/<path>,
   ann: -> annotations/<id>.md, plus the specials index/log/facts — resolves here.
   The per-namespace data lives in namespaces.json at the repo root, shared with
-  viewer/namespaces.js; a new namespace is added there and nowhere else.
+  the viewer; a new namespace is added there and nowhere else. What a ref means is
+  worked out from it by wiki.refs, which the browser runs too; here is what has the
+  files: the registry read, the journals' months, a ref's file.
 
   Port of scripts/namespaces.py. A namespace is a map:
   {:name :prefix :directory :suffix :annotatable :standoff :federated :api
@@ -13,6 +15,7 @@
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [wiki.refs :as refs]
             [wiki.text :as text]))
 
 (def ^:dynamic ^java.io.File *root*
@@ -49,14 +52,14 @@
 (defn by-name
   "Look up a namespace by its short name (\"wp\", \"raw\", ...)."
   [name]
-  (first (filter #(= name (:name %)) (all))))
+  (refs/by-name (all) name))
 
 (defn wiki [] (by-name "wiki"))
 
 (defn prefixed
   "The namespaces with a prefix, in registry order; wiki is the fallback."
   []
-  (filterv #(seq (:prefix %)) (all)))
+  (refs/prefixed (all)))
 
 (defn federated
   "The MediaWiki caches."
@@ -73,7 +76,7 @@
   (`log/2026-12.md`, `facts/2026-12.md`). One month is one page of the viewer
   (the namespaces `log:` and `facts:` of namespaces.json name them:
   `log:2026-12`); the special ref alone is the newest."
-  {"log" "log" "facts" "facts"})
+  refs/journals)
 
 (defn journal-files
   "A journal's files, oldest first -> [\"log/2026-06.md\" ...] (a month sorts as
@@ -114,56 +117,24 @@
         (journal-file base (subs (str (java.time.LocalDate/now)) 0 7)))
     (specials base)))
 
-(defn- posix-join
-  "Join path pieces the way pathlib does: empty and `.` segments vanish."
-  [& parts]
-  (->> parts
-       (mapcat #(str/split % #"/"))
-       (remove #{"" "."})
-       (str/join "/")))
-
 (defn rel-path
   "Repo-relative path of `rest` in namespace `ns`, or nil when the ref escapes the
   repo by naming an absolute path."
   [ns rest]
-  (let [rest (text/strip rest)
-        rest (cond
-               (:federated ns)      (str/replace rest " " "_") ; MediaWiki titles
-               (= "raw" (:name ns)) (text/strip-chars rest "/") ; file or directory
-               :else                rest)
-        tail (str rest (:suffix ns))]
-    (when-not (str/starts-with? tail "/")
-      (posix-join (:directory ns) tail))))
+  (refs/rel-path ns rest))
 
 (defn split-ref
   "Split a [[ref]] into [namespace, namespace-local rest]."
   [ref]
-  (let [ref (text/strip ref)]
-    (or (some (fn [ns]
-                (when (str/starts-with? ref (:prefix ns))
-                  [ns (text/strip (subs ref (count (:prefix ns))))]))
-              (prefixed))
-        [(wiki) ref])))
+  (refs/split-ref (all) ref))
 
 (defn resolve-rel
   "Resolve a [[ref]] (including <ann:/>ann: markers and specials) to a
   repo-relative path, or nil. A journal's special ref is its newest month's file;
   a `#anchor` is ignored (`facts#<id>` names a fact, whichever month holds it:
-  `fact-file` finds that)."
+  `fact-rel` finds that)."
   [ref]
-  (let [ref (text/strip ref)]
-    (cond
-      (or (str/starts-with? ref "<ann:") (str/starts-with? ref ">ann:"))
-      (rel-path (by-name "ann") (second (str/split ref #":" 2)))
-
-      (contains? specials (first (str/split ref #"#" 2)))
-      (special-rel (first (str/split ref #"#" 2)))
-
-      :else
-      (let [[ns rest] (split-ref ref)]
-        ;; a place on a month of a journal (log:2026-12#<an entry's heading>) is in
-        ;; that month's file
-        (rel-path ns (if (contains? journals (:name ns)) (first (str/split rest #"#" 2)) rest))))))
+  (refs/resolve-rel (all) #(when (contains? specials %) (special-rel %)) ref))
 
 (defn readable-file
   "The file a ref designates, for a read by a ref from outside (MCP read_page, the
@@ -197,14 +168,7 @@
 (defn ref-for-path
   "Inverse of resolve-rel for repo-relative paths (\"wikipedia/S.wikitext\" -> \"wp:S\")."
   [rel]
-  (some (fn [ns]
-          (let [prefix (str (:directory ns) "/")
-                suffix (:suffix ns)]
-            (when (and (str/starts-with? rel prefix)
-                       (or (= "" suffix) (str/ends-with? rel suffix)))
-              (str (:prefix ns)
-                   (subs rel (count prefix) (- (count rel) (count suffix)))))))
-        (cons (wiki) (prefixed))))
+  (refs/ref-for-path (all) rel))
 
 (defn slugify-ref
   "Make a ref usable inside an annotation id ([A-Za-z0-9_-]+). Identity for plain

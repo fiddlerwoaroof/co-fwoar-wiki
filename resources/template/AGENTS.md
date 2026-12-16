@@ -570,8 +570,9 @@ a graph attribute they query.
   ([[facts#0c3716df]]): what differs between the JVM and the browser is behind a protocol, a
   multimethod or a function given to it, whose implementation is in a `.clj` or `.cljs` file.
   A function only one side has is not in a `.cljc` file, and logic is never written twice in
-  the two branches of a reader conditional. One is left only for a small primitive (a
-  character's code, what `catch` names), kept in one place and not copied.
+  the two branches of a reader conditional. A small primitive each side has in its own way
+  (a URL's component, a character's code) is `co.fwoar.moldable.platform`'s, kept in one place
+  and not copied; what `catch` names is all a conditional is left for.
 - Keep `wiki.views` and `wiki.ui` portable (`.cljc`, with no JVM-only calls) and `wiki.ui` a pure function of document + library + snapshot.
 - **The server and the browser must draw the same HTML, byte for byte** (`test/ui/run.sh`
   compares them for every UI document). Nothing drawn may depend on a set's or a hash map's

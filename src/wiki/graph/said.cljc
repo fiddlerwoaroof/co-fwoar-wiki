@@ -24,7 +24,7 @@
   (seven or more) is read, where it names one commit.
 
   Portable: the browser and the native core read and resolve one over what they hold."
-  (:require #?(:clj [clojure.edn :as edn] :cljs [cljs.reader :as edn])
+  (:require [clojure.edn :as edn]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]))
 

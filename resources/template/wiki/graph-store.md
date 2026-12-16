@@ -613,9 +613,12 @@ names — and, for an engine that keeps its history, `as-of`, `since` and `histo
 says whether a value does; datascript's never does: see "Time travel" below). Datascript is what stands behind it. Another engine can: which one is chosen only where
 a database is made (`*connect*`) or loaded from a snapshot (`*open*`), and every other call
 follows the value it is handed. Only that namespace and the limits on a query
-(`co.fwoar.moldable.graph`) name datascript; a test holds to it. In ClojureScript the names are
+(`co.fwoar.moldable.db.datascript-limits`) name datascript; a test holds to it. In ClojureScript the names are
 datascript's themselves: the browser, node, the edge Worker and the native core keep it, and
-what they load is an export — `serializable` gives datascript's form whatever the engine.
+what they load is an export — `serializable` gives datascript's form whatever the engine. The
+namespace is therefore two files: `db.clj`, with the protocols another engine implements and
+the past, and `db.cljs`, datascript's functions under the same names; portable code asks only
+for what both have (the author's instruction).
 
 **Datahike behind it** is `co.fwoar.moldable.db.datahike`. The library does not depend on
 Datahike; the program runs with it (`ticket:eb90c844`): `org.replikativ/datahike` is in the

@@ -489,8 +489,10 @@
   33: the component :measure may say whose drawing is in it (:object, ticket 69c71ea7), so
   it and the documents that give it one are other entities.
   34: the views of tickets, review items, checks, facts and the log draw their prose as
-  Markdown and their titles as the object (ticket d28c2e40)."
-  34)
+  Markdown and their titles as the object (ticket d28c2e40).
+  35: an apply wakes its cleanup and updates are streamed (tickets 99c6f1c2, 691155aa),
+  and the framework has the command design-shown."
+  35)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

@@ -10,6 +10,7 @@
   `on-attach!`) and the wiki's components, capabilities and commands (wiki.ui)."
   (:require [clojure.string :as str]
             [co.fwoar.moldable.ui :as ui]
+            [wiki.namespaces :as nss]
             [wiki.ui]
             [wiki.ui.ask :as ask]
             [wiki.ui.edit :as edit]
@@ -560,10 +561,10 @@
 (defn- describe-ref [ref]
   ;; the viewer's registry is a script's own `const NS`: a global name, but not a
   ;; property of the window, so it is read as the name it is
-  (binding [views/*namespaces* (some-> (when (exists? js/NS) js/NS)
-                                       (unchecked-get "registry")
-                                       not-empty
-                                       (js->clj :keywordize-keys true))]
+  (binding [nss/*namespaces* (some-> (when (exists? js/NS) js/NS)
+                                     (unchecked-get "registry")
+                                     not-empty
+                                     (js->clj :keywordize-keys true))]
     (views/describe-ref ref)))
 
 (defn- catalog-title [path]

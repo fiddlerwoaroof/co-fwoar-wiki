@@ -8,8 +8,7 @@
 
   Loading this namespace registers them; a document is read, checked and drawn
   by the framework. Portable, as the framework is."
-  (:require #?(:clj [clojure.data.json :as json])
-            [clojure.string :as str]
+  (:require [clojure.string :as str]
             [co.fwoar.moldable.ui :as m :refer [attr-json behaviour-mark command-attr esc live-name register! rows-of value-mark value? view-props]]
             [co.fwoar.markdown :as engine]
             [co.fwoar.moldable.graph :as g]
@@ -17,6 +16,7 @@
             [co.fwoar.moldable.markdown-presentations :as markdown-presentations]
             [co.fwoar.moldable.db :as d]
             [co.fwoar.moldable.files]
+            [co.fwoar.moldable.platform :as platform]
             [wiki.coverage :as coverage]
             [wiki.frame-rules :as frame-rules]
             [wiki.markdown.wiki :as markdown]
@@ -474,7 +474,7 @@
     (cond
       ;; a federated page: parsed and drawn on the server via wiki.wikitext
       (views/federated ref)
-      (let [held      #?(:clj (json/read-str text) :cljs (js->clj (js/JSON.parse text)))
+      (let [held      (platform/read-json text)
             [ns slug] (views/federated ref)
             wikitext  (str (get held "wikitext"))
             tree      (markdown/parse (wikitext/markdown wikitext (str ns) (str slug)))
@@ -1039,12 +1039,6 @@
    "semantic" ["resonances for" "No semantic echoes found."]
    "lexical"  ["findings for" "The catalog holds no card for that. Try other terms."]})
 
-(defn- fixed
-  "A number with `n` decimals, as JavaScript's toFixed writes it."
-  [x n]
-  #?(:clj (String/format java.util.Locale/ROOT (str "%." n "f") (into-array Object [(double x)]))
-     :cljs (.toFixed x n)))
-
 (defn- esc4
   "The viewer's own escapeHtml: & < > \" (an apostrophe is left)."
   [s]
@@ -1092,7 +1086,7 @@
                       (cond-> {"head" head "query" q "terms" terms
                                "hits" (vec (for [{:keys [ref ann on title heading preview text score ranks facet]} hits
                                                  :let [p-ref (if ann (str "ann:" ann) ref)]]
-                                             (cond-> {"title" (str title) "score" (fixed score (if (= "hybrid" mode) 4 3))
+                                             (cond-> {"title" (str title) "score" (platform/fixed score (if (= "hybrid" mode) 4 3))
                                                       "path" (if ann (str "annotation · on " (or on "unanchored")) (str ref))
                                                       "href" (cond (and ann ref) (str (views/href ref) "#ann:" (views/url-encode ann))
                                                                    ann "/"

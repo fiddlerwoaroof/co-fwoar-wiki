@@ -2017,7 +2017,7 @@ order:
     into search, Ask, or any text gadget, while checking `"object"` before `"value"` in `bound-arg`
     and `gather` so inline value presentations keep their object rather than binding `"true"`;
     `ticket:3d5d6251`); and shared
-    `co.fwoar.moldable.graph/load-snapshot` and `co.fwoar.moldable.ui/load-library` between
+    `load-snapshot` and `load-library` (`co.fwoar.moldable.snapshot`) between
     `moldable-native.api` and `wiki.ui.local`.
   - **A veil over the screen being left** (`ticket:639d18b1`, the author's instruction). Until
     the next screen's tree arrives the one shown is still the last: it said nothing of the
@@ -2518,6 +2518,20 @@ draw, in a session of its own beside the one it was opened from. `DesignerWindow
 split view, outline, toolbar and undo manager around it. An app takes `MoldableAppDelegate`
 (the wiki's, `WikiAppDelegate`), so that quitting asks about what is not saved.
 
+**What draws nothing is still on the canvas.** A view with no object yet, an empty stack, a
+component that works unseen: each is a quiet dashed box saying what it is and why
+("object-view: waits for ticket"), selected and outlined as any node is, and a node chosen in
+the outline is scrolled to. The core decides which and says what (`canvas`: a node's
+`"placeholder"`, its `"label"` and whether it is `"vacant"`, from the slots its properties and
+their sources read); of a node it cannot tell about, the port measures what was drawn, and no
+height is nothing drawn (`InItsPlace`). Nothing outside the designer's canvas says any of it.
+A component's doc is read whole at the head of the properties.
+
+**Go ▸ Design This View** (`design-shown`, in the framework's command table) opens the designer on the
+UI shown. The inspector's pencil and plus are not drawn for a session that may not design; a menu
+keeps the command, disabled, and its tooltip says why (`interact/withheld`, the operations the
+connection was not given). [What a device may do](#what-a-device-may-do) says how to change it.
+
 **Not there yet**: dragging, trying the copy, its sources, state, interaction and EDN, digging,
 and asking a model; the web's designer has them, from a page's HTML version. A new view begins from the
 designer's starting layout, not from a prompt. Nothing in the window offers what is missing. iOS
@@ -2527,7 +2541,31 @@ Tested: `co.fwoar.moldable-native.designer-test` (against the framework's own ap
 `a-mode-puts-a-tools-commands-in-force`, `a-working-copy-is-drawn-as-panes-for-a-native-designer`;
 in Swift `DesignerTests` and `DesignerWindowTests`, over what that application answered
 (`Fixtures/designer.json`), which draw the window to an image where `$MOLDABLE_SNAPSHOTS`
-names a directory. It has not been used in a running app.
+names a directory. The operator has used it in the Mac app; the placeholders and what follows
+here have been drawn in tests only.
+
+## What a device may do
+
+A control for what a session may not do is not drawn, so a Mac paired with `read,annotate`
+looked as if it had no designer (the author's instruction, the same work). The apps now say it: the
+Mac's Settings has **Permissions**, and iOS has *Permissions…* in the menu that holds *Change
+Wiki…* (`PermissionsView`, WikiKit). What is allowed is listed, then what is not, each with
+the command the operator runs on the server to copy: `bin/wiki device modify <its name> --allow
++design`, or `bin/wiki cap mint --allow …` for a connection with a token over HTTP. It names
+no secret.
+
+- **The list is the server's**: `GET /api/session` answers, beside `ops`, `operations` (those a
+  person meets in an app, each in words and whether it is held: `wiki.cap/in-an-app`) and
+  `device`, what a paired device is called. Over a server older than that only what is held is
+  listed.
+- **What it is given meanwhile is taken up without a relaunch**: the server asks the device's
+  present token of every request, but a tree already drawn says what the session might do then.
+  On coming to the front a window asks `/api/session` again and, only where the operations
+  differ from the drawn table's, draws its frame and what it shows again
+  (`Session.renewOperations`).
+
+Tested: `what-draws-nothing-can-be-seen-on-the-canvas` and `over-iroh-read-is-granted-explicitly`
+in Clojure; `DesignerWindowTests`, `PermittedTests` and WikiKit's `PermissionsTests` in Swift.
 
 ## Open questions
 

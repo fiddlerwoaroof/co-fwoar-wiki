@@ -27,7 +27,7 @@
   draw-component) and the program's own Markdown engine."
   (:require [clojure.string :as str]
             [wiki.markdown.wiki :as markdown]
-            [wiki.views :as views]
+            [wiki.namespaces :as nss]
             [co.fwoar.moldable.ui :as ui]
             [co.fwoar.moldable.client :as client]
             [co.fwoar.moldable.dom :as dom :refer [$ $$ esc]]
@@ -189,7 +189,7 @@
           note  (fn [ref]
                   {:text (str/trim (or (some-> (card-of (subs ref 4)) ($ ".ann-note") .-textContent) ""))})]
       (when-not (dom/drawn? idx) (dom/remember! idx))
-      (binding [views/*namespaces* (browser-namespaces)]
+      (binding [nss/*namespaces* (browser-namespaces)]
         (dom/draw! idx (ui/draw-component :note-index
                                          {:source (ui/rows-source :notes ["id" "kind" "text" "orphan"] rows)}
                                          {:page note})))
@@ -308,7 +308,7 @@
   others and put among them in the order of the marks."
   [id kind text note]
   (let [margin ($ "#margin-notes")
-        html   (binding [views/*namespaces* (browser-namespaces)]
+        html   (binding [nss/*namespaces* (browser-namespaces)]
                  (ui/draw-component :margin-notes
                                     {:source (ui/rows-source :notes ["id" "kind" "text"] [[id kind text]])}
                                     {:page (fn [_] {:html (note-html note) :source note})}))
