@@ -319,13 +319,30 @@
                             ["drop-ticket" "Drop the ticket" "/api/ticket-drop"]
                             ["resolve-review" "Resolve the question" "/api/review-resolve"]]]
   (client/effect! effect (fn [[a b] _] (filed! what path {:object (str (plain a)) :text (value-text b)}))))
-;; a world's plan checked and recorded, applied, and cleaned up after (the commands of the
+;; a world's plan checked and recorded, applied, and cleaned up after (below; the commands of the
 ;; view frame-plan): the world is all the server is told — what is applied is the plan
 ;; as recorded and decided on, under the request's token narrowed to it (wiki.frame-write)
 (doseq [[effect what path] [["frame-check" "Check the plan" "/api/frame-check"]
-                            ["frame-apply" "Apply the plan" "/api/frame-apply"]
-                            ["frame-cleanup" "Clean up" "/api/frame-cleanup"]]]
+                            ["frame-apply" "Apply the plan" "/api/frame-apply"]]]
   (client/effect! effect (fn [[w] _] (filed! what path {:world (str (plain w))}))))
+
+;; cleanup after a world was applied (POST /api/frame-cleanup): it runs on the server's
+;; own thread (embeddings take minutes); its steps are asked for until it has ended, then
+;; said in a sheet, each with what it did — and where it stopped, why
+(defn- cleanup-said! [world]
+  (-> (dom/post-json "/api/frame-cleanup-status" {:world world})
+      (.then (fn [{:strs [status steps]}]
+               (if (= "running" status)
+                 (js/setTimeout #(cleanup-said! world) 2000)
+                 (page/tell! (str "Cleanup of " world (if (= "done" status) ": done" ": stopped"))
+                             (vec (for [{:strs [n name status said]} steps] (str n " " name " (" status "): " said)))))))
+      (.catch (fn [e] (page/tell! "Clean up after the run" (.-message e))))))
+(client/effect! "frame-cleanup"
+                (fn [[a] _]
+                  (let [world (str (plain a))]
+                    (-> (dom/post-json "/api/frame-cleanup" {:world world})
+                        (.then (fn [_] (cleanup-said! world) false))
+                        (.catch (fn [e] (page/tell! "Clean up after the run" (.-message e)) false))))))
 ;; a note rewritten, a passage marked: one effect each, whichever way the command
 ;; was given its values — the card's own editor and the selection's panel, or a
 ;; sheet. Where the note is on the page being read it is shown in place

@@ -77,6 +77,11 @@
     POST /api/ticket-done      {object, text}: a ticket closed, `text` what was done
     POST /api/ticket-drop      {object, text}: a ticket dropped, `text` why
     POST /api/review-resolve   {object, text}: a review item resolved, `text` what was done
+    POST /api/frame-cleanup    {world, dry_run?, fact?}: cleanup after a world was applied
+                               (wiki.frame-cleanup), on a thread of its own — the graph's
+                               store laid over, never applied; 409 while one runs; `edit`
+    POST /api/frame-cleanup-status {world}: that cleanup's steps so far, and whether it
+                               runs, ended or stopped; `edit`
     POST /api/ingest-file?batch=&file=   the body is one uploaded file, staged
     POST /api/ingest           {batch, name?, note?}: files the staged batch in raw/
                                (never over anything), commits it, and queues a
@@ -1785,6 +1790,8 @@
     ("/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/reply" "/api/ticket") ["annotate" nil]
     "/api/save-page" ["edit" {:ns (:name (first (nss/split-ref (str (get req "ref" "")))))}]
     "/api/file-answer" ["file" nil]
+    ;; cleanup after a world was applied: it writes the journals, the graph, commits
+    ("/api/frame-cleanup" "/api/frame-cleanup-status") ["edit" nil]
     ;; the operator's uploads: the only way anything but the operator writes raw/
     ("/api/ingest" "/api/ingest-file") ["ingest" nil]
     ("/api/share" "/api/share-preview") ["share" nil]
@@ -1850,6 +1857,14 @@
         upload?
         (respond-json 200 (ingest/stage! (query-param request "batch") (query-param request "file")
                                          (:body request)))
+        ;; cleanup after a world was applied, in the background (embeddings take
+        ;; minutes); the server lays over the store, never applies it
+        (= path "/api/frame-cleanup")
+        (respond-json 200 ((requiring-resolve 'wiki.frame-cleanup/start!) (str (get req "world" ""))
+                           {:dry-run? (true? (get req "dry_run")) :fact (not-empty (str (get req "fact" ""))) :apply? false}))
+        (= path "/api/frame-cleanup-status")
+        (respond-json 200 (or ((requiring-resolve 'wiki.frame-cleanup/job) (str (get req "world" "")))
+                              {"world" (str (get req "world" "")) "status" "none" "steps" []}))
         (= path "/api/ingest")
         (let [out (ingest/file! {:batch (str (get req "batch" "")) :name (get req "name")
                                  :note (get req "note")})]

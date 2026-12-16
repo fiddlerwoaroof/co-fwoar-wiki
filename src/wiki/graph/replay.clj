@@ -475,8 +475,9 @@
   ticket 5ab01786), and the types gain `frame-switch`. 28: the built-in views
   `frame-apply`, `frame-plan` and `plan-step` (a world's plan made a capability, its
   steps accepted or skipped — tickets 79020460, b6474c8d), the effects frame-check,
-  frame-apply and frame-cleanup, the type `plan-step`, and :step/decision's moves."
-  28)
+  frame-apply and frame-cleanup, the type `plan-step`, and :step/decision's moves. 29: the wiki's command table gains
+  `frame-cleanup` (cleanup after a world was applied — ticket a029553b)."
+  29)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

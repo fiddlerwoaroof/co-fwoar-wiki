@@ -6,7 +6,7 @@
 ;; the accepted steps, each only as that capability allows (POST /api/frame-apply, under
 ;; the request's token narrowed to the plan); once applied, Check runs the post-apply
 ;; validators over the knowledge base as it now is, and Clean up hands the world to
-;; cleanup (POST /api/frame-cleanup: the cleanup command's, registered beside it).
+;; cleanup (POST /api/frame-cleanup, wiki.frame-cleanup: it commits, so it needs edit).
 {:doc      "a world's plan: its steps as checked, accepted or skipped, what keeps them from being done, the capability Apply is done under, and what applying came to"
  :presents :frame
  :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
@@ -52,7 +52,7 @@
                       :args [[:world :frame]] :do [[:frame-check :world]] :ops ["apply"]
                       :when {:query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}
             :cleanup {:doc "Clean up after the run: what cleanup does once a world is applied"
-                      :args [[:world :frame]] :do [[:frame-cleanup :world]] :ops ["apply"]
+                      :args [[:world :frame]] :do [[:frame-cleanup :world]] :ops ["edit"]
                       :when {:query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}}
  :layout   [:stack
             [:row

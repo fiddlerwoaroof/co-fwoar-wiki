@@ -27,6 +27,7 @@
             [wiki.extract :as extract]
             [wiki.fetch :as fetch]
             [wiki.frame :as frame]
+            [wiki.frame-cleanup]
             [wiki.graph.commands :as graph]
             [wiki.graph.store-command :as store-command]
             [wiki.graph.draft :as draft]

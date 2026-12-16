@@ -342,7 +342,7 @@ the stereotype; a frame's version is the transaction that last changed it
   `graph/db.json` again from the checkout as written (it applies nothing to a store), runs
   the world's stereotype's post-apply validators (`:validator/when "applied"`) over it,
   prints them, and stages their results on the world (ticket:f7830d62). Saying what
-  applying came to (`:frame/applied`) and the cleanup are still the session's. Worlds may run the same
+  applying came to (`:frame/applied`) is the session's, or cleanup's (`frame cleanup`). Worlds may run the same
   quotation check as the script `check-quotes`. With `--corrected-by VWORLD`, a verification
   of the world (`frame verify`), the verification's corrections are taken in the proposals'
   text first, in order, each an exact replacement found once. A correction that no longer
@@ -360,6 +360,32 @@ the stereotype; a frame's version is the transaction that last changed it
   that takes them. Without `--model` nothing is asked: WORLD's verifications are listed, as
   `frame show WORLD` lists them under *Verified*. The stereotype ships as
   `libs/wiki/resources/wiki/frame-verify-world.json`, and `frame import` stages it.
+- `bin/wiki frame cleanup WORLD [--dry-run] [--fact facts#ID]` — the cleanup after a world was
+  applied, as one script (`wiki.frame-cleanup`, the script `cleanup-run`; `ticket:a029553b`,
+  the author's instruction). In order: the request that started the run recorded as a fact (the one
+  `--fact` names, else one already quoting the task's text, else the task's words and data);
+  `:frame/applied` staged on the world, generated — the pages written, the edits made, the
+  judgments in the graph, the review items filed, what was not applied, and the post-apply
+  checks' outcomes; the stage committed (`stage commit`, citing the fact, its basis each
+  page written or edited); the index (`build-index`); the post-apply validators recorded
+  again and filed where they say anything new; whether the WikiKit fixtures are due (said,
+  never written: they are the code tree's); `check-links` (a line about the run's files or
+  pages stops it, the rest is reported); the run's pages and sources embedded again where
+  they changed, after the server's `/v1/models` names the index's model and an unchanged page
+  re-embedded keeps its vector (cosine above 0.95; otherwise the index is put back as it was),
+  one cleanup's build at a time; the log's entry; the run's own files (pages, sources, its
+  `graph/llm` files, its review items, never `raw/`) committed by `wiki.edit/git-commit!`, and
+  then `facts/`, `log/`, `index.md`, `embeddings/` and `graph/summaries/` whole in a commit of
+  their own (the author's instruction); the ingest queue's item done: the finished run's own, which
+  names the world (awaiting integration, the author's instruction), or an upload the run ingested — a
+  world with none is fine. Each
+  step looks first at whether it is done, so every one is safe to run again, and a second
+  cleanup does nothing; it stops at a step that fails. It does not begin where nothing of the
+  world is applied, where the stage holds what is not the run's, or where a page the run
+  edited has other changes too. `--dry-run` says what each step would do and writes nothing.
+  The viewer's command `frame-cleanup` runs it on the server (`POST /api/frame-cleanup`,
+  operation `edit`, in the background; `POST /api/frame-cleanup-status` its steps so far),
+  which lays the graph over the store and never applies it.
 
   **A document of the data that is not UTF-8 text is extracted first** (`frame run` and
   `frame orchestrate`; the author's instruction): a document of raw/ (a PDF, a Word file …) is read

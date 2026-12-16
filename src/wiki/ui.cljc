@@ -91,7 +91,7 @@
    ;; command's route, registered beside this)
    :frame-check        {:doc "check a world's plan and record it, or, once it is applied, what was applied" :arity 1}
    :frame-apply        {:doc "apply a world's accepted steps under the capability made of them" :arity 1}
-   :frame-cleanup      {:doc "clean up after a world was applied" :arity 1}
+   :frame-cleanup      {:doc "clean up after a world was applied, on the server, and say each step" :arity 1}
    :focus-note         {:doc "bring the note to attention" :arity 1}
    :show-mark          {:doc "show the text it marks" :arity 1}
    :edit-in-place      {:doc "edit the note where it is" :arity 1}
@@ -217,6 +217,12 @@
    ;; (the upload box, components/upload.edn, accepts it where it stands)
    :upload-files    {:unlisted true :doc "Upload for ingest" :args [[:files :any "files"] [:name :any] [:note :any]] :sheet true
                      :do [[:upload-files :files :name :note]] :ops ["ingest"]}
+   ;; cleanup after a world was applied (wiki.frame-cleanup): the fact, the
+   ;; transactions, the index, the log, the embeddings and the commits, on the server,
+   ;; each step said when it has ended. It writes the journals and commits: asked first
+   :frame-cleanup   {:unlisted true :doc "Clean up after the run: record, commit, index, embed and log what applying it wrote"
+                     :args [[:world :frame]] :confirm "Clean up after this world: file its transactions, log it, embed its pages and commit them?"
+                     :do [[:frame-cleanup :world]] :ops ["edit"]}
    ;; a command that destroys asks first: :confirm is put to the reader in a sheet
    :note-trash      {:unlisted true :doc "Move a note to the trash" :args [[:note :any]] :confirm "Move this annotation to trash/?"
                      :do [[:trash-and-reload :note]] :ops ["annotate"]}

@@ -3607,6 +3607,10 @@
                     :options [{:long "--to" :key :to :arg "COMMIT" :default "now" :doc "the version to upgrade to: a commit, a day or now (the default)"}
                               {:long "--record" :key :record :doc "stage the upgrade record and file the fixes graded serious or fatal as review items"}
                               {:long "--json" :key :json :doc "print the report as JSON"}]}]
+    ["cleanup"     {:doc "clean up after a world was applied (frame write --apply), in order: the run's request as a fact, :frame/applied staged (what was applied and not, the post-apply checks: generated), the stage committed, the index, the post-apply checks recorded, whether the WikiKit fixtures are due (said), check-links, the run's pages embedded (the model checked first), the log, the run's files committed, then the shared ones, the ingest queue's request done; each step skipped where it is done, every one safe to run again; it stops at a step that fails (wiki.frame-cleanup)"
+                    :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}]
+                    :options [{:long "--dry-run" :key :dry-run :doc "say what each step would do, and write nothing"}
+                              {:long "--fact" :key :fact :arg "facts#ID" :doc "the fact recording the request that started the run (else one quoting the task's text, else the task's words recorded)"}]}]
     ["write"       {:doc "write what a world's frame proposes, as it proposed it: its new pages, its exact edits, its graph judgments (staged), its review items, its promotions (filed in the review queue, never staged); each page's quotations checked against the extractions it cites. Each step is done only as the capability the plan is made into allows (its acts: these pages of wiki/ written or edited, these refs' judgments staged, review items about these, nothing else — never code, never raw/). A dry run unless --apply"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref, as orchestrate prints it)"}]
                     :options [{:long "--apply" :key :apply :doc "do it (without it, say what would be done and what is wrong)"}
@@ -3625,6 +3629,9 @@
    "frame" cli-spec args
    (fn [{:keys [sub pos opts]}]
      (case sub
+       "cleanup"
+       ((requiring-resolve 'wiki.frame-cleanup/run) (first pos) {:dry-run? (boolean (:dry-run opts)) :fact (:fact opts)})
+
        "write"
        ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :record? (boolean (:record opts)) :skip (:skip opts)
                                                               :corrected-by (:corrected-by opts)})
