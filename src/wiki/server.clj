@@ -57,13 +57,15 @@
                                and what it was told is like what (\"like\": {neighbours
                                {ref [...]}, uncovered [...]}, where its panes show any)
     POST /api/ui-panes         {name, state[, known]}: a UI's pane tree, as GET /api/ui/<name>?format=panes;
-                               with known ({uid token}: the panes a port holds, by the tokens a
-                               tree asked for with tokens=1 says) those panes are left out
-                               draws it, for a state too long for an address
-    POST /api/ui-view          {name, state, object, view[, type, source, have, draw]}: one view of an
+                               for a state too long for an address, or with known ({uid token}:
+                               the panes a port holds, by the tokens such a tree says; {} at
+                               first), which leaves those panes out
+    POST /api/ui-view          {name, state, object, view[, type, source, have, draw, form]}: one view of an
                                object apart from its UI — what an :inspector did not work out —
                                as its data (what drawing it read: co.fwoar.moldable.cut), which the
-                               asker draws with the same code; with draw, its HTML
+                               asker draws with the same code; with draw, its HTML. form \"pane\"
+                               is a port's: the view is drawn as its pane; texts=1 and
+                               texts-held in the query are as for a pane tree
     POST /api/annotate         {page, text, note, occurrence, kind?}: wiki pages get
                                [[<ann:id]] markers around the selection; stand-off
                                pages get a frontmatter anchor and are left untouched
@@ -1245,21 +1247,28 @@
   "One view of an object, apart from the rest of a UI (what an :inspector did not
   work out, asked for when its tab is chosen): its data — what drawing it read of
   the graph this request may see, and of its texts, neighbours and past — for the
-  asker to draw, or with `draw` the drawing -> the response
+  asker to draw (`form` \"pane\": a port, its pane), or with `draw` the drawing ->
+  the response
   (co.fwoar.moldable.store/view)."
-  [request {:strs [name source state object view type draw have]}]
+  [request {:strs [name source state object view type form draw have]}]
   (let [state (if (map? state) state {})
         {:keys [may-read? may-graph?]} (read-authority request)
         ;; a designer's working copy is queries of the asker's own: only a reader of
         ;; the whole graph asks those (as /api/ui-draft); another is drawn the saved UI
-        source (if may-graph? source "")]
+        source (if may-graph? source "")
+        text   (page-text may-read? request (get state "page"))
+        ;; a port that keeps a copy is given what the view read, as with a tree (texts=1)
+        read   (when (= "1" (query-param request "texts")) (atom (sorted-map)))]
     (rebuilding?)
-    (if-let [out (reading request (page-text may-read? request (get state "page"))
+    (if-let [out (reading request (if read (fn [ref] (let [v (text ref)] (when v (swap! read assoc ref v)) v)) text)
                           (fn [snapshot grant]
                             (ui-store/view snapshot (str name) (str source) state grant
-                                           {:object (str object) :view (str view) :type (str type)
+                                           {:object (str object) :view (str view) :type (str type) :form (str form)
                                             :draw? (true? draw) :have (when (string? have) have)})))]
-      (respond-json 200 out)
+      (let [like (when read (wiki-ui/like-said {"root" (or (:drawn (meta out)) (get out "view"))}))]
+        (respond-json 200 (cond-> out
+                            read       (assoc "texts" (texts-not-held request @read))
+                            (seq like) (assoc "like" like))))
       (respond-json 404 {"error" (str "no view " view " of " object " in " name)}))))
 
 (defn- handle-get* [path request]

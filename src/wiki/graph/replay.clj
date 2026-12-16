@@ -476,8 +476,11 @@
   `frame-apply`, `frame-plan` and `plan-step` (a world's plan made a capability, its
   steps accepted or skipped — tickets 79020460, b6474c8d), the effects frame-check,
   frame-apply and frame-cleanup, the type `plan-step`, and :step/decision's moves. 29: the wiki's command table gains
-  `frame-cleanup` (cleanup after a world was applied — ticket a029553b)."
-  29)
+  `frame-cleanup` (cleanup after a world was applied — ticket a029553b). 30: the
+  framework's command table gains `new-view`, and `design` a third argument (ticket
+  27b7c3fc); the check `minted` counts only what an attribute that holds an object says,
+  so a number equal to a node's id is no reference to it (ticket 196a72de)."
+  30)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

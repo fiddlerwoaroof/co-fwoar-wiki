@@ -265,14 +265,27 @@
            "\ncode " code "\n")
       "UTF-8"))))
 
+(defn fixtures-stamp-hash
+  "What the stamp holds: the inputs' hash and the hash of each fixture file beside it
+  (so a fixture written by hand, or from another graph, is seen as stale too)."
+  []
+  (let [dir   "libs/wiki-apple/Tests/WikiKitTests/Fixtures"
+        names (filter #(str/ends-with? % ".json") (when (.isDirectory (nss/file dir)) (sort (files/children dir))))]
+    (sha256-hex
+     (.getBytes ^String
+      (apply str (fixture-inputs-hash) "\n"
+             (for [n names]
+               (str (sha256-hex (java.nio.file.Files/readAllBytes (.toPath (nss/file (str dir "/" n))))) "  " n "\n")))
+      "UTF-8"))))
+
 (defn stale-fixtures
   "Problem lines when the fixtures' stamp is missing or from other inputs."
   []
   (when (and (exists? "libs/wiki-apple/Tests/WikiKitTests/Fixtures/offline-copy.json")
              (exists? "graph/schema.json"))
     (let [have (when (exists? fixtures-stamp) (str/trim (slurp (nss/file fixtures-stamp))))]
-      (when (not= have (fixture-inputs-hash))
-        [(str "stale WikiKit fixtures (write them again: clojure -M:test:datahike -m wiki.native-fixtures): "
+      (when (not= have (fixtures-stamp-hash))
+        [(str "stale WikiKit fixtures (write them again: clojure -M:test -m wiki.native-fixtures): "
               fixtures-stamp (if have "" " (no inputs stamp)"))]))))
 
 (defn stale-plugins

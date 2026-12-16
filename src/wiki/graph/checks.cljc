@@ -9,7 +9,8 @@
                  :items [{:ref :detail}]}.
   See the [[graph-store]] wiki page."
   (:require [clojure.string :as str]
-            [co.fwoar.moldable.db :as d]))
+            [co.fwoar.moldable.db :as d]
+            [co.fwoar.moldable.graph :as mg]))
 
 (def llm-rel
   "The typed relations the LLM layer asserts."
@@ -135,15 +136,18 @@
    :level "info"
    :title "Things the LLM layer refers to that have no page"
    :hint  "candidates for new pages (or typos in a transaction)"
+   ;; (by the attributes that are references: in `[?src _ ?m]` any number equal to the
+   ;; node's entity id — a count of words, of characters — would be one to it)
    :items (->> (d/q '[:find ?r (count ?src)
+                      :in $ [?ref ...]
                       :where
                       [?m :node/exists false ?tx]
                       [?tx :tx/source "llm"]
                       [?m :node/ref ?r]
-                      [?src _ ?m]
+                      [?src ?ref ?m]
                       ;; a finding about it (wiki.graph.health) is not a reference to it
                       (not [?src :finding/of _])]
-                    db)
+                    db (mg/ref-attrs db))
                (sort-by (fn [[r n]] [(- n) r]))
                (mapv (fn [[r n]] {:ref r :detail (str n " reference(s)")})))})
 

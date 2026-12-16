@@ -129,7 +129,7 @@ components are registered through the same call, so a new one is a new namespace
 | `:files` | control | files to give a command: a drop target and the platform's chooser; the files stay with whoever draws it, held under its name, and it provides their names, one a line (`co.fwoar.moldable.files`) |
 | `:acceptor` | container | a value of a kind asked for, through the view that edits that kind — only a kind some view edits (below, "A value asked for: `:acceptor`") |
 | `:choose` | view | a menu of what is in a source's first column (entities, or plain values); choosing one sets a slot |
-| `:inspector` | control | the object a slot holds (or the plain value, by the slot's type), through every view that presents its type: a tab each. Only the view shown is worked out; another is drawn when its tab is chosen, from its data (`ticket:c9519085`, below) |
+| `:inspector` | control | the object a slot holds (or the plain value, by the slot's type), through every view that presents its type: a tab each. Only the view shown is worked out; another is drawn when its tab is chosen, from its data (`ticket:c9519085`, below), in the browser and in a native port (`ticket:aec13c06`) |
 | `:columns` | control | a drill-down: the path of objects a slot holds, an inspector pane each |
 
 **Components are built on capabilities** (the author's instruction). A component can use what
@@ -1003,7 +1003,8 @@ The client and the designer were first written as plain JavaScript and then port
   browser runs it on every hover and click, and it is tested on the JVM.
 - `client.cljs` — showing a UI, hydration, the one listener, commands and effects,
   accepting an argument, redrawing what differs.
-- `designer.cljs` — the designer.
+- `designer.cljs` — the designer as the browser shows it: its listeners, its canvas, its
+  drawing. What its commands do is `working_copy.cljc` (*The designer's logic is portable*).
 - `dom.cljs` — DOM helpers, JSON over fetch as Clojure data, and the calls into the
   hand-written viewer (`drawArticle`, `NS.href`, …), each by a string so
   that advanced compilation cannot rename it.
@@ -2985,8 +2986,9 @@ pane: `"shown"`, a gadget per tab in `"tabs"`, a `"pane"` on the one shown). Wit
 is drawn and each of the others has an empty panel marked `data-pending`; a tab is the
 command it always was (`show-tab`), and the browser, which remembers the last tab
 chosen for each type, draws the view when it is chosen, from the view's data. (This was
-opt-in, by `:tab` alone, until that ticket; a pane tree still carries every view's
-pane.)
+opt-in, by `:tab` alone, until that ticket.) In a pane tree each of the others is
+`"pending"` in the same way, and a port asks for it when its tab is chosen
+(`ticket:aec13c06`, below).
 
 **A query's inputs go with it to the explorer.** The `:query` component takes an
 `:inputs` slot — a vector as text, `[42 "egg"]`: an entity by its id, a value as
@@ -4560,8 +4562,18 @@ the effect goes to the address the link has — so it opens in the place of the 
 link does, and the link itself is unchanged. An inspector's pane says it for each view
 it shows: `"design"`, a `push-button` gadget whose command is `["design-view" "=<tag>"
 "=<ref>"]`. A native port has no designer of its own: it shows the server's, over what
-is shown, and draws what is shown again when it closes ([[moldable-native]]). The link
-to a *new* view (`+ view`) is still only the web's.
+is shown, and draws what is shown again when it closes ([[moldable-native]]).
+
+**And a new view from a command** (`ticket:27b7c3fc`, the author's instruction). What **+ view**
+does is the command `new-view` (view, object, type; `:ops ["design"]`, unlisted): its
+effect is the same `design`, given the type third, so the designer opens on a view there
+is not yet, begun from its prompt, with the object in hand as its example. An inspector's
+pane says it once for the object, beside its views: `"new-view"`, a `push-button` gadget
+whose command is `["new-view" "=<tag>" "=<ref>" "=<type>"]`, the tag a name no component
+has yet (the one the link has). An object with no view has it too. **The designer's
+address is made in one place** (`co.fwoar.moldable.routes/design-query`): the inspector's
+two links, the browser's effect, and the address a port's core hands its host
+(`design-address`) all have it.
 
 **Leaving with unsaved changes is asked in a sheet** (`client/ask!`: the sheet every
 command's question is asked in, its buttons the gadgets `sheet-accept` and
@@ -5199,8 +5211,8 @@ something a component may need, a view the inspector finds, and a document
   inspector's drawing is of the answers held too**: a component that finds views as it
   draws (`:needs :inspect`) names none of what those views need, so its kept drawing was
   reused after an answer one of them was waiting for had arrived; its key now carries the
-  `:cap-version` wherever one is given (the browser), and is what it was where none is
-  (the server, which reads as it draws).
+  `:cap-version` wherever one is given (the browser). (The server, which reads as it
+  draws, gives none: it versions each thing read — "What a drawing read", below.)
 - **Two components** (`wiki.ui`), each a list of links that are presentations — a click
   on one is the gesture it is anywhere — in a panel of the usual anatomy where given a
   `:title`: **`:neighbours-of`** (`:object`, or `:slot`): each neighbour with its
@@ -5245,8 +5257,9 @@ something a component may need, a view the inspector finds, and a document
   `/ui/inspect` — draws every view of the object as it always has, *Similar* among them:
   one lookup for each object inspected (not for each object drawn in a table or a list),
   cheap on the server for the reason above, and one request for each in the browser's
-  renderer. (A server that keeps running keeps an inspector's drawing for the graph it
-  was drawn over: vectors built again show in it with the next build of the graph.) Making those inspectors lazy is switching them to `:tab`, which puts the view
+  renderer. (Since
+  `ticket:dd9bfa4b` a server never keeps a drawing that asked for the neighbours: vectors
+  built again show in the next one.) Making those inspectors lazy is switching them to `:tab`, which puts the view
   shown in the address and ends the tab remembered for each type — a default the operator
   sees, so not switched here; `:columns` has no such prop yet. A native drawing of the two
   panes, and the two capabilities for the offline core — answered from what the server's
@@ -5494,7 +5507,10 @@ other gadget's are run by**.
   textarea); a click inside such a form is not the gadget's. The loop's one listener
   hears the submit (`client/listen!`), and the browser sends nothing. The designer's
   request to a model is one: `#ud-ask` names `["design-ask"]`, `design-ask` takes the
-  request as its argument, and the designer has no submit listener of its own.
+  request as its argument, and the designer has no submit listener of its own. (Since
+  `ticket:5909c47f` a form also gives its command, for an argument it still lacks, what a
+  control in it holds under the argument's name, `data-live`: the model picker beside the
+  prompt is `design-ask`'s second argument.)
 - **The frame's state is the mode's** (`ticket:e5ff848c`, the author's instruction). A mode
   (`client/mode!`) may have a document of its own: given `{:state … :draw …}`, the loop
   holds that document's state (`client/mode-state`) beside the state of the UI shown —
@@ -5527,7 +5543,7 @@ other gadget's are run by**.
   designed and a proposal are read from the working copy as the frame is drawn
   (`frame-state`), not kept in the state. The designer's atom holds only the working
   copy and what is not the frame's: the text, the draft, undo and redo, the requests
-  to a model, what was dug, the proposal, where it is drawn. The markup is unchanged.
+  to a model, what was dug, the proposal. The markup is unchanged.
 - **Not built.** *Of the
   toolbar*: the server still draws a gated item hidden
   (the frame is drawn once for everyone, with no session's operations: `wiki.server`
@@ -5546,6 +5562,59 @@ other gadget's are run by**.
   route table; `WikiKit`'s `ToolbarTests` —
   the shipped `recipes` document drawn by the core: its `start-over` is an item of the
   bar while it is shown, before the frame's own, and gone when a page is shown.
+
+### The designer's logic is portable
+
+(`ticket:5909c47f`; the author's instruction: the first step to a native designer, and worth
+doing by itself.) What the designer's commands do was browser code: about twenty-five
+functions over an atom, several of them reading what was typed from a field found by its
+id. Now it is **`co.fwoar.moldable.working-copy`**, portable and pure, and the reader sees
+no change.
+
+- **`run` takes the designer's state and a command** (`[name arg …]`) and answers as a
+  native port's command loop does (`co.fwoar.moldable-native.loop/run`): `{"state"` the
+  new state, `"changed"`, `"effects"` what is left for the port, in order`}`, or
+  `{"unknown" name}`. In it are the working copy, undo and redo, the edits, digging, a
+  model's proposals, saving and closing; beside it, what applies now (`holds`), the
+  relations (`relations`), the state the frame is drawn with (`frame-state`), the state
+  the designer opens in (`opened`), the rules of a drop (`drop-at`) and the command table
+  itself (`commands`).
+- **The state is JSON-shaped**: `"source"`, `"saved"`, `"draft"`, `"undo"`, `"redo"`,
+  `"proposal"`, `"history"`, `"given"`, `"dig"`, `"drag"` …, and two parts the command
+  loop holds where a port has one, handed in with the rest — `"frame"`, the state of the
+  designer's own document, and `"tried"`, that of the copy being tried. The commands that
+  only choose what the frame shows (`design-select`, `design-pane`, *Try It* …) are
+  `set`s, done by the loop, and are not `run`'s.
+- **Nothing is asked of the store there: an effect says what to ask, and which command
+  the answer is given to.** `["post" "ui-draft" body ["drafted" …]]` is posted by the port,
+  which then runs `["drafted" … {"answer" …}]`, or `{"failed" why}`. The others are
+  `draw`, `draw-frame`, `refresh`, `run-source`, `source-fed`, `run-held`, `confirm` and
+  `navigate`; the namespace's documentation says each. What follows an edit once it has
+  applied (the node to select, the source to show, what the head line says) goes with the
+  command of its answer, and the page is drawn once for both.
+- **What was typed is the command's argument**, never read from an element by its id. The
+  fields of the panes say which argument they hold (`data-live="query"`:
+  `designing/held-as`), and the button beside them takes them (`data-accept-command`:
+  `designing/taking-gadget`) — how any view drawn in a page gives a command what it holds.
+  So `design-source-apply` takes a name, a query and inputs, `design-source-run` a query
+  and inputs, `design-dig` an object, `design-slot-add` a slot, `design-edn-apply` a
+  document, and `design-dig-into` the attribute and the direction followed beside the
+  object. A property is sent as a number where its component says it is one, not where the
+  control is a number's. These attributes are all that changed in the markup.
+- **What is left in `designer.cljs`** is the browser's: holding the state and doing the
+  effects (`step!`, `perform!`), drawing the frame and the canvas, the follower of each
+  relation, the click on the canvas, measuring where a drag is and marking it, the sides
+  remembered in the browser's storage, the question in a sheet, the warning before
+  leaving, and opening (what it fetches, where it is put).
+
+**Not done**: no native port runs it yet. One will put it beside `loop/run` in its core,
+do the effects, and have its own canvas.
+
+**Tested**: `co.fwoar.moldable.working-copy-test`, on the JVM and in node, over a store of
+a few lines that applies the edit commands with `ui/edit`: each command, undo and redo
+across them, a proposal accepted, discarded and set aside, a save refused, digging, the
+rules of a drop, each typed argument under its name. `test/ui/e2e.mjs` drives the designer
+as before, unchanged.
 
 ### An inspector works out one view; another is drawn from its data
 
@@ -5621,8 +5690,19 @@ the browser showed one. Now:
   address is not served, the view is drawn from what the share serves, as its other
   views are.
 - **The native core** has the same: `moldableCore.viewPane(data, state, ref, view,
-  type)` makes the view's pane from that data ([[moldable-native]]). No port calls it
-  yet (below).
+  type)` makes the view's pane from that data ([[moldable-native]]).
+- **A pane tree is lazy in the same way** (`ticket:aec13c06`; the author's instruction). Where no
+  slot holds the tab, an inspector's pane — and each of a drill-down's — has the `"pane"`
+  of its first view only; every other entry says what to ask for: `"pending" {"object"
+  "view"}`, with the `"type"` a plain value is inspected as, and the views with a table of
+  their own it stands in (`"views"`), which `ui/scoped-view` puts back on what is made
+  later. The address takes `form: "pane"`: the making of the view's *pane* is then what is
+  recorded (a pane may read other things than the HTML does), and where what it read is not
+  data, or with `draw`, the answer is `{"view": …}`, the view as the inspector's pane lists
+  it. A tree asked for with tokens says its `"basis"`, as a page's drawing does, and the
+  core keeps the panes it made under it. What asks, and how it is done offline, is in
+  [[moldable-native]]. A tree that nothing can ask about again — the sheet that asks for a
+  command's arguments, or for a value — is made with `:every-view?`, and has them all.
 
 Measured on this knowledge base at `/ui/inspect` (119 views of 47 objects, each drawn
 directly and from its data, equal every time): the data of one view is 16–45 kB for
@@ -5631,10 +5711,6 @@ the whole graph; the frame (the library and the schema, about 100 kB) comes once
 
 **Not done.**
 
-- **The pane tree is as it was**: an inspector's and a drill-down's panes still carry
-  every view's `"pane"`, so a native port (and `?format=panes`) works out every view.
-  Making it lazy needs the Swift ports to ask for a view's data and call `viewPane`
-  (`InspectedObject`, the transports, the offline core) — a ticket of its own.
 - **A working copy is a whole-graph reader's**: the wiki's `/api/ui-view` draws a
   designer's unsaved `source` only for a reader of the whole graph (as `/api/ui-draft`);
   any other is drawn the saved UI.
@@ -5649,14 +5725,18 @@ the whole graph; the frame (the library and the schema, about 100 kB) comes once
   reads that way, and the tests compare every shipped view of the example pages.
 
 **Tested**: `co.fwoar.moldable-test/an-inspectors-hidden-views-are-not-worked-out`
-(only the first view is worked out; `view-drawing` works out one and no other) and
+(only the first view is worked out, in HTML and in a pane tree; `view-drawing` works out
+one and no other) and
 `a-view-is-drawn-again-from-what-its-drawing-read` (recorded, sent as JSON, replayed:
 the same HTML, the capability and the graph not asked again; a query not in the data
 is an error; what is not data is said); `wiki.backend-test/an-inspector-works-out-one-view-and-another-is-drawn-from-its-data`
 (the neighbours not asked for by the first drawing and once by the view's; every view
 of the example pages equal drawn directly and from its data; the frame sent once; a
 reader of part of the graph given nothing beyond it; the address); the native
-conformance test `the-core-makes-a-view-from-its-data`; the framework's own application
+conformance tests `the-core-makes-a-view-from-its-data` and
+`the-core-asks-for-a-view-left-pending` (the core's tree leaves the same views pending as
+the server's; each asked for, from its data and from the copy, is the pane a tree with
+every view has) and the Swift package's `PendingViewTests`; the framework's own application
 (`moldable-app-test`: the address, the frame sent once, `draw`; `libs/moldable/test/browser.mjs`:
 a tab drawn in its page from the data; drawn again over the same graph, or its tab chosen
 again, no request to `/api/ui-view`, and one after a fact is written —
@@ -5665,6 +5745,47 @@ node); and in `test/ui/e2e.mjs` a tab
 chosen in the browser — one request to `/api/ui-view`, none for the graph or the UI,
 the address and the history as they were, the drawing equal to the server's — and the
 tab remembered for the next object of the type.
+
+### What a drawing read, and whether it is kept
+
+(`ticket:dd9bfa4b`, left from `ticket:dd0ea268`; the author's instruction.) The server keeps what
+it drew of each node (the output records of clim-output-records) and answers a client
+that holds a record with a stub for it (`/api/ui-records`, `/api/ui-panes`). A node is kept
+under a key made of the graph, the document, the state it reads and the reader's authority.
+What a *capability* answered was not in that key — a page's text is a file, not a part of the
+graph — so a node that read one was never kept, nor was anything above it: on a wiki page,
+the whole tree. Now what was read is part of what a drawing is kept under:
+
+- **Each question is noted, with a version of its answer.** A server says how
+  (`:versioned`: which of the capabilities' functions, and a hash — `store/versioned`, the
+  SHA-256 of the text, or of a listing as written). While a node is drawn, what it and what
+  is in it asked is noted against it (`ui/noting-reads`), what was worked out once for the
+  whole drawing included (a page two components show is read by both).
+- **What was kept is used only where asking again answers the same.** The same questions are
+  put again to the functions of *the request that draws now*; one that answers otherwise, or
+  fails, or is not there to ask, and the node is drawn. So a text changed by hand is seen at
+  the next drawing, with no rebuild, and **a reader who may not read a text is never given
+  what another read**: that request is answered nothing for it, which is another version. (The
+  authority is in the key besides.) A text is read once in a drawing, however many ask.
+- **The token says the same**: the key's, and a hash of the questions and versions. It is
+  made after the node is drawn or found, since what it reads is not known before.
+- **What cannot be versioned soundly is not.** A search, the model list, what is like what
+  (neighbours, uncovered sources), a share's coverage and the past cost as much to ask again
+  as to draw, or may answer the same question differently: a node that asked one is neither
+  kept nor given a token, and nothing above it is. (The neighbours and the coverage were
+  kept for as long as the graph stood, before; now they are asked each time.) What the
+  `:import`, `:schema`, `:facts` and `:history` components read was never kept, and is not.
+- The browser's own renderer and the native core hold the answers they draw from, and say
+  one version of all of them (`:cap-version`), as before.
+
+**Not done**: a view kept by a client under a tree's *basis* (the browser's, the native
+core's) still takes a text to change with the graph's snapshot (above): the basis says
+nothing of texts.
+
+**Tested**: `co.fwoar.moldable-test/what-a-drawing-read-says-whether-it-is-kept` (as HTML, as
+records and as panes; a text changed, gone, come), `no-ones-drawing-is-given-to-one-who-may-not-read-what-it-read`,
+`what-read-something-with-no-version-is-not-kept`; over the wiki's server,
+`wiki.backend-test/a-pane-tree-drawn-again-leaves-out-the-panes-held`.
 
 ## Sources
 

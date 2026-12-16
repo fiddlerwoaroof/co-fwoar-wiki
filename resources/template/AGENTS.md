@@ -663,7 +663,9 @@ a graph attribute they query.
   a client-supplied ref goes through `wiki.namespaces/readable-file`.
 - **Before committing changes under `src/`, `libs/` or `plugins/`**: `nix develop -c clj-kondo --lint
   libs test dev build.clj plugins` at zero errors and warnings, and `clojure -M:test:run-tests`. After changing
-  the UIs' code or example documents: `test/ui/run.sh`. After changing the framework's
+  the UIs' code or example documents: `test/ui/run.sh`; after changing the framework's
+  (`libs/moldable`): its own browser suite too, `libs/moldable/test/run-browser.sh`, which
+  shows what the wiki's UIs do not. After changing the framework's
   portable code or `libs/moldable-native`: its conformance and loop tests (the pane tree
   the core makes must equal the server's; its README says how to run them), its fixtures
   written again if their test says so, and the Swift package's tests
@@ -671,8 +673,8 @@ a graph attribute they query.
   package's (`libs/moldable-native/swift-iroh/swift.sh test`; its live test only with
   `MOLDABLE_IROH_TICKET`), the iOS app packages' builds (`swift.sh xcodebuild -scheme MoldableWiki|Moldable
   -destination 'generic/platform=iOS Simulator' build` in `Apps/*.swiftpm`: the Mac's tests
-  do not compile the iOS code), and the wiki's app's (`libs/wiki-apple/swift.sh test`; its fixtures are the example pages' pane
-  trees, `bin/wiki ui page --panes`, written again when the page's pane changes); and for any
+  do not compile the iOS code), and the wiki's app's (`libs/wiki-apple/swift.sh test`; its fixtures are all written by `clojure -M:test -m
+  wiki.native-fixtures` from a new knowledge base's graph, never this one's, and written again when a pane changes); and for any
   Swift, `scripts/swift-lint.sh` at no findings (`--fix` formats first; each library's
   `.swift-format` and `.swiftlint.yml` configure it). A port draws
   and asks; **what a gesture runs, what a command does and what an address shows are the

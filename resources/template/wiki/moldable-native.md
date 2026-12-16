@@ -851,8 +851,9 @@ order:
     (Since `ticket:c9519085`, the author's instruction, also `viewPane(data, state, ref, view,
     type)`: one view of an object apart from its UI, made from the view's data — what the
     server answers `POST /api/ui-view` with, [[moldable-ui]] — and equal to the server's
-    pane of it, which the conformance test checks over an empty graph. No port calls it
-    yet: a pane tree still carries every view's pane.)
+    pane of it, which the conformance test checks over an empty graph. Since
+    `ticket:aec13c06` a port asks for a view through `viewAsked`, `viewAnswered` and
+    `viewDrawn`: "A view is asked for when its tab is chosen", below.)
   - **the conformance test**: for the framework's 8 documents and a document using every
     native pane in 3 states, the pane tree the core makes, evaluated by node as one plain
     script (as JavaScriptCore evaluates it), must equal the server's. On its first run it
@@ -1107,7 +1108,13 @@ order:
     (the schema's commit for the issues' records had).
     `clojure -M:test -m wiki.native-fixtures --check` writes nothing and says whether the
     committed fixtures are what the checkout gives (exit 1 if not), which tells the two
-    apart. Writing them also writes `Fixtures/inputs.stamp`, a hash of what the writer
+    apart. **The same command writes every fixture of that directory** from that new
+    knowledge base (`ticket:e18b7df7`, the author's instruction): the page trees
+    `page-example-concept.json` and `page-example-author.json`, `preview-example-concept.json`
+    and `graph.json` beside `offline-copy.json`; they were once written with
+    `bin/wiki ui page --panes` over this knowledge base's own graph, which draws its frame
+    stereotypes as presentation types and so differs from a checkout to another.
+    Writing them also writes `Fixtures/inputs.stamp`, a hash of the fixture files and of what the writer
     reads of the checkout (the Meta pages the index names, the schema, the types, the
     namespaces, the program's UI documents and components, and the native bundle's portable
     code); `check-links` reports the fixtures stale when it no longer matches, as it does a
@@ -1970,11 +1977,38 @@ order:
       conformance test are unchanged, and the core's own trees say no tokens: offline
       there is no wire to save. Against the framework's own application, Browse with one
       slot changed comes back with two of its nine kept panes left out, and with nothing
-      changed as one stub for the root. **What it does not yet save is a page's text**: a
-      pane that reads a text, a listing, a search or the model list has no cache key on
-      the servers (`cache-key`: they are told no version of those, `:cap-version`), so
-      neither it nor any pane above it says a token — on a wiki page, the Markdown and
-      the root are sent whole each time, and the panes kept are those beside them.
+      changed as one stub for the root. **A pane that
+      read a page's text says its token too** since `ticket:dd9bfa4b`
+      (the author's instruction): the server versions each text by its hash ([[moldable-ui]],
+      "What a drawing read"), so a wiki page's Markdown, and the root, are kept like the
+      rest. Measured on the page of [[moldable-ui]]: 805 kB the first time, and 20 kB (the
+      command table and what is beside the tree, with a stub for the root) asked for again.
+      A pane that asked for a search, the model list, what is like what, or the past says
+      none, nor does any pane above it.
+    - *A view is asked for when its tab is chosen* (`ticket:aec13c06`, left from
+      `ticket:c9519085`; the author's instruction, the author's instruction). A pane tree carries the
+      pane of the one view an inspector shows; each of the others is an entry with
+      `"pending" {"object" "view" ["type"]}` and no `"pane"` ([[moldable-ui]]). What to do
+      for one is the core's: the port hands it the entry and the UI the inspector is in
+      (`DrawnUI`: its name, state, `"basis"` and whether it was drawn from the copy), and
+      `moldableCore.viewAsked` answers with the pane, where it is kept; with the request to
+      post (`POST /api/ui-view` with `form: "pane"`, the stamp of the library held in
+      `have`), whose answer goes to `viewAnswered`, which makes the pane of the view's data
+      and keeps it under the basis (`co.fwoar.moldable.kept`, as the browser does); or with
+      `{"draw": true}`, and `viewDrawn` makes it over the copy. `Session.view(_:in:)` is the
+      port's side: it carries the request (`Transport.view`, under the token of every other
+      read) and falls to the copy where the server is out of reach — where the server
+      *refuses*, the refusal is said and not gone around. Nothing shown is drawn again, and
+      there is no address and no history entry. `PendingView` (`Inspector.swift`) asks as it
+      appears, keeps what it drew while the UI around it is drawn again, and says what went
+      wrong with a way to try again. What the view's gestures and gadgets run is asked about
+      its objects then (`Document.viewsTested`, laid over the tree's own answers in
+      `Session.applying`), since the tree's answers could not name them. A request made by
+      the wiki's app also brings the texts the view read and what it was told is like what
+      (`texts=1`), for the copy: a view never chosen online is drawn offline from the graph,
+      without the texts only it reads. A sheet's tree has no name to ask by, so its
+      inspectors carry every view. An app older than this, against a server that has it,
+      shows nothing under the tabs left pending: the server and the app go together.
     - *The framework's own effects are done.* `describe` draws the UI `describe` for the
       object (the server's, else from the copy) and keeps it as `Session.described`; the
       port shows it in a sheet over what is shown (`.inputContext` attaches it), and the
@@ -2245,6 +2279,16 @@ order:
       was just saved, in the place it was. Offline it is said that the designer is
       the server's. **It is not a native designer**: the canvas, the outline and
       the property editors are the web's, in a web view.
+    - *A new view of the kind of thing shown* (`ticket:27b7c3fc`, the author's instruction).
+      The web's **+ view** is a plus button beside the pencil (the inspector pane's
+      `"new-view"` gadget, command `new-view`; not drawn for a session whose token
+      lacks `design`, and there for an object that has no view yet). It opens the same
+      sheet, the designer beginning from its prompt with the object as the new view's
+      example; closed, what is shown is drawn again and the view, if it was saved, is
+      one of its tabs. **The designer's address is the core's to say**: the loop hands a
+      port the `design` effect as the view, the object and the address
+      (`co.fwoar.moldable.routes/design-address`, the links' own), and Swift makes none
+      (`MoldedView(view:object:address:)`).
 
     Tested: the framework's `a-grid-and-a-file-to-import-are-gadgets`, the order in
     `a-tables-columns-are-shown-by-views-of-their-type`, the design gadget in
@@ -2259,10 +2303,8 @@ order:
     tried there: the file picker (`fileImporter`), a click on an AppKit table's
     heading, and the designer's own script inside the web view.
 
-    **Not done:** a native designer; the web's `+ view` link (a new view of a type)
-    in a port; a `"more"` that loads on scroll instead of a button (the web has a
-    button too); and a table with `:views` and no `:sort` still gets every row with
-    a view's pane each, where the web draws a hundred.
+    **Not done:** a native designer; and a `"more"` that loads on scroll instead of a
+    button (the web has a button too).
 
 ## Open questions
 

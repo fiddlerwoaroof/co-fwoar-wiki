@@ -618,16 +618,14 @@ datascript's themselves: the browser, node, the edge Worker and the native core 
 what they load is an export — `serializable` gives datascript's form whatever the engine.
 
 **Datahike behind it** is `co.fwoar.moldable.db.datahike`. The library does not depend on
-Datahike; the program runs with it (`ticket:eb90c844`): it is on the classpath of `bin/wiki`
-(`deps.edn`'s `:run`), of the image (`build.clj`), of the tests (`:run-tests`) and of
-`bin/repl`, and kept out of `:deps`, which shadow-cljs builds the browser's bundles from —
-datascript there needs its own sorted set, whose place Datahike's takes on the JVM ("One
-sorted set", below). The graph's store is a Datahike database on disk; the graph a command
+Datahike; the program runs with it (`ticket:eb90c844`): `org.replikativ/datahike` is in the
+repository's `:deps`, beside datascript, and the aliases that name it (`:datahike`,
+`:run-tests`) name the same version. The graph's store is a Datahike database on disk; the graph a command
 reads is exported from it to datascript's form, as before. A store on disk with its branches and commits is beside it
 (`co.fwoar.moldable.db.datahike-versions`: a branch cut from a commit, a commit read as a
 value, a value as of a transaction, the garbage collected before a date), and is how the
 wiki reaches Datahike's versioning ("A store per branch", below). This knowledge
-base's graph built on it exports the same snapshot, byte for byte. Four things are done for
+base's graph built on it exports the same snapshot, byte for byte. These things are done for
 that to hold:
 
 - **Numbering.** Datahike keeps the schema as entities. They are written with the first
@@ -636,18 +634,22 @@ that to hold:
 - **A fact said again.** Datahike writes a single-valued attribute's value again under the new
   transaction even when it is the same, which would date the fact from its last repetition. A
   transaction is worked out first (`with`) and only what it changes is written.
-- **Values stay as they are.** Datahike edits its indexes in place within a transaction, and
-  the sorted set it does that with (`io.replikativ/persistent-sorted-set` 0.3.116) then writes
-  into nodes that older database values still hold: after a removal and an insertion, lookups
-  in a value someone is reading can miss facts it has. Only the in-place editing is at fault,
-  so the adapter turns it off and refuses to load if that did not take. Datascript's own build
-  of the set does not have the fault.
+- **Values stay as they are.** Before 0.8 Datahike's sorted set, editing in place, wrote into
+  nodes that older database values still held, and the adapter turned that off. Since 0.8 it
+  does not, and a test holds it to that (`a-value-stays-as-it-is`).
 - **False is a value.** The adapter works a transaction out before writing it. It once tested
   a value by a set of that value, and a set of `false` finds nothing, so a retraction of a
   `false` value (`:node/exists false`) was lost.
-- **One sorted set.** Each engine depends on its own build of `persistent-sorted-set`, with the
-  same class names. With both on the classpath its order decides which is loaded, and Datahike
-  fails on datascript's. The `:datahike` aliases leave datascript's out.
+- **An aggregate over a join.** Datahike 0.8 answers an aggregate over a join of two entities
+  by walking its indexes where it can, and while deciding whether it can throws
+  `IndexOutOfBoundsException` for a pattern that names no value (`[?e ?a]`): Browse's table of a
+  type's attributes was an error on Datahike alone (`ticket:46ff81d3`). The adapter turns that
+  way off by Datahike's own switch (`datahike.query.index-ordered-aggregate/*enabled*`), and the
+  ordinary way answers.
+
+Each engine has a sorted set of its own: since 0.8 Datahike's is
+`org.replikativ.persistent-sorted-set` and datascript's `me.tonsky.persistent-sorted-set`, so
+both are on the classpath and neither is left out.
 
 ```
 clojure -M:test:datahike -m wiki.on-datahike test        # the JVM tests on Datahike
