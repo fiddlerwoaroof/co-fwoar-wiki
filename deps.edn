@@ -58,6 +58,6 @@
  ;; the program runs with its graph's store, Datahike (wiki.graph.present): under :run, not
  ;; :deps, for a build of the browser's code takes :deps (since 0.8 Datahike's sorted set
  ;; is its own, and datascript keeps its own beside it)
- :aliases {:run {:extra-deps {org.replikativ/datahike {:mvn/version "0.8.2027"}
+ :aliases {:run {:extra-deps {org.replikativ/datahike {:mvn/version "0.8.2033"}
                               datascript/datascript {:mvn/version "1.8.1"}}
                  :main-opts ["-m" "wiki.main"]}}}
