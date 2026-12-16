@@ -257,10 +257,12 @@ saved, a note filed, a ticket or a review item written from the browser or the c
 federated page fetched — the server rebuilds the graph and the search index in the background
 (`wiki.server/reindex!`), which takes many seconds on a large knowledge base. A drawing asked
 for meanwhile is made at once over the graph as it was, and its answer says so
-(`"rebuilding": true`); `GET /api/rebuild` answers `{"pending": true|false}`. The browser
-(`wiki.ui.shell/watch-rebuild!`) asks that once a second while a rebuild is pending — after a
-write of its own, after an answer that said one was under way, and once when a page arrives —
-and when it has ended draws what is showing again where it stands, by its difference: nothing
+(`"rebuilding": true`); `GET /api/rebuild` answers `{"pending": true|false}`, and `POST
+/api/rebuild-events` is a stream that ends with the rebuild, its one Server-Sent Event
+`{"type": "end", "rebuilt": …}` (the author's instruction, ticket:691155aa: a page follows, never
+asks again). The browser (`wiki.ui.shell/watch-rebuild!`) follows it — after a write of its
+own, after an answer that said one was under way, and once when a page arrives — and when
+the rebuild has ended draws what is showing again where it stands, by its difference: nothing
 is scrolled or revealed anew, and a page whose source is being edited is left alone. So what
 was just written shows first as the files have it (a page's text at once) and what the graph
 adds to it (a note's place in the index, a backlink, a ticket's row on the board) when the

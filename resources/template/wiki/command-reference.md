@@ -407,9 +407,10 @@ the stereotype; a frame's version is the transaction that last changed it
   In the viewer it begins by itself once Apply has done a step (`POST /api/frame-apply`
   answers with the job, `"cleanup"`; ticket:99c6f1c2, the author's instruction), and the command
   `frame-cleanup` (Clean up again) begins it by hand (`POST /api/frame-cleanup`, operation
-  `edit`); either runs on the server in the background, `POST /api/frame-cleanup-status`
-  (operation `apply`) giving its steps so far, and lays the graph over the store, never
-  applying it.
+  `edit`); either runs on the server in the background and lays the graph over the store,
+  never applying it. Its steps are followed as they come by `POST /api/frame-cleanup-events`
+  (a stream of Server-Sent Events, ticket:691155aa) and read so far by `POST
+  /api/frame-cleanup-status`, both operation `apply`.
 
   **A document of the data that is not UTF-8 text is extracted first** (`frame run` and
   `frame orchestrate`; the author's instruction): a document of raw/ (a PDF, a Word file …) is read

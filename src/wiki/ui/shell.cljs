@@ -25,6 +25,7 @@
             [wiki.ui.task-run]
             [wiki.views :as views]
             [co.fwoar.moldable.route :as route]
+            [co.fwoar.moldable.sse :as sse]
             [co.fwoar.moldable.views :as mv]))
 
 (declare show-page show-annotation show-refine-setup show-search show-similar show-lost!)
@@ -233,11 +234,11 @@
 ;; updated in place via dom/draw! without reloading the window
 ;; ---- a rebuild of the graph under way. The server waits for none: what it draws
 ;; meanwhile is drawn over the graph as it was, and says so ("rebuilding"). The one watch
-;; asks GET /api/rebuild each second until the rebuild has ended, and what is showing is
+;; follows POST /api/rebuild-events, a stream that ends with the rebuild, and what is showing is
 ;; then drawn again where it stands — nothing scrolled, nothing revealed anew. A share
 ;; has no such route, and nothing is rebuilt behind it.
 (declare refresh-companions! adopt-page!)
-(defonce ^:private rebuild-watch (atom nil)) ; the pending tick of the one watch, or nil
+(defonce ^:private rebuild-watch (atom nil)) ; the one rebuild stream followed ({:abort}), or nil
 
 (defn- draw-again-quietly!
   "What is showing, drawn again in place by its difference: a UI document by the
@@ -259,22 +260,20 @@
           (.catch (fn [_] nil))))))
 
 (defn- watch-rebuild!
-  "Ask whether the graph is being rebuilt until it is not; if it was, draw again."
+  "Follow the graph's rebuild to its end, as a Server-Sent Event (POST
+  /api/rebuild-events; ticket:691155aa); if one was under way, draw again."
   []
   (when (and (not (seq js/WIKI_BASE)) (nil? @rebuild-watch))
-    (let [seen (atom false)
-          tick (fn tick []
-                 (-> (dom/fetch-json "/api/rebuild")
-                     (.then (fn [out]
-                              (if (get out "pending")
-                                (do (reset! seen true)
-                                    (reset! rebuild-watch (js/setTimeout tick 1000)))
-                                (do (reset! rebuild-watch nil)
-                                    (when @seen
-                                      (-> (js/Promise.resolve (refresh-companions!))
-                                          (.then (fn [_] (draw-again-quietly!)))))))))
-                     (.catch (fn [_] (reset! rebuild-watch nil)))))]
-      (reset! rebuild-watch (js/setTimeout tick 0)))))
+    (reset! rebuild-watch
+            (sse/follow! "/api/rebuild-events" {}
+                            (fn [{:strs [type rebuilt]}]
+                              (when (= "end" type)
+                                (reset! rebuild-watch nil)
+                                (when rebuilt
+                                  (-> (js/Promise.resolve (refresh-companions!))
+                                      (.then (fn [_] (draw-again-quietly!)))))))
+                            {:on-error (fn [_] (reset! rebuild-watch nil))
+                             :on-end   (fn [] (reset! rebuild-watch nil))}))))
 
 (defn- refresh-companions! []
   (reset! previews {})
@@ -342,16 +341,19 @@
                           (.catch (fn [e] (page/tell! "Retry from its verification" (.-message e)) false)))))))
 
 ;; cleanup after a world was applied (POST /api/frame-cleanup): it runs on the server's
-;; own thread (embeddings take minutes); its steps are asked for until it has ended, then
-;; said in a sheet, each with what it did — and where it stopped, why
+;; own thread (embeddings take minutes); its steps are followed as they come, as
+;; Server-Sent Events (POST /api/frame-cleanup-events; ticket:691155aa), then said in a
+;; sheet, each with what it did — and where it stopped, why
 (defn- cleanup-said! [world]
-  (-> (dom/post-json "/api/frame-cleanup-status" {:world world})
-      (.then (fn [{:strs [status steps]}]
-               (if (= "running" status)
-                 (js/setTimeout #(cleanup-said! world) 2000)
-                 (page/tell! (str "Cleanup of " world (if (= "done" status) ": done" ": stopped"))
-                             (vec (for [{:strs [n name status said]} steps] (str n " " name " (" status "): " said)))))))
-      (.catch (fn [e] (page/tell! "Clean up after the run" (.-message e))))))
+  (let [steps (atom [])]
+    (sse/follow! (str js/WIKI_BASE "/api/frame-cleanup-events") {:world world}
+                    (fn [{:strs [type status] :as ev}]
+                      (case type
+                        "step" (swap! steps conj ev)
+                        "end"  (page/tell! (str "Cleanup of " world (if (= "done" status) ": done" ": stopped"))
+                                           (vec (for [{:strs [n name status said]} @steps] (str n " " name " (" status "): " said))))
+                        nil))
+                    {:on-error (fn [m] (page/tell! "Clean up after the run" m))})))
 ;; applying a world's plan: the approval is the run's only click, and its cleanup begins
 ;; by itself on the server (ticket:99c6f1c2) — followed here as when begun by hand
 (client/effect! "frame-apply"

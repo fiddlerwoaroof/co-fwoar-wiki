@@ -2693,6 +2693,19 @@ synchronous handlers are not told that the browser went away, so stopping would 
 each handler to poll the channel, which is not cheap; an aborted request frees the
 connection and the browser's attention, not the server's thread.
 
+## A page that follows a job follows a stream
+
+What a page shows of a job under way on the server (a cleanup's steps, a task run's events,
+an answer being written, a rebuild's end) comes as **Server-Sent Events**, never by asking
+again and again (the author's instruction, ticket:691155aa). The server writes `data:` frames, one
+JSON value each, over HTTPS and over Iroh alike: over Iroh the body is written as a stream
+(`:co.fwoar.moldable/stream`), which the transport flushes chunk by chunk. How a stream is
+read is the library's: `co.fwoar.moldable.stream/frames` (portable, plain string search, no
+regular expression) takes whole frames off what has come and leaves the rest for more, and
+`co.fwoar.moldable.sse/follow!` (the browser's) opens one by POST and gives each value to a
+function until it ends — the Ask box, a task run and a cleanup all read theirs with it. The
+address is the caller's, so nothing of an application's routes is in the library.
+
 ## From the Glamorous Toolkit
 
 The GTInspector and GT-Examples chapters of

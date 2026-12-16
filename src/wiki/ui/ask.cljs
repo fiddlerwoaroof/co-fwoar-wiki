@@ -12,9 +12,9 @@
   The toolbar's two buttons are gadgets: `ask-refine` hands the answer to
   another model, `ask-file` files it as a page."
   (:require [clojure.string :as str]
-            [co.fwoar.moldable.client :as client]
             [co.fwoar.moldable.ui :as ui]
             [co.fwoar.moldable.dom :as dom :refer [$]]
+            [co.fwoar.moldable.sse :as sse]
             [wiki.ui.math :as math]
             [wiki.ui.page :as page]))
 
@@ -173,48 +173,25 @@
   page. `opts`: {\"model\" \"draft\" \"draftRef\" \"priorLabel\" \"instruction\"} —
   a draft makes it a review: a deeper model grounds and improves it."
   [q opts]
-  (when-let [c @abort] (.abort c))
-  (let [ctrl   (js/AbortController.)
-        run    (atom {:answer "" :commentary "" :metrics nil :queued false :started (.now js/performance)})
+  (when-let [c @abort] ((:abort c)))
+  (let [run    (atom {:answer "" :commentary "" :metrics nil :queued false :started (.now js/performance)})
         status ($ "#ask-status")
         body   (into {} (remove (comp (fn [v] (or (nil? v) (= "" v))) val)
                                 {"q" q "model" (get opts "model") "draft" (get opts "draft")
                                  "draft_ref" (get opts "draftRef") "prior_model" (get opts "priorLabel")
                                  "instruction" (get opts "instruction")}))
-        fail   (fn [e]
-                 (when-not (= "AbortError" (.-name e))
-                   (dom/html! status (str "<span class=\"ask-err\">✗ " (escape (.-message e)) "</span>"))))
-        frames (fn frames [buf]
-                 ;; whole frames are taken off the front; what is left waits for more
-                 (let [i (.indexOf buf "\n\n")]
-                   (if (neg? i)
-                     buf
-                     (do (when-let [line (some #(when (str/starts-with? % "data:") %) (str/split (subs buf 0 i) #"\n"))]
-                           (try (on-event! run (js->clj (js/JSON.parse (str/trim (subs line 5)))))
-                                (catch :default _ nil))) ; a malformed frame is passed over
-                         (recur (subs buf (+ i 2)))))))]
-    (reset! abort ctrl)
+        mine   (atom nil)
+        done   #(when (= @mine @abort) (reset! abort nil))]
     (dom/text! status "consulting the wiki…")
     ;; (the whole stream is the page's work, to its last frame: until it ends, the page
-    ;; is not done drawing — what a test waits for)
-    (client/busy!
-     (-> (js/fetch "/api/ask" #js {:method "POST"
-                                  :headers #js {"Content-Type" "application/json"}
-                                  :body (js/JSON.stringify (clj->js body))
-                                  :signal (.-signal ctrl)})
-        (.then (fn [res]
-                 (when (or (not (.-ok res)) (nil? (.-body res)))
-                   (throw (js/Error. (str "server returned " (.-status res)))))
-                 (let [reader  (.getReader (.-body res))
-                       decoder (js/TextDecoder.)]
-                   ((fn pump [buf]
-                      (-> (.read reader)
-                          (.then (fn [chunk]
-                                   (when-not (.-done chunk)
-                                     (pump (frames (str buf (.decode decoder (.-value chunk) #js {:stream true}))))))))) 
-                    ""))))
-        (.catch fail)
-        (.finally (fn [] (when (= ctrl @abort) (reset! abort nil))))))))
+    ;; is not done drawing — what a test waits for; co.fwoar.moldable.sse reads it)
+    (reset! mine (sse/follow! "/api/ask" body #(on-event! run %)
+                                 {:busy? true
+                                  :on-end done
+                                  :on-error (fn [m]
+                                              (dom/html! status (str "<span class=\"ask-err\">✗ " (escape m) "</span>"))
+                                              (done))}))
+    (reset! abort @mine)))
 
 (defn ask!
   "The viewer's Ask view: the question shown in its frame, and the answer

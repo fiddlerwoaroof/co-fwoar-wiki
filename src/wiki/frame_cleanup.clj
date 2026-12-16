@@ -695,6 +695,33 @@
   [world]
   (get @jobs (proposals/strip-ref world)))
 
+(defonce ^:private changed (Object.))
+;; whoever follows a cleanup waits on `changed`, woken by each change to the jobs (added
+;; once: a watch under the same key replaces itself)
+(add-watch jobs ::followers (fn [_ _ _ _] (locking changed (.notifyAll ^Object changed))))
+
+(defn follow
+  "Follow the cleanup of `world` (ticket:691155aa: a page follows it as Server-Sent
+  Events, never asking again): `send!` is given each step it has done so far (after the
+  `after`th), as {\"type\" \"step\" n name status said}, then each as it comes, and last
+  {\"type\" \"end\" \"status\" done|stopped}. -> nil, or false where no cleanup of it ran
+  in this process."
+  [world after send!]
+  (let [world (proposals/strip-ref world)]
+    (if-not (job world)
+      false
+      (loop [i (or after 0)]
+        (let [j     (job world)
+              steps (vec (get j "steps"))]
+          (doseq [st (subvec steps (min i (count steps)))] (send! (assoc st "type" "step")))
+          (if (= "running" (get j "status"))
+            (do (locking changed
+                  (when (= (count steps) (count (get (job world) "steps")))
+                    (when (= "running" (get (job world) "status"))
+                      (.wait ^Object changed 1000))))
+                (recur (count steps)))
+            (do (send! {"type" "end" "status" (get j "status")}) nil)))))))
+
 (defn start!
   "Run the cleanup of `world` on a thread of its own (embeddings take minutes), its progress
   readable as `job`. One cleanup at a time in a process: refused (409) while one runs.

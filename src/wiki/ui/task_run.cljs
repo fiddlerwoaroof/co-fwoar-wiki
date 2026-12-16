@@ -11,10 +11,11 @@
             [co.fwoar.moldable.client :as client :refer [value-text]]
             [co.fwoar.moldable.dom :as dom :refer [$]]
             [co.fwoar.moldable.live :as live]
+            [co.fwoar.moldable.sse :as sse]
             [wiki.task-run-ui :as task-run-ui]
             [wiki.ui.page :as page]))
 
-(defonce ^{:private true :doc "The run followed: {:id :rows :ctrl}, or nil."} following (atom nil))
+(defonce ^{:private true :doc "The run followed: {:id :rows :token :stream}, or nil."} following (atom nil))
 
 (defn- mark [] ($ "[data-behaviour=\"task-run\"]"))
 
@@ -24,52 +25,30 @@
   (when-let [name (some-> (mark) (dom/data "live") not-empty)]
     (live/publish! name (vec (:rows @following)))))
 
-(defn- frames
-  "Whole `data:` frames taken off the front of `buf`, each given to `f` as data -> what
-  is left, waiting for more."
-  [buf f]
-  (let [i (.indexOf buf "\n\n")]
-    (if (neg? i)
-      buf
-      (do (when-let [line (some #(when (str/starts-with? % "data:") %) (str/split (subs buf 0 i) #"\n"))]
-            (try (f (js->clj (js/JSON.parse (str/trim (subs line 5)))))
-                 (catch :default _ nil))) ; a malformed frame is passed over
-          (recur (subs buf (+ i 2)) f)))))
-
 (defn follow!
   "Follow the run `id` (task-run:<id> or the id): its events so far, then each as it
-  comes, published as rows. A run followed already is not asked for again; another
+  comes, published as rows — a stream of Server-Sent Events read by
+  co.fwoar.moldable.sse. A run followed already is not asked for again; another
   ends the one followed before."
   [id]
   (let [id (str/replace (str id) #"^task-run:" "")]
     (when-not (= id (:id @following))
-      (some-> @following :ctrl .abort)
-      (let [ctrl (js/AbortController.)
-            mine #(= ctrl (:ctrl @following))]
-        (reset! following {:id id :rows [] :ctrl ctrl})
+      (when-let [abort (some-> @following :stream :abort)] (abort))
+      (let [token (js-obj)
+            mine  #(= token (:token @following))]
+        (reset! following {:id id :rows [] :token token})
         (publish!)
         ;; (not counted as the page's work: a run goes on for minutes)
-        (-> (js/fetch (str js/WIKI_BASE "/api/task-run-events")
-                      #js {:method "POST" :headers #js {"Content-Type" "application/json"}
-                           :body (js/JSON.stringify #js {:id id}) :signal (.-signal ctrl)})
-            (.then (fn [res]
-                     (when (or (not (.-ok res)) (nil? (.-body res)))
-                       (throw (js/Error. (str "server returned " (.-status res)))))
-                     (let [reader (.getReader (.-body res)) decoder (js/TextDecoder.)
-                           on-ev  (fn [ev]
-                                    (when (mine)
-                                      (swap! following update :rows conj (task-run-ui/event-row ev))
-                                      (publish!)))]
-                       ((fn pump [buf]
-                          (-> (.read reader)
-                              (.then (fn [chunk]
-                                       (when-not (.-done chunk)
-                                         (pump (frames (str buf (.decode decoder (.-value chunk) #js {:stream true})) on-ev)))))))
-                        ""))))
-            (.catch (fn [e]
-                      (when (and (mine) (not= "AbortError" (.-name e)))
-                        (swap! following update :rows conj [0 "error" (str "not followed: " (.-message e)) nil])
-                        (publish!)))))))))
+        (swap! following assoc :stream
+               (sse/follow! (str js/WIKI_BASE "/api/task-run-events") {:id id}
+                               (fn [ev]
+                                 (when (mine)
+                                   (swap! following update :rows conj (task-run-ui/event-row ev))
+                                   (publish!)))
+                               {:on-error (fn [m]
+                                            (when (mine)
+                                              (swap! following update :rows conj [0 "error" (str "not followed: " m) nil])
+                                              (publish!)))}))))))
 
 ;; the list is drawn from the rows, as the server draws it
 (live/drawer! "task-run-events" (fn [rows el] (task-run-ui/events-html rows (dom/data el "empty"))))

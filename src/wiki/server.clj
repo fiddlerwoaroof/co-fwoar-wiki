@@ -86,6 +86,10 @@
     POST /api/frame-cleanup    {world, dry_run?, fact?}: cleanup after a world was applied
                                (wiki.frame-cleanup), on a thread of its own — the graph's
                                store laid over, never applied; 409 while one runs; `edit`
+    POST /api/frame-cleanup-events {world, after?}: its steps as Server-Sent Events, each as
+                               it comes, then {type end, status}; `apply`
+    POST /api/rebuild-events   one Server-Sent Event when no rebuild is under way
+                               ({type end, rebuilt}); `read`
     POST /api/frame-cleanup-status {world}: that cleanup's steps so far, and whether it
                                runs, ended or stopped; `apply` (whoever approved follows it)
     POST /api/frame-retry      {world, from?, model}: a world restarted in place from what
@@ -771,8 +775,9 @@
   "Is the graph being rebuilt — after a write of the server's own, or one the command
   line made, which is noticed here (notice-journals!)? Nothing waits for a rebuild
   ([[facts#0f61f09a]]: it takes many seconds on a large knowledge base): a drawing is made
-  over the graph as it is and says that one is under way (\"rebuilding\"), GET
-  /api/rebuild says when it has ended, and the browser then draws again what it shows."
+  over the graph as it is and says that one is under way (\"rebuilding\"), POST
+  /api/rebuild-events says when it has ended (GET /api/rebuild, whether it has), and the
+  browser then draws again what it shows."
   []
   (notice-journals!)
   (boolean (some-> @graph-pending realized? not)))
@@ -924,6 +929,22 @@
               (try (produce frame!)
                    (catch Exception exc (failed frame! exc))
                    (finally (http/close ch))))))}))))
+
+(defn- rebuild-sse
+  "POST /api/rebuild-events: one Server-Sent Event when no rebuild of the graph is under
+  way — at once if none is — {\"type\" \"end\" \"rebuilt\" (whether one was)}: what a page
+  that was drawn while one was under way follows to draw again (ticket:691155aa), instead
+  of asking GET /api/rebuild again and again."
+  [request]
+  (sse request
+       (fn [frame!]
+         (let [was (rebuilding?)]
+           (loop [n 0]
+             ;; (a rebuild begun as one ended is waited for too; a hung one is let go)
+             (when (and (rebuilding?) (< n 30))
+               (some-> @graph-pending (deref 60000 nil))
+               (recur (inc n))))
+           (frame! {"type" "end" "rebuilt" was})))))
 
 (defn- frame-retry!
   "POST /api/frame-retry {world, from?, model}: the apply view's Retry — `world` restarted
@@ -1983,7 +2004,9 @@
     ;; commits. (An apply begins it by itself, under the approval: ticket:99c6f1c2.) Its
     ;; steps are followed by whoever may apply, as the approver follows the cleanup it woke
     "/api/frame-cleanup" ["edit" nil]
-    "/api/frame-cleanup-status" ["apply" nil]
+    ("/api/frame-cleanup-status" "/api/frame-cleanup-events") ["apply" nil]
+    ;; when a rebuild of the graph ends, as a stream: what /api/rebuild says, followed
+    "/api/rebuild-events" ["read" nil]
     ;; the operator's uploads: the only way anything but the operator writes raw/
     ("/api/ingest" "/api/ingest-file") ["ingest" nil]
     ("/api/share" "/api/share-preview") ["share" nil]
@@ -2054,6 +2077,14 @@
         (= path "/api/frame-cleanup")
         (respond-json 200 ((requiring-resolve 'wiki.frame-cleanup/start!) (str (get req "world" ""))
                            {:dry-run? (true? (get req "dry_run")) :fact (not-empty (str (get req "fact" ""))) :apply? false}))
+        ;; a cleanup's steps as Server-Sent Events, each as it comes, then its end (ticket:691155aa)
+        (= path "/api/frame-cleanup-events")
+        (let [world (str (get req "world" ""))
+              after (let [a (get req "after")] (if (integer? a) a 0))]
+          (if-not ((requiring-resolve 'wiki.frame-cleanup/job) world)
+            (respond-json 404 {"error" (str "no cleanup of " world " has run here")})
+            (sse request (fn [frame!] ((requiring-resolve 'wiki.frame-cleanup/follow) world after frame!)))))
+        (= path "/api/rebuild-events") (rebuild-sse request)
         (= path "/api/frame-cleanup-status")
         (respond-json 200 (or ((requiring-resolve 'wiki.frame-cleanup/job) (str (get req "world" "")))
                               {"world" (str (get req "world" "")) "status" "none" "steps" []}))
