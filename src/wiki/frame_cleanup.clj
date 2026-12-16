@@ -35,9 +35,9 @@
   Each step looks first at whether it is done, so a step is safe to run again and a
   second cleanup of the same world does nothing. A step that fails stops cleanup; what
   came before it stays done. Nothing is written that a session would have to undo:
-  before the first step it is checked that something of the world was applied, that the
-  stage holds nothing but the run's, and that no page the run edited has changes it did
-  not make. `--dry-run` says what each step would do and writes nothing.
+  before the first step it is checked that something of the world was applied and that
+  no page the run edited has changes it did not make. What else is staged is left staged:
+  the run's statements alone are filed (facts#000bbd4e). `--dry-run` says what each step would do and writes nothing.
 
   It is the script `cleanup-run` (wiki.plugin/script!): a frame that names it has the
   authority to run it ([[facts#87706098]]), and POST /api/frame-cleanup runs it in the
@@ -193,8 +193,11 @@
   (cond (map? item) (get item ":node/ref")
         (and (sequential? item) (sequential? (second item)) (= ":node/ref" (first (second item)))) (second (second item))))
 
-(defn- foreign-staged "What is staged that is not the run's: [subject or the item]." [run]
-  (vec (for [it (stage/items) :let [s (subject-of it)] :when (not (run-ref? run s))] (or s (pr-str it)))))
+(defn- run-item?
+  "-> a predicate: is a staged item the run's (its subject one of the run's refs)? What else
+  is staged is another's, and cleanup leaves it staged (facts#000bbd4e)."
+  [run]
+  (fn [item] (run-ref? run (subject-of item))))
 
 (defn- run-sources
   "The sources the run's pages cite, or its task names, that are not in HEAD as they
@@ -500,16 +503,17 @@
                 {:status :done :said text}))))
 
       "transaction"
-      (let [xs (stage/items)]
+      ;; only the run's own statements: what else is staged stays (facts#000bbd4e)
+      (let [xs (filter (run-item? run) (stage/items))]
         (cond
           (empty? xs) {:status :skipped :said "nothing is staged"}
-          dry? {:status :would :said (str "file the stage's " (count xs) " item(s) as graph/llm, citing facts#" (or fact "?")
+          dry? {:status :would :said (str "file the run's " (count xs) " staged item(s) as graph/llm, citing facts#" (or fact "?")
                                          ", its basis " (str/join ", " (written-refs run)))}
           :else (let [rel (stage/commit! {:label (str (:op run) ": " (one-line (:text run)) " (" (:task run) "), applied through the frame harness")
                                           :slug (tx-slug run "-applied") :cites [(str "facts#" fact)]
-                                          :basis (written-refs run)})]
+                                          :basis (written-refs run) :only (run-item? run)})]
                   (swap! ctx update :txs (fnil conj []) rel)
-                  {:status :done :said (str "committed the stage as " rel)})))
+                  {:status :done :said (str "committed the run's staged statements as " rel)})))
 
       "index"
       (if dry?
@@ -527,10 +531,11 @@
           (empty? rs) {:status :skipped :said "no validator of the world's stereotype is run once it is applied"}
           (empty? new) {:status :skipped :said (str (count rs) " result(s), as the graph has them")}
           dry? {:status :would :said (str "record " (count new) " result(s) and file them")}
-          (seq (stage/items)) {:status :fail :said "the stage is not empty: something was staged since the transaction"}
+          (some (run-item? run) (stage/items)) {:status :fail :said "something of the run was staged since the transaction"}
           :else (do (stage/add! new)
                     (let [rel (stage/commit! {:label (str (one-line (:text run)) " (" (:task run) "): the applied checks, recorded in cleanup")
-                                              :slug (tx-slug run "-checked") :cites [(str "facts#" fact)] :basis []})]
+                                              :slug (tx-slug run "-checked") :cites [(str "facts#" fact)] :basis []
+                                              :only (let [mine (set new)] #(contains? mine %))})]
                       (swap! ctx update :txs (fnil conj []) rel)
                       (reading apply?)
                       {:status :done :said (str (count new) " result(s) recorded in " rel ": "
@@ -599,17 +604,15 @@
                         {:status :done :said (str "done: " (str/join ", " (map #(get % "id") rs)))}))))))
 
 (defn preconditions
-  "Why cleanup must not begin on `world`, or nil: nothing of it applied, the stage holding
-  what is not the run's, a page it edited holding changes it did not make."
+  "Why cleanup must not begin on `world`, or nil: nothing of it applied, or a page it
+  edited holding changes it did not make. (What else is staged is no reason: cleanup
+  files only the run's own statements and leaves the rest staged; facts#000bbd4e.)"
   [db world]
   (let [run (the-run db world)
         any (or (seq (written-refs run)) (some :filed? (:reviews run))
                 (some (set (map subject-of (stage/items))) (:graph run)) (applied-text-of db world))]
     (cond
       (not any) (str "nothing of " world " is applied: frame write " world " --apply first")
-      (seq (foreign-staged run))
-      (str "the stage holds what is not this run's (" (str/join ", " (take 5 (foreign-staged run)))
-           "): commit or clear it first (stage show)")
       (seq (foreign-edits run))
       (str "a page the run edited has other changes too: " (str/join ", " (foreign-edits run))
            " — commit them yourself first, and cleanup takes up the rest"))))

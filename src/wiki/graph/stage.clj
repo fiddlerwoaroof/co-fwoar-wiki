@@ -91,13 +91,17 @@
 (defn commit!
   "File what is staged as the next graph/llm transaction, with its metadata (`label`,
   `cites`: fact ids, with those staged beside it, `basis`: refs of the pages read), after a dry run over the graph
-  as it is (`db`, the snapshot unless given); then empty the stage. -> the file's path,
-  relative to the root."
-  [{:keys [label slug cites basis db]}]
+  as it is (`db`, the snapshot unless given); then empty the stage. With `only` (a
+  predicate on an item) just the items it holds are filed, citing only what it is given,
+  and the rest stay staged as they were (a run's cleanup files its own statements whatever
+  else is staged; facts#000bbd4e). -> the file's path, relative to the root."
+  [{:keys [label slug cites basis db only]}]
   (with-lock
-    #(let [xs    (items)
-           cites (vec (distinct (concat (staged-cites) cites)))]
-       (when (empty? xs) (fail "nothing is staged"))
+    #(let [all   (items)
+           xs    (if only (vec (filter only all)) all)
+           rest* (if only (vec (remove only all)) [])
+           cites (vec (distinct (concat (when-not only (staged-cites)) cites)))]
+       (when (empty? xs) (fail (if only "nothing of what is asked for is staged" "nothing is staged")))
        (when (empty? cites) (fail "a commit of the stage cites what asked for it: --cite facts#ID"))
        (let [label (or label "staged facts")
              tx    (conj xs (array-map ":db/id" "datomic.tx" ":tx/label" label
@@ -109,7 +113,10 @@
          (when-not ok? (fail "not committed: the dry run reported warnings or failed (see above); the stage is as it was"))
          (io/make-parents (nss/file rel))
          (spit (nss/file rel) (text-of tx))
-         (io/delete-file (file))
+         (if (seq rest*)
+           (text/spit-whole! (file) (text-of (conj rest* (cond-> (array-map ":db/id" "datomic.tx" ":tx/label" "the stage")
+                                                           (seq (staged-cites)) (assoc ":tx/cites" (vec (staged-cites)))))))
+           (io/delete-file (file)))
          rel))))
 
 ;; ------------------------------------------------------------------------- the CLI

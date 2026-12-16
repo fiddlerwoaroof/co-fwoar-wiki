@@ -402,8 +402,8 @@ the stereotype; a frame's version is the transaction that last changed it
   world with none is fine. Each
   step looks first at whether it is done, so every one is safe to run again, and a second
   cleanup does nothing; it stops at a step that fails. It does not begin where nothing of the
-  world is applied, where the stage holds what is not the run's, or where a page the run
-  edited has other changes too. `--dry-run` says what each step would do and writes nothing.
+  world is applied, or where a page the run edited has other changes too; it files only the
+  run's own staged statements and leaves what else is staged (the author's instruction). `--dry-run` says what each step would do and writes nothing.
   The viewer's command `frame-cleanup` runs it on the server (`POST /api/frame-cleanup`,
   operation `edit`, in the background; `POST /api/frame-cleanup-status` its steps so far),
   which lays the graph over the store and never applies it.

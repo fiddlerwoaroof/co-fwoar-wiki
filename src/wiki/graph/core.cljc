@@ -169,8 +169,11 @@
     (or (:entity/type e)
         (when (= "wiki" (:node/ns e)) "page")
         (when (and (= "log" (:node/ns e)) (not (str/includes? (str (:node/ref e)) "#"))) "special")
-        ;; a world's frame: of its stereotype's type (stereotype-types)
-        (when (= "instance" (:frame/kind e)) (some-> e :frame/prototype :node/ref))
+        ;; a world's frame: of its stereotype's type (stereotype-types). The stereotype is
+        ;; asked for as an entity, not walked to: a drawing made from its data (co.fwoar.moldable.cut)
+        ;; holds only what was asked for itself
+        (when (= "instance" (:frame/kind e))
+          (some->> e :frame/prototype :db/id (d/entity db) :node/ref))
         (record-kind db eid e)
         (:node/ns e)
         "entity")))
