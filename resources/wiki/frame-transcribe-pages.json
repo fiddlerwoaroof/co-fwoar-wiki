@@ -1,0 +1,60 @@
+{
+ "_comment": "The transcription stereotype (ticket:0f6e38a3, facts#9ab23d8f): a world is shown the page images of a document of raw/ (view_page) and transcribes a scan with no text layer, or corrects an extraction a text layer garbled. It ships with the program, as verify-world does; `bin/wiki frame import libs/wiki/resources/wiki/frame-transcribe-pages.json` stages it, and `stage commit --cite facts#9ab23d8f` files it. What its transcription slot makes (kind source) is checked by the proposal prototype frame:proposal-source (libs/wiki/resources/wiki/frame-proposals.json; its fn validators and the script transcription-plan are registered by wiki.frame-transcribe), and `frame write --apply` files it under the act transcribe: a new file of sources/, never over one.",
+ "id": "transcribe-pages",
+ "title": "Transcribe a document from its page images",
+ "doc": "A document of raw/ whose text cannot be read from it — a scan with no text layer, which extract refuses, or one whose extraction is garbled (an OCR's misreadings, a table or a formula scrambled, pages blank) — is transcribed by a world that is shown its pages as images (view_page). The transcription is a new file of sources/, where transcription-plan says: the extraction's own path where there is none, else beside the extraction as <stem>.corrected.txt, the extraction kept as it is, since it is cited by page and line. The file says it was transcribed from the page images and which pages; a page the extraction has right is kept from it verbatim. What the images do not settle (a word that cannot be read, two readings) is marked in the text and goes to the review queue; pages that cite the garbled extraction where the correction differs may be changed to cite the correction.",
+ "applies": {
+  "text": "A task to transcribe a scanned document, or to correct a garbled extraction, from its page images: the document is given as the task's data, a PDF or an image under raw/.",
+  "gates": [{"data_min": 1}, {"data_max": 1}, {"data_namespace": ["raw"]},
+            {"data_suffix": [".pdf", ".PDF", ".png", ".PNG", ".jpg", ".JPG", ".jpeg", ".JPEG", ".gif", ".webp"]},
+            {"task_mentions": ["transcribe", "transcription", "transcribed", "scan", "scanned", "garbled", "ocr", "correct", "correction", "illegible", "images", "image"]}]
+ },
+ "evidence": {
+  "cites": ["facts#9ab23d8f"],
+  "method": "The operator's request (facts#9ab23d8f) that a stereotype be sent images or PDF pages, for an extraction garbled and needing correction; AGENTS.md, Sources: an existing sources/ file is never regenerated (it is cited by page and line), and an image with no text layer is transcribed by hand, saying so; extract's refusal of a PDF with no text layer (render its pages and transcribe them by hand)."
+ },
+ "scripts": ["transcription-plan"],
+ "phase": "entry",
+ "validators": [
+  {"name": "given-document", "kind": "datalog", "grade": "fatal",
+   "message": "the task's data names a document of raw/",
+   "query": "[:find ?why :in $ ?w :where [?w :frame/task ?t] (not-join [?t] [?t :task/data ?x] [?x :node/ref ?r] [(clojure.string/starts-with? ?r \"raw:\")]) [(ground \"its task's data names no document of raw/: give the scan as data (a raw: ref)\") ?why]]"}
+ ],
+ "slots": [
+  {"name": "document",
+   "question": "The document and what is wrong with its text: run transcription-plan on it (its raw: ref) and say what it answered — its pages, where the transcription is filed, and the extraction it corrects, if any. Then look: view_page a few pages and, where there is an extraction, read it (read_page) and say which pages it garbled (left blank, misread, scrambled) and which it has right.",
+   "shape": "{\"raw\": ref, \"pages\": n, \"file_as\": \"source:…\", \"corrects\": \"source:…\" or null, \"state\": \"no-text-layer\" or \"garbled\", \"garbled_pages\": [n], \"why\": text}",
+   "mandatory": true, "critical": 8, "cost": 1,
+   "validators": [
+    {"name": "plan-run", "kind": "prose", "grade": "serious",
+     "message": "file_as and corrects are what transcription-plan answered",
+     "prose": "file_as and corrects are copied from transcription-plan's answer, never chosen: an extraction is never written over, and a correction goes beside it."}
+   ]},
+  {"name": "transcription",
+   "question": "The transcription: every page of the document, in order. View each page you transcribe with view_page (the page of the PDF, from 1) and write what it shows — its words as they are, spelling and punctuation kept, a line break where a line ends only where it matters (verse, a list, a table's rows); [illegible] where a word cannot be read, [?] after a doubtful reading; a page with nothing that can be read is {\"page\": n, \"from\": \"image\", \"illegible\": why}. In a correction, a page the extraction has right may be kept as it is ({\"page\": n, \"from\": \"extraction\"}: its text is taken from there, not retyped); every page it garbled is transcribed from its image. Fill it a few pages at a time (more true) so each request holds the pages just seen.",
+   "shape": "[{\"ref\": \"source:…\" (file_as), \"of\": \"raw:…\", \"corrects\": \"source:…\" or null, \"pages\": [{\"page\": n, \"from\": \"image\", \"text\": text} or {\"page\": n, \"from\": \"image\", \"illegible\": text} or {\"page\": n, \"from\": \"extraction\"}]}]",
+   "makes": "source",
+   "after": ["document"],
+   "mandatory": true, "critical": 9, "cost": 8,
+   "marker": "What the image shows, not what it should say: nothing corrected, completed or modernized; what cannot be read is marked, never guessed.",
+   "validators": [
+    {"name": "as-the-image-shows", "kind": "prose", "grade": "serious",
+     "message": "each page is what its image shows, no more",
+     "prose": "A page's text is the words its image shows, in its language and spelling: a misprint is kept (with [sic] if needed), an abbreviation is not expanded, a word not read is [illegible] and a doubtful one is followed by [?] — never filled in from what the sentence ought to say. Headers, footers and page numbers are kept where they are text of the page."}
+   ]},
+  {"name": "doubtful",
+   "question": "What the images do not settle, for the operator: each word or passage marked [illegible] or [?] that matters to what the document says, and anything else a reader of the transcription should check against the scan. Each: the question, kind transcription, about the transcription's source: ref and the raw: document, and the detail (the page, what can be read, the readings possible).",
+   "shape": "[{\"question\": text, \"kind\": \"transcription\", \"about\": [ref], \"detail\": text}]",
+   "makes": "review",
+   "default": [],
+   "after": ["transcription"],
+   "cost": 1, "critical": 5},
+  {"name": "citing_pages",
+   "question": "Pages of wiki/ that cite the extraction corrected where the correction differs: for each, the exact edit that makes it cite the correction (its [[source:…]] (page N)) or mends what it took from the garbled text. Read each page first (read_page). None where nothing was corrected, or nothing cites what changed; a page that only cites what the extraction had right is left alone.",
+   "shape": "[{\"ref\": ref, \"old\": text, \"new\": text, \"why\": text}]",
+   "makes": "edit",
+   "default": [],
+   "after": ["transcription"],
+   "cost": 2, "critical": 4}
+ ]
+}

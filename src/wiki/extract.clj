@@ -657,6 +657,45 @@
         pdf?  (str/ends-with? (str/lower-case inner) ".pdf")]
     (if pdf? [(str stem ".txt") (str stem ".md")] [(str stem ".md") (str stem ".txt")])))
 
+(defn corrections-of
+  "The corrections from page images filed beside the extraction at `source-rel` (its path
+  under sources/): `<stem>.corrected.txt`, `<stem>.corrected-N.txt`, in order -> [path]."
+  [source-rel]
+  (let [stem (strip-ext source-rel)
+        dir  (.getParentFile (nss/file "sources" source-rel))
+        base (.getName (io/file stem))
+        rx   (re-pattern (str "\\Q" base "\\E\\.corrected(?:-(\\d+))?\\.txt"))
+        dirp (when-let [p (.getParent (io/file source-rel))] (str p "/"))]
+    (if-not (and dir (.isDirectory dir))
+      []
+      (->> (.listFiles dir)
+           (keep (fn [^File f] (when-let [[_ n] (re-matches rx (.getName f))]
+                                 [(if n (parse-long n) 1) (str dirp (.getName f))])))
+           (sort-by first)
+           (mapv second)))))
+
+(defn transcription-path
+  "Where a transcription of the document of raw/ at `raw-rel` (its path under raw/) made
+  from its page images is filed in sources/ ([[facts#9ab23d8f]], ticket:0f6e38a3) — a
+  new file, never over one: where it has no extraction (a scan with no text layer, which
+  `extract` refuses), the path `extract` would have written, `<stem>.txt`, so that what
+  reads its extraction finds it; where it has one, beside it, `<stem>.corrected.txt`,
+  then `<stem>.corrected-2.txt` …, the first not there — the extraction it corrects
+  kept as it is, and everything that cites it still right. What it corrects is the
+  latest of them: the last correction, else the extraction. -> {:path under sources/
+  :corrects the path of what it corrects, or nil}."
+  [raw-rel]
+  (let [paths (extraction-paths raw-rel)
+        found (first (filter #(.exists (nss/file "sources" %)) paths))
+        stem  (strip-ext (first paths))]
+    (if-not found
+      {:path (str stem ".txt") :corrects nil}
+      {:path (first (for [n (iterate inc 1)
+                          :let [p (str stem ".corrected" (when (> n 1) (str "-" n)) ".txt")]
+                          :when (not (.exists (nss/file "sources" p)))]
+                      p))
+       :corrects (or (last (corrections-of found)) found)})))
+
 (defn- raw-ref
   "A raw: ref, or a path under raw/ (`raw/x`, or relative to the root) -> the raw: ref,
   else nil."
@@ -690,14 +729,16 @@
         {:raw ref :text? true}
         (let [paths (extraction-paths rel)
               found (first (filter #(.isFile (nss/file "sources" %)) paths))
-              pages (fn [s] (when (str/starts-with? s "--- page ") (count (re-seq #"(?m)^--- page \d+ ---$" s))))]
+              ;; a transcription from page images says so above its first marker
+              pages (fn [s] (let [n (count (re-seq #"(?m)^--- page \d+ ---$" s))] (when (pos? n) n)))]
           (if found
             {:raw ref :source (str "source:" found) :file (nss/file "sources" found) :made? false
-             :pages (pages (text/read-text (nss/file "sources" found)))}
+             :pages (pages (text/read-text (nss/file "sources" found)))
+             :corrections (mapv #(str "source:" %) (corrections-of found))}
             (let [out (nss/file "sources" (first paths))
                   s   (document-text file {})]
               (when (blank-pages? s)
-                (fail ref " has no text layer: render its pages (bin/wiki pdf-render) and transcribe them by hand"))
+                (fail ref " has no text layer: transcribe it from its page images (the stereotype transcribe-pages; bin/wiki pdf-render renders them)"))
               (.mkdirs (.getParentFile out))
               ;; never over a file that appeared meanwhile
               (when (.exists out) (fail "sources/" (first paths) " appeared while " ref " was being extracted; not overwritten"))
@@ -708,7 +749,7 @@
 
 (defn describe-extraction
   "What `extract-raw!` did, as a script's description."
-  [{:keys [raw source made? pages text?]}]
+  [{:keys [raw source made? pages text? corrections]}]
   (let [cite (if pages (str "cite it as [[" source "]] (page N)") "cite it by heading, paragraph or line")]
     (cond
       text? (str raw " is UTF-8 text already: it has no extraction; read it as " raw " and cite it as [[" raw "]].")
@@ -716,7 +757,11 @@
                  (when pages (str " (" (pages-text pages) ", each after a `--- page N ---` marker)"))
                  ". Read it with read_page; " cite ".")
       :else (str raw " is already in sources/ as [[" source "]]; it was not regenerated (an extraction"
-                 " is never made again: it is cited by page and line). Read it with read_page; " cite "."))))
+                 " is never made again: it is cited by page and line). Read it with read_page; " cite "."
+                 (when (seq corrections)
+                   (str " It has been corrected from its page images: "
+                        (str/join ", " (map #(str "[[" % "]]") corrections))
+                        " (the last is the latest); read and cite the correction where it differs."))))))
 
 (defn- extract-script
   "The script `extract`, as a frame's world runs it."

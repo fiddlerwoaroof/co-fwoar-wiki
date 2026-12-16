@@ -1335,7 +1335,8 @@
       "edit",
       "graph",
       "review",
-      "promotion"
+      "promotion",
+      "source"
     ],
     ":graph/doc": "Of a proposal prototype (:frame/kind proposal): the kind of proposal it is the prototype of, as a slot says what it makes (:slot/makes). A slot that makes that kind inherits its validators for each item, through the frame rules (slot-proposal, item-validator); one of the same name on the slot overrides it (ticket:58bf9027, facts#106c167f)."
   },
@@ -1632,9 +1633,10 @@
       "edit",
       "graph",
       "review",
-      "promotion"
+      "promotion",
+      "source"
     ],
-    ":graph/doc": "What the slot's fillers are, for the harness's checks and `frame write`: page (a new page, its whole Markdown), edit (an exact replacement in a page), graph (the graph's judgments), review (items for the review queue), promotion (a change to a stereotype, as exact tx-data, with the worlds it rests on: `frame write` files it in the review queue as kind promotion, never in the graph; ticket:dc107616)."
+    ":graph/doc": "What the slot's fillers are, for the harness's checks and `frame write`: page (a new page, its whole Markdown), edit (an exact replacement in a page), graph (the graph's judgments), review (items for the review queue), promotion (a change to a stereotype, as exact tx-data, with the worlds it rests on: `frame write` files it in the review queue as kind promotion, never in the graph; ticket:dc107616), source (a transcription from page images: a new file of sources/, never over one, where wiki.extract/transcription-path says; ticket:0f6e38a3)."
   },
   ":slot/evidence": {
     ":graph/layer": "llm",

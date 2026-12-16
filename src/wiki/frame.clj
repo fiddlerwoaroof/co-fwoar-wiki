@@ -89,6 +89,7 @@
             [wiki.quotes]
             ;; the verification stereotype's validators, and its findings (ticket:c2cc05a7)
             [wiki.frame-verify :as verify]
+            [wiki.frame-transcribe :as transcribe]
             [wiki.review :as review]
             [wiki.text :as text])
   (:import (java.security MessageDigest)
@@ -890,7 +891,7 @@
 ;; ticket:58bf9027). The program ships them (resources/wiki/frame-proposals.json);
 ;; `frame import` stages them as a transaction, as it does a stereotype.
 
-(def proposal-kinds "The kinds of proposal a slot makes (:slot/makes)." #{"page" "edit" "graph" "review" "promotion"})
+(def proposal-kinds "The kinds of proposal a slot makes (:slot/makes)." #{"page" "edit" "graph" "review" "promotion" "source"})
 
 (defn shipped-proposals
   "The proposal prototypes the program ships, as JSON (resources/wiki/frame-proposals.json)."
@@ -1880,9 +1881,11 @@
   "What one part of a fill is refused for, item by item: the built-in validators'
   violations, and the fatal ones of the validators run on each item (`item-validators`:
   its proposal prototype's), over the reading with the part laid over."
-  [{:keys [reading instance]} slot read value]
+  [{:keys [reading instance record]} slot read value]
   (let [vs   (item-validators slot)
-        ctx  (assoc (item-context (when (seq vs) reading) instance slot value) :read read)
+        ;; :viewed, the pages view_page showed it (a transcription's are checked against them)
+        ctx  (cond-> (assoc (item-context (when (seq vs) reading) instance slot value) :read read)
+               record (assoc :viewed (transcribe/viewed-pages (get @record "reads"))))
         ;; the built-in ones as they were run on a part: given no reading (the promotion's
         ;; evidence rule is judged on the whole fill's record, by check and by frame write)
         rows (concat (for [v (builtin-validators slot) row (get (run-validator v {:slot slot :value value :read read}) "rows")] row)
@@ -1902,13 +1905,14 @@
     (fn [n extra]
       (vec (for [v vs] (result v (run-validator v (merge ctx extra {:only n}))))))))
 
-(defn- world-reads
-  "The files a world read with read_page, from its log, where it is filed here."
+(defn- logged-reads
+  "A world's reads, from its log, where it is filed here."
   [instance]
   (when-let [[_ id stem] (re-matches #"frame:task-([^/]+)/(.+)" (str instance))]
     (let [f (io/file (scratch) "tasks" id (str stem ".json"))]
       (when (.isFile f)
-        (try (read-files (get (json/read-str (slurp f)) "reads")) (catch Exception _ nil))))))
+        (try (vec (get (json/read-str (slurp f)) "reads")) (catch Exception _ nil))))))
+
 
 (defn text-at
   "A file's text as the commit `commit` has it, or nil where it has none: what a check
@@ -1942,7 +1946,9 @@
                 (stereotype db (or st-id (get fr "prototype")
                                    (fail "the frame " world " names no stereotype"))))
          w  (d/entid db [:node/ref world])
-         read (world-reads world)
+         logged (logged-reads world)
+         read (some-> logged read-files)
+         viewed (some-> logged transcribe/viewed-pages)
          text-of (when commit (text-at commit))
          ;; a violation the world excused stays excused while it is the same violation
          ;; (its rows those the excuse was given for)
@@ -1967,6 +1973,7 @@
                  :let [s   (d/q '[:find ?s . :in $ ?w ?n :where [?s :slot/of ?w] [?s :slot/name ?n]] db w (get slot "name"))
                        ctx (when s (cond-> {:db db :world w :slot-entity s :slot slot :read read
                                                 :value (parse-value (:slot/value (d/entity db s)))}
+                                         viewed (assoc :viewed viewed)
                                          text-of (assoc :text-of text-of)))]
                  v (concat (builtin-validators slot) (get slot "validators"))]
              (one v slot ctx))

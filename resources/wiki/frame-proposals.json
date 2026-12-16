@@ -62,6 +62,27 @@
     {"name": "kind", "kind": "fn", "script": "review-kind", "grade": "fatal",
      "message": "its kind is one the review queue knows"}
    ]},
+  {"id": "proposal-source", "proposes": "source", "title": "A transcription from page images",
+   "doc": "What each transcription a slot proposes must hold (ticket:0f6e38a3, facts#9ab23d8f): a new file of sources/ where wiki.extract/transcription-path says — never over an extraction, which is cited by page and line; the document it is of, a PDF or an image of raw/, and the extraction it corrects where there is one; every page of the document, once each and in order, each transcribed from its image (its text, or why it is illegible) after the world was shown it, or kept unchanged from what it corrects; the file it makes saying it was transcribed from the page images, its pages under their markers. The file's text is made from the item by the harness (wiki.frame-transcribe/compose), never written by the world.",
+   "validators": [
+    {"name": "object", "kind": "fn", "script": "source-object", "grade": "fatal",
+     "message": "each item is an object with \"ref\" (source:…), \"of\" (raw:…), \"corrects\" and \"pages\""},
+    {"name": "new", "kind": "datalog", "grade": "fatal",
+     "message": "a transcription names no source that exists: an extraction is never written over",
+     "query": "[:find ?t :in $ ?item :where [?item :item/names ?p] [?p :node/exists true] [?p :node/ref ?r] [(str ?r \" exists: an extraction is never written over (it is cited by page and line)\") ?t]]"},
+    {"name": "path", "kind": "fn", "script": "source-path", "grade": "fatal",
+     "message": "it is filed where transcription-plan says: a new file of sources/, beside what it corrects"},
+    {"name": "document", "kind": "fn", "script": "source-document", "grade": "fatal",
+     "message": "it is of a PDF or an image of raw/, and corrects its extraction exactly when it has one"},
+    {"name": "pages", "kind": "fn", "script": "source-pages", "grade": "fatal",
+     "message": "every page of the document is given, from 1, once each and in order"},
+    {"name": "page-text", "kind": "fn", "script": "source-page-text", "grade": "fatal",
+     "message": "each page is transcribed from its image (its text, or why it is illegible) or kept from what it corrects; at least one from its image"},
+    {"name": "viewed", "kind": "fn", "script": "source-viewed", "grade": "fatal",
+     "message": "every page transcribed from its image was shown to the world with view_page"},
+    {"name": "says-so", "kind": "fn", "script": "source-text", "grade": "fatal",
+     "message": "the file says it was transcribed from the page images, its pages under `--- page N ---` markers"}
+   ]},
   {"id": "proposal-promotion", "proposes": "promotion", "title": "A promotion: a change to one stereotype",
    "doc": "What each promotion a slot proposes must hold, item by item: its shape (the stereotype it changes, what and why, its tx-data or a whole stereotype to import, the worlds it rests on), and that its tx-data changes only that stereotype, its slots and validators, in the llm layer's attributes. That the worlds it rests on are independent and pinned before its basis (EVD-1) is checked of the whole fill by the harness's built-in validators independent and pinned-before.",
    "validators": [

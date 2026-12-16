@@ -10,6 +10,10 @@
     graph   the graph's judgments, staged (the schema's attributes; a ref attribute's
             values made lookups)
     review  items filed in the review queue
+    source  a transcription from page images: a new file of sources/, where
+            wiki.extract/transcription-path says, its text made of the item's pages
+            (wiki.frame-transcribe/compose); never over a file — an extraction is
+            cited by page and line, so a correction is filed beside it (ticket:0f6e38a3)
     promotion  a change to a stereotype: filed in the review queue as kind promotion,
             its tx-data held on the item, never staged — the operator's answer decides,
             and `frame promote` acts on it (wiki.frame-promote, ticket:dc107616)
@@ -25,7 +29,7 @@
   The plan is what applying is permitted, not only what it shows (facts#a993e3fc,
   ticket:b6474c8d): each step needs acts on objects (`step-acts`), the steps that hold
   and are not skipped are made into a token allowing those acts and nothing else — never
-  a path outside wiki/, no code, nothing of raw/ (`caveats`, the library's `act`
+  a path outside wiki/ but a new file of sources/, no code, nothing of raw/ (`caveats`, the library's `act`
   caveat) — and every write asks it first (`apply-steps!`). Recorded (`plan-tx`, each step
   a plan-step on the stage), the plan is shown, accepted or skipped step by step, and
   applied under the request's token narrowed to it by the apply view (`check!`,
@@ -44,6 +48,7 @@
             [wiki.frame-promote :as promote]
             [wiki.frame-verify :as verify]
             [wiki.frame-proposals :as proposals]
+            [wiki.frame-transcribe :as transcribe]
             [wiki.graph.present :as present]
             [wiki.graph.stage :as stage]
             [wiki.graph.store :as store]
@@ -184,6 +189,23 @@
                                               (not (contains? review/kinds kind)) (str "unknown kind " kind)))
             :warnings warnings}))))
 
+(defn- source-steps
+  "The transcriptions from page images, each the new file of sources/ it is filed as,
+  its text made of its pages (`transcribe/compose`)."
+  [db instance slots skip]
+  (vec (for [slot slots
+             :let [check (checker db instance slot)]
+             [n it] (indexed instance slot skip (by-ref skip #(when (map? %) (strip-ref (get % "ref")))))
+             :let [path (when (map? it) (transcribe/source-path (get it "ref")))
+                   file (when path (nss/file "sources" path))]]
+         (let [{:keys [problems warnings]} (checked (check n {}))]
+           {:kind "source" :id (str (get slot "name") "#" n) :ref (when path (str "source:" path)) :slot (get slot "name")
+            :file file :item it
+            :text (when (and file (map? it)) (transcribe/compose it (transcribe/old-text it) instance))
+            :problems (guarded problems (cond (nil? path) "a transcription is filed under sources/ (its ref a source: ref)"
+                                              (.exists ^java.io.File file) (str "sources/" path " exists: never written over")))
+            :warnings warnings}))))
+
 (defn- making-slots
   "The slots of a world's frame `fr` that say what they make and are filled, each with
   its validators as of now (the frame read live: the world's fills, under them)."
@@ -225,6 +247,7 @@
                                  (edit-steps db inst (get by "edit") skip)
                                  (graph-steps db inst (get by "graph") skip)
                                  (review-steps db inst (get by "review") skip)
+                                 (source-steps db inst (get by "source") skip)
                                  (when vref (review-steps db vref vrev skip))
                                  (map #(assoc % :id (subs (str (:item %)) (inc (count inst)))) (promote/steps db fr skip)))]
                    (assoc s :world inst)))}))
@@ -236,13 +259,15 @@
 ;; (co.fwoar.moldable.cap) — and the steps accepted are made into a token that allows
 ;; those acts and nothing else. Every write below asks that token first, of the object it
 ;; is about to write; a step it does not cover is refused, and said. Nothing that is not
-;; a page of wiki/ is ever an act of a plan (no code, nothing of raw/): such a step is
-;; left out of the token, so it is refused however it was proposed.
+;; a page of wiki/, or a new file of sources/, is ever an act of a plan (no code, nothing
+;; of raw/): such a step is left out of the token, so it is refused however it was
+;; proposed.
 
 (defn step-acts
   "What doing `step` needs -> [[act ref] ...]: write or edit the page's file (its path,
   wiki/<page>.md), stage judgments of a ref, file a review item about each ref it is
-  about (the world, where it names none), promote a stereotype."
+  about (the world, where it names none), promote a stereotype, file a transcription
+  as a new file of sources/ (`transcribe`, its path sources/<name>)."
   [{:keys [kind file ref about world]}]
   (case kind
     "page"      [["write" (if file (rel file) (str "wiki/" ref ".md"))]]
@@ -250,6 +275,7 @@
     "graph"     [["stage" (str ref)]]
     "review"    (if (seq about) (mapv #(vector "review" %) about) [["review" (str world)]])
     "promotion" [["promote" (str ref)]]
+    "source"    [["transcribe" (if file (rel file) (str/replace-first (str ref) #"^source:" "sources/"))]]
     []))
 
 (defn act-text "An act as a step's record and the caveat write it: act=ref." [[act ref]] (str act "=" ref))
@@ -259,11 +285,18 @@
 (defn uncoverable
   "Why the act [act ref] is never part of a plan's capability, or nil where it may be:
   a file written or edited is a page of wiki/ (its path wiki/….md, made canonical:
-  nothing under libs/, src/, plugins/, scripts/ or raw/, no code); a judgment is never
-  staged on a frame (a stereotype changes only by a promotion)."
+  nothing under libs/, src/, plugins/, scripts/ or raw/, no code); a transcription is a
+  new text file of sources/ (sources/….txt, no file there now: an extraction is never
+  written over, and nothing of raw/ ever is); a judgment is never staged on a frame (a
+  stereotype changes only by a promotion)."
   [[act ref]]
   (let [ref (str ref)]
     (case act
+      "transcribe" (cond (not (and (str/starts-with? ref "sources/") (str/ends-with? ref ".txt")
+                                   (not (str/includes? ref "..")) (not (str/includes? ref "//"))))
+                         (str ref " is not a new text file of sources/: a transcription is filed nowhere else (nothing of raw/, no code)")
+                         (.exists (nss/file ref))
+                         (str ref " exists: a plan never writes over a file of sources/ (an extraction is cited by page and line)"))
       ("write" "edit") (when-not (and (str/starts-with? ref "wiki/") (str/ends-with? ref ".md")
                                       (not (str/includes? ref "..")))
                          (str ref " is not a page of wiki/: a plan writes no other file (no code, nothing of raw/)"))
@@ -333,6 +366,9 @@
     "graph"  (do (when item (stage/add! [item])) nil)
     "review" (do (review/add! {:question question :kind kind-of :about about :detail detail}) nil)
     "promotion" (do (promote/file! step) nil)
+    "source" (if (.exists (io/file file))
+               (str (rel file) " exists now: never written over")
+               (do (io/make-parents file) (text/spit-whole! file text) nil))
     (str "no step of kind " kind)))
 
 (defn apply-steps!
@@ -365,6 +401,9 @@
     "graph"  (str "stage " ref ": " (str/join " " (rest (keys item))))
     "review" (str "file a review item about " (str/join ", " about) ": " question)
     "promotion" (first (str/split-lines (promote/describe step)))
+    "source" (let [ps (filter map? (get item "pages")) imgs (count (filter #(not= "extraction" (get % "from")) ps))]
+               (str "file " (if file (rel file) ref) ", transcribed from page images (" (count ps) " page(s), "
+                    imgs " from images" (when-let [c (get item "corrects")] (str "; corrects " (strip-ref c) ", kept as it is")) ")"))
     (str kind " " ref)))
 
 (defn- describe-step [{:keys [kind id dropped problems warnings] :as step}]
