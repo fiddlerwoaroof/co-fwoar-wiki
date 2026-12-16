@@ -1502,6 +1502,44 @@
     ":graph/layer": "llm",
     ":graph/doc": "Of a switch: the slots the world had filled that the frame switched to lacks (names): their fills stay on the world's frame, no longer asked or judged, as an upgrade keeps a fill of a slot the new version lacks."
   },
+  ":retry/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a retry (frame retry; ticket:aa09dd2d, facts#d932c477, facts#07c27751): the world's frame restarted in place from what verification found. The slots the findings are on are reopened (their fills kept as superseded fills), the world's own conversation is taken up again with the findings as instructions, it fills them again and is verified again. The retry is `<world>/~retry-<n>`, its history; a world may be retried more than once.",
+    ":graph/label": "retry of",
+    ":graph/inverse": "retries"
+  },
+  ":retry/order": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a retry: which of its world's retries it was, from 1."
+  },
+  ":retry/from": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a retry: the verification (a world of verify-world) whose faults it was made from. None: a retry made from the world's failing checks alone.",
+    ":graph/label": "from",
+    ":graph/inverse": "retried from"
+  },
+  ":retry/reopened": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a retry: the slots it reopened (names), those the findings are on."
+  },
+  ":retry/instructions": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a retry: the instructions the world was given, exactly as it was given them (wiki.frame-instructions): each finding on its slot and item, what is wrong, the source's words and where, what to do."
+  },
+  ":retry/model": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a retry: the model the world asked when it was taken up again (a models.json id)."
+  },
+  ":retry/verified-by": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a retry: the verification of the world as it was filled again, run after the retry (none where it was not run, or did not end).",
+    ":graph/label": "verified by",
+    ":graph/inverse": "verification of retry"
+  },
   ":frame/refined-to": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "llm",

@@ -84,6 +84,9 @@
                                store laid over, never applied; 409 while one runs; `edit`
     POST /api/frame-cleanup-status {world}: that cleanup's steps so far, and whether it
                                runs, ended or stopped; `edit`
+    POST /api/frame-retry      {world, from?, model}: a world restarted in place from what
+                               its verification found, then verified again
+                               (wiki.frame-retry), as a task run -> {id}; `ask` of the model
     POST /api/ingest-file?batch=&file=   the body is one uploaded file, staged
     POST /api/ingest           {batch, name?, note?}: files the staged batch in raw/
                                (never over anything), commits it, and queues a
@@ -917,6 +920,47 @@
               (try (produce frame!)
                    (catch Exception exc (failed frame! exc))
                    (finally (http/close ch))))))}))))
+
+(defn- frame-retry!
+  "POST /api/frame-retry {world, from?, model}: the apply view's Retry — `world` restarted
+  in place from what its verification `from` (the newest not yet acted on, unless given)
+  found, then verified again (wiki.frame-retry/retry-and-verify!), begun in the background
+  as a task run (wiki.task-runs) -> {id} at once. The model is the request's: with none
+  named nothing is asked (400). What it would be told is made first, so a world that
+  cannot be retried (applied, retried its limit, nothing found on a slot) is refused at
+  once (400). The world's capability is narrowed from the request's token."
+  [request req]
+  (let [world (text/strip (str (get req "world" "")))
+        from  (not-empty (text/strip (str (get req "from" ""))))
+        model (text/strip (str (get req "model" "")))
+        db    (:db (web/load-snapshot))]
+    (cond
+      (not (str/starts-with? world "frame:")) (respond-json 400 {"error" "this retries a world: {\"world\": \"frame:task-<id>/<stem>\"}"})
+      (= "" model) (respond-json 400 {"error" "choose the model to ask: none is chosen for you"})
+      (nil? db) (respond-json 503 {"error" "the graph is not built yet"})
+      :else
+      (let [p    (try ((requiring-resolve 'wiki.frame-retry/plan) db world from) (catch clojure.lang.ExceptionInfo e e))
+            conn (when-not (instance? Throwable p) (try (frame/connection model) (catch clojure.lang.ExceptionInfo e e)))]
+        (cond
+          (instance? Throwable p) (respond-json 400 {"error" (ex-message p)})
+          (instance? Throwable conn) (respond-json 400 {"error" (ex-message conn)})
+          :else
+          (let [token (presented-token request)
+                out   (task-runs/start!
+                       {:task (str "Retry " world " from " (:from p)) :source world :model model :world-model model :via "viewer"
+                        :work (fn [emit]
+                                (emit {"type" "begun" "text" (str world " asked again (" model "), reopening " (str/join ", " (:reopen p)))})
+                                (let [{:keys [rounds settled?]}
+                                      ((requiring-resolve 'wiki.frame-retry/retry-and-verify!)
+                                       {:world world :from (:from p) :conn conn :model model :db db :token token
+                                        :on-event emit})]
+                                  (doseq [{:keys [verification verdict] r :retry} rounds]
+                                    (emit {"type" "verified" "text" (str "retry " (:n r) ": verified again by " verification ": " (or verdict "no verdict"))}))
+                                  {:choice (if settled? "settled" "not settled") :ref world}))
+                        :on-end (fn [_] (reindex!))})]
+            (if-let [other (:running out)]
+              (respond-json 409 {"error" (str "this world is being retried already: task-run:" other) "id" other})
+              (do (reindex!) (respond-json 200 out)))))))))
 
 (defn- run-task!
   "POST /api/run-task {task, source?, item?, model, world_model?}: a task run through the frame
@@ -1921,6 +1965,8 @@
     ;; a task run through the frame harness asks models as Ask does; following one reads
     ;; a run, which only `ask` reads (wiki.task-runs). The model must be named: none is chosen here
     "/api/run-task" ["ask" {:model (str (get req "model" ""))}]
+    ;; a world restarted from its verification asks a model as a run does
+    "/api/frame-retry" ["ask" {:model (str (get req "model" ""))}]
     "/api/task-run-events" ["ask" nil]
     "/api/embed-query" ["embed" nil]
     ;; a drawing, as GET /api/ui/<name> is: what is read is cut to the reader's authority
@@ -2015,6 +2061,7 @@
         (respond-json 200 (devices/pair! (presented-token request) (request-endpoint request) (get req "name")))
         (= path "/api/ask") (ask-sse request req)
         (= path "/api/run-task") (run-task! request req)
+        (= path "/api/frame-retry") (frame-retry! request req)
         (= path "/api/task-run-events") (task-run-sse request req)
         ;; a UI's pane tree in a state too long for an address (an answer to draw)
         (= path "/api/ui-panes")

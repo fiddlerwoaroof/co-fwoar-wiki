@@ -7,6 +7,9 @@
 ;; the request's token narrowed to the plan); once applied, Check runs the post-apply
 ;; validators over the knowledge base as it now is, and Clean up hands the world to
 ;; cleanup (POST /api/frame-cleanup, wiki.frame-cleanup: it commits, so it needs edit).
+;; Beside Apply, Retry: a world whose verification found a fault not yet acted on is
+;; restarted in place from it (POST /api/frame-retry, wiki.frame-retry; ticket:aa09dd2d),
+;; asking the model the reader chooses in the sheet the command's signature makes.
 {:doc      "a world's plan: its steps as checked, accepted or skipped, what keeps them from being done, the capability Apply is done under, and what applying came to"
  :presents :frame
  :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
@@ -48,6 +51,15 @@
                       :when {:query [:find ?f . :in $ ?f :where [?s :step/of ?f] [?s :step/outcome "planned"] [?s :step/decision "accepted"]
                                      (not [?s :step/problem _]) (not-join [?f] [?d :step/of ?f] [?d :step/outcome "done"])]
                              :inputs [[:arg :world]]}}
+            :retry   {:doc "Restart the world from what its verification found: those slots reopened, the findings given it as instructions in its own conversation, then verified again"
+                      :args [[:world :frame] [:model :any "model"]] :do [[:frame-retry :world :model]] :ops ["ask"] :sheet true
+                      :when {:query [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]
+                                     [?t :task/data ?f] [?v :frame/task ?t] [?v :frame/prototype ?p] [?p :node/ref "frame:verify-world"]
+                                     (not [?v :frame/retired true])
+                                     [?fs :slot/of ?v] [?fs :slot/name "faults"] [?fi :item/of ?fs]
+                                     (not [_ :retry/from ?v]) (not [?f :frame/applied _])
+                                     (not-join [?f] [?d :step/of ?f] [?d :step/outcome "done"])]
+                             :inputs [[:arg :world]]}}
             :applied {:doc "Check what was applied: the post-apply validators over the knowledge base as it now is"
                       :args [[:world :frame]] :do [[:frame-check :world]] :ops ["apply"]
                       :when {:query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}
@@ -62,6 +74,7 @@
             [:row
              [:button {:command [:check [:prop :object]] :label "Check the plan"}]
              [:button {:command [:apply [:prop :object]] :label "Apply the accepted steps"}]
+             [:button {:command [:retry [:prop :object]] :label "Retry from its verification"}]
              [:button {:command [:applied [:prop :object]] :label "Check what was applied"}]
              [:button {:command [:cleanup [:prop :object]] :label "Clean up"}]]
             [:table {:source :steps :title "Its steps: what each does, accepted or skipped, and what came of it (open one to accept it or leave it out)"}]

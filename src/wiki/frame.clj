@@ -90,6 +90,8 @@
             ;; the verification stereotype's validators, and its findings (ticket:c2cc05a7)
             [wiki.frame-verify :as verify]
             [wiki.frame-transcribe :as transcribe]
+            ;; the validators of what an ingest leaves out (ticket:aa09dd2d)
+            [wiki.frame-omissions]
             [wiki.review :as review]
             [wiki.text :as text])
   (:import (java.security MessageDigest)
@@ -2625,6 +2627,25 @@
           (stale-tx db vocab [{":node/ref" sref ":slot/of" (lookup instance) ":slot/name" slot-name}]
                     (concat (refs-under db :item/of sref) (refs-under db :validation/of sref)))))))
 
+(defn reopen-slot!
+  "Reopen world `w`'s slot `sn`, so that it is asked again: its fill (the record's) kept
+  as a superseded fill (`reopen-tx`, numbered on from the slot's patches; `old-slot` the
+  slot as the frame it was made in read it), laid over the reading, and the record's fill,
+  its validations and a giving up of the slot removed; the patch entry the record keeps
+  says `why`, with `extra` (what reopened it: a switch's number, a retry's). A slot the
+  world gave up and never filled is only taken off the record's open. -> the tx-data."
+  [{:keys [record reading instance]} sn old-slot why extra]
+  (let [fill (first (filter #(= sn (get % "slot")) (get @record "fills")))
+        pn   (inc (count (filter #(= sn (get % "slot")) (get @record "patches"))))
+        tx   (if fill (reopen-tx reading instance sn old-slot fill pn why) [])]
+    (when (seq tx) (transact! reading tx))
+    (swap! record (fn [r] (cond-> (-> r
+                                      (update "fills" (fn [fs] (vec (remove #(= sn (get % "slot")) fs))))
+                                      (update "open" (fn [os] (vec (remove #(= sn (get % "slot")) os))))
+                                      (update "validations" (fn [vs] (vec (remove #(= sn (get % "slot")) vs)))))
+                            fill (update "patches" (fnil conj []) (merge {"slot" sn "n" pn "why" why "superseded" fill} extra)))))
+    tx))
+
 (defn- slot-names [st] (mapv #(get % "name") (get st "slots")))
 
 (defn- switch-target
@@ -2673,13 +2694,8 @@
               results  (when (empty? problems) (fill-checks w slot fill))
               fatal    (concat problems (map violation-text (filter fatal? results)))]
           (if (seq fatal)
-            (let [pn  (inc (count (filter #(= sn (get % "slot")) (get @record "patches"))))
-                  why (str "the frame switched to " (get target "ref") ", whose checks refuse it: " (str/join "; " fatal))]
-              (lay! (reopen-tx reading instance sn (or (oslots sn) slot) fill pn why))
-              (swap! record (fn [r] (-> r
-                                        (update "fills" (fn [fs] (vec (remove #(= sn (get % "slot")) fs))))
-                                        (update "patches" (fnil conj []) {"slot" sn "n" pn "why" why "superseded" fill "switch" n})
-                                        (update "validations" (fn [vs] (vec (remove #(= sn (get % "slot")) vs)))))))
+            (let [why (str "the frame switched to " (get target "ref") ", whose checks refuse it: " (str/join "; " fatal))]
+              (swap! out update :tx into (reopen-slot! w sn (or (oslots sn) slot) why {"switch" n}))
               (swap! out update :reopened conj {"slot" sn "why" (str/join "; " fatal)}))
             (do (lay! (revalidate-tx reading sref results))
                 (swap! record update "validations"
@@ -2945,11 +2961,16 @@
   first request has been answered (or has failed). `on-event` is told of each slot
   filled, item kept, patch, excuse and switch as it is made (`slot-event`). -> the
   world's record, with the conversation; \"complete\" false and \"mandatory_open\" the
-  names where a mandatory slot was left open."
-  [w {:keys [conn max-steps on-first-call on-event] :or {max-steps 12 on-first-call (fn []) on-event (fn [_])}}]
+  names where a mandatory slot was left open. `messages`, where given, is a conversation
+  taken up again (a world restarted in place, wiki.frame-retry): its last message asks
+  the slot asked now, so that slot is not asked again."
+  [w {:keys [conn max-steps on-first-call on-event messages] :or {max-steps 12 on-first-call (fn []) on-event (fn [_])}}]
   (let [{:keys [task-text images record]} w
         told!    (fn [action slot-name extra] (on-event (slot-event w action slot-name extra)))
-        messages (atom (first-messages task-text (vec images) (render-stereotype (world-st w)) (or (opening-question w) "")))
+        asked    (atom (boolean (seq messages)))
+        messages (atom (if (seq messages)
+                         (vec messages)
+                         (first-messages task-text (vec images) (render-stereotype (world-st w)) (or (opening-question w) ""))))
         first?   (atom true)
         ;; a switch in the last turn: the next slot is asked though it is the agenda's first
         resumed  (atom false)
@@ -2964,7 +2985,8 @@
       (loop []
         (when-let [[i slot] (next-slot (world-st w) @record)]
           (let [slot-name (get slot "name")]
-            (when (or (pos? i) @resumed) (swap! messages conj {"role" "user" "content" (slot-question w i slot)}))
+            (when (and (not @asked) (or (pos? i) @resumed)) (swap! messages conj {"role" "user" "content" (slot-question w i slot)}))
+            (reset! asked false)
             (reset! resumed false)
             (loop [step 1]
               (let [message (ask! slot-name)
@@ -3342,7 +3364,7 @@
 ;; in, so it is still a new world of the task that the old one names. Without a model nothing is asked: the new world is begun and filed,
 ;; its other slots open. With one (--model) it is run, as `frame run` runs a world.
 
-(defn- world-log
+(defn world-log
   "A world's log and its task's, as the harness filed them: frame:task-<id>/<stem> ->
   [id record task]."
   [ref]
@@ -3694,6 +3716,12 @@
                               {:long "--record" :key :record :doc "stage the plan's record (each step a plan-step: what it does, its acts, its checks) for the apply view; with --apply, what applying came to on each step"}
                               {:long "--skip" :key :skip :arg "STEP|REF" :repeat true :doc "leave out a step, by its id (slot#n, as the plan prints it in brackets) or by the ref a proposal would write (repeatable): the capability it is applied under is narrower by its acts"}
                               {:long "--corrected-by" :key :corrected-by :arg "VWORLD" :doc "a verification of WORLD (frame verify): its corrections taken in the proposals' text before they are checked and written, each checked again, and its review items filed with the rest"}]}]
+    ["retry"       {:doc "restart a world in place from what its verification found (ticket:aa09dd2d): each fault, placed on the slot and item it is on, and each check of its frame that fails, said to the world as instructions (wiki.frame-instructions); those slots reopened, their fills kept as superseded; the world's own conversation taken up again with the instructions verbatim; it fills them again, each fill checked; staged, the retry recorded on the world (<world>/~retry-<n>); then verified again, and retried from that verification while it leaves a fault no correction settles, up to --limit rounds (3 retries of a world in all). Without --model nothing is asked: the instructions and the slots it would reopen are printed"
+                    :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}]
+                    :options [{:long "--from" :key :from :arg "VWORLD" :doc "the verification to restart from (frame verify's; the newest that found something, unless given)"}
+                              {:long "--model" :key :model :arg "ID" :doc "the model the world and its verification ask (a models.json id); without it, nothing is asked"}
+                              {:long "--limit" :key :limit :arg "N" :type :long :default 2 :doc "rounds of retry and verification at most"}
+                              {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
     ["verify"      {:doc "verify a world before it is applied: a world of verify-world (the apply phase's first) given WORLD as its data reads its proposed pages and edits against the extractions they cite — claims checked, faults, exact corrections, review items, a verdict — staged as a world of its own task, WORLD left as it is (its findings are found from WORLD: frame show lists them; frame write --corrected-by takes them). Without --model nothing is asked: WORLD's verifications are listed"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame to verify (a frame: ref)"}]
                     :options [{:long "--model" :key :model :arg "ID" :doc "the model the verifying world asks (a models.json id); without it, list the verifications"}
@@ -3712,6 +3740,11 @@
        "write"
        ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :record? (boolean (:record opts)) :skip (:skip opts)
                                                               :corrected-by (:corrected-by opts)})
+
+       "retry"
+       ((requiring-resolve 'wiki.frame-retry/run) (first pos)
+        {:from (:from opts) :model (:model opts) :conn (when (:model opts) (connection (:model opts)))
+         :limit (:limit opts) :max-steps (:max-steps opts)})
 
        "verify"
        (verify/run (first pos) {:conn (when (:model opts) (connection (:model opts))) :model (:model opts)

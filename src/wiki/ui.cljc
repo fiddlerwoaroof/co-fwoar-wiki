@@ -93,6 +93,9 @@
    :frame-check        {:doc "check a world's plan and record it, or, once it is applied, what was applied" :arity 1}
    :frame-apply        {:doc "apply a world's accepted steps under the capability made of them" :arity 1}
    :frame-cleanup      {:doc "clean up after a world was applied, on the server, and say each step" :arity 1}
+   ;; a world restarted in place from what its verification found, asking the model
+   ;; named (POST /api/frame-retry, wiki.frame-retry; ticket:aa09dd2d)
+   :frame-retry        {:doc "restart a world from what its verification found, asking the model named, and verify it again" :arity 2}
    :focus-note         {:doc "bring the note to attention" :arity 1}
    :show-mark          {:doc "show the text it marks" :arity 1}
    :edit-in-place      {:doc "edit the note where it is" :arity 1}

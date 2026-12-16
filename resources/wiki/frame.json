@@ -273,5 +273,31 @@
   "incomplete": "\n**Incomplete:** mandatory slots left open: {slots}.\n",
   "judge_world": "## World `{stem}`\n\n{summary}\n\n",
   "rules_note": "\nThe frames are in the graph. A frame is a node with :frame/kind (stereotype or instance); an instance names its stereotype with :frame/prototype; a slot is a node with :slot/of its frame, :slot/name, and when filled :slot/value, :slot/status and :slot/basis. graph_query is given the frame rules when its query takes them, with :in [$ % ...] (the rules are supplied for %; give the other inputs after): (slot-value ?f ?name ?v ?from) — a slot's value, the frame's own filler else its prototype's up the chain, ?from the frame it comes from; (slot-attr ?f ?name ?a ?v ?from) — the same for any attribute of a slot; (frame-attr ?f ?a ?v ?from) — an attribute of the frame, inherited the same way; (frame-slot ?f ?name) — the frame's slots, its own and inherited; (open-slot ?f ?name) — a slot nothing in the chain fills; (frame-chain ?f ?p) — the frame and its prototypes; (slot-order ?f ?name ?o) — a slot's place; (slot-validator ?f ?name ?vn ?v) — a validator ?v, named ?vn, of the frame's slot ?name: the nearest frame's in the chain with one of that name on that slot (its :validator/kind, :validator/grade, :validator/message, :validator/query or :validator/prose say what it checks); (frame-validator ?f ?vn ?v) — the same for a validator of the frame as a whole. ?f must be bound, as an entity: [?f :node/ref \"frame:...\"]. Your fills are transacted into the graph you query as you make them, so your own frame shows what you have filled; no other world's frame is in it.\n",
-  "instance_note": "Your frame for this task is {instance}, an instance of {stereotype}.\n\n"
+  "instance_note": "Your frame for this task is {instance}, an instance of {stereotype}.\n\n",
+  "retry": {
+   "_doc": "Verification's findings as instructions to the world verified, which a world restarted in place is given as they are (wiki.frame-instructions, wiki.frame-retry; ticket:af120791, facts#07c27751). {where} is said by slot, item, item_n, item_ref or unplaced.",
+   "header": "# What verification found: your world is asked again\n\nThis is the same world, taken up again where it ended. The world {verification} verified what you proposed against the sources it cites, and the checks of your frame were run again over your fills: {count} finding(s), each below on the slot it is on, with the source's own words and what to do. Those slots are open again, your fills of them kept beside them as superseded: {slots}. The harness asks them again, in the frame's order: fill each again whole, mending what is said below and keeping what was right. Read a source again with read_page before you rely on it. Every other fill stands.\n\n",
+   "header_checks": "# What the checks found: your world is asked again\n\nThis is the same world, taken up again where it ended. The checks of your frame were run again over your fills: {count} finding(s), each below on the slot it is on, with what to do. Those slots are open again, your fills of them kept beside them as superseded: {slots}. The harness asks them again, in the frame's order: fill each again whole, mending what is said below and keeping what was right. Every other fill stands.\n\n",
+   "slot": "slot `{slot}`",
+   "item": ", item {item} ({ref})",
+   "item_n": ", item {item}",
+   "item_ref": ", on {ref}",
+   "unplaced": "the world as a whole (it could not be placed on a slot)",
+   "none": "none",
+   "fault": "{n}. On {where}: {kind}. {what}{claim}{source}\n   What to do: {todo}{correction}\n\n",
+   "claim": "\n   The claim checked: {claim}.",
+   "source": "\n   The source, {source}{at}, says: \"{quote}\"",
+   "source_nothing": "\n   The source, {source}{at}, does not say it.",
+   "correction": "\n   The verification proposes this exact change: replace \"{old}\" with \"{new}\".",
+   "check": "{n}. On {where}: the check `{validator}` ({grade}) fails: {message}. It found: {rows}\n   What to do: fill the slot again so that this check holds.\n\n",
+   "todo": {
+    "misquotation": "Quote only the source's own words, in its language, exactly as the extraction has them; a rendering or a paraphrase is written outside quotation marks.",
+    "misattribution": "Credit what is said to whom, and where, the source credits it.",
+    "omission": "Add what the source has and the fill leaves out: the step, condition, qualifier, author, year or citation named above.",
+    "overstatement": "Say no more than the source says.",
+    "wrong-citation": "Cite a source that exists and says it, by the place where it says it; read it first.",
+    "other": "Make the fill say what the source says."
+   },
+   "footer": "Fill the slots as the harness asks them. A finding you judge mistaken is not passed over in silence: say why in the fill, with the source's words (a serious check may be excused with excuse)."
+  }
 }

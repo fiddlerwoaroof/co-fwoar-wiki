@@ -44,14 +44,14 @@
      "prose": "A page's claims are checked of every kind it makes: its quotations, its numbers and names, who is credited with what and where (an abstract is not an acknowledgement; an affiliation marked on one author is not both authors'), the steps of a method, and its citations themselves. A claim judged holds is one whose quote says it, not one that is plausible."}
    ]},
   {"name": "faults",
-   "question": "The faults found: each claim judged wrong or not_found, as a fault of the page — its \"ref\", the claim's number in claims (from 1), its kind (misquotation: words put in quotes the source does not have, or a rendering quoted as the original; misattribution: credited to the wrong person, part or place; omission: a step, condition or qualifier the source has left out; overstatement: more than the source says; wrong-citation: a source cited that does not exist or does not say it; other), and what is wrong, in words.",
-   "shape": "[{\"ref\": ref, \"claim\": n, \"kind\": \"misquotation\" or \"misattribution\" or \"omission\" or \"overstatement\" or \"wrong-citation\" or \"other\", \"what\": text}]",
+   "question": "The faults found: each claim judged wrong or not_found, as a fault of the page — its \"ref\", the claim's number in claims (from 1), its kind (misquotation: words put in quotes the source does not have, or a rendering quoted as the original; misattribution: credited to the wrong person, part or place; omission: a step, condition or qualifier the source has left out; overstatement: more than the source says; wrong-citation: a source cited that does not exist or does not say it; other), and what is wrong, in words, as an instruction to the world verified could say it (it may be given these words, to mend its fill: frame retry). A fault is on the slot and item of the world verified that proposes its ref; where it is on another slot of that world (an author or a year its judgments leave out, say), name that slot (\"slot\") and the item's number in it (\"item\", from 1).",
+   "shape": "[{\"ref\": ref, \"claim\": n, \"kind\": \"misquotation\" or \"misattribution\" or \"omission\" or \"overstatement\" or \"wrong-citation\" or \"other\", \"what\": text, \"slot\": text or null, \"item\": n or null}]",
    "default": [],
    "after": ["claims"],
    "mandatory": true, "critical": 8, "cost": 2,
    "validators": [
     {"name": "faults-accounted", "kind": "fn", "script": "verify-faults", "grade": "serious",
-     "message": "every claim judged wrong or not_found is a fault, and every fault is of such a claim", "needs": ["claims"]}
+     "message": "every claim judged wrong or not_found is a fault, and every fault is of such a claim, on a slot the world verified filled where it names one", "needs": ["claims"]}
    ]},
   {"name": "corrections",
    "question": "The exact corrections the source settles, one per change: in the verified world's proposed text (a page's markdown, an edit's new text), the \"old\" words as they stand there, found exactly once among that ref's proposals (quote enough around them to be unique), and the \"new\" words the source bears out; the page's \"ref\", the fault's number in faults, and why. They are not applied here: frame write --corrected-by takes them when the world is written, each checked again. A fault the source does not settle is not corrected: it is a review item.",

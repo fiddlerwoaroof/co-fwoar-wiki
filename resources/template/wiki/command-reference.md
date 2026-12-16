@@ -363,6 +363,24 @@ the stereotype; a frame's version is the transaction that last changed it
   that takes them. Without `--model` nothing is asked: WORLD's verifications are listed, as
   `frame show WORLD` lists them under *Verified*. The stereotype ships as
   `libs/wiki/resources/wiki/frame-verify-world.json`, and `frame import` stages it.
+- `bin/wiki frame retry WORLD [--from VWORLD] [--model ID] [--limit N] [--max-steps N]` —
+  restart a world in place from what its verification found
+  (frame-store-harness-for-llm-agents, "A world restarted from its verification";
+  the author's instruction, the author's instruction, ticket:aa09dd2d, ticket:af120791). The findings are
+  each fault of VWORLD (the newest verification of WORLD that found something and that no
+  retry was made from, unless `--from` names one), placed on the slot and item of WORLD it
+  is on, and each deterministic check of WORLD's frame that fails now. They are said to the
+  world as instructions by one function (`wiki.frame-instructions`, in the words of
+  `frame.json`'s `retry`). Those slots are reopened, their fills kept as superseded fills;
+  the world's own conversation is taken up again from its log with the instructions as
+  they are and the first reopened slot asked; it fills again, each fill checked as any fill
+  is, and is staged, the retry recorded as `<world>/~retry-<n>` (`:retry/*`). It is then
+  verified again (`frame verify`'s world), and retried from that verification while it
+  leaves a fault no correction settles, up to `--limit` rounds (2) and three retries of a
+  world in all. A world applied is never retried. Without `--model` nothing is asked: the
+  instructions and the slots it would reopen are printed. The apply view's **Retry from its
+  verification** is `POST /api/frame-retry` (`{"world", "from"?, "model"}`, the operation
+  `ask` of the model named), run as a task run.
 - `bin/wiki frame cleanup WORLD [--dry-run] [--fact facts#ID]` — the cleanup after a world was
   applied, as one script (`wiki.frame-cleanup`, the script `cleanup-run`; `ticket:a029553b`,
   the author's instruction). In order: the request that started the run recorded as a fact (the one

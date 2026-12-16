@@ -483,8 +483,10 @@
   and two views more (`run-task`, `task-runner`, `document-chooser`: a task run through the
   frame harness from the viewer — ticket 38b6cd7d), a command and components of the wiki's
   (`run-task`, `task-run-stream`, `task-run-events`), and the types gain `task-run`. The runs
-  recorded in .wiki-ingest/task-runs/ are local state, as the Ask runs are."
-  31)
+  recorded in .wiki-ingest/task-runs/ are local state, as the Ask runs are. 32: the view
+  `frame-plan` gains the command `retry` (a world restarted from its verification —
+  ticket aa09dd2d), the effects gain `frame-retry`, and the types gain `frame-retry`."
+  32)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

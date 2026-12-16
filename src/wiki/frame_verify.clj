@@ -168,8 +168,9 @@
   "The verifications of the world `world` in `db`: the worlds of verify-world (or a
   stereotype under it) whose task's data names it, retired ones left out, in order of
   ref -> [{\"ref\" \"verdict\" \"why\" \"claims\" \"held\" \"faults\" \"corrections\"
-  \"review_items\"}] (the lists as the verifying world filled them; nil where it has no
-  verdict yet). What the apply view shows beside the plan."
+  \"review_items\" \"retried_by\"}] (the lists as the verifying world filled them; nil where it has no
+  verdict yet; the retries of the world made from it, wiki.frame-retry). What the apply
+  view shows beside the plan."
   [db world]
   (vec (for [r (sort (map first (d/q verifications-query db frame-rules/rules world)))]
          (let [v (slot-value db r "verdict")
@@ -181,7 +182,9 @@
             "held" (count (filter #(and (map? %) (= "holds" (get % "verdict"))) claims))
             "faults" (items (slot-value db r "faults"))
             "corrections" (items (slot-value db r "corrections"))
-            "review_items" (items (slot-value db r "review_items"))}))))
+            "review_items" (items (slot-value db r "review_items"))
+            ;; the retries of the world made from it (wiki.frame-retry): its findings acted on
+            "retried_by" (vec (sort (map first (d/q '[:find ?x :in $ ?r :where [?v :node/ref ?r] [?e :retry/from ?v] [?e :node/ref ?x]] db r))))}))))
 
 (defn render-verifications
   "`verifications` in words, as `frame show` of a world prints them (\"\" for none)."
@@ -190,7 +193,7 @@
     (if (empty? vs)
       ""
       (apply str "\n## Verified\n\n"
-             (for [{:strs [ref verdict why claims held faults corrections review_items]} vs]
+             (for [{:strs [ref verdict why claims held faults corrections review_items retried_by]} vs]
                (str "- " ref ": " (or verdict "no verdict yet") " — " claims " claim(s) checked, " held " hold; "
                     (count faults) " fault(s), " (count corrections) " correction(s), " (count review_items) " review item(s)"
                     (when why (str ". " why))
@@ -198,7 +201,10 @@
                     (apply str (for [[i {:strs [ref kind what]}] (map-indexed vector faults)]
                                  (str "  - fault " (inc i) " (" kind ") in " ref ": " what "\n")))
                     (when (seq corrections)
-                      (str "  frame write " world " --corrected-by " ref " takes its corrections\n"))))))))
+                      (str "  frame write " world " --corrected-by " ref " takes its corrections\n"))
+                    (cond
+                      (seq retried_by) (str "  retried from it: " (str/join ", " retried_by) "\n")
+                      (seq faults) (str "  frame retry " world " --from " ref " --model ID restarts the world with what it found\n"))))))))
 
 (defn corrected
   "The world's frame `fr` (as wiki.frame/world-map reads it) with the corrections of its
@@ -273,11 +279,18 @@
           (when (some #(not (str/includes? hay %)) (quote-parts (get it "quote")))
             [(str "\"" (get it "quote") "\" is not in " (strip-ref (get it "source")))]))))))
 
+(defn- filled-slots
+  "The names of the slots the world `ref` has filled, in `db`."
+  [db ref]
+  (set (map first (d/q '[:find ?n :in $ ?r :where [?w :node/ref ?r] [?s :slot/of ?w] [?s :slot/name ?n] [?s :slot/value _]] db ref))))
+
 (plugin/validator! "verify-faults"
-  {:doc "Of a verification's faults: every claim judged wrong or not_found is a fault (by its number), and every fault is of such a claim, of a known kind."
+  {:doc "Of a verification's faults: every claim judged wrong or not_found is a fault (by its number), and every fault is of such a claim, of a known kind, and on a slot the world verified filled where it names one (\"slot\": what a restart of that world reopens, wiki.frame-retry)."
    :run (fn [{:keys [db world value]}]
           (let [claims (items (slot-value db (world-ref db world) "claims"))
                 faults (items value)
+                v      (verified-of db world)
+                filled (when v (filled-slots db v))
                 of     (set (keep #(when (map? %) (number-of (get % "claim"))) faults))]
             (concat
              (for [[i c] (map-indexed vector claims)
@@ -290,6 +303,8 @@
                            (nil? c) ["names no claim (\"claim\": its number in claims, from 1)"]
                            (= "holds" (get c "verdict")) [(str "is of claim " n ", which holds")]
                            (not (fault-kinds (get f "kind"))) [(str "is of no known kind: " (pr-str (get f "kind")))]
+                           (and filled (not (str/blank? (str (get f "slot" "")))) (not (filled (str (get f "slot")))))
+                           [(str "is on slot " (pr-str (get f "slot")) ", which " v " has not filled")]
                            :else [])]
                (str "fault " (inc j) " " p)))))})
 

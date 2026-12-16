@@ -327,6 +327,22 @@
                             ["frame-apply" "Apply the plan" "/api/frame-apply"]]]
   (client/effect! effect (fn [[w] _] (filed! what path {:world (str (plain w))}))))
 
+;; a world restarted in place from what its verification found (POST /api/frame-retry,
+;; wiki.frame-retry): the world and the model the reader chose in the sheet; with no model
+;; named nothing is asked. It runs on the server as a task run of its own, said when begun
+(client/effect! "frame-retry"
+                (fn [[w model] at]
+                  (let [world (str (plain w)) model (str/trim (value-text model))]
+                    (if (str/blank? model)
+                      (do (page/tell! "Retry from its verification" "choose the model to ask first" at) false)
+                      (-> (dom/post-json (str js/WIKI_BASE "/api/frame-retry") {:world world :model model})
+                          (.then (fn [{:strs [id]}]
+                                   (page/tell! "Retry from its verification"
+                                               [(str "begun as task-run:" id ": " world " is asked again with what its verification found, then verified again")
+                                                "Its steps are followed in Run a task; Check the plan once it has ended"])
+                                   false))
+                          (.catch (fn [e] (page/tell! "Retry from its verification" (.-message e)) false)))))))
+
 ;; cleanup after a world was applied (POST /api/frame-cleanup): it runs on the server's
 ;; own thread (embeddings take minutes); its steps are asked for until it has ended, then
 ;; said in a sheet, each with what it did — and where it stopped, why

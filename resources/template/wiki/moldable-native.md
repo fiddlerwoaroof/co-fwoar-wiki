@@ -304,6 +304,53 @@ need a connection for every tap and give no offline reading. That path is still 
 fallback: `GET /api/ui/<name>?format=panes` costs little once `panes` exists, and it lets a
 first prototype skip JavaScriptCore.
 
+### The moldable main thread
+
+The operator asked for as much native work as possible off the main thread — "even a simple
+second 'moldable main thread' that keeps the Cocoa thread free" (the author's instruction) — built
+for Swift's structured concurrency, so that nothing blocks (the author's instruction;
+`ticket:c7a3f087`). A call into JavaScript cannot be interrupted, and loading the graph or
+drawing a long page takes one the better part of a second, so the core has a thread of its own:
+
+- **`CoreRoom` is an actor whose executor is one thread** (`CoreThread`: a stack as large as
+  a Mac's main thread's, for the core's recursion over a deep tree, and a run loop, for the
+  engine's collector). Whatever is asked (`room.ask { try $0.run(…) }`) is answered one at a
+  time, in the order it was asked. What was cancelled before its turn is not answered; a call
+  begun is not interrupted. `Core` itself is not `Sendable`: it is given to its room, and
+  nothing else can call it. A second core — one for the graph and its drawings, one for
+  gestures and commands — would be a second room; there is one.
+- **No view asks the core.** What a drawing needs of it is worked out before a tree is shown
+  and published in the same turn of the main actor (`Interaction`; `Session.can`): the command
+  table in force, the commands that may not be run, the toolbar's rows, what is being shown,
+  and of every presentation in the tree what a click and a describe run, its menu, its line
+  and whether something may be dropped on it. The menus are worked out for all, since whether
+  there is one decides how a presentation is drawn, and one asked for as it is raised would
+  open empty; it is one call for up to 48 presentations (`answers`), the command table read
+  once. Something drawn that nobody foresaw (a link in a pane of HTML) is asked about as it
+  is drawn, and drawn again by the answer. An application says what of its own is to be asked
+  before a tree is shown (`Session.foresight`; the wiki: its formulas, and what the page is
+  called) and reads it with `Session.said`.
+- **A gesture is sent and answered, in its turn** (`Session.inTurn`): what it runs is asked,
+  the command run and the state it leaves taken before the next one begins, so two quick taps
+  keep their order and the second is over what the first left. Its effects — a page fetched —
+  come after its turn. The state of a command asked over a document since replaced is
+  dropped, as a drawing overtaken is. What is typed while an answer is on its way stays. What
+  would take a thing dragged is asked once, as the drag begins.
+- **The copy on the device is read and written on a queue of its own** (`OfflineCache.ask`,
+  `later`), in order.
+- **What runs on the main thread is seen**: every call into the core and every large JSON
+  read or written is a signpost (subsystem `co.fwoar.moldable`, categories `core` and `json`),
+  and a test fails by `MainThreadWatch.watching`, which returns those that ran on the main
+  thread (`MainThreadTests` opens a page from the copy and draws it in a window, and asks that
+  there be none).
+
+Measured on this page opened from the copy (a debug build on a shared machine, so roughly): the
+main thread was held for 1.05 s at the longest before, and 1 to 3 ms after; opening takes about as
+long as it did or somewhat longer (1.5 s before, 1.9 s after), with the window answering
+meanwhile. Laying the page out in a window is SwiftUI's own and still holds the main thread:
+about 5 s of this page in that build, with the whole page in one `ScrollView` (6.6 s before,
+0.9 s of it the core's).
+
 ## 3. Iroh carries ordinary HTTP
 
 (iroh, iroh-ffi)
@@ -1302,7 +1349,7 @@ order:
     (`PresentationItem`, a `Transferable` of the presentation's JSON as
     `co.fwoar.moldable.presentation`, and its title as text for anywhere else), and so
     can a row of the Mac's table (the same kind on the pasteboard). A presentation
-    that some `:drop` translator says may be dropped on (`Session.dropTarget`, the
+    that some `:drop` translator says may be dropped on (`Interaction.Answer.drops`, the
     core's `loop/drop-target?`) takes one, lit while it is held over it; let go, the
     core says what runs (`loop/drop-hit`) and `Session.drop` runs it with what was
     dragged as `object` and what it landed on as `target`, the card's depth given as a
@@ -1342,7 +1389,7 @@ order:
     in the apps as the browser draws them, without a web view. KaTeX reads the TeX, in
     the wiki's core: `wiki.math` (what `wiki.ui.math` typesets with in the browser) turns
     it into MathML, and `wiki.native` offers it to the port — a core offers its port what
-    it adds with `api/offer!`, called as `Core.offered`/`Session.offered`. The framework
+    it adds with `api/offer!`, called as `Core.offered`/`Session.offered` (awaited), or read while drawing as `Session.said`. The framework
     lays the MathML out itself (`MathML.swift`: TeX's layout, simplified — operators
     spaced by what they are, scripts that tuck under an italic letter's lean, fractions
     on the math axis, radicals, accents and limits over and under, fences that stretch,
