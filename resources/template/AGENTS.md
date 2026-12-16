@@ -335,6 +335,10 @@ a graph attribute they query.
   them is not in a view's data, and the view could not be drawn anywhere else.
 - **Presentation types are the graph's types** (`graph/types.json`); a plain value shown as
   a presentation is under the `value` root and written `=value` in a slot or address.
+- **A view is a presentation of the object it presents** ([[facts#a6d3904d]]): the framework
+  says so on what the view drew (`data-presents`, a pane's `"presents"`), and the innermost
+  presentation that answers a gesture wins. Nothing marks a view by hand, and a port draws
+  text that can be selected with `selectableText`, so that a click can answer on it.
 - **A view is designed as a document** named `view:<tag>`; saving writes
   `ui/components/<tag>.edn`.
 - **Compose larger views out of smaller ones that are useful standing alone** (a summary
@@ -548,8 +552,9 @@ a graph attribute they query.
   (WikiKit's `wiki-core.js`): rebuild it whenever `build-ui.sh` is due, and write WikiKit's
   offline fixture again (`clojure -M:test -m wiki.native-fixtures`; `--check` says whether
   it is due) when a page's pane tree, the schema, the types or the set of Meta pages
-  changes. Editing `shadow-cljs.edn` or `deps.edn` stales all three. `check-links` reports a stale bundle. The builds are host-only
-  and run themselves under `nix develop`.
+  changes. Editing `shadow-cljs.edn` or `deps.edn` stales all three. `check-links` reports a stale bundle, and **a stale bundle is rebuilt
+  and committed by whoever finds it, whoever's change staled it: the bundles are always
+  current** ([[facts#8ebd95fb]]). The builds are host-only and run themselves under `nix develop`.
 - **A new JavaScript library for the browser is an npm dependency (`pnpm add`) required from
   ClojureScript and compiled into the bundle by shadow-cljs** — not a script vendored under
   `libs/wiki/resources/viewer/vendor/`.

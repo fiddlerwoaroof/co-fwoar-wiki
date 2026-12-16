@@ -251,6 +251,22 @@ A prop of type `:object` holds a ref (or `[:state :slot]`), and in the composite
 sources it is bound as the entity. A view may also say **when** it applies, as a
 translator does — `:when`, a query with the object bound, true if it finds anything.
 
+**A view is a presentation of its object** (the author's instruction, `ticket:69c71ea7`). Drawing
+an object through a view that `:presents` its type presents the object, so the whole area
+the view drew is a presentation of it: what an `:object-view`, an inspector or a list
+`:view` shows as much as a view placed by its tag.
+
+- The area (a *region*) says so in its markup, `data-presents` on each of its top elements
+  (`[[object type also value?] …]`, a view that is all of another's drawing saying both,
+  the innermost first), and in a pane as `"presents"`, the same presentations as data.
+- **What is inside answers first.** The menu, describing, something dropped, and a command
+  that wants such an object are asked of the presentation under the pointer, then of each
+  region around it, and the first with an answer gives it.
+- **A plain click on a region does nothing, and it is not dragged**: it is there to be read
+  and its text selected. It is marked only while a command is asking for such an object;
+  then a click on it answers. Over a field or a link the menu is the browser's own.
+- A view with no object in its slot presents nothing.
+
 ### Larger views are made of smaller ones
 
 A view is a component, so one view's layout may use another by its tag: the wine card

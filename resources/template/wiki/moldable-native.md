@@ -474,13 +474,13 @@ What the SwiftUI frame manager resolves each abstract pane to:
 |---|---|
 | `:stack` `:row` `:section` | `VStack`; `RatioRow`, as the core's `row-layout` says ([[moldable-ui]], the author's instruction): children at the widths they would like (narrowed in proportion where together too wide), or sharing the width by `ratio`; `distribute`, `align` and `gap` as given; wrapping onto further lines, child by child, only where the row names a least width (`min`) its box cannot give each — decided by the width given, not by what the children would like (the author's instruction); `GroupBox` |
 | `:heading` `:text` `:label` `:stat` `:value` | `Text` with dynamic type (a paragraph per string for `:text`; small and secondary for `:label`); a ✕ button for `:value` |
-| `:table` | SwiftUI `Table` (sortable) on macOS and wide iPad, a list of rows on a phone; long results paged with the `offset` that `render` already takes (as built: AppKit's table on the Mac, a grid or cards elsewhere; sorted by the document where it holds the order — "What is built", `ticket:2240f78f`) |
+| `:table` | SwiftUI `Table` (sortable) on macOS and wide iPad, a list of rows on a phone; long results paged with the `offset` that `render` already takes (as built: AppKit's table on the Mac, a grid or cards elsewhere; its columns as wide as what they hold, stacked rows where they do not fit; sorted by the document where it holds the order — "What is built", `ticket:2240f78f`) |
 | `:list` `:choose` | `List`, `Picker` / `Menu` |
 | `:timeline` | Swift Charts |
 | `:tree` | `OutlineGroup` |
 | `:graph` | `Canvas` with a small force layout (or a library such as Grape) |
 | `:inspector` | a tab per view (`TabView` / segmented control) |
-| `:columns` | `NavigationSplitView` on Mac and iPad; a `NavigationStack` push on a phone |
+| `:columns` | `NavigationSplitView` on Mac and iPad; a `NavigationStack` push on a phone (as built: columns side by side, each resized at its edge) |
 | `:input` `:field` `:button` `:reply` `:menu` | `TextField`, `Button`, `TextEditor`, `Menu` |
 | `:grid` `:import` | rows of fields with a button to add and to take out a row; the platform's file picker, then a form (`ticket:2240f78f`) |
 | `:edit` | the view that edits the value's kind (its child), and a button that gives what it holds to the pane's command (`ticket:47b81678`) |
@@ -943,6 +943,23 @@ order:
   - Found on the way: an image renderer draws nothing inside a scroll view and leaves
     AppKit-backed controls as placeholders, so snapshots draw the content alone; a
     `GroupBox` drew only its title there, so a section is a panel like the views.
+- **Views present their objects, and widths are worked out** (`ticket:69c71ea7`,
+  the author's instruction, the author's instruction):
+  - A pane's `"presents"` is drawn as a `Region`: it has the object's menu, takes what is
+    dropped on it, and while a command asks for such an object it is outlined and a click
+    anywhere on it answers. Text that can be selected keeps a click to itself, so it cannot
+    be selected for as long (`selectableText`, used instead of `textSelection`).
+  - How wide things side by side are is arithmetic of its own (`Widths`, tested without a
+    window). A table's column is as wide as what its cells hold and no wider; where the
+    columns do not fit, the widest give way first, down to a least width; where even that
+    does not fit, the rows are drawn stacked. A row is as tall as its text wraps, three
+    lines at most.
+  - The inspector's columns share the room, none narrower than 340 points nor wider than
+    608. The line at a column's right edge makes it wider or narrower, remembered for the
+    kind of thing it shows; a double click gives it back its worked-out width. A table's
+    columns are resized at its heading and remembered by the set of columns.
+  - A stat is never broken letter by letter: it stands over its label, then smaller, where
+    there is little room. A view with no title has no heading, as in the browser.
 - **Reading offline** (phase 3):
   - The framework's application serves `GET /graph.json` under `read` (the wiki already
     did, under the authority `/api/graph` needs), and every pane tree comes with its
