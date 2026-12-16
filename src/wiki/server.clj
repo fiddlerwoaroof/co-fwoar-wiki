@@ -32,7 +32,7 @@
                                tools (wiki.frame-world: frame_instantiate,
                                frame_agenda, frame_read, frame_fill, frame_patch,
                                frame_excuse, frame_switch, frame_finish,
-                               frame_call), each
+                               frame_judge, frame_call), each
                                needing `world`, whose writes are proposals on the stage
 
   Static resolution: the viewer's own files are served from the root (/app.js,
@@ -1095,7 +1095,7 @@
                                       (:db ((:whole-graph authority))))]
           (mcp-result out (str/starts-with? out "error:")))))
 
-    ("frame_instantiate" "frame_agenda" "frame_read" "frame_fill" "frame_patch" "frame_excuse" "frame_switch" "frame_finish" "frame_call")
+    ("frame_instantiate" "frame_agenda" "frame_read" "frame_fill" "frame_patch" "frame_excuse" "frame_switch" "frame_finish" "frame_judge" "frame_call")
     (let [{:keys [answer text image error?]}
           ((case name
              "frame_instantiate" frame-world/instantiate!
@@ -1106,6 +1106,7 @@
              "frame_excuse"      frame-world/excuse!
              "frame_switch"      frame-world/switch!
              "frame_finish"      frame-world/finish!
+             "frame_judge"       frame-world/judge!
              "frame_call"        frame-world/call!)
            (:world authority) args)
           result (mcp-result (or text (json/write-str answer :escape-slash false :escape-unicode false)) error?)]
@@ -1147,11 +1148,17 @@
   (a world answers only the token that opened it), whether it may do `world` on a
   world's frame (on none, to open one), what it may read of a task's data, and the
   world's authority as its token narrowed to the world (wiki.frame/world-token) — made
-  here, so no token leaves the server's own code. A request with no token opens no world
-  where tokens are checked: a world's capability is its caller's, narrowed."
+  here, so no token leaves the server's own code; and the key a world keeps the cut of
+  the graph it reads under (:cut-key: a digest of the token and its endpoint, so a token
+  of the same id narrowed further is not given a wider one's cut). A request with no
+  token opens no world where tokens are checked: a world's capability is its caller's,
+  narrowed."
   [request]
   (let [token (presented-token request)]
     {:caller     (some-> token cap/decode :id)
+     :cut-key    (let [d (.digest (MessageDigest/getInstance "SHA-256")
+                                  (.getBytes (str token "\n" (request-endpoint request)) StandardCharsets/UTF_8))]
+                   (apply str (map #(format "%02x" %) d)))
      :may-world? (fn [ref]
                    (boolean (and (or token (not (:enabled @auth)))
                                  (permitted? request "world" (when ref {:ref ref})))))

@@ -1099,16 +1099,36 @@
                       (fill-in (get sp "data_header") {:ref ref}))
                     text "\n"))))))
 
+(def loop-tools
+  "The names of a world's own tools as the harness's model loop gives them (`tools`),
+  under the keys its messages name them by ({fill_tool} &c. in frame.json): what a
+  world's question or answer tells it to call. A world driven otherwise names its own
+  (:tool-names; over MCP, wiki.frame-world's), so it is told to call the tool it has
+  (ticket:ef514889)."
+  {:fill_tool "fill_slot" :patch_tool "patch_slot" :excuse_tool "excuse" :switch_tool "switch_frame"
+   :finish_step "call no more tools"})
+
+(defn tool-names
+  "The names world `w` calls its own tools by (`loop-tools`, over them its :tool-names)."
+  [w]
+  (merge loop-tools (:tool-names w)))
+
+(defn- say
+  "A message of frame.json, `k`, filled in with `m` and the names of world `w`'s tools."
+  [w k m]
+  (fill-in (get @spec k) (merge (tool-names w) m)))
+
 (defn- slot-prompt
   "The question about `slot`, the `i`th the agenda asks; it is called by its number in
   the stereotype's text (which lists the slots in :slot/order, the same for every
-  world of the stereotype). The first question says which frame is the world's."
-  [st slot i instance]
+  world of the stereotype). The first question says which frame is the world's. It
+  names the fill tool of `names` (`tool-names`)."
+  [st slot i instance names]
   (let [n (inc (count (take-while #(not= (get slot "name") (get % "name")) (get st "slots"))))]
     (str (when (and instance (zero? i))
            (fill-in (get @spec "instance_note") {:instance instance :stereotype (get st "ref")}))
-         (fill-in (get @spec "slot_prompt") {:n n :total (count (get st "slots"))
-                                             :name (get slot "name") :question (get slot "question")}))))
+         (fill-in (get @spec "slot_prompt") (merge names {:n n :total (count (get st "slots"))
+                                                          :name (get slot "name") :question (get slot "question")})))))
 
 (def ^:private breakpoint {"type" "ephemeral"})
 
@@ -2100,7 +2120,7 @@
 (defn slot-question
   "The question about `slot`, the `i`th the agenda asks, as the world is asked it."
   [w i slot]
-  (slot-prompt (world-st w) slot i (:instance w)))
+  (slot-prompt (world-st w) slot i (:instance w) (tool-names w)))
 
 (defn- current-name [w] (some-> (next-slot (world-st w) @(:record w)) second (get "name")))
 
@@ -2280,17 +2300,20 @@
     {:carried (vec (get @record "carried")) :refused (vec (get @record "carry_refused"))}))
 
 (defn carry-note
-  "What a world's opening says of the fills carried into it (`carry-over!`), or nil."
-  [rec]
+  "What a world's opening says of the fills carried into it (`carry-over!`), or nil;
+  `names` the world's tools (`tool-names`)."
+  ([rec] (carry-note rec loop-tools))
+  ([rec names]
   (let [{:strs [carried carry_refused carried_from]} rec]
     (when carried_from
       (str (fill-in (get @spec "carried_note")
+                    (merge names
                     {:from (get carried_from "world")
                      :why (or (get carried_from "why") "another world of this task")
-                     :slots (if (seq carried) (str/join ", " (map #(str "`" (get % "slot") "`") carried)) "none")})
+                     :slots (if (seq carried) (str/join ", " (map #(str "`" (get % "slot") "`") carried)) "none")}))
            (when (seq carry_refused)
              (fill-in (get @spec "carry_refused_note")
-                      {:slots (str/join "; " (map #(str "`" (get % "slot") "` (" (get % "why") ")") carry_refused))}))))))
+                      {:slots (str/join "; " (map #(str "`" (get % "slot") "` (" (get % "why") ")") carry_refused))})))))))
 
 (defn opening-question
   "The first question a world is asked: which frame is its own, what was carried into it
@@ -2300,7 +2323,7 @@
   (when-let [[i slot] (next-slot (world-st w) @(:record w))]
     (str (when (pos? i)
            (fill-in (get @spec "instance_note") {:instance (:instance w) :stereotype (get (world-st w) "ref")}))
-         (carry-note @(:record w))
+         (carry-note @(:record w) (tool-names w))
          (slot-question w i slot))))
 
 ;; ------------------------------------------------- patch, excuse, switch, refine
@@ -2374,7 +2397,7 @@
       (when (or (seq rs) (seq ps))
         (swap! record update "told" (fnil into []) (map #(get % "ref") (concat rs ps)))
         (str (apply str (for [{:strs [to why]} rs] (fill-in (get @spec "refine_note") {:to to :why why})))
-             (apply str (for [{:strs [to why]} ps] (fill-in (get @spec "differs_note") {:to to :why why}))))))))
+             (apply str (for [{:strs [to why]} ps] (say w "differs_note" {:to to :why why}))))))))
 
 (defn- held-facts
   "What entity `ref` holds in `db` of the llm layer, its name apart: {attr #{value}}, a
@@ -2468,7 +2491,7 @@
     (cond
       (nil? slot) {:result (str "error: the frame has no slot \"" slot-name "\""
                                 (when (fill-of @record slot-name) " (its fill is orphaned: the frame it switched to lacks the slot)"))}
-      (nil? old) {:result (fill-in (get @spec "patch_unfilled") {:name slot-name})}
+      (nil? old) {:result (say w "patch_unfilled" {:name slot-name})}
       (not (fill-statuses status))
       {:result (str "error: a fill's status is one of " (str/join ", " (sort fill-statuses)) ", not \"" status "\"")}
       (str/blank? why) {:result "error: a patch says why the fill was wrong (\"why\")"}
@@ -2714,7 +2737,7 @@
                                   (update "switches" (fnil conj []) {"n" n "from" from "why" why "candidate" true})
                                   (update "staged" into tx)
                                   (cond-> (seq warn) (update "warnings" (fnil into []) warn)))))
-        {:result (get @spec "switch_nowhere") :complained? true :tx tx})
+        {:result (say w "switch_nowhere" {}) :complained? true :tx tx})
 
       :else
       (let [pin   (pin-of target)
@@ -2758,7 +2781,7 @@
                                :orphaned (names-text orphaned)})
                      (str/replace "{next}" (if-let [[_ s] (next-slot target @record)]
                                              (fill-in (get @spec "switched_next") {:name (get s "name")})
-                                             (get @spec "switched_done")))
+                                             (say w "switched_done" {})))
                      (str/replace "{frame}" (render-stereotype target)))
          :switched? true :tx tx}))))
 
@@ -3002,7 +3025,7 @@
                     (when (or last? (empty? calls))
                       (swap! messages conj
                              {"role" "user"
-                              "content" (fill-in (get @spec (if last? "exhausted" "nag")) {:name slot-name})}))
+                              "content" (say w (if last? "exhausted" "nag") {:name slot-name})}))
                     (recur (inc step))))))
             (recur))))
       (catch Exception e

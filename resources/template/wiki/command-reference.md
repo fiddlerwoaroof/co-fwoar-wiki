@@ -853,6 +853,11 @@ the stereotype; a frame's version is the transaction that last changed it
   not mandatory is given up anyway. A world never finishes by itself: once nothing is left,
   `frame_agenda` says to call `frame_finish`. It finishes once, and later calls get the first
   answer. After it a fill, patch or switch is refused (`E_FINISHED`); an excuse is not.
+  `frame_judge {task, choice?, why?, runner_up?, request_id}` judges the worlds of a task that
+  the caller opened, once all have finished (ticket:ef514889). They are ranked by the judge's
+  fixed order, and the caller chooses among those tied at the top, giving `why`. With several
+  tied and no `choice`, it answers the ranking and their summaries and writes nothing. The
+  verdicts are staged, the judgment is filed beside the worlds, and a task is judged once.
   `frame_call {world, tool, arguments}` runs a world's read tool: read_page, search_wiki,
   graph_query, view_page (answered as an image) or run_script. Each call reads under the
   request's token narrowed to that world (`wiki.frame/world-token`), and a world answers

@@ -390,6 +390,40 @@
    }
   },
   {
+   "name": "frame_judge",
+   "description": "Judge the worlds of a task you opened, as the harness's orchestrator judges its own: each world's summary frame is ranked by the fixed order (no fatal violation left unexcused; fewer mandatory slots open, then more filled; a lower cost of the next steps; fewer displaced defaults), and you choose among the worlds tied at the top, saying why. Every world of the task must have finished (frame_finish). With one world at the top it is chosen; with several and no choice, the answer is the ranking, which are tied and each world's summary, and nothing is written: call again with choice and why. A choice outside those tied is overruled for the first of them, and said. The verdicts and the summaries they were ranked by are staged on the worlds' frames; the session that runs the harness applies the chosen world. Once per task: a later call answers what the first did. Needs `world` on every world judged.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "task": {
+      "type": "string",
+      "description": "the task the worlds are of, as frame_instantiate answered (task:<id>)"
+     },
+     "choice": {
+      "type": "string",
+      "description": "the world chosen, among those tied at the top (its stem, or its frame ref)"
+     },
+     "why": {
+      "type": "string",
+      "description": "why it is chosen over the others tied with it: recorded with the verdict"
+     },
+     "runner_up": {
+      "type": "string",
+      "description": "the world that comes next, where one does (its stem, or its frame ref)"
+     },
+     "request_id": {
+      "type": "string",
+      "description": "a writer-made id for this write: the same id sent again gets the first answer and writes nothing"
+     }
+    },
+    "required": [
+     "task",
+     "request_id"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "frame_call",
    "description": "One of a world's read tools, read under the world's capability and recorded on the world (a slot that must have read a page checks these reads): read_page {ref}, search_wiki {query}, graph_query {query, inputs} (over the world's reading, its own fills seen and the frame rules given), view_page {ref, page} (a PDF page or an image, answered as an image), run_script {script, arguments} (a script the frame names).",
    "inputSchema": {
