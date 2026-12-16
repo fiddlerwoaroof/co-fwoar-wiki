@@ -2118,7 +2118,9 @@
             (respond-json 200 (ui-store/draft (whole-graph request) (str (get req "source" ""))
                                               (filter sequential? (get req "commands"))
                                               (let [st (get req "state")] (if (map? st) st {}))
-                                              (search/grant may-read?)))))
+                                              (search/grant may-read?)
+                                              ;; form: panes — from a port that draws natively
+                                              (when (= "panes" (get req "form")) :panes)))))
         ;; a model's proposal for the working copy: `ask` (checked above, for the model
         ;; named) to spend on it, and a read of the graph to draw it
         (= path "/api/ui-prompt")

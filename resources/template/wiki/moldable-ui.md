@@ -412,7 +412,8 @@ has not been compiled or tested.
 (routed in `wiki.server`)
 `GET /api/ui` (`{uis, components}`), `GET /api/ui/<name>[?state=…]` (`{name, title, html,
 problems, state, table, source}`; with `&format=panes`, the pane tree instead of `html`), `POST /api/ui-applicable`, `POST /api/ui-explain`, and the designer's
-`POST /api/ui-draft`, `POST /api/ui-attributes`, `POST /api/ui-prompt` and `POST /api/ui-save`. They need read authority over every namespace, as `/api/graph`
+`POST /api/ui-draft` (with `"form": "panes"`, the copy and its properties' editors as pane trees, for a
+native designer: [[moldable-native]]), `POST /api/ui-attributes`, `POST /api/ui-prompt` and `POST /api/ui-save`. They need read authority over every namespace, as `/api/graph`
 does, since a UI's queries see the whole graph (`ui-prompt` and `ui-explain` also need the
 `ask` operation, `ui-save` the `design` operation). Names are `[A-Za-z0-9_-]+`, so a request
 can only address files in `ui/` and `ui/components/`. The graph snapshot itself is

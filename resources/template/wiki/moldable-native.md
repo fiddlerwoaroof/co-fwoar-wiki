@@ -639,8 +639,8 @@ stays a theme; nothing of this knowledge base goes in the app.
    stays.
 6. **Writing back.** Add reply, annotate (selection in native Markdown → a stand-off anchor)
    and upload to the ingest queue from the share sheet, with the outbox for offline.
-7. **Later, if wanted:** the AppKit port and a native designer on macOS (it changes documents
-   only through commands, so a native designer issues the same `wiki.ui/edit` commands);
+7. **Later, if wanted:** the AppKit port; the rest of the native designer on macOS (its first slice is built:
+   [The designer on the Mac](#the-designer-on-the-mac));
    `:graph` and `:timeline` done natively. Syncing documents and pages by iroh-blobs instead
    of HTTP caching would need Rust of our own, because iroh-ffi leaves `iroh-blobs` and
    `iroh-docs` out (iroh-ffi-readme).
@@ -1202,9 +1202,10 @@ order:
     document a `show-ui` command shows, so the session keeps the list's state in the
     address (`/ui?components==1 asc`) as it does any UI's. `LinkPane` draws each of a
     `:link` pane's `links`, one to a line. Of the document's two buttons, `design-ui`
-    opens the server's designer at `/ui/<name>?design=1` over what is shown
-    (`MoldedView(document:)`, the sheet molding a view uses; offline it says the designer
-    is the server's), and when it closes the list of UIs is asked for again;
+    opens the designer on `/ui/<name>?design=1` (`MoldedView(document:)`, as molding a
+    view does: on the Mac its own window, [The designer on the Mac](#the-designer-on-the-mac);
+    on iOS the server's in a sheet; offline it says the designer is the server's), and when
+    it has saved the list of UIs is asked for again;
     `ask-for-ui` says only that it is done in the browser's designer — the name a new UI
     is given from the request's words is computed in the browser's client
     (`co.fwoar.moldable.client`), and would have to become portable code the core runs
@@ -2411,8 +2412,9 @@ order:
       `Session.molded()` gives the core the components as they now are (and keeps
       them, where there is a copy) and draws what is shown again — the view as it
       was just saved, in the place it was. Offline it is said that the designer is
-      the server's. **It is not a native designer**: the canvas, the outline and
-      the property editors are the web's, in a web view.
+      the server's. **On the Mac the designer has since been native**
+      ([The designer on the Mac](#the-designer-on-the-mac)); this is what iOS does, and the
+      Mac over a server too old to draw a working copy as panes.
     - *A new view of the kind of thing shown* (`ticket:27b7c3fc`, the author's instruction).
       The web's **+ view** is a plus button beside the pencil (the inspector pane's
       `"new-view"` gadget, command `new-view`; not drawn for a session whose token
@@ -2437,7 +2439,7 @@ order:
     tried there: the file picker (`fileImporter`), a click on an AppKit table's
     heading, and the designer's own script inside the web view.
 
-    **Not done:** a native designer; and a `"more"` that loads on scroll instead of a
+    **Not done:** a `"more"` that loads on scroll instead of a
     button (the web has a button too).
 
 - **A long page is drawn as it comes into view** (`ticket:8c314cee`; the author's instruction).
@@ -2471,6 +2473,61 @@ order:
     A drag that begins on a link drags its object, where it used to select text.
   - **A PDF is parsed off the main thread** (`PDFParse`), once for its bytes and not at each
     drawing; finding in one is still the main thread's.
+
+## The designer on the Mac
+
+(`ticket:6c6427bb`, the first slice; the author's instruction: nobody should be able to tell it is
+not a Mac app made by Apple's conventions.) An inspector's pencil and plus, and the *UIs*
+page's button, open a UI or a view in **a window of its own, as a document's is**:
+
+- the **outline** of its layout in the sidebar, a source list, with + (a menu of the
+  components there are, by kind) and − under it;
+- the **working copy drawn** beside it, as panes like any other: a picture, in which a click
+  selects the innermost node it is on, and the node selected is outlined. Its problems are
+  listed under it;
+- the node's **properties** in the inspector: text given by Return or by leaving the field, a
+  choice as it is made, and a kind of value with a view of its own edited in that view;
+- **Undo and Redo** are the Edit menu's (of what is being typed first, then of the copy),
+  **Save** is File ▸ Save (⌘S), and both are in the toolbar. The close button is marked while
+  something is not saved, and closing the window, or quitting, asks Save, Cancel or Don't
+  Save. Each save draws again what is shown in the window it was opened from.
+
+**None of what it does is Swift's.** What a command does to the copy is
+`co.fwoar.moldable.working-copy`, the browser's designer's own (see *The designer's logic is
+portable* in [[moldable-ui]]). Three things carry it to a port:
+
+1. **A mode** (`co.fwoar.moldable-native.loop`: `in-mode`, `mode-tested`, `run-in-mode`): a
+   tool's commands, the state they set and which of them apply, over the table in force, as
+   the browser's `client/mode!` has them. `Session.Mode` holds one. A command of the mode's
+   is run by the session's one loop, and what it leaves is done in its turn, the server's
+   answer included: the next command is over what the last came to.
+2. **The panes as data** (`co.fwoar.moldable.designing`: `outline-pane`, `palette-pane`,
+   `node-pane`, `problems-pane`). The outline is a gadget of a new class, `outline`: nested
+   rows, one of them chosen, choosing one a command. A property is the `:edit` pane the store
+   made for it, so a new way of editing a kind of value is still one file under
+   `ui/components/`. `co.fwoar.moldable-native.designer` joins these to the copy: `opening`
+   (what to read), `step` (a command, and what is left to ask the server), `shown` (all a
+   port draws).
+3. **The draft as panes**: `POST /api/ui-draft` with `"form": "panes"` answers with the copy's
+   pane tree (`"root"`, each node of the layout saying its `"path"`) where the browser is
+   given HTML, and the editors of its properties as panes. Without it the answer is what it
+   was.
+
+`Designer` (MoldableCore) asks the server what the core says to ask and holds what it says to
+draw, in a session of its own beside the one it was opened from. `DesignerWindow` is AppKit's
+split view, outline, toolbar and undo manager around it. An app takes `MoldableAppDelegate`
+(the wiki's, `WikiAppDelegate`), so that quitting asks about what is not saved.
+
+**Not there yet**: dragging, trying the copy, its sources, state, interaction and EDN, digging,
+and asking a model; the web's designer has them, from a page's HTML version. A new view begins from the
+designer's starting layout, not from a prompt. Nothing in the window offers what is missing. iOS
+has the server's designer in a sheet, as before.
+
+Tested: `co.fwoar.moldable-native.designer-test` (against the framework's own application),
+`a-mode-puts-a-tools-commands-in-force`, `a-working-copy-is-drawn-as-panes-for-a-native-designer`;
+in Swift `DesignerTests` and `DesignerWindowTests`, over what that application answered
+(`Fixtures/designer.json`), which draw the window to an image where `$MOLDABLE_SNAPSHOTS`
+names a directory. It has not been used in a running app.
 
 ## Open questions
 
