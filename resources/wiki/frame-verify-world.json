@@ -1,0 +1,87 @@
+{
+ "_comment": "The verification stereotype (ticket:c2cc05a7, facts#a993e3fc): a world reads an entry-phase world's proposed pages and edits against the extractions they cite, before the operator approves applying it. It ships with the program, as the proposal prototypes do; `bin/wiki frame import libs/wiki/resources/wiki/frame-verify-world.json` stages it, and `stage commit --cite facts#ID` files it. Its fn validators are registered by wiki.frame-verify; `bin/wiki frame verify WORLD --model ID` runs a world of it over WORLD, and `frame write WORLD --corrected-by VWORLD` writes WORLD with its corrections taken.",
+ "id": "verify-world",
+ "title": "Verify a world against its sources",
+ "doc": "The first step of applying a run: the chosen world's proposed pages and edits are read against the extractions they cite, claim by claim, before the operator approves them. Every claim of a proposed page that rests on its source (a quotation, a number, a name, an attribution, an affiliation, a step of a method, the citation itself) is looked up where it says it is, and judged holds, wrong or not found, with the source's own words. What is wrong is a fault; a fault the source settles is corrected exactly (a replacement in the verified world's proposed text, taken when that world is written with frame write --corrected-by); one it does not settle is a review item. The world verified is never changed: a verifying world proposes on its own frame, and its findings are found from the verified world (its task's data names it), beside the plan.",
+ "applies": {
+  "text": "After a run's entry phase, before its chosen world is applied: one world's proposed pages and edits checked against their sources. The world is given as the task's data (a frame: ref).",
+  "gates": [{"data_min": 1}, {"data_max": 1}, {"data_namespace": ["frame"]}]
+ },
+ "evidence": {
+  "cites": ["facts#a993e3fc"],
+  "method": "From what the session found reading the pages of the first real runs against their sources, and corrected by hand after they were applied: a citation of an extraction that does not exist (task:8c729944c4e6), a recipe's method missing a step, an English rendering quoted as if the Latin said it (task:eabf8b7060fe), 'the abstract credits' for what is the acknowledgement, an affiliation given to both authors where the paper's mark is on one (task:596967c97780); their :frame/applied (graph/llm/0469, 0476, 0480, 0484) says what was changed."
+ },
+ "scripts": ["check-quotes"],
+ "phase": "apply",
+ "order": 1,
+ "validators": [
+  {"name": "given-world", "kind": "datalog", "grade": "fatal",
+   "message": "the task's data names the world verified: a world's frame",
+   "query": "[:find ?why :in $ ?w :where [?w :frame/task ?t] (not-join [?t] [?t :task/data ?x] [?x :frame/kind \"instance\"]) [(ground \"its task's data names no world's frame: give the world verified as data (frame verify WORLD)\") ?why]]"}
+ ],
+ "slots": [
+  {"name": "world",
+   "question": "The world verified: the frame given as the task's data (read it with read_page). Its ref, its task, its stereotype, and what it proposes that is written as text: each item of a slot that makes page or edit, by its slot and ref, and the extractions each cites ([[source:…]], [[raw:…]]). Nothing else of the world is verified here.",
+   "shape": "{\"ref\": ref, \"task\": ref, \"stereotype\": ref, \"proposes\": [{\"slot\": text, \"makes\": \"page\" or \"edit\", \"ref\": ref, \"cites\": [ref]}]}",
+   "mandatory": true, "critical": 9, "cost": 1},
+  {"name": "claims",
+   "question": "Each claim of a proposed page or edit that rests on its source, checked against it: read the extraction it cites (read_page of the source: ref) and find the place it names (page, line, heading, article). For each: the proposed page (\"ref\", as the world named it), the claim in a few words, the source read, where in it, the verdict — holds (the source says it), wrong (the source says otherwise) or not_found (the place or the cited file is not there) — and the source's own words that decide it (\"quote\", exactly as the extraction has them; for not_found, what is there instead, or nothing). Check every quotation (is it the source's words, in its language, or a rendering put in quotes?), every number, name, date, affiliation and attribution (is it what the source credits, where it credits it?), every step of a method or list (is any left out?), and the citation itself (does the file exist; is it the right one?). Run check-quotes on a page's Markdown for its quotations.",
+   "shape": "[{\"ref\": ref, \"claim\": text, \"source\": ref, \"at\": text, \"verdict\": \"holds\" or \"wrong\" or \"not_found\", \"quote\": text, \"note\": text}]",
+   "reads": ["source"],
+   "marker": "Every proposed page has at least one claim checked; every claim found wrong or not found is a fault.",
+   "after": ["world"],
+   "mandatory": true, "critical": 9, "cost": 6,
+   "validators": [
+    {"name": "claim-shape", "kind": "fn", "script": "verify-claim", "grade": "fatal",
+     "message": "each claim names a page the world proposes, its verdict (holds, wrong, not_found), and for holds or wrong a source that exists and the source's words"},
+    {"name": "claim-quote", "kind": "fn", "script": "verify-claim-quote", "grade": "serious",
+     "message": "the source's words given for a claim are found in the source (an OCR may be garbled there: look at those not found)"},
+    {"name": "coverage", "kind": "datalog", "grade": "serious",
+     "message": "every page and edit the world proposes has a claim checked",
+     "query": "[:find ?r :in $ % ?w ?slot :where [?w :frame/task ?t] [?t :task/data ?v] [?v :frame/kind \"instance\"] [?vs :slot/of ?v] [?vs :slot/name ?n] (slot-attr ?v ?n :slot/makes ?k ?unused) (or-join [?k] [(= ?k \"page\")] [(= ?k \"edit\")]) [?vi :item/of ?vs] [?vi :item/names ?p] [?p :node/ref ?r] (not-join [?slot ?p] [?ci :item/of ?slot] [?ci :item/names ?p])]"},
+    {"name": "every-kind", "kind": "prose", "grade": "serious",
+     "message": "the claims checked are of every kind the page makes",
+     "prose": "A page's claims are checked of every kind it makes: its quotations, its numbers and names, who is credited with what and where (an abstract is not an acknowledgement; an affiliation marked on one author is not both authors'), the steps of a method, and its citations themselves. A claim judged holds is one whose quote says it, not one that is plausible."}
+   ]},
+  {"name": "faults",
+   "question": "The faults found: each claim judged wrong or not_found, as a fault of the page — its \"ref\", the claim's number in claims (from 1), its kind (misquotation: words put in quotes the source does not have, or a rendering quoted as the original; misattribution: credited to the wrong person, part or place; omission: a step, condition or qualifier the source has left out; overstatement: more than the source says; wrong-citation: a source cited that does not exist or does not say it; other), and what is wrong, in words.",
+   "shape": "[{\"ref\": ref, \"claim\": n, \"kind\": \"misquotation\" or \"misattribution\" or \"omission\" or \"overstatement\" or \"wrong-citation\" or \"other\", \"what\": text}]",
+   "default": [],
+   "after": ["claims"],
+   "mandatory": true, "critical": 8, "cost": 2,
+   "validators": [
+    {"name": "faults-accounted", "kind": "fn", "script": "verify-faults", "grade": "serious",
+     "message": "every claim judged wrong or not_found is a fault, and every fault is of such a claim", "needs": ["claims"]}
+   ]},
+  {"name": "corrections",
+   "question": "The exact corrections the source settles, one per change: in the verified world's proposed text (a page's markdown, an edit's new text), the \"old\" words as they stand there, found exactly once among that ref's proposals (quote enough around them to be unique), and the \"new\" words the source bears out; the page's \"ref\", the fault's number in faults, and why. They are not applied here: frame write --corrected-by takes them when the world is written, each checked again. A fault the source does not settle is not corrected: it is a review item.",
+   "shape": "[{\"ref\": ref, \"slot\": text or null, \"old\": text, \"new\": text, \"fault\": n, \"why\": text}]",
+   "default": [],
+   "after": ["faults"],
+   "cost": 3, "critical": 7,
+   "validators": [
+    {"name": "correction-applies", "kind": "fn", "script": "verify-correction", "grade": "fatal",
+     "message": "a correction's old text is found exactly once in the proposed text of the ref it names (after the corrections before it), and its new text differs"},
+    {"name": "as-the-source-says", "kind": "prose", "grade": "serious",
+     "message": "a correction says what the source's words say, no more",
+     "prose": "A correction replaces only what the fault is, with what the claim's quote bears out: no rewording beyond it, no new claim the source does not make. A citation corrected names a file that exists."}
+   ]},
+  {"name": "review_items",
+   "question": "What the source does not settle, for the operator: a fault no correction can mend from the source (the extraction garbled at the place, two readings possible, a fact only the operator knows). Each: the question, its kind (unsourced, contradiction, transcription, gap or question), what it is about (the page and the source), and the detail found. None where the sources settle everything.",
+   "shape": "[{\"question\": text, \"kind\": text, \"about\": [ref], \"detail\": text}]",
+   "makes": "review",
+   "default": [],
+   "after": ["faults"],
+   "cost": 2, "critical": 5},
+  {"name": "verdict",
+   "question": "The verification's verdict, for whoever approves the world: faithful (no fault found), corrected (every fault has its correction) or doubtful (a fault is left for the operator, in review_items); and why, in a sentence or two.",
+   "shape": "{\"verdict\": \"faithful\" or \"corrected\" or \"doubtful\", \"why\": text}",
+   "after": ["corrections", "review_items"],
+   "mandatory": true, "critical": 9, "cost": 1,
+   "validators": [
+    {"name": "verdict-agrees", "kind": "fn", "script": "verify-verdict", "grade": "serious",
+     "message": "the verdict agrees with the faults and corrections: faithful with none, corrected with each fault corrected, doubtful with one left and a review item",
+     "needs": ["faults"]}
+   ]}
+ ]
+}

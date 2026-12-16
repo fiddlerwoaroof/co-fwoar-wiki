@@ -87,6 +87,8 @@
             [wiki.share :as share]
             ;; loaded for the script it registers, check-quotes, which a frame may name
             [wiki.quotes]
+            ;; the verification stereotype's validators, and its findings (ticket:c2cc05a7)
+            [wiki.frame-verify :as verify]
             [wiki.review :as review]
             [wiki.text :as text])
   (:import (java.security MessageDigest)
@@ -3608,7 +3610,12 @@
     ["write"       {:doc "write what a world's frame proposes, as it proposed it: its new pages, its exact edits, its graph judgments (staged), its review items, its promotions (filed in the review queue, never staged); each page's quotations checked against the extractions it cites. A dry run unless --apply"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref, as orchestrate prints it)"}]
                     :options [{:long "--apply" :key :apply :doc "do it (without it, say what would be done and what is wrong)"}
-                              {:long "--skip" :key :skip :arg "REF" :repeat true :doc "leave out what a proposal of this ref would write (repeatable)"}]}]]})
+                              {:long "--skip" :key :skip :arg "REF" :repeat true :doc "leave out what a proposal of this ref would write (repeatable)"}
+                              {:long "--corrected-by" :key :corrected-by :arg "VWORLD" :doc "a verification of WORLD (frame verify): its corrections taken in the proposals' text before they are checked and written, each checked again, and its review items filed with the rest"}]}]
+    ["verify"      {:doc "verify a world before it is applied: a world of verify-world (the apply phase's first) given WORLD as its data reads its proposed pages and edits against the extractions they cite — claims checked, faults, exact corrections, review items, a verdict — staged as a world of its own task, WORLD left as it is (its findings are found from WORLD: frame show lists them; frame write --corrected-by takes them). Without --model nothing is asked: WORLD's verifications are listed"
+                    :positionals [{:name "WORLD" :required true :doc "the world's frame to verify (a frame: ref)"}]
+                    :options [{:long "--model" :key :model :arg "ID" :doc "the model the verifying world asks (a models.json id); without it, list the verifications"}
+                              {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]]})
 
 (defn run
   "wiki frame — see `cli-spec`."
@@ -3618,7 +3625,12 @@
    (fn [{:keys [sub pos opts]}]
      (case sub
        "write"
-       ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :skip (:skip opts)})
+       ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :skip (:skip opts)
+                                                              :corrected-by (:corrected-by opts)})
+
+       "verify"
+       (verify/run (first pos) {:conn (when (:model opts) (connection (:model opts))) :model (:model opts)
+                                :max-steps (:max-steps opts)})
 
        "judge"
        ((requiring-resolve 'wiki.frame-judge/run) (first pos) {:json? (boolean (:json opts))})
@@ -3713,7 +3725,9 @@
            (let [fr (or (world-map db arg) (world-map db (frame-ref (id-of arg)))
                         (fail "no frame '" arg "' in the graph"))
                  fr (cond-> fr (= "instance" (get fr "kind")) (assoc "then" (phases db)))]
-             (print (render-frame fr)) (flush) 0)))
+             (print (render-frame fr))
+             (when (= "instance" (get fr "kind")) (print (verify/render-verifications db (get fr "ref"))))
+             (flush) 0)))
 
        "import"
        (let [j     (json/read-str (slurp (first pos)))

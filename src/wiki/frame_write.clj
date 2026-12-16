@@ -29,6 +29,7 @@
             [clojure.string :as str]
             [wiki.frame :as frame]
             [wiki.frame-promote :as promote]
+            [wiki.frame-verify :as verify]
             [wiki.frame-proposals :as proposals]
             [wiki.graph.present :as present]
             [wiki.graph.stage :as stage]
@@ -162,28 +163,44 @@
                                               (not (contains? review/kinds kind)) (str "unknown kind " kind)))
             :warnings warnings}))))
 
+(defn- making-slots
+  "The slots of a world's frame `fr` that say what they make and are filled, each with
+  its validators as of now (the frame read live: the world's fills, under them)."
+  [db fr]
+  (let [live (into {} (for [s (get (frame/frame-map db (get fr "ref")) "slots")] [(get s "name") s]))]
+    (for [s (get fr "slots") :when (and (get s "makes") (some? (get s "value")))]
+      (assoc s "validators" (get-in live [(get s "name") "validators"])))))
+
 (defn plan
   "What `frame write` would do for the world `ref`, in the graph `db` -> {:frame map
-  :steps [step]}; each step's :problems, when there are any, keep it from being done."
-  [db ref {:keys [skip] :or {skip #{}}}]
-  (let [fr    (or (frame/world-map db ref) (frame/world-map db (str "frame:" ref))
+  :steps [step]}; each step's :problems, when there are any, keep it from being done.
+  `corrected-by`, a verification of the world (wiki.frame-verify, ticket:c2cc05a7): its
+  corrections are taken in the proposals' text first (`verify/corrected`: those that do
+  not apply are said in :notes and left out), so every check below meets the corrected
+  text, and its review items are filed with the world's."
+  [db ref {:keys [skip corrected-by] :or {skip #{}}}]
+  (let [fr0   (or (frame/world-map db ref) (frame/world-map db (str "frame:" ref))
                   (fail "no frame '" ref "' in the graph"))
-        _     (when-not (= "instance" (get fr "kind")) (fail (get fr "ref") " is a stereotype, not a world's frame"))
-        ;; the validators as of now (the frame read live): the world's fills, under them
-        live  (into {} (for [s (get (frame/frame-map db (get fr "ref")) "slots")] [(get s "name") s]))
-        slots (for [s (get fr "slots") :when (and (get s "makes") (some? (get s "value")))]
-                (assoc s "validators" (get-in live [(get s "name") "validators"])))
+        _     (when-not (= "instance" (get fr0 "kind")) (fail (get fr0 "ref") " is a stereotype, not a world's frame"))
+        vref  (some-> corrected-by strip-ref)
+        {fr :frame vnotes :notes} (if vref (verify/corrected db fr0 vref) {:frame fr0})
+        slots (making-slots db fr)
         by    (group-by #(get % "makes") slots)
-        inst  (get fr "ref")]
+        inst  (get fr "ref")
+        vrev  (when vref
+                (filter #(= "review" (get % "makes"))
+                        (making-slots db (or (frame/world-map db vref) (fail "no frame '" vref "' in the graph")))))]
     {:frame fr
-     :notes (vec (for [k (distinct (map #(get % "makes") slots))
-                       :when (not-any? frame/per-item? (mapcat #(get % "validators") (get by k)))]
-                   (str "no proposal prototype of " k " in the graph: its items are checked by the writer's own guards alone"
-                        " (frame import libs/wiki/resources/wiki/frame-proposals.json stages them)")))
+     :notes (into (vec vnotes)
+                  (for [k (distinct (map #(get % "makes") slots))
+                        :when (not-any? frame/per-item? (mapcat #(get % "validators") (get by k)))]
+                    (str "no proposal prototype of " k " in the graph: its items are checked by the writer's own guards alone"
+                         " (frame import libs/wiki/resources/wiki/frame-proposals.json stages them)")))
      :steps (vec (concat (mapcat #(page-steps db inst % skip) (get by "page"))
                          (edit-steps db inst (get by "edit") skip)
                          (graph-steps db inst (get by "graph") skip)
                          (review-steps db inst (get by "review") skip)
+                         (when vref (review-steps db vref vrev skip))
                          (promote/steps db fr skip)))}))
 
 ;; ------------------------------------------------------------------ doing it
@@ -242,13 +259,13 @@
     rs))
 
 (defn run
-  "`frame write WORLD [--apply] [--skip REF]…`. With --apply, once it is written, the
+  "`frame write WORLD [--apply] [--skip REF]… [--corrected-by VWORLD]`. With --apply, once it is written, the
   world's stereotype's post-apply validators are run over the knowledge base as applied
   (`check-applied!`). `db` and `reading` (the graph before, and a function giving it after
   the write) are graph/db.json and `after-write` unless given."
-  [world {:keys [apply? skip db reading] :or {reading after-write}}]
+  [world {:keys [apply? skip db reading corrected-by] :or {reading after-write}}]
   (let [{:keys [frame steps notes]} (plan (or db (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
-                                    world {:skip (set (map strip-ref skip))})
+                                    world {:skip (set (map strip-ref skip)) :corrected-by corrected-by})
         bad (count (remove #(empty? (:problems %)) steps))]
     (println (str (get frame "ref") ": " (count steps) " step(s)" (when (pos? bad) (str ", " bad " not to be done"))
                   (if apply? "" " — a dry run: --apply does it")))

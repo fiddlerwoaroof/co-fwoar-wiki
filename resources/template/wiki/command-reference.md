@@ -302,7 +302,7 @@ the stereotype; a frame's version is the transaction that last changed it
   which files the serious and fatal fixes as review items and stages an upgrade record
   (`upgrade:<world>/<from>-<to>`). It needs a store with history, as the pin is read in the
   past (frame-store-harness-for-llm-agents, the author's instruction, `ticket:29cd28f4`).
-- `bin/wiki frame write WORLD [--apply] [--skip REF]…` — what a world's frame proposes,
+- `bin/wiki frame write WORLD [--apply] [--skip REF]… [--corrected-by VWORLD]` — what a world's frame proposes,
   written as it proposed it: the apply phase's deterministic part (the author's instruction). Each
   filled slot that says what it `makes` is written its way: new pages to `wiki/<ref>.md`
   (never over a page that exists), exact edits of wiki/ pages (each `old` text found once,
@@ -327,7 +327,23 @@ the stereotype; a frame's version is the transaction that last changed it
   the world's stereotype's post-apply validators (`:validator/when "applied"`) over it,
   prints them, and stages their results on the world (ticket:f7830d62). Saying what
   applying came to (`:frame/applied`) and the cleanup are still the session's. Worlds may run the same
-  quotation check as the script `check-quotes`.
+  quotation check as the script `check-quotes`. With `--corrected-by VWORLD`, a verification
+  of the world (`frame verify`), the verification's corrections are taken in the proposals'
+  text first, in order, each an exact replacement found once. A correction that no longer
+  applies is said and left out. Every check above then meets the corrected text, and the
+  verification's review items are filed with the world's (ticket:c2cc05a7).
+- `bin/wiki frame verify WORLD [--model ID] [--max-steps N]` — verify a world before it is
+  applied (frame-store-harness-for-llm-agents, "A world is verified against its sources";
+  the author's instruction, ticket:c2cc05a7). It runs one world of `verify-world`, the apply
+  phase's first stereotype, given WORLD as its task's data, through the world loop
+  (`wiki.frame-verify/verify!`), and stages it. The world reads WORLD's proposed pages and
+  edits against the extractions they cite, and fills the claims checked (holds, wrong or
+  not_found, with the source's words), the faults, the exact corrections, the review items
+  and a verdict (faithful, corrected or doubtful). WORLD is left as it is. The command
+  prints the verdict and, where there are corrections, the `frame write … --corrected-by`
+  that takes them. Without `--model` nothing is asked: WORLD's verifications are listed, as
+  `frame show WORLD` lists them under *Verified*. The stereotype ships as
+  `libs/wiki/resources/wiki/frame-verify-world.json`, and `frame import` stages it.
 
   **A document of the data that is not UTF-8 text is extracted first** (`frame run` and
   `frame orchestrate`; the author's instruction): a document of raw/ (a PDF, a Word file …) is read
