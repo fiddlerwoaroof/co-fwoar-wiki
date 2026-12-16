@@ -175,6 +175,28 @@
                  (quotes/unfound new (sources-of new cur)))
         nil))))
 
+(defn math-outside
+  "What of a Markdown text looks like mathematics written outside LaTeX: a superscript
+  character, an angle, ceiling or floor bracket, or `x^y` — outside code and `$…$`,
+  `$$…$$` (an escaped dollar is no delimiter). Subscripts are left alone: they are mostly
+  chemistry in prose (H₂O). AGENTS.md: mathematics is written as LaTeX (ticket:e64b468c)."
+  [markdown]
+  (let [t (-> (str markdown)
+              (str/replace #"(?s)```.*?```" " ")
+              (str/replace #"`[^`\n]*`" " ")
+              (str/replace "\\$" " ")
+              (str/replace #"(?s)\$\$.*?\$\$" " ")
+              (str/replace #"\$[^$\n]+\$" " "))]
+    (vec (distinct (map #(if (string? %) % (first %))
+                        (re-seq #"[\x{2070}\x{00B9}\x{00B2}\x{00B3}\x{2074}-\x{207F}⟨⟩⌈⌉⌊⌋]|[\p{L}\p{N})\]]\^[\p{L}\p{N}({]" t))))))
+
+(item-fn! "page-math" "Of a proposed page or edit: its mathematics is LaTeX ($…$), not Unicode or a bare x^y outside math."
+  (fn [it _]
+    (when (map? it)
+      (when-let [found (seq (math-outside (str (or (get it "markdown") (get it "new")))))]
+        [(str "mathematics outside $…$: " (str/join " " (take 8 found))
+              " — write it as LaTeX ($n^\\kappa$, $\\langle n, m, k \\rangle$)")]))))
+
 (item-fn! "edit-object" "Of a proposed edit: the item is an object with a \"ref\"."
   (fn [it _] (when-not (and (map? it) (ref-of it)) ["each item is an object with \"ref\", \"old\" and \"new\""])))
 
@@ -201,6 +223,24 @@
                     (cond (seq dropped) (mapv #(str "not taken: " %) dropped)
                           (nil? it)     [(str "nothing the schema takes is judged of " (ref-of item))]
                           :else         []))))})
+
+(plugin/validator! "graph-refs"
+  {:doc "Of a proposed judgment: each value of a reference attribute (an author, what it is about, what it is part of) names a node of the graph, or a page or judgment some item of this world names — never a bare name. A person not yet in the wiki is a new page or a judgment of their own (ticket:e64b468c)."
+   :item? true
+   :run (fn [{:keys [db world item]}]
+          (cond
+            (nil? db) {"outcome" "n/a" "why" "no graph to read"}
+            (not (and (map? item) (ref-of item))) []
+            :else
+            (let [{it :item} (graph-item (graph-schema db) item)
+                  named (if world
+                          (set (d/q '[:find [?r ...] :in $ ?w :where [?s :slot/of ?w] [?i :item/of ?s] [?i :item/names ?p] [?p :node/ref ?r]] db world))
+                          #{})]
+              (vec (for [[k v] (dissoc it ":node/ref")
+                         [_ r] (filter #(and (vector? %) (= ":node/ref" (first %))) (if (and (sequential? v) (vector? (first v))) v [v]))
+                         :when (not (or (contains? named r)
+                                        (d/q '[:find ?e . :in $ ?r :where [?e :node/ref ?r]] db r)))]
+                     (str k " names " (pr-str r) ", which is no node of the graph and no page this world proposes: name a page's ref (a lowercase slug), and propose a page or a judgment for one not yet in the wiki"))))))})
 
 (item-fn! "review-question" "Of a proposed review item: it is an object with its question."
   (fn [it _] (cond (not (map? it)) ["each item is an object with its \"question\""]
