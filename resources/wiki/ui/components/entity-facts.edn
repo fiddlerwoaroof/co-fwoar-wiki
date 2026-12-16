@@ -46,7 +46,7 @@
                              (not [(contains? #{:node/links-to :node/cites} ?rel)])]
                     :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:table {:source :attrs :title "Attributes"}]
+            [:table {:source :attrs :title "Attributes" :columns ["attribute" "value"]}]
             [:row {:ratio [1 1] :min "13rem"}
-             [:table {:source :out :title "Points at"}]
-             [:table {:source :in :title "Pointed at by"}]]]}
+             [:table {:source :out :title "Points at" :columns ["by" "what"]}]
+             [:table {:source :in :title "Pointed at by" :columns ["what" "by"]}]]]}

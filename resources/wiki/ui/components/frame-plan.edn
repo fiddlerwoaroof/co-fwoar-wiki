@@ -67,7 +67,7 @@
                       :args [[:world :frame]] :do [[:frame-cleanup :world]] :ops ["edit"]
                       :when {:query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}}
  :layout   [:stack
-            [:row
+            [:row {:min "7rem"}
              [:stat {:source :count :label "steps"}]
              [:stat {:source :accepted :label "accepted"}]
              [:stat {:source :done :label "done"}]]

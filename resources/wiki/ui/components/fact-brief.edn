@@ -13,7 +13,7 @@
             :cited {:query [:find (count ?p) . :in $ ?f :where [?p :node/cites ?f]] :inputs [[:prop :object]]}
             :said  {:query [:find ?x :in $ ?f :where [?f :fact/text ?x]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row
+            [:row {:min "7rem"}
              [:stat {:source :when :label "recorded"}]
              [:stat {:source :cited :label "cited by"}]]
             [:section {:title "What was said"}

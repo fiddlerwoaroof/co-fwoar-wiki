@@ -22,7 +22,7 @@
             :of       {:query [:find ?f :in $ ?s :where [?s :step/of ?f]] :inputs [[:prop :object]]}
             :item     {:query [:find ?i :in $ ?s :where [?s :step/item ?i]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row
+            [:row {:min "7rem"}
              [:stat {:source :id :label "step"}]
              [:stat {:source :kind :label "kind"}]
              [:stat {:source :decision :label "decision"}]
