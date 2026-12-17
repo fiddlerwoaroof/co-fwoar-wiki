@@ -290,6 +290,9 @@ the author's instruction):
 - **A claim says nothing of who made it** (the author's instruction): no name is asked for or kept, and
   the link to claim is one for everybody. That there are claims home is told only if it asks,
   since the list may be its owner's own.
+  Cloudflare's own invocation logs are kept on (the author's instruction): they hold each request's
+  address, time and where it came from, and so could tell by timing whose a claim was, to whoever
+  reads them.
 
 - **The page** is a moldable UI ([[moldable-ui]]). `GET /l/<link>` is the same for every link,
   since what it opens is said after the `#`, which a browser does not send; its script
