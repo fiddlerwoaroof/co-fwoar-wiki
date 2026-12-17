@@ -631,16 +631,20 @@
     (println (str "the capability it is applied under: " (count acts) " act(s) — "
                   (str/join ", " (map act-text acts))))
     (doseq [[id a why] uncovered] (println (str "  not covered: [" id "] " (act-text a) " — " why)))
+    ;; the plan as it is recorded: every step (the skipped too, recorded as skipped), with
+    ;; the corrections taken that are applied (those given, else its verification's, as
+    ;; the apply view's Check takes them), and worked out before anything is written — a
+    ;; plan worked out after its own writing finds each step's work there already
     (when (and record? (not apply?))
-      (let [n (stage/add! (plan-tx db0 inst (:steps (plan db0 inst {})) (head-commit)))]
+      (let [n (stage/add! (plan-tx db0 inst (:steps (plan db0 inst {:corrected-by (or corrected-by (verified-by db0 inst))})) (head-commit)))]
         (println (str "recorded the plan on the stage (" n " statement(s) staged): the apply view shows it"))))
     (when apply?
-      (let [{:keys [done refused] :as out} (apply-steps! steps (mint cvs))]
+      (let [all (when record? (:steps (plan db0 inst {:corrected-by (or corrected-by (verified-by db0 inst))})))
+            {:keys [done refused] :as out} (apply-steps! steps (mint cvs))]
         (doseq [[s why] refused] (println (str "  refused: [" (:id s) "] " why)))
         (println (str "done: " (count done) " step(s)."))
         (when record?
-          (let [all     (:steps (plan db0 inst {}))
-                planned (set (map :id steps))
+          (let [planned (set (map :id steps))
                 commit  (head-commit)]
             (stage/add! (concat (plan-tx db0 inst all commit)
                                 (outcomes inst out (remove planned (map :id all)) commit (constantly true)))))
