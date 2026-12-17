@@ -1,0 +1,14 @@
+;; What adding a thing to a list needs to be told.
+{:doc     "what adding a thing to a list needs to be told: its name, where to find it, a note"
+ :accepts :add-item
+ :title   "Add something"
+ :args    {:title :new-title :link :new-link :note :new-note}
+ :sources {:new-title {:from :title-field :relation :value}
+           :new-link  {:from :link-field :relation :value}
+           :new-note  {:from :note-field :relation :value}}
+ :layout  [:stack
+           [:field {:as :title-field :label "What" :placeholder "a red kettle"}]
+           [:details {:summary "Where to find it, or a note"}
+            [:field {:as :link-field :label "Web address" :placeholder "https://"}]
+            [:field {:as :note-field :label "Note" :placeholder "size, colour, or anything else"}]]
+           [:button {:command [:add-item] :label "Add"}]]}

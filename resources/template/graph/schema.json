@@ -1197,6 +1197,28 @@
     ":graph/layer": "pipeline",
     ":graph/doc": "What a task run did, a line an event: the extraction, the frames picked and why, each world begun, each slot filled, patched or switched, each world done, the judge's choice and why."
   },
+  ":shared-list/status": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where a shared list stands: open, or closed (its links ended, its room told so). A list is a file of .wiki-lists/ (written by `wiki list`: local state, never committed); it has no page, its ref is shared-list:<id>, its :node/ns its type, shared-list, and its :node/title its name. Only a capability that may share reads one, and no model does."
+  },
+  ":authority/over": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What of a shared list one peer decides: grants (who may do what), name, claims. What is on the list no peer decides: the copies are brought together. Derived from the lists this wiki keeps (wiki.peers), never asserted by hand; read only under the share operation, and by no model."
+  },
+  ":authority/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The shared list an authority is of.",
+    ":graph/label": "of",
+    ":graph/inverse": "what is decided by one peer"
+  },
+  ":authority/peer": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The one peer that decides it: peer:<the id of its own key>.",
+    ":graph/label": "decided by",
+    ":graph/inverse": "decides"
+  },
   ":tool-call/name": {
     ":graph/layer": "pipeline",
     ":graph/doc": "The tool a model called in an Ask run: read_page, search_wiki, graph_query, ask_gemma or submit_answer."

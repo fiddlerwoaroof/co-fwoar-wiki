@@ -747,7 +747,7 @@ derived into a commit a store replays (`wiki.graph.pipeline/*local-state*`, fals
 commit is derived). The program's invented example run is program data, as its UI documents
 are, and so is in every commit's derivation. **Only `ask` reads them**: a token
 that may not ask is given the graph without the runs and without anything pointing at
-them (`wiki.ask-runs/without`: the drawings, `/api/graph`, `/graph.json`, the MCP
+them (`wiki.restricted`: the drawings, `/api/graph`, `/graph.json`, the MCP
 `graph_query`), a run's ref is a read only `ask` allows, and a share never covers one.
 They are shown at `/ui/asks` — the runs in a table and an inspector — through the views
 `ask-run-brief`, `ask-run-card` (the brief, the answer, the seeds, and each tool call by

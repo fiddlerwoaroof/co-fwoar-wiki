@@ -1,0 +1,44 @@
+/* The page of a shared list (wiki.ui.list), over the framework's ui.css: read by people
+   who have never seen the wiki, mostly on a telephone. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#faf8f4, #1b1a18);
+  --paper-card: light-dark(#ffffff, #262522);
+  --paper-raised: var(--paper-card);
+  --ink: light-dark(#26221c, #ece7dd);
+  --ink-soft: light-dark(#5d564b, #b9b2a5);
+  --ink-faint: light-dark(#736b5e, #958e81);
+  --rule: light-dark(#d9d2c5, #45423c);
+  --rule-soft: light-dark(#e8e2d7, #34322d);
+  --oxblood: light-dark(#7a2e2a, #e39a92);
+  --accent: var(--oxblood);
+  --brass: light-dark(#8a6a2f, #d0aa66);
+  --body: system-ui, sans-serif;
+  --sans: system-ui, sans-serif;
+  --display: system-ui, sans-serif;
+  --mono: ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1.0625rem/1.5 var(--body); }
+#article, #list-says, noscript { display: block; max-width: 38rem; margin: 0 auto; padding: 1.25rem 1rem; }
+#article h2 { font-size: 1.7rem; line-height: 1.2; margin: 0.5rem 0; }
+#article h3 { font-size: 1.1rem; margin: 0; overflow-wrap: anywhere; }
+#article p { margin: 0.25rem 0; overflow-wrap: anywhere; }
+#article a { color: var(--oxblood); }
+#article ul.ui-list { list-style: none; margin: 0; padding: 0; max-height: none; overflow: visible; }
+#article ul.ui-list > li { margin: 0 0 0.75rem; padding: 0.9rem 1rem; background: var(--paper-card); border: 1px solid var(--rule-soft); border-radius: 0.6rem; }
+#article .ui-view, #article .dl-block { border: 0; padding: 0; margin: 1.25rem 0 0; background: none; max-height: none; overflow: visible; }
+#article .dl-out { max-height: none; overflow: visible; padding: 0; border: 0; background: none; }
+/* where a thing stands in the list, and the query it came by: of no use to who reads this */
+#article li > .ui-note, #article figcaption { display: none; }
+#article .ui-field, #article .ui-edit { display: block; margin: 0 0 0.6rem; }
+#article .ui-label { display: block; font: 600 0.85rem/1.4 var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink-soft); }
+#article input { width: 100%; min-height: 2.75rem; padding: 0.4rem 0.7rem; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 0.4rem; }
+#article button, dialog button { min-height: 2.75rem; padding: 0.4rem 1.1rem; font: 600 1rem/1.2 var(--sans); color: var(--oxblood); background: var(--paper-card); border: 1px solid var(--oxblood); border-radius: 0.4rem; cursor: pointer; }
+#article details { border: 0; padding: 0; margin: 0; }
+#article summary { padding: 0.6rem 0; font: 0.95rem/1.4 var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink-soft); cursor: pointer; }
+dialog .mono, dialog h2, dialog h3 { font-family: var(--sans); letter-spacing: 0; text-transform: none; }
+:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+/* said where it is seen, wherever the list has been scrolled to */
+#list-says { position: sticky; bottom: 0; margin-top: 0; padding-block: 0.75rem; background: var(--paper); border-top: 1px solid var(--rule); }
+#list-says:empty { display: none; }

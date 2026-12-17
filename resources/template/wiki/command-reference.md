@@ -962,6 +962,14 @@ the stereotype; a frame's version is the transaction that last changed it
   `share` and `share --revoke` notify on their own (and the viewer's share button), and the
   server notifies every live share on start and after each rebuild; the Worker skips a share
   whose sitemap generation is unchanged. Without `.wiki-edge` none of this runs.
+- `bin/wiki list [show [LIST]] | key | create NAME | link LIST --edit [--for WHO] | --claim
+  [--until TIME] | unlink LIST LINK | add LIST TITLE | remove LIST ITEM | sync LIST | log LIST
+  [--claims] | close LIST` — **shared lists** ([[share-edge-mirror]], "Shared lists"), kept here
+  and on the Worker. `key` prints the public key the Worker needs as `HOME_KEY`. `link` prints
+  a link: it is a permission, as a share's name is. A grant that could not be sent is said to
+  be not done, and is sent by the next `sync`. `log` leaves out that anything was claimed,
+  unless `--claims`. Local state, gitignored: `.wiki-home`, the signing key (keep a copy:
+  without it a list's grants can never be changed again), and `.wiki-lists/`.
 - `bin/wiki summaries …`, `bin/wiki render-page REF` — page summaries and the
   server-rendered article. Summaries are **committed graph facts**: one entity map per page
   in `graph/summaries/<ref>.json` (`:summary/text`, `:summary/hash`, `:summary/reviewed`,

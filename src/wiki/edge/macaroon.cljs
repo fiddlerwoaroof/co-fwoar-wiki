@@ -67,6 +67,17 @@
       "note"   true
       false)))
 
+(defn ^:async narrowed
+  "The caveats of `token-text` where it is `base-text` or narrowed from it, else nil.
+  Whether they hold is the asker's to say."
+  [base-text token-text]
+  (let [base (decode base-text)
+        t    (decode token-text)
+        n    (count (:caveats base))]
+    (when (and base t (= (:id t) (:id base)) (= (take n (:caveats t)) (:caveats base)))
+      (let [sig (await (chain (hex->bytes (:sig base)) (drop n (:caveats t))))]
+        (when (same-bytes? sig (hex->bytes (:sig t))) (:caveats t))))))
+
 (defn ^:async check
   "Is `token-text` a sync token narrowed from `base-text` whose caveats all hold
   for a notification about `share` now? -> nil when it is, else the reason."

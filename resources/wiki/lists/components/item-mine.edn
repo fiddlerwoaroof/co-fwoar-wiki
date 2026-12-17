@@ -1,0 +1,11 @@
+;; A thing on a list that who is reading has taken.
+{:doc      "a thing on a list that who is reading has taken"
+ :presents :list-item
+ :title    "Item mine"
+ :when     [:find ?i . :in $ ?i :where [?i :item/claim "mine"]]
+ :props    {:object {:type :object :required true :doc "the thing"}}
+ :layout
+ [:stack
+  [:item-said {:object [:prop :object]}]
+  [:text "You’re getting this."]
+  [:button {:command [:release-item [:prop :object]] :label "Not after all"}]]}

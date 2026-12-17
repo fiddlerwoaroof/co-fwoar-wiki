@@ -98,7 +98,7 @@ An unknown caveat fails closed. The operations, and the routes that need them:
 | `annotate` | creating, editing and trashing annotations |
 | `edit` | `/api/save-page` (the `ns` caveat applies) |
 | `file` | `/api/file-answer` |
-| `share` | `/api/share`, `/api/share-preview` |
+| `share` | `/api/share`, `/api/share-preview`; and reading which lists are shared, the peers and what each decides (`wiki.restricted`; [[share-edge-mirror]], "Shared lists") |
 | `design` | `/api/ui-save`: writing a [[moldable-ui]] document (`ui/<name>.edn`) |
 | `ingest` | `/api/ingest-file`, `/api/ingest`: uploading sources into `raw/` for the [[ingest-queue]] |
 | `pair` | `/api/pair`: a device pairing over Iroh, with a pairing token that is spent (`once`) |

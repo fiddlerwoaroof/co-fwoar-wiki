@@ -1,0 +1,14 @@
+;; A shared list, for who may change it (wiki.list-page). Nothing here says that anything
+;; on a list can be claimed: who may edit is not told so.
+{:ui/title "A shared list"
+ :ui/doc   "What is on the list. Anybody with this link can add to it, change it or take things off."
+ :ui/sources
+ {:name  {:query [:find ?n . :where [?l :list/name ?n]]}
+  :items {:query [:find ?i ?n :where [?i :object/type "list-item"] [?i :item/order ?n]]}
+  :none  {:query [:find ?s . :where [?l :list/empty ?s]]}}
+ :ui/layout
+ [:stack
+  [:heading {:level 1 :source :name}]
+  [:add-item]
+  [:text {:source :none}]
+  [:list {:source :items :view ["item-to-edit"]}]]}

@@ -1,0 +1,10 @@
+;; A thing on a list somebody else has taken.
+{:doc      "a thing on a list somebody else has taken"
+ :presents :list-item
+ :title    "Item taken"
+ :when     [:find ?i . :in $ ?i :where [?i :item/claim "theirs"]]
+ :props    {:object {:type :object :required true :doc "the thing"}}
+ :layout
+ [:stack
+  [:item-said {:object [:prop :object]}]
+  [:text "Taken"]]}

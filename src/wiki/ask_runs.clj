@@ -24,7 +24,6 @@
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [co.fwoar.moldable.db :as d]
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson]
             [wiki.text :as text])
@@ -34,18 +33,6 @@
            (java.time.temporal ChronoUnit)))
 
 (def dir "Where the runs are kept: local state under the root, gitignored." ".wiki-ingest/asks")
-
-(def kinds
-  "The namespaces (and types) of what a run is in the graph: an Ask run and its tool
-  calls, and a task run through the frame harness (wiki.task-runs), read under `ask` too."
-  ["ask-run" "tool-call" "task-run"])
-
-(defn ref?
-  "Is `ref` a run's (an Ask run's, a task run's) or a tool call's? Such a ref is read
-  only under `ask`."
-  [ref]
-  (let [ref (str ref)]
-    (boolean (some #(str/starts-with? ref (str % ":")) kinds))))
 
 ;; ---------------------------------------------------------------- recording
 
@@ -202,28 +189,3 @@
                    [":tool-call/preview"   (get c "preview")]
                    [":tool-call/ms"        (get c "ms")]
                    [":tool-call/reads"     (when page (lookup page))]])))])))
-
-;; ---------------------------------------------------------------- the cut
-
-(def ^:private cuts (atom {}))
-
-(defn without
-  "`snapshot` ({:db :built …}) without the runs and their tool calls, nor anything
-  that points at them: the graph a reader whose capability may not ask is given.
-  Made once per version of the snapshot; nil without one."
-  [snapshot]
-  (when snapshot
-    (let [k (:built snapshot)]
-      (or (get @cuts k)
-          (let [db   (:db snapshot)
-                gone (set (map first (d/q '[:find ?e :in $ [?ns ...] :where [?e :node/ns ?ns]] db kinds)))
-                v    (if (empty? gone)
-                       snapshot
-                       (let [ref? (set (for [[a m] (:schema db) :when (= :db.type/ref (:db/valueType m))] a))]
-                         (assoc snapshot
-                                :db (d/from-datoms (remove (fn [dt] (or (gone (:e dt)) (and (ref? (:a dt)) (gone (:v dt)))))
-                                                           (d/datoms db :eavt))
-                                                   (:schema db))
-                                :built (str (:built snapshot) " (no ask runs)"))))]
-            (swap! cuts #(assoc (if (> (count %) 4) {} %) k v))
-            v)))))

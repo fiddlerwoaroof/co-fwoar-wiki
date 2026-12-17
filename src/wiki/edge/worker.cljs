@@ -19,7 +19,8 @@
   Each share has a Durable Object (index.mjs exports the class; its methods call
   sync!, revoke! and alarm! here) that runs one sync at a time, folds notifications
   that arrive meanwhile into one more pass, and pages a large sync through alarms."
-  (:require [wiki.edge.macaroon :as macaroon]
+  (:require [wiki.edge.lists :as lists]
+            [wiki.edge.macaroon :as macaroon]
             [wiki.edge.query :as query]))
 
 (def ^:private chunk-size
@@ -414,6 +415,73 @@
                             (.sync stub share (let [g (.-generation body)] (when (string? g) g)))))]
           (json-response 202 {"share" share "result" res}))))))
 
+;; shared lists (wiki.edge.lists)
+
+(defn- bearer [request]
+  (second (re-matches #"(?i)Bearer\s+(\S+)" (or (.get (.-headers request) "Authorization") ""))))
+
+(defn- list-room [env id] (let [ns (.-LISTS env)] (.get ns (.idFromName ns id))))
+
+(defn- ^:async handle-grants [env request id]
+  (let [body   (await (read-json request))
+        ;; the room first: what its statement says a link may do is what is so, and an
+        ;; address that leads to it before or after opens nothing by itself
+        ^js done (when body (await (.grants (list-room env id) id (.-said body) (.-sig body))))]
+    (if (nil? done)
+      (json-response 403 {"error" "not a later statement of this list's grants, signed by its home"})
+      (do (await (js/Promise.all (.map (.-links done) #(.link (list-room env %) id))))
+          (await (js/Promise.all (.map (.-ended done) #(.unlink (list-room env %)))))
+          (json-response 200 {"list" id "grants" (count (.-links done))})))))
+
+(defn- ^:async handle-peer [env request id]
+  (let [body (await (read-json request))
+        peer (when body (await (.peer (list-room env id) id (.-said body) (.-sig body))))]
+    (if peer
+      (json-response 200 {"list" id "peer" peer})
+      (json-response 403 {"error" "not asked by this list's home just now"}))))
+
+(defn- ^:async handle-log [env request id]
+  (let [body (await (read-json request))
+        ^js record (when body (await (.log (list-room env id) id (.-said body) (.-sig body))))]
+    (if record
+      (json-response 200 {"said" (.-said record) "sig" (.-sig record)})
+      (json-response 403 {"error" "not a request for this list's record, signed by its home just now"}))))
+
+(def ^:private list-page
+  "The page of every link to a list: what it opens is asked for by its script (wiki.ui.list),
+  which and its stylesheet are files of the Worker's (edge/dist/public/l/)."
+  (str "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>A shared list</title>"
+       "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+       "<link rel=\"stylesheet\" href=\"/l/ui.css\"><link rel=\"stylesheet\" href=\"/l/list.css\"></head>"
+       "<body><main id=\"article\"><p>…</p></main><p id=\"list-says\" role=\"status\"></p>"
+       "<noscript><p>This list needs JavaScript to be shown.</p></noscript>"
+       "<script src=\"/l/list.js\"></script></body></html>"))
+
+(defn- list-page-response [request]
+  (js/Response. (when (= "GET" (.-method request)) list-page)
+                #js {:headers #js {"Content-Type" "text/html; charset=utf-8"
+                                   "Cache-Control" "no-cache"
+                                   "Referrer-Policy" "no-referrer"
+                                   "X-Robots-Tag" "noindex"
+                                   "X-Content-Type-Options" "nosniff"
+                                   ;; what is on a list was typed by strangers: no script but the page's own runs
+                                   "Content-Security-Policy" (str "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                                                  "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")}}))
+
+(defn- ^:async handle-list [env request id]
+  (let [text (await (.text request))
+        body (try (js/JSON.parse text) (catch :default _ nil))
+        token (bearer request)]
+    (cond
+      (> (count text) lists/most-characters) (json-response 413 {"error" "too much at once"})
+      (or (nil? body) (array? body) (not (object? body))) (json-response 400 {"error" "the body is a request, as JSON"})
+      :else
+      (let [list (await (.leads (list-room env id)))]
+        (if (nil? list)
+          (json-response 404 {"status" 404 "error" "not found"})
+          (let [answer (js/JSON.parse (await (.ask (list-room env list) id (or token "") text)))]
+            (json-response (.-status answer) answer)))))))
+
 (declare route)
 
 (defn ^:async handle
@@ -428,10 +496,27 @@
 (defn- ^:async route [env request]
   (let [url  (js/URL. (.-url request))
         path (.-pathname url)
-        m    (re-matches #"/s/([^/]+)(?:/(.*))?" path)]
+        m    (re-matches #"/s/([^/]+)(?:/(.*))?" path)
+        list-path (re-matches #"/(lists|l)/([A-Za-z0-9_-]{16,100})" path)
+        about-path (re-matches #"/lists/([A-Za-z0-9_-]{16,100})/(log|peer)" path)]
       (cond
         (and (= path "/sync") (= "POST" (.-method request)))
         (await (handle-sync env request))
+
+        (and about-path (= "POST" (.-method request)))
+        (let [[_ id what] about-path]
+          (if (= what "log")
+            (await (handle-log env request id))
+            (await (handle-peer env request id))))
+
+        (and list-path (= "POST" (.-method request)))
+        (let [[_ kind id] list-path]
+          (if (= kind "lists")
+            (await (handle-grants env request id))
+            (await (handle-list env request id))))
+
+        (and list-path (= "l" (second list-path)) (#{"GET" "HEAD"} (.-method request)))
+        (list-page-response request)
 
         (and m (#{"GET" "HEAD"} (.-method request)) (.get (.-headers request) hop-header))
         (text-response 508 "loop: a pass-through came back to the Worker")

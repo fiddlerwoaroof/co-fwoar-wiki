@@ -254,6 +254,65 @@ Responses carry the share listener's `Referrer-Policy: no-referrer` and `X-Robot
 Visitors are let in by the presence of `meta.json`: as on the laptop, the name is the
 permission. A recipient can no longer narrow a link themselves.
 
+## Shared lists
+
+A list several people change, such as a wishlist, with items that one of them may claim
+(the author's instruction). *Not deployed yet.*
+
+**Who decides what** is said, not left to where the code runs (the author's instruction,
+the author's instruction):
+
+| | Authority | Copies |
+|---|---|---|
+| who may do what | home: the wiki that made the list | the room, as home last signed it |
+| whether an item is claimed | the room: one Durable Object for each list (the author's instruction) | none |
+| what is on the list | whoever has a link to edit it | every copy, brought level |
+
+- **The list** is a set of items whose fields each carry a stamp, the later winning; an item
+  removed stays so. Copies merge in any order (`co.fwoar.moldable.shared-list`). Claims are
+  not in it: they must be exclusive, so one place grants them, online (the author's instruction).
+- **Grants.** Home says every grant there is, whole, numbered and signed
+  (the author's instruction); the room checks it by home's public key (`HOME_KEY`), and can make none
+  (the author's instruction). An earlier statement sent again is refused. One that lets anybody claim
+  must name, under `authority`, the peer that decides claims, by the id of the room's own key.
+- **A link is a macaroon** (the author's instruction): `/l/<its id>#<token>`, with `allow list-edit` or
+  `allow list-claim`, operations the wiki's own server does not have. Its holder may narrow it
+  (`before TIME`) and pass that on; a caveat not known opens nothing. The room keeps the tokens
+  themselves, which checking a narrowed one needs.
+- **No link tells of another, nor of any peer** (the author's instruction, the author's instruction): each has an
+  address unrelated to the rest; what an editor sends is stamped again as the room's own; who
+  may edit is never told that claims exist; a link ended, one never made and a wrong token are
+  answered alike.
+- **What is done is recorded in the same write** (the author's instruction): when, by which link, and
+  what was there before. Only home may read it, by a request it signs, and the answer is signed
+  by the room. Home keeps what it has read. It can show what it was told, not that nothing was
+  left out.
+- **A claim says nothing of who made it** (the author's instruction): no name is asked for or kept, and
+  the link to claim is one for everybody. That there are claims home is told only if it asks,
+  since the list may be its owner's own.
+
+- **The page** is a moldable UI ([[moldable-ui]]). `GET /l/<link>` is the same for every link,
+  since what it opens is said after the `#`, which a browser does not send; its script
+  (`wiki.ui.list`) asks for the list, makes a small graph of it and draws one of two documents
+  (`wiki.list-page`, `libs/wiki/resources/wiki/lists/`): to edit, or to claim. An editor's
+  browser keeps a copy of its own, so a change made away from the network is sent later; a
+  claim is never made there first. A claimer's keeps a secret made at random, by which a
+  claim is its own: in another browser it is somebody else's. An address is made a link only
+  where it begins `http://` or `https://`, and no script but the page's own runs.
+- **Which peer decides what is a relation in the graph** (`wiki.peers`): an
+  `authority:<list>/<what>` is `:authority/over` a thing, `:authority/of` a list, and names the
+  one `:authority/peer`. It is derived from the lists home keeps; a transaction filed or staged
+  that asserts it is refused. It is local state, in no commit, read only under the operation
+  `share`, and by no model at all (`wiki.restricted`, [[clojure-backend]]).
+
+`spec/lists/Grants.tla` is a model of the grants, their ending and what a claim may rest on
+([[sync-spec]]).
+
+The Worker's side is `wiki.edge.lists`, what is asked and answered
+`co.fwoar.moldable.shared-room`, and home's `wiki.lists` (`bin/wiki list`,
+[[command-reference]]). `test/edge/lists.mjs`, `test/edge/lists-home.mjs`, `test/edge/lists-browser.mjs` (three people, each with
+a browser of their own) and `test/wiki/peers_test.clj` hold them to the above.
+
 ## Code
 
 **Laptop (Clojure):** the sitemap route in `libs/wiki/src/wiki/server.clj`; `wiki.edge`
@@ -265,7 +324,8 @@ the command exits right after), the server's `/api/share`, its start, and `reind
 `libs/wiki/src/wiki/edge/macaroon.cljs` (token checking with WebCrypto), using ClojureScript's `^:async`
 functions. shadow-cljs build `:edge`, `:target :esm`, `:simple` optimizations (the code is all
 interop on Cloudflare's objects, whose property names `:advanced` would rename), output
-`edge/dist/worker.js` (gitignored), built by `scripts/build-edge.sh`. `edge/index.mjs` exports
+`edge/dist/worker.js` (gitignored), built by `scripts/build-edge.sh` — with the files of a
+list's page, `edge/dist/public/l/`, which Cloudflare serves as they are. `edge/index.mjs` exports
 the fetch handler and the `ShareSync` Durable Object class (Cloudflare wants a JavaScript class)
 and calls into the compiled code; `edge/wrangler.toml` binds R2 (`BUCKET`), the objects
 (`SHARES`, SQLite-backed) and `ORIGIN`, with one secret, `SYNC_BASE`.

@@ -66,6 +66,7 @@
             [clojure.java.shell :as sh]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
+            [wiki.restricted :as restricted]
             [wiki.ask :as ask]
             [wiki.cap :as cap]
             [wiki.cli :as cli]
@@ -1292,18 +1293,19 @@
 
 (defn- visible-db
   "What a world's graph_query reads: its reading, cut down to what its token may read
-  unless it may read the whole graph (the cut made again only when the reading has
-  changed)."
+  unless it may read the whole graph, and to what any model may (wiki.restricted) — the
+  cut made again only when the reading has changed."
   [{:keys [conn authority cut]}]
-  (let [db @conn]
-    (if (:may-graph? authority)
-      db
-      (let [[from made] @cut]
-        (if (identical? from db)
-          made
-          (let [made (share/cut-down db (fn [ref] (boolean ((:may-read? authority) ref))))]
-            (reset! cut [db made])
-            made))))))
+  (let [db @conn
+        [from made] @cut]
+    (if (identical? from db)
+      made
+      (let [made (restricted/to-a-model
+                  (if (:may-graph? authority)
+                    db
+                    (share/cut-down db (fn [ref] (boolean ((:may-read? authority) ref))))))]
+        (reset! cut [db made])
+        made))))
 
 (defn transact!
   "Lay tx-data (JSON-shaped) over a world's reading, as a transaction file would be

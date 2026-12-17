@@ -16,6 +16,7 @@ at once — the store in `libs/wiki` and the apps in `libs/wiki-apple` and
 | `spec/sync/Sync.tla` | the copy, the server's store, and catching up: the fast path and the repair |
 | `spec/sync/SyncWrites.tla` | writes queued on a device while offline — a design not yet chosen |
 | `spec/sync/*.cfg` | the models TLC checks: the design, and variants broken on purpose |
+| `spec/lists/Grants.tla` | a shared list's grants, their ending, and claims ([[share-edge-mirror]], "Shared lists"): a separate model, with eleven `.cfg` of its own |
 | `scripts/tlc.sh` | checks every model |
 
 ## Running it
@@ -257,6 +258,8 @@ queue and its ids; a device that loses them loses the writes, and nothing here s
 leaves to the operator: whether there is to be an outbox, and what a device does with a
 write that was refused (review item `d02936be`); how long ids are remembered (`74283857`).
 
+One design an outbox could take is in weiher-2022-blackbird (see local-first). There every write to the backend goes through one queue of identifiers and verbs, which deduplicates "so only the final version of an object gets sent if there are multiple updates" (source:Blackbird-A-reference-architecture-for-local-first-connected-mobile-apps.md, § Backend communication). That coalescing happens on the device before a write is sent. What this module forbids is the server dropping a write sent again. So the two need not conflict. But a coalesced compare-and-set compares against a different value than either write it replaces, and an addition cannot be coalesced. Whether an outbox coalesces at all is left to the operator with the outbox itself.
+
 Not modelled: a write and the copy together (a device sees its own write in its copy only
 after the next sync); the rewinding of a branch that holds a write's commit, since git keeps
 the commit and the store derives it again.
@@ -265,4 +268,5 @@ the commit and the store derives it again.
 
 - `ticket:27c9ef87` (this specification), `ticket:6a22da5d` (the sync), `ticket:f3544c7d`
 - [[graph-store]], [[moldable-native]]
+- source:Blackbird-A-reference-architecture-for-local-first-connected-mobile-apps.md (§ Backend communication) — a coalescing write queue, for comparison
 - [[facts#f9185601]] (this documentation came with the tool)

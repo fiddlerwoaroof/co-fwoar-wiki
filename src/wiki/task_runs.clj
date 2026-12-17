@@ -21,8 +21,8 @@
   The pipeline loads the runs (`graph-items`): each an object of the graph, type
   task-run (ref task-run:<id>), laid over every reading as the Ask runs are, named in
   the snapshot's key (wiki.graph.present/local-state), and read only under `ask` —
-  task-run is one of wiki.ask-runs/kinds, so the cut a reader who may not ask is given
-  (`ask-runs/without`), a share's cut and a ref's read authority leave it out as they
+  task-run is one of wiki.restricted/needs, so the cut a reader who may not ask is given
+  (`restricted/without`), a share's cut and a ref's read authority leave it out as they
   leave out an Ask run."
   (:require [clojure.data.json :as json]
             [clojure.string :as str]

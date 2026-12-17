@@ -464,6 +464,24 @@
       "doc": "An upload not yet ingested: pending, or being ingested.",
       "when": "[:find ?r :where [?r :ingest/status ?s] [(contains? #{\"pending\" \"ingesting\"} ?s)]]"
     },
+    "shared-list": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A list kept with others on a room of the edge Worker: local state, read only under the share operation."
+    },
+    "authority": {
+      "isa": [
+        "record"
+      ],
+      "doc": "That one peer decides one thing of a shared list: derived, never asserted, and read only under the share operation."
+    },
+    "peer": {
+      "isa": [
+        "record"
+      ],
+      "doc": "One that keeps a copy of what this wiki shares, known by its key: this wiki, or a list's room. Read only under the share operation."
+    },
     "ask-run": {
       "isa": [
         "record"

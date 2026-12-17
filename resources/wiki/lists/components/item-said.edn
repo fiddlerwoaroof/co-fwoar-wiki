@@ -1,0 +1,10 @@
+;; What is said of a thing on a list: its name, where to find it, a note.
+{:doc     "a thing on a list: its name, where to find it, a note"
+ :props   {:object {:type :object :required true :doc "the thing"}}
+ :sources {:title {:query [:find ?t . :in $ ?i :where [?i :object/title ?t]] :inputs [[:prop :object]]}
+           :link  {:query [:find ?a ?h :in $ ?i :where [?i :item/link ?a] [?i :item/host ?h]] :inputs [[:prop :object]]}
+           :note  {:query [:find ?n . :in $ ?i :where [?i :item/note ?n]] :inputs [[:prop :object]]}}
+ :layout  [:stack
+           [:heading {:level 3 :source :title}]
+           [:link {:source :link}]
+           [:text {:source :note}]]}

@@ -1,0 +1,10 @@
+;; A thing on a list nobody has taken.
+{:doc      "a thing on a list nobody has taken"
+ :presents :list-item
+ :title    "Item free"
+ :when     [:find ?i . :in $ ?i :where [?i :item/claim "free"]]
+ :props    {:object {:type :object :required true :doc "the thing"}}
+ :layout
+ [:stack
+  [:item-said {:object [:prop :object]}]
+  [:button {:command [:claim-item [:prop :object]] :label "I’m getting this"}]]}

@@ -1,0 +1,16 @@
+;; A thing on a list, to be changed where it stands or taken off it.
+{:doc      "a thing on a list, to be changed where it stands or taken off it"
+ :presents :list-item
+ :title    "Item to edit"
+ :props    {:object {:type :object :required true :doc "the thing"}}
+ :sources  {:title {:query [:find ?x . :in $ ?i :where [?i :item/typed-title ?x]] :inputs [[:prop :object]]}
+            :link  {:query [:find ?x . :in $ ?i :where [?i :item/typed-link ?x]] :inputs [[:prop :object]]}
+            :note  {:query [:find ?x . :in $ ?i :where [?i :item/typed-note ?x]] :inputs [[:prop :object]]}}
+ :layout
+ [:stack
+  [:item-said {:object [:prop :object]}]
+  [:details {:summary "Change"}
+   [:edit {:label "What" :current :title :command [:change-item [:prop :object] "title"]}]
+   [:edit {:label "Web address" :current :link :command [:change-item [:prop :object] "link"]}]
+   [:edit {:label "Note" :current :note :command [:change-item [:prop :object] "note"]}]
+   [:button {:command [:remove-item [:prop :object]] :label "Take it off the list"}]]]}

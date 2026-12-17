@@ -1,0 +1,15 @@
+;; A shared list, for who may mark what is on it as claimed (wiki.list-page).
+{:ui/title "A shared list"
+ :ui/doc   "What is on the list, and what somebody has already taken."
+ :ui/sources
+ {:name  {:query [:find ?n . :where [?l :list/name ?n]]}
+  :items {:query [:find ?i ?n :where [?i :object/type "list-item"] [?i :item/order ?n]]}
+  :none  {:query [:find ?s . :where [?l :list/empty ?s]]}
+  :gone  {:query [:find ?s . :where [?l :list/gone ?s]]}}
+ :ui/layout
+ [:stack
+  [:heading {:level 1 :source :name}]
+  [:text "Mark what you are getting, so that nobody else gets it too. Others see that it is taken, and not by whom. Whoever keeps the list is not shown this unless they go looking."]
+  [:text {:source :gone}]
+  [:text {:source :none}]
+  [:list {:source :items :view ["item-free" "item-mine" "item-taken"]}]]}

@@ -22,6 +22,7 @@
             [wiki.cli :as cli]
             [wiki.devices :as devices]
             [wiki.edge :as edge]
+            [wiki.lists :as lists]
             [wiki.connections :as connections]
             [wiki.embeddings :as embeddings]
             [wiki.extract :as extract]
@@ -134,6 +135,7 @@
    "pdf-render"       (assoc extract/render-spec :run extract/render)
    "share"            (assoc share/cli-spec :run share/run :graph? true)
    "edge"             (assoc edge/cli-spec :run edge/run :graph? true)
+   "list"             (assoc lists/cli-spec :run lists/run)
    "fetch-wiki"       (assoc fetch/cli-spec :run fetch/run)
    "plugins"          {:run  plugin/run
                        :positionals []

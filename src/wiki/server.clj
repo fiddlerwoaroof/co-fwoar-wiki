@@ -146,6 +146,8 @@
             [clojure.string :as str]
             [org.httpkit.server :as http]
             [nrepl.server :as nrepl]
+            [wiki.restricted :as restricted]
+            [wiki.peers :as peers]
             [wiki.ask :as ask]
             [co.fwoar.moldable.change :as change]
             [co.fwoar.moldable.db :as d]
@@ -324,9 +326,9 @@
   [request]
   {:may-read?  (fn [ref]
                  (let [ref (text/strip (str ref))]
-                   (if (ask-runs/ref? ref)
-                     ;; an Ask run, or one of its tool calls: only `ask` reads one (facts#10c781c7)
-                     (permitted? request "ask" nil)
+                   (if-let [op (restricted/operation ref)]
+                     ;; an Ask run only `ask` reads, a peer only `share` (wiki.restricted)
+                     (permitted? request op nil)
                      (permitted? request "read" {:ns (:name (first (nss/split-ref ref))) :ref ref}))))
    :may-graph? (permitted? request "read" {:ns "*"})
    :may-embed? (permitted? request "embed" nil)
@@ -336,12 +338,11 @@
    :whole-graph (fn [] (whole-graph request))})
 
 (defn- whole-graph
-  "The whole graph as a request may read it: the snapshot, less the Ask runs and their
-  tool calls where the request's capability may not ask (wiki.ask-runs/without) —
-  they are local state only `ask` reads (facts#10c781c7)."
+  "The whole graph as a request may read it: the snapshot, less the local state its
+  capability does not allow the operation of (wiki.restricted: the Ask runs `ask`,
+  facts#10c781c7; the shared lists and their peers `share`, facts#2273e2e8)."
   [request]
-  (let [snapshot (web/load-snapshot)]
-    (if (permitted? request "ask" nil) snapshot (ask-runs/without snapshot))))
+  (restricted/readable (web/load-snapshot) #(permitted? request % nil)))
 
 (defn- reader-snapshot
   "The graph a request's pages are drawn from: the whole snapshot (`whole-graph`) for a reader
@@ -770,10 +771,10 @@
 
 (def ^:private journals
   "The directories of what the command line writes while a server runs (`wiki ticket`,
-  `wiki review`, `wiki ingest-queue`, `wiki ask` and the runs it records: each a file
+  `wiki review`, `wiki ingest-queue`, `wiki list`, `wiki ask` and the runs it records: each a file
   moved into place, so the directory's
   own time says when)."
-  [tickets/dir review/dir (str ingest/state-dir "/queue") ask-runs/dir task-runs/dir])
+  [tickets/dir review/dir (str ingest/state-dir "/queue") ask-runs/dir task-runs/dir peers/dir])
 
 (defn- notice-journals!
   "Rebuild when a ticket or a review item was written after the graph was last built
@@ -1175,7 +1176,7 @@
         :else
         (let [limit (max 1 (min (let [n (mcp-int (get args "limit") 100)] (if (zero? n) 100 n)) 1000))
               out   (graph/query-text q (mapv str (or (get args "inputs") [])) limit may-read?
-                                      (:db ((:whole-graph authority))))]
+                                      (restricted/to-a-model (:db ((:whole-graph authority)))))]
           (mcp-result out (str/starts-with? out "error:")))))
 
     ("frame_instantiate" "frame_agenda" "frame_read" "frame_fill" "frame_patch" "frame_excuse" "frame_switch" "frame_finish" "frame_judge" "frame_call")
@@ -1395,7 +1396,7 @@
   [request text f]
   (let [{:keys [may-read? may-graph?]} (read-authority request)
         auth-key (if may-graph?
-                   [:full (permitted? request "ask" nil)]
+                   (into [:full] (map #(permitted? request % nil)) (distinct (vals restricted/needs)))
                    [:tok (hash (presented-token request)) (:co.fwoar.moldable/endpoint request)])
         grant    (with-meta (search/grant may-read?) {:authority auth-key})
         snapshot (reader-snapshot request)]
@@ -1588,9 +1589,9 @@
         (rebuilding?)
         (cond
           (not (.isFile f)) (respond-json 404 {"error" "no graph snapshot"})
-          (permitted? request "ask" nil)
+          (every? #(permitted? request % nil) (vals restricted/needs))
           {:status 200 :headers {"Content-Type" "application/json" "Cache-Control" "no-cache"} :body f}
-          ;; without `ask`, the graph less the Ask runs, in the file's shape
+          ;; else the graph less what it may not read, in the file's shape
           :else
           (let [{:keys [db built stats schema]} (whole-graph request)]
             {:status 200 :headers {"Content-Type" "application/json" "Cache-Control" "no-cache"}

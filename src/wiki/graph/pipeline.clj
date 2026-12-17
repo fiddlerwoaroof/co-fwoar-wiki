@@ -36,6 +36,7 @@
             [wiki.graph.records :as records]
             [wiki.ask-runs :as ask-runs]
             [wiki.task-runs :as task-runs]
+            [wiki.peers :as peers]
             [wiki.ingest :as ingest]
             [wiki.markdown.wiki :as markdown]
             [wiki.review :as review]
@@ -343,8 +344,8 @@
   false)
 
 (def ^:dynamic *local-state*
-  "Whether a build lays over what git does not hold — the ingest queue (wiki.ingest) and
-  the Ask runs recorded here (wiki.ask-runs). A build of the working tree does; a commit
+  "Whether a build lays over what git does not hold — the ingest queue (wiki.ingest),
+  the Ask runs recorded here (wiki.ask-runs) and the shared lists (wiki.peers). A build of the working tree does; a commit
   derived for a store (wiki.graph.replay, wiki.graph.layer) does not: what a commit
   derives to is its files' and the program's, and local state is laid over the reading
   instead, never transacted (facts#10c781c7). The invented example run the program ships
@@ -684,13 +685,15 @@
         ;; where the thing is a node
         ;; and the ingest queue (wiki.ingest): the operator's uploads, local state;
         ;; and the Ask runs with their tool calls (wiki.ask-runs), local state too, and
-        ;; the task runs (wiki.task-runs)
-        [review-tx ticket-tx ingest-tx ask-tx task-run-tx]
+        ;; the task runs (wiki.task-runs); and the shared lists and who decides what of
+        ;; them (wiki.peers), local state
+        [review-tx ticket-tx ingest-tx ask-tx task-run-tx peer-tx]
         (let [reviews (review/items)
               tickets (tickets/tickets)
               uploads (if *local-state* (ingest/graph-items) [])
               [asks calls] (ask-runs/graph-items *local-state*)
               task-runs (task-runs/graph-items *local-state*)
+              [peers lists authorities] (peers/graph-items *local-state*)
               known   (into (set (keys @nodes))
                             (concat (keep #(get % ":node/ref") records-tx)
                                     (map #(get % ":node/ref") reviews)
@@ -698,7 +701,8 @@
                                     (map #(get % ":node/ref") uploads)
                                     (map #(get % ":node/ref") asks)
                                     (map #(get % ":node/ref") calls)
-                                    (map #(get % ":node/ref") task-runs)))
+                                    (map #(get % ":node/ref") task-runs)
+                                    (map #(get % ":node/ref") (concat peers lists))))
               ref?    (fn [v] (and (vector? v) (seq v)
                                    (or (= ":node/ref" (first v))
                                        (every? #(and (vector? %) (= ":node/ref" (first %))) v))))
@@ -724,7 +728,9 @@
            ;; every run and call first, then their references: a run's points at its calls
            (let [es (concat (items asks "ask-run" ask-runs/graph-attrs) (items calls "tool-call" ask-runs/call-attrs))]
              (vec (concat (filter #(contains? % ":node/ns") es) (remove #(contains? % ":node/ns") es))))
-           (items task-runs "task-run" task-runs/graph-attrs)])
+           (items task-runs "task-run" task-runs/graph-attrs)
+           (vec (concat (items peers "peer" peers/peer-attrs) (items lists "shared-list" peers/list-attrs)
+                        (items authorities "authority" peers/authority-attrs)))])
 
         ;; ---- the type hierarchy: graph/types.json, one entity per type
         types-tx
@@ -775,6 +781,7 @@
                            ["ingest queue" ingest-tx]
                            ["ask runs" ask-tx]
                            ["task runs" task-run-tx]
+                           ["shared lists and peers" peer-tx]
                            ["types" types-tx]]
                :when (seq tx)]
            (conj (vec tx) (tx-meta label))))))

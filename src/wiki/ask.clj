@@ -30,6 +30,7 @@
   Port of scripts/ask_lib.py and ask.py."
   (:require #_{:clj-kondo/ignore [:unused-namespace]}
             [co.fwoar.moldable.models :as providers]
+            [wiki.restricted :as restricted]
             [wiki.env :as env]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
@@ -367,6 +368,13 @@
         (and (float? x) (== x (Math/rint x))) (long x)
         :else default))
 
+(defn- graph-for-a-model
+  "The graph a model's queries are answered from (wiki.restricted/to-a-model), cut once
+  per version of graph/db.json; nil without one."
+  []
+  (let [f (nss/file "graph" "db.json")]
+    (when (.exists f) (cached :graph-for-a-model f #(restricted/to-a-model (store/load-db))))))
+
 (defn execute-tool
   "Run a tool call and return a text result for the model (read-only). Every read
   is bounded by the caller's capability: `may-read?` per page, `may-graph?` for a
@@ -440,7 +448,7 @@
         (not may-graph?) "error: this capability does not allow querying the whole graph"
         :else
         (graph/query-text q (mapv str (cond (nil? inputs) [] (sequential? inputs) inputs :else [inputs])) 60
-                          may-read?)))
+                          may-read? (graph-for-a-model))))
 
     (str "error: unknown tool '" name "'")))
 

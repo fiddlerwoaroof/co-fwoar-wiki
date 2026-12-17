@@ -45,7 +45,8 @@ tooling works is documented in the wiki itself — read the page before working 
 - Never commit, print or log a secret: `.wiki-secret` (the capability root), any capability
   token, `.wiki-edge` (the Worker's address and sync token), a share link's name
   (`.wiki-shares`), `.env`, the server's Iroh key (`.wiki-iroh`) and the paired devices'
-  registry (`.wiki-devices`). Only the operator starts a tunnel or an Iroh endpoint (`serve --iroh`: its
+  registry (`.wiki-devices`), the key shared lists are granted with (`.wiki-home`) and the
+  lists' links (`.wiki-lists/`). Only the operator starts a tunnel or an Iroh endpoint (`serve --iroh`: its
   port mapper asks the router for a mapping), and a test that binds one runs only when
   asked; never expose the nREPL port.
 
@@ -664,6 +665,10 @@ a graph attribute they query.
   request's behalf it reads through functions made from that request's token (`may-read?`, a
   snapshot cut down to it); a share's reads ask the share token. Code that draws never takes a
   list of pages as its permission, and never reads a file a token was not asked about.
+  **What is in the graph and asks an operation of its own to be read is a row of
+  `wiki.restricted/needs`**, and every gate asks there; who shares what, and through which
+  peer (`wiki.peers`), needs `share`, is never asserted by hand and is never read by a model
+  ([[facts#fabef58a]], [[facts#2273e2e8]]).
   **An Ask run is recorded as local state and read only under `ask`** (`wiki.ask-runs`;
   [[viewer]], "Every run is recorded"; [[facts#10c781c7]]): never committed, cut from the
   graph of a token that may not ask, and never in a share.
