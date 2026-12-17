@@ -52,10 +52,27 @@
         (vec (distinct (mapcat #(get % ":tx/cites") (filter meta? (when (sequential? data) data))))))
       [])))
 
+(defn- in-order
+  "`x` with every map in it in an order of its own that does not hang on how it was made:
+  an array-map keeps its order; any other map (one read from JSON, or one with more than
+  eight keys) is given its entity's name first (\":db/id\", \":node/ref\") and the rest
+  sorted. (A world's graph item, parsed, is such a map: pyjson writes only an order
+  that is the map's own.)"
+  [x]
+  (cond
+    (instance? clojure.lang.PersistentArrayMap x) (apply array-map (mapcat (fn [[k v]] [k (in-order v)]) x))
+    (map? x) (let [first? #{":db/id" ":node/ref"}
+                   ks (concat (filter #(contains? x %) [":db/id" ":node/ref"])
+                              (sort (remove first? (keys x))))]
+               (apply array-map (mapcat (fn [k] [k (in-order (get x k))]) ks)))
+    (vector? x) (mapv in-order x)
+    (sequential? x) (map in-order x)
+    :else x))
+
 (defn text-of
   "The stage's text as a transaction file would have it."
   [xs]
-  (str "[\n" (str/join ",\n" (map pyjson/ordered xs)) "\n]\n"))
+  (str "[\n" (str/join ",\n" (map (comp pyjson/ordered in-order) xs)) "\n]\n"))
 
 (def ^:private monitor (Object.))
 
