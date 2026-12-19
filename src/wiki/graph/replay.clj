@@ -495,7 +495,9 @@
   36: the types gain `shared-list`, `authority` and `peer` (ticket 3a7f88b3); what there is
   of them is local state, as the Ask runs are.
   37: the command upload-files takes a model, and the upload box asks for one (an upload
-  wakes its ingest, ticket 251c2ca3)."
+  wakes its ingest, ticket 251c2ca3); and the UI in the graph has a view more
+  (upload-chooser, which edits an `upload`) and the task-runner two acceptors more (an
+  upload, files) — tickets 53cca009, b756d11e."
   37)
 
 (defn- sha256 [^String s]
