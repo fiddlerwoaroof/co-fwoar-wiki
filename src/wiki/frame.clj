@@ -3012,10 +3012,110 @@
       (when (seq warn) (swap! record update "warnings" (fnil into []) warn))))
   (merge (dissoc @record "pending") (world-status w))))
 
+;; ------------------------------------------------- what a slot holds, told
+;;
+;; A step a world takes is told with what the slot now holds (ticket:b756d11e), shaped
+;; by what the slot makes, from its fill's value and items as they are staged (the same
+;; items `items-tx` makes of it) — never from the model's text:
+;;
+;;   a value    a short one in full: text, or a map's attributes (an identity's title,
+;;              authors, year); a long text cut, its length said
+;;   items      a list's, by their refs or names (planned pages, review questions); a
+;;              page's ref, title and length with its whole Markdown; an edit's page and
+;;              the sizes old -> new; a judgment's ref and attributes; a review item's
+;;              question; a promotion's stereotype; a transcription's file and pages
+;;   checks     the slot's validations that held, were violated or were excused
+;;   why        a switch's: the complaint the world left
+;;
+;; The run-task page draws it (wiki.task-run-ui/holds-html).
+
+(def ^:private short-text "How long a value is shown in full, in characters." 400)
+
+(defn- shown-text [v] (text/truncate (if (string? v) v (canonical v)) short-text))
+
+(defn- shown-attrs
+  "A map's attributes as pairs [name value-as-text], `drop` left out, sorted."
+  [m drop]
+  (vec (for [k (sort (map str (keys m))) :when (not (contains? drop k))]
+         [k (shown-text (get m k))])))
+
+(defn- page-title [m]
+  (or (not-empty (str/trim (str (or (get m "title") ""))))
+      (some #(when (str/starts-with? % "# ") (str/trim (subs % 2))) (str/split-lines (str (get m "markdown") "")))))
+
+(defn- item-shown
+  "One item of a fill, as a step's event shows it, by what its slot `makes`."
+  [makes it]
+  (let [m   (when (map? it) it)
+        ref (some-> (or (get m "ref") (get m ":node/ref")) str not-empty)]
+    (cond
+      (nil? m)            {"text" (shown-text it)}
+      (= "page" makes)    (let [md (str (or (get m "markdown") ""))]
+                            (cond-> {"ref" ref "chars" (count md) "markdown" md}
+                              (page-title m) (assoc "title" (page-title m))))
+      (= "edit" makes)    {"ref" ref "old" (count (str (or (get m "old") ""))) "new" (count (str (or (get m "new") "")))}
+      (= "graph" makes)   {"ref" ref "attrs" (shown-attrs m #{"ref" ":node/ref"})}
+      (= "review" makes)  (cond-> {"text" (shown-text (or (get m "question") ""))}
+                            (get m "kind")  (assoc "kind" (str (get m "kind")))
+                            (get m "about") (assoc "about" (mapv str (as-items (get m "about")))))
+      (= "promotion" makes) {"ref" (promotion-target m)}
+      (= "source" makes)  {"ref" ref "pages" (count (filter map? (as-items (get m "pages"))))}
+      :else               (let [named (some #(some-> (get m %) str not-empty) ["ref" "name" "title" "slug" "question"])]
+                            (if named {"ref" named} {"text" (shown-text m)})))))
+
+(defn items-shown
+  "Items of a fill of `slot` (a slot of `frame-map`), as a step's event shows them."
+  [slot items]
+  (mapv #(item-shown (get slot "makes") %) items))
+
+(defn- checks-shown
+  "The validations of slot `sn` in a world's record that held, were violated or were
+  excused: their name, outcome, grade and why (an excuse's, or what was violated)."
+  [rec sn]
+  (vec (for [v (get rec "validations")
+             :when (and (= sn (get v "slot")) (contains? #{"holds" "violated" "excused"} (get v "outcome")))]
+         (into (array-map)
+               (remove (comp nil? second))
+               [["name" (some-> (get v "name") str)] ["outcome" (get v "outcome")] ["grade" (get v "grade")]
+                ["why" (case (get v "outcome")
+                         "excused"  (some-> (get v "excuse") str)
+                         "violated" (violation-text v)
+                         nil)]]))))
+
+(defn fill-shown
+  "What a fill of `slot` holds as a step's event shows it, from its value as staged
+  ({\"makes\" what the slot makes, \"items\" or \"value\" (text) or \"attrs\" (a map's)})."
+  [slot value]
+  (let [makes (get slot "makes")
+        v     (parse-value value)
+        items (cond makes (as-items v) (sequential? v) (vec v) :else nil)]
+    (cond-> {}
+      makes          (assoc "makes" makes)
+      items          (assoc "items" (items-shown slot items))
+      (and (nil? items) (map? v)) (assoc "attrs" (shown-attrs v #{}))
+      (and (nil? items) (not (map? v)) (some? v))
+      (assoc "value" (shown-text v) "chars" (count (if (string? v) v (canonical v)))))))
+
+(defn- slot-named [w sn] (first (filter #(= sn (get % "name")) (get (world-st w) "slots"))))
+
+(defn slot-holds
+  "What a step `action` of world `w` on slot `sn` is told with: what the slot holds now
+  (`fill-shown` of its fill as recorded), the checks it met, and a switch's why."
+  [w action sn]
+  (let [rec  @(:record w)
+        fill (fill-of rec sn)
+        slot (or (slot-named w sn) {"name" sn})]
+    (case action
+      "switched" (cond-> {} (get (last (get rec "switches")) "why") (assoc "why" (get (last (get rec "switches")) "why")))
+      (cond-> (if fill (fill-shown slot (get fill "value")) {})
+        fill                       (assoc "status" (get fill "status"))
+        (seq (checks-shown rec sn)) (assoc "checks" (checks-shown rec sn))))))
+
 (defn slot-event
   "What a world tells of a step it took (run-world's `on-event`): {\"type\" \"slot\"
   \"world\" its stem \"instance\" its frame \"slot\" \"action\" filled|item|patched|excused|switched
-  \"text\" a line saying so}, and `extra` (a switch's \"to\")."
+  \"text\" a line saying so}, and `extra` (a switch's \"to\"; what the slot holds,
+  \"holds\": `slot-holds`)."
   [w action slot-name extra]
   (merge {"type" "slot" "world" (:stem w) "instance" (:instance w) "slot" slot-name "action" action
           "text" (str "world " (:stem w) ": " slot-name " "
@@ -3036,7 +3136,9 @@
   the slot asked now, so that slot is not asked again."
   [w {:keys [conn max-steps on-first-call on-event messages] :or {max-steps 12 on-first-call (fn []) on-event (fn [_])}}]
   (let [{:keys [task-text images record]} w
-        told!    (fn [action slot-name extra] (on-event (slot-event w action slot-name extra)))
+        ;; (each step told with what the slot holds now, as staged: slot-holds)
+        told!    (fn [action slot-name extra]
+                   (on-event (slot-event w action slot-name (merge {"holds" (slot-holds w action slot-name)} extra))))
         asked    (atom (boolean (seq messages)))
         messages (atom (if (seq messages)
                          (vec messages)
@@ -3075,9 +3177,14 @@
                                   @switched (get @spec "switched_this_turn")
                                   @filled "error: this slot is filled already; the harness will ask the next one"
                                   :else
-                                  (let [{:keys [result filled? more?]} (fill-slot! w args step)]
+                                  (let [kept (count (get-in @record ["pending" "items"]))
+                                        {:keys [result filled? more?]} (fill-slot! w args step)]
                                     (when filled? (reset! filled true) (told! "filled" slot-name nil))
-                                    (when more? (reset! fresh true) (told! "item" slot-name nil))
+                                    ;; (an item kept: the items this call added, as they will be staged)
+                                    (when more? (reset! fresh true)
+                                      (told! "item" slot-name
+                                             {"holds" (cond-> {"items" (items-shown slot (drop kept (get-in @record ["pending" "items"])))}
+                                                        (get slot "makes") (assoc "makes" (get slot "makes")))}))
                                     result))
                                 "patch_slot" (let [{:keys [result patched?]} (patch-slot! w args step)]
                                                (when patched? (told! "patched" (str (get args "slot")) nil))

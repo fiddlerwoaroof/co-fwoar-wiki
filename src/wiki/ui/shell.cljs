@@ -15,7 +15,7 @@
             [wiki.ui.ask :as ask]
             [wiki.ui.edit :as edit]
             [co.fwoar.moldable.client :as client :refer [plain rt run-command! ui-path value-text]]
-            [co.fwoar.moldable.dom :as dom :refer [$ esc enc]]
+            [co.fwoar.moldable.dom :as dom :refer [$ esc]]
             [wiki.ui.local :as local]
             [wiki.ui.math :as math]
             [co.fwoar.moldable.live :as live]
@@ -24,6 +24,7 @@
             [wiki.coverage :as coverage]
             [wiki.ui.share :as share]
             [wiki.ui.task-run]
+            [wiki.ui.upload :as upload]
             [wiki.views :as views]
             [co.fwoar.moldable.route :as route]
             [co.fwoar.moldable.sse :as sse]
@@ -515,7 +516,7 @@
 
 ;; files held by a :files gadget (the upload box's: components/upload.edn) uploaded
 ;; for ingest: each file is sent, then the batch is filed in raw/ under the name
-;; given and queued. The files are those held by the gadget the command was given by
+;; given and queued (wiki.ui.upload). The files are those held by the gadget the command was given by
 ;; (`client/files-given`: the one its button's view holds the files in); what becomes
 ;; of them is said under them (the gadget's live `said`). While they are sent another
 ;; press sends nothing (and leaves what is said of them). What could not be done rejects: only a command done has the
@@ -525,8 +526,7 @@
                   (let [live  (client/files-given at :files (value-text files))
                         held  (when live (client/files-held live))
                         say   (fn [s] (when live (client/files-said! live s)))
-                        refuse (fn [s] (say s) (js/Promise.reject (js/Error. s)))
-                        batch (apply str (repeatedly 16 #(.toString (rand-int 16) 16)))]
+                        refuse (fn [s] (say s) (js/Promise.reject (js/Error. s)))]
                     (cond
                       ;; nothing is sent: where files would be chosen, it says so
                       (empty? held) (refuse "choose files first")
@@ -534,19 +534,7 @@
                       ;; far they have got left as it is)
                       (not (client/files-sending! live true)) (js/Promise.reject (js/Error. "already uploading"))
                       :else
-                      (-> (reduce (fn [sent file]
-                                    (.then sent
-                                           (fn [_]
-                                             (say (str "uploading " (.-name file) "…"))
-                                             (dom/fetch-json (str "/api/ingest-file?batch=" batch
-                                                                  "&file=" (enc (.-name file)))
-                                                             {:method "POST" :body file}))))
-                                  (js/Promise.resolve nil) held)
-                          (.then (fn [_]
-                                   (say "filing…")
-                                   (dom/post-json "/api/ingest" {:batch batch
-                                                                 :name  (value-text name)
-                                                                 :note  (value-text note)})))
+                      (-> (upload/file! held {:name (value-text name) :note (value-text note) :say say})
                           (.then (fn [out]
                                    (say (str "filed " (str/join ", " (get out "paths")) " — queued for ingest"
                                              (when-let [why (get out "uncommitted")] (str " (not committed: " why ")"))))

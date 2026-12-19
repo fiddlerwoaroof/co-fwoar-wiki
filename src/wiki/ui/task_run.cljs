@@ -13,7 +13,8 @@
             [co.fwoar.moldable.live :as live]
             [co.fwoar.moldable.sse :as sse]
             [wiki.task-run-ui :as task-run-ui]
-            [wiki.ui.page :as page]))
+            [wiki.ui.page :as page]
+            [wiki.ui.upload :as upload]))
 
 (defonce ^{:private true :doc "The run followed: {:id :rows :token :stream}, or nil."} following (atom nil))
 
@@ -62,18 +63,45 @@
                          (follow! (last going))
                          (publish!))))))
 
-;; a task, a document and a model: the run begun, and followed. With no model named
-;; nothing is asked (the server refuses one that names none). What could not be begun
-;; rejects, so that what the box holds is kept.
+;; a task, a document or an upload, and a model: the run begun, and followed. With
+;; no model named nothing is asked (the server refuses one that names none). The upload
+;; is a pending one of the ingest queue picked (`item`, ingest:<id>), or files attached
+;; in place — held by the :files gadget the command was given by — filed for ingest
+;; first as the ingest page files them (wiki.ui.upload: under `ingest`), the run then
+;; given the request filed: its first file is the source where none is named, and the
+;; finished run marks it ready (wiki.task-runs, POST /api/run-task). What could not be
+;; begun rejects, so that what the box holds is kept.
 (client/effect! "run-task"
-                (fn [[task source model] at]
-                  (let [task (str/trim (value-text task)) model (str/trim (value-text model))
-                        refuse (fn [s] (page/tell! "Run a task" s at) (js/Promise.reject (js/Error. s)))]
+                (fn [[task source item files model] at]
+                  (let [task   (str/trim (value-text task)) model (str/trim (value-text model))
+                        item   (str/trim (value-text item))
+                        live   (client/files-given at :files (value-text files))
+                        held   (when live (client/files-held live))
+                        say    (fn [s] (when live (client/files-said! live s)))
+                        refuse (fn [s] (say s) (page/tell! "Run a task" s at) (js/Promise.reject (js/Error. s)))
+                        run!   (fn [item]
+                                 (-> (dom/post-json (str js/WIKI_BASE "/api/run-task")
+                                                    (cond-> {:task task :source (str/trim (value-text source)) :model model}
+                                                      (seq item) (assoc :item item)))
+                                     (.then (fn [out] (follow! (get out "id")) out))))]
                     (cond
                       (str/blank? task)  (refuse "say what the task is first")
                       (str/blank? model) (refuse "choose the model to ask first")
+                      (and (seq held) (seq item)) (refuse "give the task files or an upload of the queue, not both")
+                      (empty? held)
+                      (-> (run! item)
+                          (.then (fn [_] true))
+                          (.catch (fn [e] (refuse (str "not begun: " (.-message e))))))
+                      ;; (a second press while they are sent: refused, what is said of them kept)
+                      (not (client/files-sending! live true)) (js/Promise.reject (js/Error. "already uploading"))
                       :else
-                      (-> (dom/post-json (str js/WIKI_BASE "/api/run-task")
-                                         {:task task :source (str/trim (value-text source)) :model model})
-                          (.then (fn [out] (follow! (get out "id")) true))
-                          (.catch (fn [e] (refuse (str "not begun: " (.-message e))))))))))
+                      (-> (upload/file! held {:note task :say say})
+                          (.then (fn [up]
+                                   (let [filed (str "filed " (str/join ", " (get up "paths")))]
+                                     (say (str filed " — beginning the run…"))
+                                     (-> (run! (str "ingest:" (get up "id")))
+                                         (.then (fn [out] (say (str filed " — run as " (get out "ref"))) true))
+                                         (.catch (fn [e] (refuse (str filed " (pending in the ingest queue), but the run was not begun: "
+                                                                      (.-message e))))))))
+                                 (fn [e] (refuse (str "not filed: " (.-message e)))))
+                          (.finally (fn [] (client/files-sending! live false))))))))

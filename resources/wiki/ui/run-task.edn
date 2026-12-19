@@ -1,15 +1,17 @@
 ;; A task run through the frame harness, from the viewer (facts#a993e3fc, facts#7e89f3a1;
 ;; frame-store-harness-for-llm-agents, "Running a task from the viewer"): the entry phase
 ;; of a task's three (facts#afebb807). Say what the task is, give it a document if it has
-;; one, choose the model, and run it: the orchestrator picks the frames that fit, a world
+;; one — or an upload: one of the ingest queue's pending, or files attached in place,
+;; filed for ingest first — choose the model, and run it: the orchestrator picks the frames that fit, a world
 ;; of each fills its frame, and the judge chooses one. The run goes on on the server
 ;; (wiki.task-runs; it outlives the page) and its events are drawn as they come — a live
-;; relation the script publishes (wiki.ui.task-run), followed by the list — ending with
+;; relation the script publishes (wiki.ui.task-run), followed by the list, each step of a
+;; world with what its slot holds now and the checks it met — ending with
 ;; the world chosen, whose frame is shown below by its view (frame-world): what is applied
 ;; next. A page that comes back while a run is going follows it again from its start.
 ;; The runs are local state, read only under the `ask` operation, as the Ask runs are.
 {:ui/title "Run a task"
- :ui/doc   "Run a task through the frame harness: the frames that fit are picked, a world of each fills its frame, and the judge chooses one. What it does is shown as it happens, ending with the world chosen. Below, the runs so far."
+ :ui/doc   "Run a task through the frame harness: give it a document, or an upload (one waiting in the ingest queue, or files attached here), and the frames that fit are picked, a world of each fills its frame, and the judge chooses one. What it does is shown as it happens — each slot with what it holds — ending with the world chosen. Below, the runs so far."
  :ui/exemplifies [:task-runner :task-run-stream :task-run-events]
  :ui/state {:run nil :world nil}
  ;; what each slot holds: the views offered for it are those that fit

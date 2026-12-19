@@ -107,7 +107,11 @@ queue with the status **`ready`**, between `ingesting` and `done`:
 - if the run was started from an upload (`POST /api/run-task` with `item`, which needs
   `ingest` too), that upload is the item. The run takes it as it begins (`ingesting`), and
   its first file is the run's document where none is named. A run that fails gives the
-  upload back (`pending`);
+  upload back (`pending`). The page `/ui/run-task` gives one in either of two ways
+  (ticket:53cca009, the author's instruction). A pending upload can be picked by its name and files (the view
+  `upload-chooser`, of the kind `upload`). Or files can be attached in place, and these
+  are filed here first, as this page files them (`wiki.ui.upload`), with the task as
+  their note;
 - otherwise a new item of the run's own (`run-ready!`): `{id, name, task, model,
   world_model, data, run, world, at, status}`, with no paths.
 
@@ -151,7 +155,9 @@ an instruction.**
 - The documents `ingest`, `ingest-brief` and `ingest-card` in `libs/wiki/resources/wiki/ui/`.
 - `wiki.server`: the two routes and their operation; `wiki.cap`: the `ingest` operation.
 - `components/upload.edn` (the upload box) and `upload-files-values.edn`; `wiki.ui` (the
-  `upload-files` command) and `wiki.ui.shell` (its effect in the browser); the framework's
+  `upload-files` command) and `wiki.ui.shell` (its effect in the browser), which files the
+  upload through `wiki.ui.upload`, as the run-task page's `run-task` effect does
+  (`wiki.ui.task-run`); `components/upload-chooser.edn` (a pending upload picked); the framework's
   `:files` gadget and `files-chooser` view hold the files (`co.fwoar.moldable.files`,
   `co.fwoar.moldable.client`). WikiKit's `upload-files` handler is the native app's.
 

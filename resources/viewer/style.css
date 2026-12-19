@@ -1920,3 +1920,32 @@ dialog.ui-sheet:has(.share-coverage) {
 .ui-upload > .ui-button {
   align-self: flex-start;
 }
+
+/* a task run's steps (wiki.task-run-ui): under each slot's line, what the slot holds
+   and the checks it met; a page's Markdown opened in place */
+.task-run-holds {
+  margin: 0.15rem 0 0.4rem 1.5rem;
+  font-size: 0.92em;
+}
+.task-run-holds ol,
+.task-run-holds ul {
+  margin: 0.1rem 0;
+  padding-left: 1.2rem;
+}
+.task-run-attrs {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0 0.6rem;
+  margin: 0.1rem 0;
+}
+.task-run-attrs dd {
+  margin: 0;
+}
+.task-run-markdown pre {
+  white-space: pre-wrap;
+  max-height: 24rem;
+  overflow: auto;
+}
+.task-run-check-violated {
+  color: var(--oxblood);
+}

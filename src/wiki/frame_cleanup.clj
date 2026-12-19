@@ -134,6 +134,23 @@
   "The log's op for a run, by a stereotype in the chain of the world's."
   [["frame:query-wiki" "query"] ["frame:lint-wiki" "lint"] ["frame:document-tooling-change" "schema"]])
 
+(defn- edits-state
+  "The edits with their :state: :applied where the page holds the new text (and not the old,
+  unless the new holds it), or where a later edit of the same page that is applied has
+  changed the new text again (edits of one page apply in order: an edit's text may be
+  the next one's to replace); else :not-applied. Their :disk is dropped."
+  [edits]
+  (let [held (fn [{:keys [disk old new]}]
+               (boolean (and disk (seq new) (str/includes? disk new)
+                             (or (not (str/includes? disk old)) (str/includes? new old)))))]
+    (loop [todo (reverse edits) later [] out ()]
+      (if-let [e (first todo)]
+        (let [ok (or (held e)
+                     (boolean (some #(and (= (:rel %) (:rel e)) (:ok %) (seq (:new e)) (str/includes? (:new e) (:old %))) later)))]
+          (recur (rest todo) (conj later (assoc e :ok ok))
+                 (conj out (-> e (assoc :state (if ok :applied :not-applied)) (dissoc :disk)))))
+        (vec out)))))
+
 (defn the-run
   "What cleanup knows of the world `world` in `db`: {:world :task (task:<id>) :id :text
   :data [ref] :stereotype :op :pages :edits :graph :reviews}, each proposal as the
@@ -162,13 +179,10 @@
                                    (or (nil? head) (not= head disk) (= disk want) said) :written
                                    :else :not-written)
                       :as-proposed? (= disk want)}))
-        edits (vec (for [{:strs [ref old new]} (its "edit") :when (seq (str ref))
-                         :let [ref (proposals/strip-ref ref) f (proposals/page-file ref)
-                               disk (proposals/on-disk f) old (str old) new (str new)]]
-                     {:ref ref :rel (when f (rel-of f)) :old old :new new
-                      :state (if (and disk (seq new) (str/includes? disk new)
-                                      (or (not (str/includes? disk old)) (str/includes? new old)))
-                               :applied :not-applied)}))
+        edits (edits-state (vec (for [{:strs [ref old new]} (its "edit") :when (seq (str ref))
+                                      :let [ref (proposals/strip-ref ref) f (proposals/page-file ref)
+                                            disk (proposals/on-disk f) old (str old) new (str new)]]
+                                  {:ref ref :rel (when f (rel-of f)) :old old :new new :disk disk})))
         graph (vec (distinct (for [it (its "graph") :when (map? it) :let [r (proposals/strip-ref (get it "ref"))] :when (seq r)] r)))
         reviews (vec (for [{:strs [question]} (its "review") :when (not (str/blank? (str question)))
                            :let [id (review/item-id (one-line question)) rel (str "graph/review/" id ".json")]]

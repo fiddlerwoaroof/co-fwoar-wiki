@@ -1,21 +1,30 @@
 ;; A task to run through the frame harness (frame-store-harness-for-llm-agents): what is
-;; to be done, a document to give it (optional: a raw: or source: ref, chosen with
-;; completion — an :acceptor of "document"), and the model to ask (an :acceptor of
-;; "model": the registry's models, the default chosen, shown before anything is asked).
-;; It :accepts the command run-task and has its own button for it: pressed, the command
-;; is given what the box holds (:args) and asks in no sheet. The orchestrator picks the
-;; frames, a world of each fills its frame, the judge chooses one: the run goes on on the
-;; server, and its events are drawn as they come (the document run-task).
+;; to be done, what to give it — a document (a raw: or source: ref, chosen with
+;; completion: an :acceptor of "document"), or an upload: one of the ingest queue's still
+;; pending (an :acceptor of "upload": its name and files), or files attached here (an
+;; :acceptor of "files", the drop target and the platform's chooser), filed for ingest
+;; first as the ingest page files them — and the model to ask (an :acceptor of "model":
+;; the registry's models, the default chosen, shown before anything is asked). The run
+;; takes the upload (it needs `ingest` too): its first file is the document where none is
+;; named, and the finished run marks it ready (wiki.task-runs). It :accepts the command
+;; run-task and has its own button for it: pressed, the command is given what the box
+;; holds (:args) and asks in no sheet. The orchestrator picks the frames, a world of each
+;; fills its frame, the judge chooses one: the run goes on on the server, and its events
+;; are drawn as they come (the document run-task).
 {:doc     "a task run through the frame harness: what is to be done, a document to give it, the model to ask — begun when its button is pressed"
  :accepts :run-task
  :title   "Run a task"
  :props   {:button {:type :string :default "Run" :doc "the button's text"}}
- :args    {:task :written :source :given :model :chosen}
- :sources {:written {:from :task :relation :value}
-           :given   {:from :document :relation :value}
-           :chosen  {:from :model :relation :value}}
+ :args    {:task :written :source :given :item :picked :files :attached :model :chosen}
+ :sources {:written  {:from :task :relation :value}
+           :given    {:from :document :relation :value}
+           :picked   {:from :upload :relation :value}
+           :attached {:from :files :relation :value}
+           :chosen   {:from :model :relation :value}}
  :layout  [:stack {:class "ui-task-runner"}
            [:field {:as :task :label "task" :lines 3 :placeholder "what is to be done: Ingest this recipe…"}]
            [:acceptor {:type "document" :as :document}]
+           [:acceptor {:type "upload" :as :upload}]
+           [:acceptor {:type "files" :as :files}]
            [:acceptor {:type "model" :as :model}]
            [:button {:command [:run-task] :label [:prop :button]}]]}
