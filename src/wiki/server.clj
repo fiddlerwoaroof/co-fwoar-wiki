@@ -96,9 +96,11 @@
                                its verification found, then verified again
                                (wiki.frame-retry), as a task run -> {id}; `ask` of the model
     POST /api/ingest-file?batch=&file=   the body is one uploaded file, staged
-    POST /api/ingest           {batch, name?, note?}: files the staged batch in raw/
+    POST /api/ingest           {batch, name?, note?, model?}: files the staged batch in raw/
                                (never over anything), commits it, and queues a
-                               request for the LLM to ingest it (wiki.ingest)
+                               request for the LLM to ingest it (wiki.ingest); with a
+                               model, a task run takes it at once and goes up to its
+                               plan's approval (\"run\": {id} or {error}; `ask` of it)
     POST /api/share-preview    {ref, depth} -> the pages a share would cover, and their links
     POST /api/share            {ref, mode, depth, pages? | without?, expires?, note?} -> the link
     POST /api/file-answer      {ref, title?, question?, answer, model?, overwrite?}:
@@ -166,6 +168,8 @@
             [wiki.frame :as frame]
             [wiki.frame-world :as frame-world]
             [wiki.frame-write :as frame-write]
+            [wiki.frame-verify :as verify]
+            [wiki.graph.stage :as stage]
             [wiki.graph.commands :as graph]
             [wiki.graph.derived :as derived]
             [wiki.graph.present :as present]
@@ -1052,13 +1056,20 @@
                   out   (task-runs/start!
                          {:task task :source source :model model :world-model wm :via "viewer"
                           :work (fn [emit]
-                                  (let [docs (if (seq source)
+                                  (let [n0   (count (stage/items))
+                                        docs (if (seq source)
                                                [(frame/doc-for source {:log #(emit {"type" "extract" "text" %})})]
                                                [])]
                                     (emit {"type" "begun" "text" (str "the orchestrator asks " model
                                                                       (when (not= wm model) (str ", the worlds " wm)))})
-                                    (frame/orchestrate {:conn conn :model model :world-conn (or wconn conn) :world-model wm
-                                                        :task task :docs docs :token token :on-event emit})))
+                                    (let [out (frame/orchestrate {:conn conn :model model :world-conn (or wconn conn) :world-model wm
+                                                                  :task task :docs docs :token token :on-event emit})]
+                                      ;; then up to the approval, and no further (facts#2615f5f4): the world
+                                      ;; chosen verified and its plan checked, for the operator to approve
+                                      (when-let [world (:ref out)]
+                                        (verify/up-to-approval! {:conn (or wconn conn) :model wm :world world :token token
+                                                                 :db (:db (web/load-snapshot)) :n0 n0 :emit emit}))
+                                      out)))
                           ;; a finished run waits in the ingest queue for integration (facts#cfb3884a)
                           :on-end (fn [run]
                                     (cond
@@ -2103,11 +2114,23 @@
         (= path "/api/frame-cleanup-status")
         (respond-json 200 (or ((requiring-resolve 'wiki.frame-cleanup/job) (str (get req "world" "")))
                               {"world" (str (get req "world" "")) "status" "none" "steps" []}))
+        ;; an upload filed in raw/ wakes its ingest (ticket:251c2ca3, facts#52e15fc6): with a
+        ;; model named (the upload page's picker: none is chosen for it), a run of the
+        ;; frame harness takes the upload and goes up to the plan's approval, no further
+        ;; (facts#2615f5f4); without one it waits in the queue as before
         (= path "/api/ingest")
-        (let [out (ingest/file! {:batch (str (get req "batch" "")) :name (get req "name")
-                                 :note (get req "note")})]
+        (let [out   (ingest/file! {:batch (str (get req "batch" "")) :name (get req "name")
+                                   :note (get req "note")})
+              model (text/strip (str (get req "model" "")))]
           (reindex!)
-          (respond-json 200 out))
+          (if (= "" model)
+            (respond-json 200 out)
+            ;; (the upload stands whatever: a run that may not begin says why, and it waits)
+            (let [run (try (authorize! request "ask" {:model model})
+                           (json/read-str (:body (run-task! request {"task" (str "Ingest " (get out "name"))
+                                                                    "item" (get out "id") "model" model})))
+                           (catch clojure.lang.ExceptionInfo e {"error" (ex-message e)}))]
+              (respond-json 200 (assoc out "run" run)))))
         ;; a device pairs: the pairing token (allowed above) is spent, and the device's
         ;; own token, bound to its endpoint, goes into the registry — never to it
         (= path "/api/pair")

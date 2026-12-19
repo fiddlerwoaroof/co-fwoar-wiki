@@ -133,6 +133,13 @@ bin/wiki ingest-queue done ID          # mark one ingested
 
 ## How the session is woken
 
+**An upload with a model needs no session** (the author's instruction, the author's instruction;
+ticket:251c2ca3): the upload box asks for a model, and an upload filed with one begins its
+ingest at once, a run of the frame harness that takes it and goes up to its plan's approval
+(frame-store-harness-for-llm-agents, "Running a task from the viewer"). It waits, ready,
+for the operator to approve the plan; its cleanup marks it done. What follows is for an
+upload filed without a model.
+
 `ingest-queue wait` is the notification. An agent session runs it in the background; the
 command blocks, costing nothing, until a request is pending, then prints it and exits —
 and a background command's exit wakes the session. The LLM takes the request (`start`) and

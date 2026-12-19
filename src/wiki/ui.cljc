@@ -109,7 +109,7 @@
    :save-page          {:doc "save a page's source" :arity 3}
    :share-page         {:doc "create a share link for a page" :arity 6}
    :share-leave-out    {:doc "leave a page out of the share being made, or put it back" :arity 1}
-   :upload-files       {:doc "upload chosen files for ingest" :arity 3}
+   :upload-files       {:doc "upload chosen files for ingest, and with a model, begin their ingest" :arity 4}
    :trash-and-reload   {:doc "move the note to the trash" :arity 1}
    :facet              {:doc "show only results of this kind" :arity 1}
    :ask-refine         {:doc "hand the answer to another model" :arity 0}
@@ -219,8 +219,9 @@
    ;; files a port holds (dropped or chosen there: a value of the kind "files", asked
    ;; for through the view that edits one) uploaded for ingest, under a name and a note
    ;; (the upload box, components/upload.edn, accepts it where it stands)
-   :upload-files    {:unlisted true :doc "Upload for ingest" :args [[:files :any "files"] [:name :any] [:note :any]] :sheet true
-                     :do [[:upload-files :files :name :note]] :ops ["ingest"]}
+   :upload-files    {:unlisted true :doc "Upload for ingest: filed in raw/, and with a model chosen, its ingest begun at once (up to the plan's approval)"
+                     :args [[:files :any "files"] [:name :any] [:note :any] [:model :any "model"]] :sheet true
+                     :do [[:upload-files :files :name :note :model]] :ops ["ingest"]}
    ;; cleanup after a world was applied (wiki.frame-cleanup): the fact, the
    ;; transactions, the index, the log, the embeddings and the commits, on the server,
    ;; each step said when it has ended. It writes the journals and commits: asked first

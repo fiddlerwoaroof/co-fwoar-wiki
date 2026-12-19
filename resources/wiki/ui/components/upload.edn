@@ -5,16 +5,20 @@
 ;; upload-files, which it :accepts where it stands: pressed, the command is given what the
 ;; box holds (:args) and asks in no sheet. The files are filed in raw/ (never over anything
 ;; there), committed, and queued for the LLM to ingest; what becomes of them is said under
-;; them.
+;; them. With a model chosen (an :acceptor of "model", shown before anything is asked),
+;; the upload wakes its ingest at once (ticket:251c2ca3): a run of the frame harness
+;; takes it and goes up to its plan's approval, followed in Run a task.
 {:doc     "the upload box: files dropped or chosen, a name and a note, filed in raw/ and queued for ingest when its button is pressed"
  :accepts :upload-files
  :title   "Upload for ingest"
  :props   {:button {:type :string :default "Upload and ingest" :doc "the button's text"}}
- :args    {:files :chosen-files :name :called :note :why}
+ :args    {:files :chosen-files :name :called :note :why :model :asked}
  :sources {:chosen-files {:from :chosen :relation :value}
            :called       {:from :name :relation :value}
-           :why          {:from :note :relation :value}}
+           :why          {:from :note :relation :value}
+           :asked        {:from :model :relation :value}}
  :layout  [:stack {:class "ui-upload"}
            [:acceptor {:type "files" :as :chosen}]
            [:upload-about]
+           [:acceptor {:type "model" :as :model}]
            [:button {:command [:upload-files] :label [:prop :button]}]]}

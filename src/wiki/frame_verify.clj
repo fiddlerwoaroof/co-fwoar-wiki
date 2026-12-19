@@ -29,6 +29,7 @@
             [co.fwoar.moldable.db :as d]
             [wiki.frame-proposals :as proposals]
             [wiki.frame-rules :as frame-rules]
+            [wiki.graph.stage :as stage]
             [wiki.plugin :as plugin]
             [wiki.quotes :as quotes]))
 
@@ -373,6 +374,30 @@
 
 (defn- fill-of [rec slot]
   (some #(when (= slot (get % "slot")) (parse (get % "value"))) (reverse (get rec "fills"))))
+
+(declare summary)
+
+(defn up-to-approval!
+  "What follows a task's entry phase, up to the operator's approval (facts#2615f5f4: a
+  run stops just before apply, for confirmation; ticket:251c2ca3): the world chosen
+  (`world`) verified (`verify!`, asking `model`), then its plan checked and recorded
+  with the verification's corrections (wiki.frame-write/check!), so what is shown next
+  is the plan, ready to approve. Each reading is `db` with what was staged since `n0`
+  (the stage's size when the run began) laid over. `emit` is told each part as it ends.
+  -> {:verification ref :check (check!'s)}."
+  [{:keys [conn model world db token n0 emit] :or {emit (fn [_])}}]
+  (let [world  (strip-ref world)
+        now    #(:db ((requiring-resolve 'wiki.frame/laid-over) db (vec (drop (or n0 0) (stage/items)))))
+        _      (emit {"type" "verifying" "text" (str "verifying " world ": its claims read against the sources they cite")})
+        v      (verify! {:conn conn :model model :world world :db (now) :token token})
+        _      (emit {"type" "verified" "text" (str (:instance v) ": " (summary (:world v)))
+                      "ref" (:instance v)})
+        chk    ((requiring-resolve 'wiki.frame-write/check!) (now) world)]
+    (emit {"type" "checked" "ref" world
+           "text" (str "the plan of " world ": " (get chk "steps") " step(s)"
+                       (let [n (get chk "not_to_be_done" 0)] (when (pos? n) (str ", " n " not to be done")))
+                       " — approve it to apply")})
+    {:verification (:instance v) :check chk}))
 
 (defn summary
   "A verifying world's record in a line: its verdict and what it found."

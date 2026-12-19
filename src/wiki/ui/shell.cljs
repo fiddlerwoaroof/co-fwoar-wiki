@@ -522,7 +522,7 @@
 ;; press sends nothing (and leaves what is said of them). What could not be done rejects: only a command done has the
 ;; box cleared (the framework clears an accepting view once its command is done)
 (client/effect! "upload-files"
-                (fn [[files name note] at]
+                (fn [[files name note model] at]
                   (let [live  (client/files-given at :files (value-text files))
                         held  (when live (client/files-held live))
                         say   (fn [s] (when live (client/files-said! live s)))
@@ -534,9 +534,15 @@
                       ;; far they have got left as it is)
                       (not (client/files-sending! live true)) (js/Promise.reject (js/Error. "already uploading"))
                       :else
-                      (-> (upload/file! held {:name (value-text name) :note (value-text note) :say say})
+                      (-> (upload/file! held {:name (value-text name) :note (value-text note) :say say
+                                              :model (str/trim (str (value-text model)))})
                           (.then (fn [out]
-                                   (say (str "filed " (str/join ", " (get out "paths")) " — queued for ingest"
+                                   (say (str "filed " (str/join ", " (get out "paths"))
+                                             (let [{:strs [id error]} (get out "run")]
+                                               (cond id    (str " — its ingest is under way (task-run:" id
+                                                                "), up to the plan's approval: follow it in Run a task")
+                                                     error (str " — queued for ingest; not begun: " error)
+                                                     :else " — queued for ingest"))
                                              (when-let [why (get out "uncommitted")] (str " (not committed: " why ")"))))
                                    ;; the server answers once the graph has the request:
                                    ;; the page is drawn again, the queue showing it

@@ -5835,10 +5835,15 @@ the whole tree. Now what was read is part of what a drawing is kept under:
   authority is in the key besides.) A text is read once in a drawing, however many ask.
 - **The token says the same**: the key's, and a hash of the questions and versions. It is
   made after the node is drawn or found, since what it reads is not known before.
-- **What cannot be versioned soundly is not.** A search, the model list, what is like what
-  (neighbours, uncovered sources), a share's coverage and the past cost as much to ask again
-  as to draw, or may answer the same question differently: a node that asked one is neither
-  kept nor given a token, and nothing above it is. (The neighbours and the coverage were
+- **The models are versioned too** (the author's instruction): the list a model picker offers is a
+  read of the registry, as cheap to ask again as a text, so it is versioned by a hash of the
+  answer. Until it was, a picker made the view that held it, and everything above that view,
+  be drawn anew at every drawing — the upload box and the whole of the ingest page, so that
+  a redraw replaced what a script had added beside it.
+- **What cannot be versioned soundly is not.** A search, what is like what (neighbours,
+  uncovered sources), a share's coverage and the past cost as much to ask again as to draw,
+  or may answer the same question differently: a node that asked one is neither kept nor
+  given a token, and nothing above it is. (The neighbours and the coverage were
   kept for as long as the graph stood, before; now they are asked each time.) What the
   `:import`, `:schema`, `:facts` and `:history` components read was never kept, and is not.
 - The browser's own renderer and the native core hold the answers they draw from, and say

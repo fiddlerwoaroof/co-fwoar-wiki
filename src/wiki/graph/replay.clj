@@ -493,8 +493,10 @@
   35: an apply wakes its cleanup and updates are streamed (tickets 99c6f1c2, 691155aa),
   and the framework has the command design-shown.
   36: the types gain `shared-list`, `authority` and `peer` (ticket 3a7f88b3); what there is
-  of them is local state, as the Ask runs are."
-  36)
+  of them is local state, as the Ask runs are.
+  37: the command upload-files takes a model, and the upload box asks for one (an upload
+  wakes its ingest, ticket 251c2ca3)."
+  37)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
