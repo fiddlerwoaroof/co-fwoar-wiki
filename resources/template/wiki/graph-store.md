@@ -1359,6 +1359,28 @@ prefix of seven or more is read where it names one commit of the store.
   `wiki/*.md` has 8 components, the largest 439 of 615 pages, and a change to one page reaches
   a median 596 of them; so the summary is chunked by the key's hash (a Merkle Search Tree or a
   prolly tree whose boundaries are decided by `hash(entity ref)`), as the ticket records.
+- **Measured** (2026-12-19, `dev/chunks.clj`, the graph folded from the files at `c1723538` with
+  `wiki.graph.layer/facts`; the author's instruction, the author's instruction, the author's instruction):
+  198,361 named facts of 12,683 entities, about 20 MB as printed. Sorted by (entity, attribute,
+  value) and cut after an entity whose key hash is divisible by $k$ (a key whose hash is divisible
+  by $k^2$ also ends a node one level up: a Merkle Search Tree's levels), the leaf chunks are:
+
+  | $k$ | leaf chunks | depth | median / p90 / max facts | median / p90 / max KB |
+  |---|---|---|---|---|
+  | 16 | 798 | 4 | 145 / 571 / 3,854 | 15 / 64 / 377 |
+  | 32 | 381 | 3 | 320 / 1,217 / 6,784 | 30 / 126 / 641 |
+  | 64 | 192 | 3 | 645 / 2,451 / 10,333 | 59 / 252 / 646 |
+
+  The maximum is one entity's facts, which never split. Between the 20 successive first-parent
+  commits of main before `c1723538` that changed `wiki/` or `graph/llm/` (each folded from its
+  files, 7 s apiece), the leaf chunks whose hash changed were at $k=16$ a median 14 (p90 49,
+  max 67) of 798 and all tree nodes a median 25 (p90 72) of about 830, about 1 MB (p90 2.5 MB)
+  of the 20 MB; at $k=32$ a median 12 leaves and 1.9 MB; at $k=64$ a median 10 leaves and
+  2.7 MB. A finer cut sends less, a coarser one fewer nodes; a smaller $k$ than 16 was not
+  measured. **So it pays**: a typical commit dirties about 2% of the leaves and 5% of the
+  bytes, where the whole snapshot is sent today. Recommendation: key-decided chunking at
+  $k=16$ (about 12 entities, 15 KB median a chunk, four levels), a node being a chunk's last
+  key and hash; the largest chunks are single entities and cannot be cut finer.
 
 ## The replay: a store made from git
 

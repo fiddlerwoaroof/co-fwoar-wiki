@@ -257,7 +257,7 @@ permission. A recipient can no longer narrow a link themselves.
 ## Shared lists
 
 A list several people change, such as a wishlist, with items that one of them may claim
-(the author's instruction). *Not deployed yet.*
+(the author's instruction). Deployed 2026-12-19 by the operator (the author's instruction): the Worker serves the list page's shell at `/l/<link>` with its headers (the CSP above, `no-referrer`, `noindex`) and its files under `/l/`, and holds the rooms (`ListRoom`, migration v2).
 
 **Who decides what** is said, not left to where the code runs (the author's instruction,
 the author's instruction):
@@ -370,6 +370,9 @@ does not exercise Cloudflare itself; that was checked by the deploy (see the sta
 4. `bin/wiki edge setup --worker https://<worker>` and `bin/wiki edge base | wrangler
    secret put SYNC_BASE -c edge/wrangler.toml`.
 5. `bin/wiki edge notify --all`.
+6. For shared lists: `bin/wiki list key | wrangler secret put HOME_KEY -c edge/wrangler.toml`
+   (the key is the public half of `.wiki-home`, so nothing secret is printed). Without it the
+   Worker grants no list.
 
 ## Alternatives considered
 
