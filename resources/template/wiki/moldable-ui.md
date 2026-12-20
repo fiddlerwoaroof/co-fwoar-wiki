@@ -4648,7 +4648,8 @@ effect `design` opens the designer on the view with the object in hand. In the b
 the effect goes to the address the link has — so it opens in the place of the UI showing, as the
 link does, and the link itself is unchanged. An inspector's pane says it for each view
 it shows: `"design"`, a `push-button` gadget whose command is `["design-view" "=<tag>"
-"=<ref>"]`. A native port has no designer of its own: it shows the server's, over what
+"=<ref>"]`. On the Mac the designer is the port's own, a window drawn from the same
+working copy and commands (`ticket:6c6427bb`, the author's instruction); iOS shows the server's in a sheet, over what
 is shown, and draws what is shown again when it closes ([[moldable-native]]).
 
 **And a new view from a command** (`ticket:27b7c3fc`, the author's instruction). What **+ view**
@@ -5092,7 +5093,8 @@ nothing but `:moldable/*` and the type `moldable`.
   needs (`:ops ["design"]`, and `"ask"` for the second), so a session that may not design
   is not offered them; each asks for what it lacks in a sheet, as any command does, and
   both are in the palette, so the designer is opened by name from anywhere. The effects
-  are the browser's (`co.fwoar.moldable.client`): a native port has no designer.
+  are the browser's (`co.fwoar.moldable.client`); the Mac's designer window opens on the
+  same commands (`design-shown`, [[moldable-native]]).
 - **Shown as any document.** `show-ui` with no name shows the document `uis`
   (`client/list-document`), as `inspect` shows the document `inspect`: the route table is
   as it was (`["/ui" "show-ui" {:name ""}]`), the address stays `/ui`, and the top link's
