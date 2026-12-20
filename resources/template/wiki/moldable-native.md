@@ -2480,17 +2480,31 @@ order:
 
 ## The designer on the Mac
 
-(`ticket:6c6427bb`, the first slice; the author's instruction: nobody should be able to tell it is
-not a Mac app made by Apple's conventions.) An inspector's pencil and plus, and the *UIs*
-page's button, open a UI or a view in **a window of its own, as a document's is**:
+(`ticket:6c6427bb`, the first slice and the second; the author's instruction: nobody should be able
+to tell it is not a Mac app made by Apple's conventions.) An inspector's pencil and plus, and
+the *UIs* page's button, open a UI or a view in **a window of its own, as a document's is**:
 
-- the **outline** of its layout in the sidebar, a source list, with + (a menu of the
-  components there are, by kind) and − under it;
+- the **outline** of its layout in the sidebar, a source list, with + and − under it. + shows
+  the **library** of components, as Xcode's is shown: a popover, a source list of them by
+  kind, each with what it is for beside it; double-clicked (or Return) one is placed where a
+  click on the browser's palette places it;
+- **dragging**: a row of the outline is dragged to another place in it — onto a container,
+  or between the rows of what one holds — and a component from the library into it. The
+  outline takes a drop only where the core says it can go, and letting go runs the browser's
+  own command (`design-edit` with `move-node` or `add-node`), which Undo takes back as any
+  edit;
 - the **working copy drawn** beside it, as panes like any other: a picture, in which a click
   selects the innermost node it is on, and the node selected is outlined. Its problems are
   listed under it;
-- the node's **properties** in the inspector: text given by Return or by leaving the field, a
+- the **inspector**, its pane chosen at its head by a segmented control of symbols, as
+  Xcode's is: the node's **properties** (text given by Return or by leaving the field, a
   choice as it is made, and a kind of value with a view of its own edited in that view;
+  selecting a node shows them); the document's **sources** (the one shown chosen in a pop-up
+  menu, or a new one begun; its query and inputs; Apply or Add, and Remove); its **state**
+  (each slot, what it starts with and what it holds, a slot added or taken away, the
+  object it was opened on kept as its example; then its commands, translators and types, each
+  as EDN); and its **EDN**, the whole text, taken as the document by Apply — text that is
+  no document is said under the canvas and changes nothing;
 - **Undo and Redo** are the Edit menu's (of what is being typed first, then of the copy),
   **Save** is File ▸ Save (⌘S), and both are in the toolbar. The close button is marked while
   something is not saved, and closing the window, or quitting, asks Save, Cancel or Don't
@@ -2506,8 +2520,18 @@ portable* in [[moldable-ui]]). Three things carry it to a port:
    is run by the session's one loop, and what it leaves is done in its turn, the server's
    answer included: the next command is over what the last came to.
 2. **The panes as data** (`co.fwoar.moldable.designing`: `outline-pane`, `palette-pane`,
-   `node-pane`, `problems-pane`). The outline is a gadget of a new class, `outline`: nested
-   rows, one of them chosen, choosing one a command. A property is the `:edit` pane the store
+   `node-pane`, `problems-pane`, `tabs-pane`, `sources-pane`, `state-pane`, `edn-pane` — the
+   last four what the browser's `sources-html`, `state-html` and `edn-html` draw, as
+   gadgets). The outline is a gadget of a new class, `outline`: nested rows, one of them
+   chosen, choosing one a command; a row may say what it holds when it is dragged
+   (`"drag"`), have a command of its own (`"activate"`) and start closed, and while
+   something is held the gadget says where it can be let go (`"drops"`, each with its
+   command: `working-copy/drops`, by `drop-between`, a place as AppKit's outline says one —
+   the browser's `drop-at` measures the pointer instead). The library is such a gadget
+   (`palette-pane`'s `"library"`). A field of the Sources, State or EDN pane holds what is
+   typed under a live name, and the pane's own button reads it, else what it was drawn
+   with (an `accept` read's `"value"`); what was typed is let go of when what it was typed
+   over is drawn otherwise. A property is the `:edit` pane the store
    made for it, so a new way of editing a kind of value is still one file under
    `ui/components/`. `co.fwoar.moldable-native.designer` joins these to the copy: `opening`
    (what to read), `step` (a command, and what is left to ask the server), `shown` (all a
@@ -2536,17 +2560,22 @@ UI shown. The inspector's pencil and plus are not drawn for a session that may n
 keeps the command, disabled, and its tooltip says why (`interact/withheld`, the operations the
 connection was not given). [What a device may do](#what-a-device-may-do) says how to change it.
 
-**Not there yet**: dragging, trying the copy, its sources, state, interaction and EDN, digging,
-and asking a model; the web's designer has them, from a page's HTML version. A new view begins from the
+**Not there yet**: trying the copy, running a source's query in the Sources pane (Run),
+digging, dragging on the canvas itself, and asking a model; the web's designer has them,
+from a page's HTML version. A new view begins from the
 designer's starting layout, not from a prompt. Nothing in the window offers what is missing. iOS
 has the server's designer in a sheet, as before.
 
 Tested: `co.fwoar.moldable-native.designer-test` (against the framework's own application),
-`a-mode-puts-a-tools-commands-in-force`, `a-working-copy-is-drawn-as-panes-for-a-native-designer`;
+`a-mode-puts-a-tools-commands-in-force`, `a-working-copy-is-drawn-as-panes-for-a-native-designer`,
+`working-copy-test`'s `the-rules-of-a-drop`;
 in Swift `DesignerTests` and `DesignerWindowTests`, over what that application answered
-(`Fixtures/designer.json`), which draw the window to an image where `$MOLDABLE_SNAPSHOTS`
-names a directory. The operator has used it in the Mac app; the placeholders and what follows
-here have been drawn in tests only.
+(`Fixtures/designer.json`: opened, a property set, saved, a node dragged, a component
+dragged in, a source changed, a slot added, the text replaced and text that is no
+document), which draw the window — and the library, and each pane of the inspector — to an
+image where `$MOLDABLE_SNAPSHOTS` names a directory. The operator has used the first slice in
+the Mac app; the placeholders, dragging, the library and the inspector's other panes have
+been drawn in tests only.
 
 ## What a device may do
 
