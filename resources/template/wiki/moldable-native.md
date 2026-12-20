@@ -2470,6 +2470,10 @@ order:
     200 KB, 3 s for 800 KB.
   - **A link in the text is a presentation on the Mac** (`LinkHandle`, over each link where it
     was drawn): its menu under a right click, ⌥-click to describe, dragged, and dropped on.
+    A click is the table's in force where the link is, as any presentation's: in an
+    inspector's column it drills into the page (another column), in a page it opens it; only
+    a link no translator answers is followed as an address (`ticket:c26f6b83`,
+    the author's instruction, the author's instruction).
     A drag that begins on a link drags its object, where it used to select text.
   - **A PDF is parsed off the main thread** (`PDFParse`), once for its bytes and not at each
     drawing; finding in one is still the main thread's.
