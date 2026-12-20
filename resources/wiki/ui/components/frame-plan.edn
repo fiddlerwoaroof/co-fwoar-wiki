@@ -45,17 +45,20 @@
                        :inputs [[:prop :object]]}}
  :commands {:check   {:doc "Check the plan as of now and record it: each step, the acts it needs, what keeps it from being done"
                       :args [[:world :frame]] :do [[:frame-check :world]] :ops ["apply"]
-                      :when {:query [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]
+                      :when {:enabled-by "Only a world’s plan that has not yet been applied can be checked: once a step is done, check what was applied instead."
+                             :query [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]
                                      (not-join [?f] [?d :step/of ?f] [?d :step/outcome "done"])]
                              :inputs [[:arg :world]]}}
             :apply   {:doc "Apply the accepted steps, each only as the capability made of them allows"
                       :args [[:world :frame]] :do [[:frame-apply :world]] :ops ["apply"]
-                      :when {:query [:find ?f . :in $ ?f :where [?s :step/of ?f] [?s :step/outcome "planned"] [?s :step/decision "accepted"]
+                      :when {:enabled-by "Accept at least one step, and clear what a step’s check found, before applying; a plan already applied is not applied again."
+                             :query [:find ?f . :in $ ?f :where [?s :step/of ?f] [?s :step/outcome "planned"] [?s :step/decision "accepted"]
                                      (not [?s :step/problem _]) (not-join [?f] [?d :step/of ?f] [?d :step/outcome "done"])]
                              :inputs [[:arg :world]]}}
             :retry   {:doc "Restart the world from what its verification found: those slots reopened, the findings given it as instructions in its own conversation, then verified again"
                       :args [[:world :frame] [:model :any "model"]] :do [[:frame-retry :world :model]] :ops ["ask"] :sheet true
-                      :when {:query [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]
+                      :when {:enabled-by "A world is restarted only from what its verification found: verify it first, and retry while the faults it found stand."
+                             :query [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]
                                      [?t :task/data ?f] [?v :frame/task ?t] [?v :frame/prototype ?p] [?p :node/ref "frame:verify-world"]
                                      (not [?v :frame/retired true])
                                      [?fs :slot/of ?v] [?fs :slot/name "faults"] [?fi :item/of ?fs]
@@ -64,10 +67,12 @@
                              :inputs [[:arg :world]]}}
             :applied {:doc "Check what was applied: the post-apply validators over the knowledge base as it now is"
                       :args [[:world :frame]] :do [[:frame-check :world]] :ops ["apply"]
-                      :when {:query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}
+                      :when {:enabled-by "Apply the plan first: what was applied can be checked once a step is done."
+                             :query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}
             :cleanup {:doc "Clean up after the run again: applying begins cleanup by itself; this begins it by hand where one stopped"
                       :args [[:world :frame]] :do [[:frame-cleanup :world]] :ops ["edit"]
-                      :when {:query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}}
+                      :when {:enabled-by "Apply the plan first: there is something to clean up after once a step is done."
+                             :query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}}
  :layout   [:stack
             [:row {:min "7rem"}
              [:stat {:source :count :label "steps"}]

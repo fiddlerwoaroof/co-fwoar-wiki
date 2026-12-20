@@ -29,7 +29,8 @@
             :args [[:item :review {:slot :item}] [:resolution :any]]
             :do [[:resolve-review :item :resolution]]
             :ops ["change"]
-            :when {:query [:find ?r . :in $ ?r :where [?r :review/status ?s] [(contains? #{"open" "answered"} ?s)]]
+            :when {:enabled-by "Choose a question that is open or answered: one already resolved stays resolved."
+                   :query [:find ?r . :in $ ?r :where [?r :review/status ?s] [(contains? #{"open" "answered"} ?s)]]
                    :inputs [[:state :item]]}}}
  :ui/translators [{:from :review, :gesture :select, :command [:show :object]}]
  :ui/layout

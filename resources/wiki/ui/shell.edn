@@ -51,7 +51,9 @@
        (or [?p :node/ns "wiki"] [?p :entity/isa "document"])
        [(re-pattern "\\.[A-Za-z0-9]+$") ?re]
        [(re-find ?re ?path)]]
-      :inputs [[:state :page]]}
+      :inputs [[:state :page]]
+      :enabled-by
+      "Show a wiki page, or a document that is a file, to share it: a folder’s listing cannot be shared."}
      :symbol "square.and.arrow.up"
      :sheet true
      :ops ["share"]
@@ -74,11 +76,19 @@
     {:doc "Similar pages"
      :args []
      :do [[:similar-current]]
-     :when {:query [:find ?h . :in $ ?p :where [?p :embed/hash ?h]], :inputs [[:state :page]]}}
+     :when
+     {:query [:find ?h . :in $ ?p :where [?p :embed/hash ?h]]
+      :inputs [[:state :page]]
+      :enabled-by
+      "Show a page that has been embedded (bin/wiki build-embeddings) to see what is like it."}}
     :refine-current
     {:args []
      :do [[:refine-current]]
-     :when {:query [:find ?p . :in $ ?p :where [?p :node/ns "wiki"]], :inputs [[:state :page]]}
+     :when
+     {:query [:find ?p . :in $ ?p :where [?p :node/ns "wiki"]]
+      :inputs [[:state :page]]
+      :enabled-by
+      "Show a page of the wiki to refine it: sources, federated pages and journals are not refined."}
      :symbol "wand.and.stars"
      :sheet true
      :ops ["ask"]
@@ -170,7 +180,9 @@
          "(?i)^(wiki|source):|^raw:.*\\.(?!(?:pdf|html|htm|png|jpg|jpeg|gif|webp|svg)$)[a-z0-9]+$")
         ?re]
        [(re-find ?re ?s)]]
-      :inputs [[:state :page]]}
+      :inputs [[:state :page]]
+      :enabled-by
+      "Show a page whose source can be edited here — a wiki page, a source, or a raw file that is text — to edit it."}
      :symbol "square.and.pencil"
      :sheet true
      :ops ["edit"]

@@ -504,8 +504,10 @@
   39: named command tables (ticket d964f905): the frame defines them (shell.edn's
   :ui/tables, the :page table of what acts on the page shown), a pane holds one (the
   components' :table prop), and the commands that moved there are no longer the table
-  every UI has."
-  39)
+  every UI has.
+  40: a command's :when says what would enable it (ticket 3570fa8f): its :enabled-by,
+  in the documents and views, and the table's command a \"hint\"."
+  40)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

@@ -381,8 +381,12 @@ a graph attribute they query.
   `:dialog`.
 - **A command says when it applies; nothing shows or hides a control on its behalf.**
   `:ops` names the operations of the session's capability it needs (the keeper's names),
-  `:when` is a query over the state; every port asks `co.fwoar.moldable.interact/enabled?`
-  and draws what names a disabled command disabled or not at all. A control that should
+  `:when` is a condition and the words that say what would make it hold — `{:query q
+  :inputs [...] :enabled-by "…"}`, never a bare query ([[facts#8fed11e1]]); every port asks
+  `co.fwoar.moldable.interact/enabled?` and draws what names a disabled command disabled
+  or not at all, and **a disabled command always says what would enable it**
+  (`interact/hint`: the operation the session lacks, or the `:enabled-by`; [[facts#1c19c138]])
+  wherever it is drawn disabled and when it is run all the same. A control that should
   vanish says `data-when-command`; no script sets `hidden` or `disabled` by what the
   session may do or what is showing. What the session may do reaches a table only from
   the request's token (`co.fwoar.moldable.ui/*operations*`, bound by the application).

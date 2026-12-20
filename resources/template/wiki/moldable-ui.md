@@ -4190,8 +4190,24 @@ menus offered Edit to a device that may not edit.
                :ops  ["edit"]
                ;; and this must find something, in the state the UI is in
                :when {:query  [:find ?p . :in $ ?p :where [?p :node/ns "wiki"]]
-                      :inputs [ [:state :page] ]}}
+                      :inputs [ [:state :page] ]
+                      ;; and what would make it hold, said where it is disabled
+                      :enabled-by "Show a page of the wiki to edit it."}}
 ```
+
+- **A disabled command says what would enable it** (the author's instruction, the author's instruction):
+  a `:when` is the condition *and* the words for it — `:enabled-by`, required (`ui --check`
+  reports a `:when` without it, or a bare query). The table carries the words as the
+  command's `"hint"` (the query stays on the server), and one portable function says why a
+  command may not be run now: `co.fwoar.moldable.interact/hint` — the operations the
+  session lacks (what `withheld` always said), else the `:enabled-by` — and `hints`, for
+  every disabled command of a table. The server draws a disabled gadget with
+  `data-command-hint` and, where it has no title, a `title` saying it
+  (`ui/disabled-html`); the browser's command loop puts the same marks on and takes them
+  off (`client/enablement!`), and says the hint when a disabled command is run all the
+  same; a native port's menus and its notice say it (`loop/withheld` given the answers and
+  the state). What is drawn for a command's sake alone (a toolbar's item,
+  `data-when-command`) is still hidden while its command may not be run.
 
 - **`:ops`** names operations of the session's capability: the command is enabled
   only for a session that holds them all. They are the keeper's names (`wiki.cap/ops`
