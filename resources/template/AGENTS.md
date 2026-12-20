@@ -465,7 +465,7 @@ a graph attribute they query.
   slots its source reads — never by a `:value` placed above it — and a new view component
   draws in `view-figure`, a titled control in the same panel anatomy (`.ui-panel`).
 - **What a script adds to a UI is asked for by an invisible component** (kind `:behaviour`,
-  as `:link-cards`): it draws only a mark naming the behaviour, and the script looks for the
+  as `:scroll-observer`): it draws only a mark naming the behaviour, and the script looks for the
   mark. A behaviour is never switched on by a UI's name or by a class a component happens
   to draw.
 - **Components are gadgets**: an affordance (a tab, a ✕, a menu) is never a handler of its
@@ -611,6 +611,10 @@ a graph attribute they query.
   double click). Targets are sized for a finger under `@media (pointer: coarse)`. A
   convenience that only saves a pointer a click (link cards, the hover line saying what a
   click would do) may be left out there.
+  **What a resting mouse shows is the `:hover` gesture's** ([[facts#3dd5fc81]]): a
+  translator of it, in the table of the view it belongs to (link cards: `ui/page.edn`'s),
+  runs a command — never a script listening on the document's links; a hover is not in
+  the menu, so it is never the only way to anything.
 - **A view a share shows must be drawable from what the share serves.** A share's mirror
   keeps files and answers a search; it draws nothing. So a page arrives drawn at its own
   address, and any other view is drawn in the browser by the framework's renderer

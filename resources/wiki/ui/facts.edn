@@ -14,8 +14,6 @@
                    [(subs ?t 0 7) ?m]]}}
 
  :ui/layout [:stack
-             [:region {:name "page-behaviours"}
-              [:link-cards]]
              [:region {:name "article"}
               [:journal-pages {:source :months :journal "facts" :object [:state :page]}]
               [:facts {:object [:state :page]}]]]}

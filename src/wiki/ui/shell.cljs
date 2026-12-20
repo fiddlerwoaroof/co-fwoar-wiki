@@ -21,6 +21,7 @@
             [co.fwoar.moldable.live :as live]
             [co.fwoar.moldable.plugins :as plugins]
             [wiki.ui.page :as page]
+            [wiki.ui.preview :as preview]
             [wiki.coverage :as coverage]
             [wiki.ui.share :as share]
             [wiki.ui.task-run]
@@ -54,7 +55,7 @@
   drawn as their commands stand (co.fwoar.moldable.client/enablement!)."
   ([regions] (draw-places! regions {:reveal? false :scroll? true}))
   ([regions {:keys [reveal? scroll?] :or {reveal? false scroll? true}}]
-   (js/hidePreview)
+   (preview/hide!)
    (when-let [art ($ "#article")]
      (if reveal?
        (do (.remove (.-classList art) "reveal")
@@ -201,26 +202,10 @@
 
 ;; ----------------------------------------------------------------- the effects
 
-;; A link's card (viewer/preview.js decides when one shows, and where): what the
-;; view ui/preview.edn draws of the page — the server's drawing, or in a share
-;; the browser's own from what the share serves (the host's :ui-page) — without
-;; the root a UI shown alone is wrapped in. Kept, until something is written.
-(defonce ^:private previews (atom {})) ; ref -> a promise of the card's HTML, or of nil
-
-(defn- link-preview
-  "The link card of the page `ref` -> a promise of its HTML, or of nil where
-  the view has no card to show (a page whose text is not at hand)."
-  [ref]
-  (or (get @previews ref)
-      (let [card (-> (dom/ui-page "preview" {"page" ref})
-                     (.then (fn [ui]
-                              (let [box (doto (.createElement js/document "div") (dom/html! (str (get ui "html"))))]
-                                (when ($ box ".lp-title")
-                                  (some-> (.-firstElementChild box) .-innerHTML))))))]
-        (swap! previews assoc ref card)
-        (.catch card (fn [_] (swap! previews dissoc ref) nil))
-        card)))
-(unchecked-set js/window "linkPreview" link-preview)
+;; A link's card and a note's (wiki.ui.preview): what the page view's :hover
+;; translators run (facts#3dd5fc81)
+(client/effect! "link-card" (fn [[page] at] (preview/page-card! (str (plain page)) at) false))
+(client/effect! "note-card" (fn [_ at] (preview/note-card! at) false))
 
 ;; those that only move what is on the screen (wiki.ui.page)
 (client/effect! "focus-note"       (fn [[a] _] (page/focus-note! (plain a)) false))
@@ -278,7 +263,7 @@
                              :on-end   (fn [] (reset! rebuild-watch nil))}))))
 
 (defn- refresh-companions! []
-  (reset! previews {})
+  (preview/forget!)
   (when (exists? js/state)
     (some-> (unchecked-get js/state "texts") .clear)
     (-> (js/Promise.all #js [(-> (dom/fetch-json "/catalog.json")
@@ -647,7 +632,7 @@
       (draw-places! regions {:reveal? (not quiet?) :scroll? (not quiet?)})
       ;; a page that arrived drawn: snapshot its SSR places
       ;; so future navigations diff cleanly; open at top unless fragment/ann scrolls
-      (do (js/hidePreview)
+      (do (preview/hide!)
           (remember-places!)
           (set! (.-scrollRestoration js/history) "manual")
           (.scrollTo js/window #js {:top 0})))
@@ -866,7 +851,10 @@
 (unchecked-set js/window "showRefineSetupView" show-refine-setup)
 (unchecked-set js/window "uiTestState"
                (fn [] (clj->js (assoc (select-keys @rt [:state :context :tested :holds])
-                                      :files (into {} (for [[live fs] @client/held-files] [live (mapv #(.-name %) fs)]))))))
+                                      :files (into {} (for [[live fs] @client/held-files] [live (mapv #(.-name %) fs)]))
+                                      ;; what a mouse resting does, in the table in force
+                                      :hover (vec (for [t (get-in @rt [:table "translators"]) :when (= "hover" (get t "gesture"))]
+                                                    [(get t "from") (first (get t "command"))]))))))
 
 ;; one root command listener on the shell (after `on-attach!` hooks are registered)
 ;; handles every gadget and presentation across its places and recalls #ask-model on mount

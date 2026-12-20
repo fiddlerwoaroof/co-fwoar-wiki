@@ -15,8 +15,6 @@
  ;; shown — edit, share, refine — does not apply here)
  :ui/state  {:of "example-concept"}
  :ui/layout [:stack
-             [:region {:name "page-behaviours"}
-              [:link-cards]]
              [:region {:name "article"}
               [:measure {:width "56rem"}
                [:neighbours-of {:object [:state :of] :title "Pages like"}]]]]}

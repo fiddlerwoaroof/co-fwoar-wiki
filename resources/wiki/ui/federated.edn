@@ -32,7 +32,6 @@
 
  :ui/layout [:stack
              [:region {:name "page-behaviours"}
-              [:link-cards]
               [:scroll-observer {:as :scroll :source :sections}]
               [:note-placement]
               [:annotate-selection {:object [:state :page]}]]

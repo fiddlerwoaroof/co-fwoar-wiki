@@ -459,38 +459,42 @@ page as before (no overwrite, no checkpoint).
 
 ## Link previews
 
-Previews are for links in prose. Where links are the data — a [[moldable-ui]] and its
-designer, the `/graph` explorer's results — a card over every row gets in the way, and a
-click there shows the thing anyway, so no card is shown; any container can opt out with
-`data-no-preview` (the author's instruction).
+**A card is what the page view's `:hover` gesture runs** (the author's instruction). A mouse that
+comes to rest on a presentation (about 380 ms) runs the translator of the `:hover` gesture that
+the table in force has for it, as a click runs the `:select` one ([[moldable-ui]]). Only
+`ui/page.edn`, the view of a wiki page, has such translators: an entity runs `link-card`, a
+note's reference `note-card`. So cards are shown on a wiki page — its article, its margin
+notes, *cited by*, its graph panel — and nowhere else: not in the catalog, search results,
+sources, the log, or any UI whose links are its data. Previews are for links in prose, and
+where links are the data a card over every row gets in the way (the author's instruction). Touch and
+pen never hover, so a finger is shown no card. A hover is not in the menu: what it shows lasts
+only while the pointer stays.
 
-Hovering a link to a **wiki page** pops up an index card for it, wherever else the link sits: the
-article, margin notes, *cited by*, the per-page graph panel, search results, or the catalog
-(the author's instruction). Federated (`wp:` &c.), `source:`, `raw:`, special, and missing targets
-don't preview, and neither does a link to the page you're on. The card shows catalog metadata (the
-[[graph-store]] entity type when the graph is already loaded, the index category, and the touched
-date), the title, the [[index]] one-line summary, and the page's opening paragraphs. The excerpt
-stops at `## Sources` and skips headings, annotation markers, and footnote refs.
-`libs/wiki/resources/viewer/preview.js` + `preview.css`.
+The card shows catalog metadata (the [[graph-store]] entity type, the index category, and the
+touched date), the title, the [[index]] one-line summary, and the page's opening paragraphs. The
+excerpt stops at `## Sources` and skips headings, annotation markers, and footnote refs. A link to
+the page being shown, and a page the graph has no text for, show none. The card itself is
+`wiki.ui.preview` (ClojureScript) with `preview.css`; it replaces the classic script
+`preview.js`, which watched every link in the document itself and decided by class and
+container which ones to preview, with a `:link-cards` component switching it on in a UI
+(the author's instruction, the author's instruction).
 
 **The card's content is the view `ui/preview.edn`** (the `:link-preview` component,
 [[moldable-ui]]) — the one a native port shows — since `ticket:3a65e466`
-(the author's instruction). `preview.js` decides when a card shows, where, and when it goes;
-for what is in it, it asks `window.linkPreview(ref)` (`wiki.ui.shell`), which gives the
-view's drawing of the page: the server's (`GET /api/ui/preview`), or inside a share the
-browser's own from what the share serves ([[share-edge-mirror]]). It used to build the
-card itself: the summary and category by a regular expression over `index.md`, the
-excerpt from the page's file, the type only once the tab had used the graph. So the
-type is now always shown, a card costs one request, kept until something is written, and
-the links in the opening are drawn as on a page.
+(the author's instruction). For what is in it, `wiki.ui.preview` asks `window.linkPreview(ref)`, which
+gives the view's drawing of the page: the server's (`GET /api/ui/preview`), or inside a share the
+browser's own from what the share serves ([[share-edge-mirror]]). It used to build the card
+itself: the summary and category by a regular expression over `index.md`, the excerpt from the
+page's file, the type only once the tab had used the graph. So the type is now always shown, a
+card costs one request, kept until something is written, and the links in the opening are drawn
+as on a page.
 
-**Footnote cards** work the same way for footnotes in any rendered markdown (extracted `.md`
-sources such as the chapters of De Anima, raw markdown, wiki pages).
-Hovering a footnote reference (marked-footnote's `[data-footnote-ref]` link) shows the note's
-text in the same card, cloned from the page's footnotes section without its "↩" back-link, under a
-"note N" label. Nothing is fetched, so the card appears after about 180 ms rather than 380, and it
-shares the page cards' dismissal rules below. Clicking the reference still jumps to the note
-the author's instruction.
+**Footnote cards** are the same card for a note's reference on a wiki page. The reference is a
+presentation of the note (type `footnote`, a value: the note's id), and hovering it shows the
+note's text, cloned from the page's footnotes section without its "↩" back-link, under a "note N"
+label. Nothing is fetched. Clicking the reference still jumps to the note the author's instruction.
+(Before the author's instruction footnote cards were shown in any rendered markdown, extracted
+sources included.)
 
 **Dismissal is designed so a card can't be stranded**, because a hover card that outlives its link
 is the classic failure:
@@ -498,8 +502,8 @@ is the classic failure:
 - There is one card element, ever.
 - Every async step is checked against a generation token, so a slow fetch for a link the pointer
   has already left never pops a card later.
-- Show (≈380 ms of hover intent) and hide (≈220 ms grace, to travel from link to card) run on
-  timers. Entering the card cancels the hide, so its links can be clicked and its text read.
+- Show (≈380 ms of hover intent, the command loop's rest) and hide (≈220 ms grace, to travel from
+  link to card) run on timers. Entering the card cancels the hide, so its links can be clicked and its text read.
 - A **watchdog** re-checks, from the last known pointer position (`elementFromPoint`), whether the
   pointer is still over the link or the card. It runs on every pointer move and scroll, and on a
   400 ms poll while a card is visible. That covers the cases where no `mouseleave` ever fires: the
@@ -507,7 +511,7 @@ is the classic failure:
 - A card whose link has left the DOM hides at once.
 - The card also hides on view change (`draw-places!`, popstate), Escape, any pointer-down outside it,
   window blur or resize, the pointer leaving the window, and the tab being hidden.
-- Mouse only: touch and pen taps just navigate.
+- Mouse only: touch and pen taps just navigate (the gesture is a mouse's).
 
 These paths were exercised at the time by a one-off headless-Chrome DevTools-protocol check
 covering 18 scenarios; it is not a script in the repository.

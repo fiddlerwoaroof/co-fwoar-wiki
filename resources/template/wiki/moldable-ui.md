@@ -2115,13 +2115,13 @@ The client and the designer were first written as plain JavaScript and then port
 - **`:link-preview`** — what a link to a page shows before it is followed, the viewer's
   link card: its type, category and date, its title, its catalog summary, its opening
   (`wiki.ui/excerpt`: the blocks before its Sources, without headings, code, footnotes or
-  marks, until 720 characters — preview.js's rule). `ui/preview.edn` draws it for the page
+  marks, until 720 characters — the old preview.js's rule). `ui/preview.edn` draws it for the page
   in its slot from a source, the page's catalog entry (`get-else` for what a page may
   lack); a port draws its pane, the opening as a document (the author's instruction). The
-  browser's cards are this view too (`ticket:3a65e466`, the author's instruction): the script
-  that shows a card (`preview.js`) only decides when and where, and asks `wiki.ui.shell`
-  (`window.linkPreview`) for the page's drawing — see *The browser writes by the commands
-  a port runs* below.
+  browser's cards are this view too (`ticket:3a65e466`, the author's instruction): the card
+  (`wiki.ui.preview`, run by the page view's `:hover` translators — *The hover gesture*
+  below) asks `window.linkPreview` for the page's drawing — see *The browser writes by the
+  commands a port runs* below.
 - **A source, made of components** (the author's instruction). `ui/source.edn` is a source's page
   as the viewer shows it, and `?view=page` on a source's address previews it as it does a
   wiki page's:
@@ -2463,9 +2463,31 @@ The client and the designer were first written as plain JavaScript and then port
   element naming the behaviour, `wiki.ui/behaviour-mark`), so it stays within the rule that
   a component adds no listeners, and the server and the browser still draw the same. Where a
   UI is designed, an invisible component shows as a badge, so that it can be picked and
-  moved, and the palette lists the kind. The first is **`:link-cards`**: link preview cards
-  are off in a UI, where links are usually the data (the author's instruction), and a document
-  that holds `[:link-cards]` has them again — `ui/page.edn`, whose links are a page's prose.
+  moved, and the palette lists the kind. The first was **`:link-cards`**, which turned link
+  preview cards back on in a UI that held it; it is gone, the cards being the page view's
+  `:hover` translators (*The hover gesture*, below; the author's instruction).
+- **The hover gesture** (the author's instruction). Beside `:select`, `:describe`, `:menu` and
+  `:drop`, a translator may name `:hover`: a mouse come to rest on a presentation (380 ms,
+  `co.fwoar.moldable.client`'s `hover-rest`) runs the `:hover` translator the table in force
+  has for it, as a click runs the `:select` one, through the same `fire!`. A finger's
+  pointerover is not a hover, a mouse that moves on before it rests runs nothing, and an
+  object being pointed at for a command is not hovered. What a hover runs is not in the menu
+  (`interact/menu-items` leaves it out) or the pointer line: what it shows lasts only while the
+  pointer stays, and a touch screen has no way to it — so a hover is never the only way to
+  anything. What it shows, and when that goes, is its effect's: the wiki's `link-card` and
+  `note-card` (`wiki.ui.preview`) show a page's card or a note's beside the presentation, and
+  put it away when the pointer leaves link and card. Only `ui/page.edn` has such translators
+  (`{:from :entity :gesture :hover :command [:link-card :object]}`, and `:footnote` for a
+  note's reference, a presentation the wiki's Markdown now draws on its `<sup>`), so a wiki
+  page has cards and nothing else does: a view whose links are its data has none
+  (the author's instruction). Nor does the frame around the page: a place (`:place`) is marked
+  `data-place`, and a presentation in no place — the sidebar's catalog — is the frame's,
+  where only the frame's own table is in force for a hover (the author's instruction,
+  the author's instruction). That every gesture is scoped so, heard once on `<body>`, the element
+  that registered a translator being `ev.target` or one of its ancestors, is
+  `ticket:2e2b1a17` (the author's instruction, the author's instruction). The browser suites hold it: the framework's (a resting mouse runs it, a
+  finger or a mouse that moves on does not, the menu leaves it out) and the wiki's (a page's
+  link shows its card, the catalog's shows none, a finger none).
 - **Touch** (the author's instruction). A touch screen has no right button and no hover, and what
   those give a mouse must not be lost there. Holding a finger (or pen) on a presentation for
   half a second raises the same menu a right click does — the menu gesture by another
@@ -4462,8 +4484,8 @@ what accepts a command, with no listener of its own (`ticket:2aebfe13`, left fro
   has an in-place accepting pane — natively the commands ask in their sheets. A
   component `[:accept {:command …} …]` that places a view which `:accepts` a command in
   a document's layout, drawn by every port, is the piece missing. *The card's timing
-  and placement* are still `preview.js`: making them the `:link-cards` behaviour in
-  ClojureScript is not begun.
+  and placement* are now ClojureScript (`wiki.ui.preview`), run by the page view's
+  `:hover` translators (the author's instruction).
 
 ### A view accepts a document's own command
 
@@ -4704,7 +4726,8 @@ the author's instruction); what the reader sees and does is as it was.
   share serves and its mirror keeps, since it serves no `/api/markdown`). The card's kind
   is therefore always in its first line (the script showed it only once the tab had used
   the graph), and the links in its opening are presentations as on a page. When a card
-  shows, where, and how it is dismissed are still the script's.
+  shows is now the `:hover` gesture's, and where and how it is dismissed
+  `wiki.ui.preview`'s (the author's instruction).
 - The browser tests (`test/ui/e2e.mjs`, *one writing, by the commands*) hold each: the
   request sent from the browser's own way of asking and from the command's sheet, what is
   drawn in place, where a refusal is said, and that none of the three dialogs is called;
@@ -4712,8 +4735,9 @@ the author's instruction); what the reader sees and does is as it was.
 
 *Not done.* (**Share creation**, left here, is done: *Sharing is the command share-page*,
 below; so are **the in-place editors' own buttons**, which are gadgets: *A view drawn in
-the page accepts a command*, above.) **The card's timing and placement** (`preview.js`)
-and the editor itself (`editor.js`, a module) remain hand-written scripts.
+the page accepts a command*, above; so is **the card's timing and placement**, the `:hover`
+gesture and `wiki.ui.preview`.) The editor itself (`editor.js`, a module) remains a
+hand-written script.
 
 ### Sharing is the command share-page
 

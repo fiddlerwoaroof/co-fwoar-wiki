@@ -1,4 +1,4 @@
-/* link preview cards (viewer/preview.js) — an index card pulled from the drawer */
+/* link preview cards (wiki.ui.preview) — an index card pulled from the drawer */
 
 .lp-card {
   position: absolute;
@@ -73,7 +73,7 @@
 .lp-body blockquote {
   display: none; /* keep the card a card */
 }
-/* fade the clipped bottom edge (the card is max-height-capped by preview.js) */
+/* fade the clipped bottom edge (the card is max-height-capped by wiki.ui.preview) */
 .lp-fade {
   position: absolute;
   left: 0;

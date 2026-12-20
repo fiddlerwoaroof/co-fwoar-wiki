@@ -17,7 +17,6 @@
 
  :ui/layout [:stack
              [:region {:name "page-behaviours"}
-              [:link-cards]
               [:scroll-observer {:as :scroll :source :sections}]]
              [:region {:name "article"}
               [:measure {:width "56rem" :object [:state :page]}

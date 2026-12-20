@@ -202,6 +202,12 @@
       ],
       "doc": "A word or phrase."
     },
+    "footnote": {
+      "isa": [
+        "value"
+      ],
+      "doc": "A note's reference in a page's text: the note's id."
+    },
     "number": {
       "isa": [
         "value"

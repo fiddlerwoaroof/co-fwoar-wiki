@@ -13,7 +13,5 @@
               [:button {:command [:set-slot :mode "=hybrid"] :label "hybrid"}]
               [:button {:command [:set-slot :mode "=semantic"] :label "semantic"}]
               [:button {:command [:set-slot :mode "=lexical"] :label "lexical"}]]
-             [:region {:name "page-behaviours"}
-              [:link-cards]]
              [:region {:name "article"}
               [:search-results {:query :q :mode :mode}]]]}

@@ -97,6 +97,10 @@
    ;; named (POST /api/frame-retry, wiki.frame-retry; ticket:aa09dd2d)
    :frame-retry        {:doc "restart a world from what its verification found, asking the model named, and verify it again" :arity 2}
    :focus-note         {:doc "bring the note to attention" :arity 1}
+   ;; a page's card, and a note's, beside what the pointer rests on (wiki.ui.preview;
+   ;; what ui/page.edn's :hover translators run, facts#3dd5fc81)
+   :link-card          {:doc "show the page's card beside its link" :arity 1}
+   :note-card          {:doc "show the note beside its reference" :arity 1}
    :show-mark          {:doc "show the text it marks" :arity 1}
    :edit-in-place      {:doc "edit the note where it is" :arity 1}
    :leave-in-place     {:doc "leave the note being edited where it is as it was" :arity 1}
@@ -176,6 +180,8 @@
    :file-ticket     {:doc "File a ticket" :args [[:title :any] [:detail :any]] :sheet true
                      :do [[:file-ticket :title :detail]] :ops ["annotate"]}
    :focus-note      {:unlisted true :doc "Bring a note to attention" :args [[:note :any]] :do [[:focus-note :note]]}
+   :link-card       {:unlisted true :doc "Show the page's card" :args [[:page :entity]] :do [[:link-card :page]]}
+   :note-card       {:unlisted true :doc "Show the note" :args [[:note :footnote]] :do [[:note-card :note]]}
    :note-mark       {:unlisted true :doc "Show the text a note marks" :args [[:note :any]] :do [[:show-mark :note]]}
    :note-edit       {:unlisted true :doc "Edit a note where it is" :args [[:note :any]] :do [[:edit-in-place :note]] :ops ["annotate"]}
    ;; the in-place editors' own buttons (the browser's: a card open for editing, the
@@ -378,6 +384,10 @@
                     :wikilink (page-presentation db lattice (:ref attrs))
                     :a        (when-let [r (views/ref-of-href (:href attrs))]
                                 (ref-presentation db lattice r))
+                    ;; a note's reference: the note, by its id (its card is the
+                    ;; page view's :hover, ui/page.edn)
+                    :fnref    (when (seq (:id attrs))
+                                {"type" "footnote" "object" (:id attrs) "value" true "title" "note"})
                     nil))]
     {:query-block (fn [info query] (views/block snapshot query info ref))
      :present present
@@ -729,12 +739,6 @@
                                      "linked" (boolean (get % "linked")))
                               items))))
              {} panes))))
-
-(register! :link-cards
-  {:kind :behaviour
-   :doc "invisible: links to pages in this UI show a preview card when a mouse rests on them (off by default in a UI, where links are usually the data)"
-   :props {}
-   :render (fn [_ _ _] (behaviour-mark "link-cards"))})
 
 (register! :contents
   {:kind :view
@@ -1557,7 +1561,7 @@
 (def ^:private excerpt-chars "How much of a page a preview shows (characters of Markdown)." 720)
 
 (defn excerpt
-  "A page's opening, as a link's preview shows it (the browser's preview.js): its
+  "A page's opening, as a link's preview shows it (the browser's card, wiki.ui.preview): its
   blocks before its Sources, without headings, code, footnotes, annotation marks or
   footnote references, until the budget is spent."
   [src]
