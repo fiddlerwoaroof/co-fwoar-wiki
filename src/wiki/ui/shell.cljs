@@ -858,4 +858,10 @@
 
 ;; one root command listener on the shell (after `on-attach!` hooks are registered)
 ;; handles every gadget and presentation across its places and recalls #ask-model on mount
-(when-let [shell ($ "#shell")] (client/hear! shell))
+;; and the two contexts on the screen (facts#84690bb9): the frame's, on the shell, and
+;; the shown UI's, on each place a UI fills — the frame's own presentations (its
+;; sidebar) are answered by the frame's table, what a page drew by the page's
+(when-let [shell ($ "#shell")]
+  (client/context! shell :frame)
+  (doseq [id shell-places] (client/context! ($ (str "#" id)) :shown))
+  (client/hear! shell))
