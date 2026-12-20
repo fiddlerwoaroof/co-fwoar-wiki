@@ -592,7 +592,12 @@
                                  (ui-store/page snapshot "shell" {} nil))]
                         ;; with its regions, the command table every page has (the route table's commands)
                         (assoc (get ui "regions") "shell-ui"
-                               (mstore/script-data {"table" (get ui "table")}))))]
+                               (mstore/script-data {"table" (get ui "table")
+                                                    ;; and what a UI a script shows in the article has
+                                                    "article" (mstore/article-table snapshot)
+                                                    ;; and the frame itself: what the browser draws
+                                                    ;; in it inherits the tables of its panes
+                                                    "frame" (mstore/source "shell")}))))]
         (reset! kept [snapshot ms (assoc drawn ops parts)])
         parts))))
 

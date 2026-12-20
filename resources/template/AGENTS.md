@@ -315,6 +315,13 @@ a graph attribute they query.
   only with what every graph has (`:entity/isa`, the schema's attributes as entities) and work
   **by reflection** — what a type's attributes are is discovered from the data, what an
   attribute is for from its role (`:attr/role`) — never with `:node/*` or any attribute by name — and a wiki component is not given a tag the library uses.
+- **A command belongs to the context that can run it** ([[facts#55bd55fe]],
+  [[facts#6caa95e8]]): the frame defines named command tables (`:ui/tables`) and a pane of
+  its layout holds one (`:table`), which whatever is displayed there inherits
+  (`co.fwoar.moldable.ui/in-frame`, read so by every side); the table every UI has keeps
+  only what is the frame's own and the library's generic translators. A command is put in
+  the table of the pane where it acts, never in the table every UI has for want of a better
+  place, and where it is inherited but does not apply it is disabled by its `:when`.
 - **The UI is in the graph**: documents, views, components, commands and capabilities are
   `:moldable/*` entities (a pipeline transaction, from `co.fwoar.moldable.meta`). A question
   about the UIs themselves is a query, not a walk over `ui/`.

@@ -2,24 +2,203 @@
  :ui/doc
  "The viewer's frame: the sidebar, the main column and the places a page fills, the routes."
  :ui/internal true
- :ui/exemplifies [:sidebar :main :rail :place :router :links :search-box :catalog-drawers :commands :toolbar :model-registry :colophon]
+ :ui/exemplifies
+ [:sidebar
+  :main
+  :rail
+  :place
+  :router
+  :links
+  :search-box
+  :catalog-drawers
+  :commands
+  :toolbar
+  :model-registry
+  :colophon]
  :ui/sources
  {:catalogued {:query [:find ?category ?page :where [?page :node/category ?category]]}
-  :indexed {:query [:find (count-distinct ?path) .
-                    :where [?e :node/indexed true]
-                           [?e :node/path ?path]
-                           [?e :node/title _]]}
+  :indexed
+  {:query
+   [:find
+    (count-distinct ?path)
+    .
+    :where
+    [?e :node/indexed true]
+    [?e :node/path ?path]
+    [?e :node/title _]]}
   :models {:from :models, :relation :models}
   :default-model {:from :models, :relation :default}
   :current {:from :route, :relation :current}
   :in-force {:from :commands, :relation :toolbar}}
+ :ui/tables
+ {:page
+  {:doc
+   "What is done with the page the main column shows. The main pane holds it, so whatever is shown there inherits it (facts#55bd55fe); what asks about a page is disabled where none is shown (facts#6caa95e8): the bar's and the menu bar's Edit, Share, Refine, Similar, Annotate and Highlight, the notes in the margin and their in-place editors, the page's editor, what a resting mouse shows (ui/page.edn's :hover translators)."
+   :commands
+   {:share-current
+    {:args []
+     :do [[:share-current]]
+     :when
+     {:query
+      [:find
+       ?p
+       .
+       :in
+       $
+       ?p
+       :where
+       [?p :node/path ?path]
+       (or [?p :node/ns "wiki"] [?p :entity/isa "document"])
+       [(re-pattern "\\.[A-Za-z0-9]+$") ?re]
+       [(re-find ?re ?path)]]
+      :inputs [[:state :page]]}
+     :symbol "square.and.arrow.up"
+     :sheet true
+     :ops ["share"]
+     :short-label "Share"
+     :label "Share Page"
+     :toolbar "page"
+     :order 20
+     :doc "Share this page"
+     :menu "Page"}
+    :page-save
+    {:unlisted true
+     :doc "Save this page"
+     :args [[:page :entity] [:text :any] [:base :any]]
+     :sheet true
+     :do [[:save-page :page :text :base]]
+     :ops ["edit"]}
+    :note-card
+    {:unlisted true, :doc "Show the note", :args [[:note :footnote]], :do [[:note-card :note]]}
+    :similar-current
+    {:doc "Similar pages"
+     :args []
+     :do [[:similar-current]]
+     :when {:query [:find ?h . :in $ ?p :where [?p :embed/hash ?h]], :inputs [[:state :page]]}}
+    :refine-current
+    {:args []
+     :do [[:refine-current]]
+     :when {:query [:find ?p . :in $ ?p :where [?p :node/ns "wiki"]], :inputs [[:state :page]]}
+     :symbol "wand.and.stars"
+     :sheet true
+     :ops ["ask"]
+     :short-label "Refine"
+     :label "Refine Page"
+     :toolbar "page"
+     :order 30
+     :doc "Refine this page"
+     :menu "Page"}
+    :highlight
+    {:args [[:page :entity] [:passage :any] [:note :any]]
+     :do [[:highlight :page :passage :note]]
+     :symbol "highlighter"
+     :sheet true
+     :ops ["annotate"]
+     :keys "cmd+shift+l"
+     :short-label "Highlight"
+     :label "Highlight a Passage"
+     :toolbar "annotate"
+     :order 20
+     :doc "Highlight a passage"}
+    :annotate
+    {:args [[:page :entity] [:passage :any] [:note :any]]
+     :do [[:annotate :page :passage :note]]
+     :symbol "pencil.and.scribble"
+     :sheet true
+     :ops ["annotate"]
+     :keys "cmd+shift+m"
+     :short-label "Annotate"
+     :label "Annotate a Passage"
+     :toolbar "annotate"
+     :order 10
+     :doc "Annotate a passage"}
+    :note-edit-discard
+    {:unlisted true
+     :doc "Leave a note as it was"
+     :args [[:note :any]]
+     :do [[:leave-in-place :note]]}
+    :note-panel-close
+    {:unlisted true, :doc "Put the note panel away", :args [], :do [[:close-note-panel]]}
+    :note-edit
+    {:unlisted true
+     :doc "Edit a note where it is"
+     :args [[:note :any]]
+     :do [[:edit-in-place :note]]
+     :ops ["annotate"]}
+    :note-rewrite
+    {:unlisted true
+     :doc "Rewrite this note"
+     :args [[:note :any] [:text :any]]
+     :sheet true
+     :do [[:rewrite-note :note :text]]
+     :ops ["annotate"]}
+    :editor-discard
+    {:unlisted true, :doc "Leave the editor without saving", :args [], :do [[:leave-editor]]}
+    :link-card
+    {:unlisted true
+     :doc "Show the page's card"
+     :args [[:page :entity]]
+     :do [[:link-card :page]]}
+    :note-trash
+    {:unlisted true
+     :doc "Move a note to the trash"
+     :args [[:note :any]]
+     :confirm "Move this annotation to trash/?"
+     :do [[:trash-and-reload :note]]
+     :ops ["annotate"]}
+    :focus-note
+    {:unlisted true
+     :doc "Bring a note to attention"
+     :args [[:note :any]]
+     :do [[:focus-note :note]]}
+    :edit-current
+    {:args []
+     :do [[:edit-current]]
+     :when
+     {:query
+      [:find
+       ?p
+       .
+       :in
+       $
+       ?p
+       :where
+       [?p :node/ns ?ns]
+       [?p :node/path ?path]
+       [(str ?ns ":" ?path) ?s]
+       [(re-pattern
+         "(?i)^(wiki|source):|^raw:.*\\.(?!(?:pdf|html|htm|png|jpg|jpeg|gif|webp|svg)$)[a-z0-9]+$")
+        ?re]
+       [(re-find ?re ?s)]]
+      :inputs [[:state :page]]}
+     :symbol "square.and.pencil"
+     :sheet true
+     :ops ["edit"]
+     :keys "cmd+e"
+     :short-label "Edit"
+     :label "Edit Page"
+     :toolbar "page"
+     :order 10
+     :doc "Edit this page"
+     :menu "Page"}
+    :note-panel
+    {:unlisted true
+     :doc "Write a note on what is selected"
+     :args [[:kind :any]]
+     :do [[:open-note-panel :kind]]}
+    :note-mark
+    {:unlisted true
+     :doc "Show the text a note marks"
+     :args [[:note :any]]
+     :do [[:show-mark :note]]}}}}
  :ui/layout
  [:region
   {:name "shell"}
   [:grain]
   [:model-registry {:as :models}]
   [:commands {:as :commands}]
-  [:toolbar {:id "toolbar", :source :in-force, :without ["ask" "annotate"], :label "Page and commands"}]
+  [:toolbar
+   {:id "toolbar", :source :in-force, :without ["ask" "annotate"], :label "Page and commands"}]
   [:sidebar
    {:class "stacks"}
    [:wordmark]
@@ -36,12 +215,10 @@
       ["UIs" "/ui" "route:ui"]
       ["In" "/m/ingest" "route:ingest"]]}]
    [:catalog-toggle]
-   [:catalog-drawers
-    {:source :catalogued
-     :follows :current}]
+   [:catalog-drawers {:source :catalogued, :follows :current}]
    [:colophon {:source :indexed}]]
   [:main
-   {:id "main"}
+   {:id "main", :table :page}
    [:place {:name "kicker", :class "kicker mono"}]
    [:place {:name "article", :role "article", :class "reveal"}]
    [:rail

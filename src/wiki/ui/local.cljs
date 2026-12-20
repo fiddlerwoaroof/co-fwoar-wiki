@@ -193,6 +193,26 @@
 
 (def ^:private output-cache (ui/make-output-cache))
 
+(defonce ^:private framed* (atom nil)) ; [text document]
+
+(defn- framed
+  "A UI document (its EDN text) as the frame shows it: with the command tables of the
+  panes it is put in (co.fwoar.moldable.ui/in-frame), as the server reads it. The
+  frame is the one the documents name `shell` (a share's), else the one the server
+  wrote beside the frame's table (#shell-ui's \"frame\")."
+  [source documents]
+  (let [doc  (ui/parse source)
+        text (or (get documents "shell")
+                 (some-> (js/document.getElementById "shell-ui") .-textContent not-empty
+                         js/JSON.parse (unchecked-get "frame")))
+        f    (when (and (string? text) (seq text))
+               (if (= text (first @framed*))
+                 (second @framed*)
+                 (let [d (try (ui/parse text) (catch :default _ nil))]
+                   (reset! framed* [text d])
+                   d)))]
+    (if f (ui/in-frame doc f) doc)))
+
 (defn- drawn
   "Draw a UI document (its EDN text) in a state ({slot value}) with `draw`
   (co.fwoar.moldable.ui/render or /panes, which take the same arguments) -> a
@@ -212,7 +232,7 @@
            unlikened (volatile! #{})
            uncovered? (volatile! false)
            out (binding [nss/*namespaces* namespaces]
-                 (draw snapshot (ui/parse source)
+                 (draw snapshot (framed source (:documents loaded))
                             (merge
                              {:library library
                               :cache output-cache
@@ -296,14 +316,14 @@
                         (-> (fetch-json (str "/api/ui/" (js/encodeURIComponent name)))
                             (.then (fn [^js out] (.-source out)))))]
       (js-await [{:keys [html state regions]} (render source given)]
-        (let [table (ui/table (ui/parse source) (:db snapshot) library)]
+        (let [table (ui/table (framed source documents) (:db snapshot) library)]
           {"name"    name
            "html"    html
            "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
            "state"   (ui/plain (or state {}))
            "table"   table
            ;; (and one that asks about the object it is given, for what its gadgets give)
-           "tested"  {"commands" (ui/enabled-commands snapshot (ui/parse source) state library
+           "tested"  {"commands" (ui/enabled-commands snapshot (framed source documents) state library
                                                       (ui/gadget-objects table [html regions]))}})))))
 
 (defn page-records
@@ -316,14 +336,14 @@
                         (-> (fetch-json (str "/api/ui/" (js/encodeURIComponent name)))
                             (.then (fn [^js out] (.-source out)))))]
       (js-await [{:keys [records state regions]} (render-records source given known)]
-        (let [table (ui/table (ui/parse source) (:db snapshot) library)]
+        (let [table (ui/table (framed source documents) (:db snapshot) library)]
           {"name"    name
            "records" records
            "regions" (into {} (for [[k v] regions] [(cljs.core/name k) v]))
            "state"   (ui/plain (or state {}))
            "table"   table
            ;; (and one that asks about the object it is given, for what its gadgets give)
-           "tested"  {"commands" (ui/enabled-commands snapshot (ui/parse source) state library
+           "tested"  {"commands" (ui/enabled-commands snapshot (framed source documents) state library
                                                       (ui/gadget-objects table [records regions]))}})))))
 
 (defonce ^:private namespaces* (atom nil)) ; a promise of namespaces.json

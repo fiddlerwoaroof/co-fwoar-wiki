@@ -28,46 +28,6 @@
 
 ;; ------------------------------------------------- the wiki's commands and effects
 
-;; When a command of the wiki's applies (co.fwoar.moldable.interact/enabled?): the
-;; operations it needs are the wiki keeper's (wiki.cap/ops — what the route it
-;; ends in asks of the token, wiki.server/operation), and what it asks of the page
-;; being shown is a query over the slot that holds it (`page`: ui/page.edn's, and
-;; every other document that shows a page), so it applies in no other view.
-
-(def ^:private page-shown
-  "The page a view shows: the slot every page's document keeps it in."
-  [[:state :page]])
-
-(def ^:private editable-page
-  "Is the page shown one whose source can be edited here: a wiki page, a source's
-  extraction, or a raw file that is text (not a folder, a PDF, a web page or an image)?"
-  {:query '[:find ?p . :in $ ?p
-            :where [?p :node/ns ?ns] [?p :node/path ?path]
-                   [(str ?ns ":" ?path) ?s]
-                   [(re-pattern "(?i)^(wiki|source):|^raw:.*\\.(?!(?:pdf|html|htm|png|jpg|jpeg|gif|webp|svg)$)[a-z0-9]+$") ?re]
-                   [(re-find ?re ?s)]]
-   :inputs page-shown})
-
-(def ^:private shareable-page
-  "Is the page shown one a share link can be made for: a wiki page, or a document
-  that is a file (a source, a raw file, a federated page — not a folder's listing)?"
-  {:query '[:find ?p . :in $ ?p
-            :where [?p :node/path ?path]
-                   (or [?p :node/ns "wiki"] [?p :entity/isa "document"])
-                   [(re-pattern "\\.[A-Za-z0-9]+$") ?re]
-                   [(re-find ?re ?path)]]
-   :inputs page-shown})
-
-(def ^:private wiki-page
-  "Is the page shown a page of the wiki (not a source, a federated page, the index or a journal)?"
-  {:query '[:find ?p . :in $ ?p :where [?p :node/ns "wiki"]]
-   :inputs page-shown})
-
-(def ^:private embedded-page
-  "Has the page shown been embedded (so that there is something to say of what is like it)?"
-  {:query '[:find ?h . :in $ ?p :where [?p :embed/hash ?h]]
-   :inputs page-shown})
-
 (m/extend-table!
  {:effects
   {:show-annotation    {:doc "show a note on its page" :arity 1}
@@ -153,26 +113,9 @@
    ;; offered no change it could not make (co.fwoar.moldable.interact/enabled?)
    :change          (assoc (get-in m/global-table [:commands :change]) :ops ["change"])
    :move            (assoc (get-in m/global-table [:commands :move]) :ops ["change"])
-   ;; what the toolbar's items and the menu bar do with the page being shown
-   ;; (each applies to the page being shown, where there is one of the right kind,
-   ;; for a session that may do what it ends in). Nothing draws them: each names
-   ;; its toolbar group, and a bar holds what the table in force names (the frame's
-   ;; :toolbar; a native port's platform toolbar). :short-label is what a bar that
-   ;; is short of room says.
-   :edit-current    {:doc "Edit this page" :args [] :sheet true :do [[:edit-current]]
-                     :ops ["edit"] :when editable-page
-                     :menu "Page" :toolbar "page" :label "Edit Page" :short-label "Edit" :symbol "square.and.pencil"
-                     :keys "cmd+e" :order 10}
-   :share-current   {:doc "Share this page" :args [] :sheet true :do [[:share-current]]
-                     :ops ["share"] :when shareable-page
-                     :menu "Page" :toolbar "page" :label "Share Page" :short-label "Share" :symbol "square.and.arrow.up" :order 20}
-   :refine-current  {:doc "Refine this page" :args [] :sheet true :do [[:refine-current]]
-                     :ops ["ask"] :when wiki-page
-                     :menu "Page" :toolbar "page" :label "Refine Page" :short-label "Refine" :symbol "wand.and.stars" :order 30}
-   ;; what is like the page being shown, by the embeddings as committed (the view
-   ;; ui/similar.edn, at an address of its own — the route table's show-similar): for
-   ;; any reader, a share link's included, where it names only what the share covers
-   :similar-current {:doc "Similar pages" :args [] :do [[:similar-current]] :when embedded-page}
+   ;; (what is done with the page the main column shows — the bar's Edit, Share,
+   ;; Refine, Annotate, Highlight, the notes, the editor, the link cards — is the
+   ;; frame's table :page, in ui/shell.edn, which the main column holds)
    :show-similar    {:unlisted true :doc "Show the pages most like one" :args [[:page :any]] :do [[:show-similar :page]]}
    :reply           {:doc "Reply: what you say is recorded as a fact" :args [[:object :entity] [:text :any]]
                      :do [[:reply :object :text]] :ops ["annotate"]}
@@ -180,38 +123,6 @@
    ;; asks for, asked in a sheet; what is said is recorded as a fact the ticket cites
    :file-ticket     {:doc "File a ticket" :args [[:title :any] [:detail :any]] :sheet true
                      :do [[:file-ticket :title :detail]] :ops ["annotate"]}
-   :focus-note      {:unlisted true :doc "Bring a note to attention" :args [[:note :any]] :do [[:focus-note :note]]}
-   :link-card       {:unlisted true :doc "Show the page's card" :args [[:page :entity]] :do [[:link-card :page]]}
-   :note-card       {:unlisted true :doc "Show the note" :args [[:note :footnote]] :do [[:note-card :note]]}
-   :note-mark       {:unlisted true :doc "Show the text a note marks" :args [[:note :any]] :do [[:show-mark :note]]}
-   :note-edit       {:unlisted true :doc "Edit a note where it is" :args [[:note :any]] :do [[:edit-in-place :note]] :ops ["annotate"]}
-   ;; the in-place editors' own buttons (the browser's: a card open for editing, the
-   ;; panel under a selection, the page editor's bar) are gadgets naming these — and,
-   ;; for *file it* / *save*, the command the view accepts (`data-accept-command`)
-   :note-edit-discard {:unlisted true :doc "Leave a note as it was" :args [[:note :any]] :do [[:leave-in-place :note]]}
-   :note-panel      {:unlisted true :doc "Write a note on what is selected" :args [[:kind :any]] :do [[:open-note-panel :kind]]}
-   :note-panel-close {:unlisted true :doc "Put the note panel away" :args [] :do [[:close-note-panel]]}
-   :editor-discard  {:unlisted true :doc "Leave the editor without saving" :args [] :do [[:leave-editor]]}
-   ;; where a note cannot be edited where it is (a native port): its text asked for in a
-   ;; sheet, the note as written proposed
-   :note-rewrite    {:unlisted true :doc "Rewrite this note" :args [[:note :any] [:text :any]] :sheet true
-                     :do [[:rewrite-note :note :text]] :ops ["annotate"]}
-   ;; a passage of a page marked, with a note or as a highlight (the browser's selection
-   ;; toolbar files the same; a port proposes what is selected)
-   :annotate        {:doc "Annotate a passage" :args [[:page :entity] [:passage :any] [:note :any]] :sheet true
-                     :do [[:annotate :page :passage :note]] :ops ["annotate"]
-                     :toolbar "annotate" :label "Annotate a Passage" :short-label "Annotate" :symbol "pencil.and.scribble"
-                     :keys "cmd+shift+m" :order 10}
-   ;; (its note is optional: a highlight needs none)
-   :highlight       {:doc "Highlight a passage" :args [[:page :entity] [:passage :any] [:note :any]] :sheet true
-                     :do [[:highlight :page :passage :note]] :ops ["annotate"]
-                     :toolbar "annotate" :label "Highlight a Passage" :short-label "Highlight" :symbol "highlighter"
-                     :keys "cmd+shift+l" :order 20}
-   ;; a page's source written in a sheet (where the browser's editor is not): `base` is
-   ;; what the text was read with (its mtime and the notes materialized in it, as
-   ;; /api/page-src gave them), so a save over a change made meanwhile is refused
-   :page-save       {:unlisted true :doc "Save this page" :args [[:page :entity] [:text :any] [:base :any]] :sheet true
-                     :do [[:save-page :page :text :base]] :ops ["edit"]}
    ;; a share link made from a sheet: how it is shown (the page alone as a plain
    ;; document — "page" — or in the viewer, with the pages around it — "viewer"; left
    ;; empty, the server chooses), how many links away it reaches, the pages left out
@@ -235,9 +146,6 @@
    :frame-cleanup   {:unlisted true :doc "Clean up after the run: record, commit, index, embed and log what applying it wrote"
                      :args [[:world :frame]] :confirm "Clean up after this world: file its transactions, log it, embed its pages and commit them?"
                      :do [[:frame-cleanup :world]] :ops ["edit"]}
-   ;; a command that destroys asks first: :confirm is put to the reader in a sheet
-   :note-trash      {:unlisted true :doc "Move a note to the trash" :args [[:note :any]] :confirm "Move this annotation to trash/?"
-                     :do [[:trash-and-reload :note]] :ops ["annotate"]}
    :facet           {:unlisted true :doc "Show only the results of one kind" :args [[:kind :any]] :do [[:facet :kind]]}
    :ask-refine      {:unlisted true :doc "Refine the answer with another model" :args [] :do [[:ask-refine]] :ops ["ask"]}
    ;; the name is a value: asked for in a sheet (a view :accepts it), a suggestion offered

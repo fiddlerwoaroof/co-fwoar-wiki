@@ -500,8 +500,12 @@
   upload, files) — tickets 53cca009, b756d11e.
   38: link cards are the page view's :hover translators (ticket 5f3ad78e): the commands
   link-card and note-card, the type `footnote`; the component :link-cards is gone from
-  the documents that held it."
-  38)
+  the documents that held it.
+  39: named command tables (ticket d964f905): the frame defines them (shell.edn's
+  :ui/tables, the :page table of what acts on the page shown), a pane holds one (the
+  components' :table prop), and the commands that moved there are no longer the table
+  every UI has."
+  39)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

@@ -2494,11 +2494,34 @@ The client and the designer were first written as plain JavaScript and then port
   (the nearest listening root), the boundary between frames that js-clim's demo frames found
   they needed (`raw/wine-inventory-project-docs/decisions.md`, "Demo Frame Isolation"). And a
   translator applies only where what registered it drew the presentation (`env-of`, for every
-  gesture): in a frame with places, a presentation in none of them is the frame's own and only
-  the frame's table is in force there; a sheet or a menu raised over the frame is the shown
-  UI's. Of js-clim's other lessons the loop already kept two: the innermost presentation a
+  gesture): **a context registers its table on the element that holds what it drew**
+  (`client/context!`; `ticket:d964f905`, the author's instruction, the author's instruction,
+  the author's instruction) — the frame on the shell, the shown UI on each place it fills — and a
+  presentation, which registers none, is answered by the nearest context around it. The
+  frame's own presentations (its sidebar) have the frame's table; what the page drew, the
+  page's; a UI shown alone, or a sheet raised over one, the shown UI's. Of js-clim's other lessons the loop already kept two: the innermost presentation a
   gesture does something to answers it (its *presentation bubbling*), and nothing stops what a
   native control does.
+- **Named command tables, held by panes** (the author's instruction, the author's instruction): as CLIM
+  defines command tables that inherit from one another, a frame defines named tables of its
+  own (`:ui/tables {name {:doc :inherits [name …] :commands {…} :translators […]}}`), and a
+  pane of its layout (`:sidebar`, `:main`, `:rail`, a `:place`) says which one whatever is
+  displayed in it inherits (its `:table`). A document the frame shows is read as it is shown
+  (`co.fwoar.moldable.ui/in-frame`: the tables of the panes its regions are put in —
+  a UI without regions is put in the frame's article — kept *beside* the document, so what
+  it says itself stays its own and is checked as its own, while what it inherits is checked
+  where it is defined); its table is its own commands over the panes', nearest first, over
+  the table every UI has, and its translators come before theirs. Every side reads it so:
+  the server (`store/read-doc`, `store/frame-document`), the browser's renderer
+  (`wiki.ui.local`, given the frame's source beside its table in `#shell-ui`), a native
+  core (its `panes`, `applicable` given the frame's source). The frame's bar is made of
+  its own commands and those of its tables, each shown as the shown document's answers say.
+  Here `ui/shell.edn`'s `:main` holds the table `:page` — Edit, Share, Refine, Similar,
+  Annotate, Highlight, the notes in the margin and their editors, the page's editor, the
+  link cards — so what is shown in the main column has them, the sidebar does not, and the
+  table every UI has keeps what is the frame's own (routes, search, ask, open, the
+  palette). **A command that does not apply where it is inherited is disabled there**
+  (the author's instruction): its `:when`, answered for what is shown, says so.
 - **Presentation views** (the author's instruction): as CLIM draws any object in a *view* (a textual
   view, a menu's), `co.fwoar.moldable.views/presentation-html` draws a presentation in a view
   by name — a multimethod, so a view is one method. The first is `:link`: the object as a link

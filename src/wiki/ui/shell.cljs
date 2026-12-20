@@ -191,7 +191,10 @@
         true)))
 
 ;; the editor has the article: the page is not what is showing while it is open
-(unchecked-set js/window "leaveDocument" (fn [] (client/leave!) (client/enablement!)))
+;; (what then stands in the article — the editor — is under the table the frame's
+;; panes hold there: its gadgets name the commands of the frame's :page table)
+(declare article-table)
+(unchecked-set js/window "leaveDocument" (fn [] (client/leave!) (swap! rt assoc :table (article-table)) (client/enablement!)))
 (reset! page/node-click (fn [box eid ev] (client/node-click! box eid ev)))
 
 ;; ------------------------------------------------------- what is added to a drawing
@@ -826,6 +829,14 @@
 (unchecked-set js/window "showSearchView" show-search)
 
 
+(defn- article-table
+  "The table of a UI drawn here in the article with none of its own (the Ask view):
+  what the frame's panes hold there, as the server wrote it beside the frame's
+  (#shell-ui's \"article\"), else the table every UI has."
+  []
+  (or (some-> ($ "#shell-ui") .-textContent not-empty js/JSON.parse js->clj (get "article"))
+      (ui/table {})))
+
 (defn show-ask
   "The viewer's Ask view by its components (app.js calls it as showAskView, in
   the preview): the frame is drawn here by the :ask component, with no request,
@@ -835,7 +846,7 @@
   (let [opts (js->clj (or opts #js {}))]
     ;; (no model named: nothing is asked, and nothing that is showing is left)
     (when (seq (str (get opts "model")))
-      (swap! rt merge {:name "ask" :table (ui/table {}) :state {"q" q "model" (str (get opts "model"))}
+      (swap! rt merge {:name "ask" :table (article-table) :state {"q" q "model" (str (get opts "model"))}
                        :context "command" :accepting nil :tested {} :holds {} :draw nil :source nil})
       (ask/ask! q opts))))
 (unchecked-set js/window "showAskView" show-ask)
@@ -846,7 +857,7 @@
   and asks for its model and note in a sheet over the page."
   [ref]
   (when-not (get-in @rt [:table "commands" "refine-page"])
-    (swap! rt assoc :table (ui/table {})))
+    (swap! rt assoc :table (article-table)))
   (run-command! ["refine-page" ref]))
 (unchecked-set js/window "showRefineSetupView" show-refine-setup)
 (unchecked-set js/window "uiTestState"
