@@ -14,6 +14,7 @@
             [co.fwoar.moldable.graph :as g]
             [co.fwoar.moldable.markdown-data :as markdown-data]
             [co.fwoar.moldable.markdown-presentations :as markdown-presentations]
+            [co.fwoar.moldable.views :as mv]
             [co.fwoar.moldable.db :as d]
             [co.fwoar.moldable.files]
             [co.fwoar.moldable.platform :as platform]
@@ -1244,10 +1245,12 @@
                   (for [{:strs [label pages]} drawers]
                     (str "\n      <div class=\"drawer\""
                          (when follows (str " data-follows=\"" (esc4 follows) "\"")) ">\n        <div class=\"drawer-label\">" (esc4 label) "</div>\n        "
+                         ;; each page presented in the link view (facts#9e3c514b): a
+                         ;; presentation of the page, drawn as the sidebar's links are
                          (apply str (for [{:strs [ref href title presentation]} pages]
-                                      (str "<a href=\"" (esc4 href) "\" data-ref=\"" (esc4 ref) "\" data-key=\"" (esc4 ref) "\""
-                                           (pres-attrs-str presentation) ">"
-                                           (esc4 title) "</a>")))
+                                      (mv/presentation-html :link presentation
+                                                            {:href href :label title
+                                                             :attributes [["data-ref" ref] ["data-key" ref]]})))
                          "\n      </div>")))
             "</div>"))})
 

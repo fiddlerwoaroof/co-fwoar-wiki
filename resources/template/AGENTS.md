@@ -470,7 +470,10 @@ a graph attribute they query.
   to draw.
 - **Components are gadgets**: an affordance (a tab, a ✕, a menu) is never a handler of its
   own — its element names a command (`data-command`, `data-value-command`) run by the one
-  command loop. A new component needs no design-mode code and must add no listeners.
+  command loop. **The loop hears every event once, on `<body>`, and `ev.target` picks what
+  handles it** ([[facts#4113e6d2]]): an element's handling is registered with the loop
+  (`client/hear-on!`), never a listener on the element, and a translator applies only
+  where what registered it drew the presentation ([[facts#b5da7b21]]). A new component needs no design-mode code and must add no listeners.
 - **The designer changes a document only through commands** (`wiki.ui/edit`): a new way of
   editing — a gesture, a model — issues those commands, it does not rewrite EDN.
 - **A tool that takes the page puts it in a mode** (`co.fwoar.moldable.client/mode!`: its

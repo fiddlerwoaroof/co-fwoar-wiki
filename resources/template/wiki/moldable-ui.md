@@ -2482,10 +2482,30 @@ The client and the designer were first written as plain JavaScript and then port
   page has cards and nothing else does: a view whose links are its data has none
   (the author's instruction). Nor does the frame around the page: a place (`:place`) is marked
   `data-place`, and a presentation in no place — the sidebar's catalog — is the frame's,
-  where only the frame's own table is in force for a hover (the author's instruction,
-  the author's instruction). That every gesture is scoped so, heard once on `<body>`, the element
-  that registered a translator being `ev.target` or one of its ancestors, is
-  `ticket:2e2b1a17` (the author's instruction, the author's instruction). The browser suites hold it: the framework's (a resting mouse runs it, a
+  where only the frame's own table is in force (the author's instruction, the author's instruction).
+- **Every event is heard once, on `<body>`** (`ticket:2e2b1a17`, the author's instruction,
+  the author's instruction). What was a listener on a UI's root, the shell, a sheet or a menu is a
+  handler registered for that element (`co.fwoar.moldable.client/hear-on!`, in a `WeakMap`);
+  the one listener `<body>` has for each type walks from `ev.target` out through its
+  ancestors, running each one's handlers — the browser's bubbling done once: the innermost
+  first, and a handler that stops the event's propagation stops the walk. An event that does
+  not bubble (a pointer leaving an element, a dialog's cancel) is captured and given to its
+  target alone. Whose an event is is decided as before: a root acts only on what is its own
+  (the nearest listening root), the boundary between frames that js-clim's demo frames found
+  they needed (`raw/wine-inventory-project-docs/decisions.md`, "Demo Frame Isolation"). And a
+  translator applies only where what registered it drew the presentation (`env-of`, for every
+  gesture): in a frame with places, a presentation in none of them is the frame's own and only
+  the frame's table is in force there; a sheet or a menu raised over the frame is the shown
+  UI's. Of js-clim's other lessons the loop already kept two: the innermost presentation a
+  gesture does something to answers it (its *presentation bubbling*), and nothing stops what a
+  native control does.
+- **Presentation views** (the author's instruction): as CLIM draws any object in a *view* (a textual
+  view, a menu's), `co.fwoar.moldable.views/presentation-html` draws a presentation in a view
+  by name — a multimethod, so a view is one method. The first is `:link`: the object as a link
+  to its address under what it is called, the presentation's attributes on it. The sidebar's
+  catalog (`:catalog-drawers`) presents each page in it, so its links are presentations of the
+  pages, drawn as they always were (an apostrophe in a title is now written `&#39;`, the
+  library's escaping, which reads the same). The browser suites hold it: the framework's (a resting mouse runs it, a
   finger or a mouse that moves on does not, the menu leaves it out) and the wiki's (a page's
   link shows its card, the catalog's shows none, a finger none).
 - **Touch** (the author's instruction). A touch screen has no right button and no hover, and what
@@ -5886,6 +5906,7 @@ records and as panes; a text changed, gone, come), `no-ones-drawing-is-given-to-
 
 ## Sources
 
+- `raw/wine-inventory-project-docs/decisions.md` (js-clim's decisions: event delegation, presentation bubbling, frame isolation)
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
