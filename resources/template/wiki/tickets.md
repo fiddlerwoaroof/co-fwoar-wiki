@@ -130,10 +130,19 @@ compares once more under the tickets' lock, and, as `start` does, a ticket someo
 not start (409).
 
 This knowledge base's own board (`ui/tickets.edn`) and its `subticket-view` offer the same
-moves: the view's row of kind, ref and status has the moves gadget where a menu of the
-statuses was (the author's instruction) — a menu could not ask what a move asks for — and the
-board's buttons over the view are gone, its own `start`, `done` and `drop` commands and their
-three sheets with them (`ticket:e55c0e87`).
+moves. The view's row of kind, ref and status has a menu labelled *Status* where a menu of
+the statuses was (the author's instruction): the moves gadget drawn as a menu
+(`[:object-moves {:object [:prop :object] :control "menu" :label "Status"}]`,
+`ticket:761c71d4`, the author's instruction). It shows the status the ticket holds and offers
+only the moves from it, labelled as the moves are — *Start…*, *Done…*, *Drop…* on an open
+ticket, *Done…*, *Drop…*, *Give back* on one being done, *Reopen* on a closed one — and
+choosing one makes that move: one that asks for something asks in its sheet (cancelled,
+the menu is back on the status held), one that asks nothing changes the status at once
+([[moldable-ui]], "Or a menu of them"). A plain menu of every status, as there was, could
+not ask what a move asks for; for a while (`ticket:e55c0e87`) the view had the moves as
+buttons in its place, which the operator had not asked for. The board's buttons over the
+view are gone, its own `start`, `done` and `drop` commands and their three sheets with them
+(`ticket:e55c0e87`).
 
 **Starting, closing and dropping from this knowledge base's board.** *(Before the moves: no board has these now.)* Over the ticket
 being read the board has three buttons — *Start…*, *Done…*, *Drop…* — for the moves that say something a
@@ -198,7 +207,7 @@ change of one attribute cannot: who takes the ticket, what was done, why not
   ticket; `bin/wiki ticket stop` does.
 - This knowledge base's own board (`ui/tickets.edn`, which takes the program's place
   here) had the first three commands and buttons, over its `subticket-view`; it offers
-  the moves now, as the program's does.
+  the moves now, in the view's Status menu (`ticket:761c71d4`).
 
 *Not done.* None takes a place in the toolbar. From a page, giving a ticket back does not
 ask who has it (`bin/wiki ticket stop` does), and `done` and `drop` are not refused by who

@@ -515,8 +515,11 @@
   shared-list; the types gain `shared-item`, `shared-link`, `shared-entry` and
   `open-shared-list` — of which, again, there is only local state.
   43: the run-a-task page as one page (ticket 8f3f4434): the views plan-step-brief and
-  frame-run, frame-plan's steps read through the brief and its Check button gone."
-  43)
+  frame-run, frame-plan's steps read through the brief and its Check button gone.
+  44: the moves drawn as a menu (ticket 761c71d4): the framework's command run-chosen, and
+  object-moves' :control and :label; with the semantic layout combinators the documents
+  and views were rewritten in (ticket 3ec6ecec)."
+  44)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

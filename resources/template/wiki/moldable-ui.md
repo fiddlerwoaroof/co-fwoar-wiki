@@ -1553,6 +1553,24 @@ The client and the designer were first written as plain JavaScript and then port
           value]` (the `change` effect takes four arguments or six). A port is given the
           `:moves` pane with a button's pane for each child: the SwiftUI port draws them side
           by side (`MovesPane`), and its `change` effect sends `with` as the browser does.
+        - **Or a menu of them** (`ticket:761c71d4`, the author's instruction): given `:control
+          "menu"` (and a `:label`), `object-moves` draws, for each attribute, a menu in place
+          of the buttons — buttons stay the default, so `ticket-card` is as it was. It
+          begins on what the object holds (an option that runs nothing) and offers the
+          moves from it, labelled as their buttons are; each option's value is the command
+          its button would name, as JSON, and the menu's command is the framework's
+          `run-chosen` (`:runs :command`). Every port runs the command chosen in its
+          place — `co.fwoar.moldable.interact/chosen`, asked first by the browser's
+          `run-command!` and by the native core's `loop/run` (and `loop/accepted`, so a
+          sheet's values go to the command chosen, not the menu's) — so a move that asks
+          for a value asks in `move-values`' sheet, and one that asks nothing changes at
+          once. The menu is an `option-pane` gadget, which every port already draws (in
+          SwiftUI, a `Picker` drawn from the gadget's value, so it stays on what is held
+          by itself); in the browser it says `data-holds`, and once its command has run —
+          done, or its sheet cancelled — it is put back on the option it was drawn with.
+          Since the menu's command is `run-chosen`, which needs no operation, a session
+          that may not change anything is not drawn it disabled: the move chosen is
+          refused when it is run.
         - **Which operation**: the framework's `change` and `move` name none (its keeper's is
           `edit`, asked of the narrowed token); the wiki says them again with `:ops
           ["change"]`, so a session that may not change anything is drawn them disabled.
@@ -1560,10 +1578,12 @@ The client and the designer were first written as plain JavaScript and then port
           under its brief — *Start…*, *Done…*, *Drop…* on an open ticket, *Done…*, *Drop…*,
           *Give back* on one being done, *Reopen* on a closed one — in place of the program
           board's six hand-written buttons and commands; this knowledge base's own board
-          and its `subticket-view` offer them too, where its buttons and its menu of the
-          statuses were, and the commands that started, closed and dropped a ticket, and
-          their sheets, are gone ([[tickets]]). (The effects they named, and their routes,
-          stay while WikiKit registers them.)
+          offers them in its `subticket-view`, whose Status menu is the moves drawn as a
+          menu (above) — for a while it had the buttons in place of its menu of the
+          statuses, which the operator had not asked for (the author's instruction) — and the
+          commands that started, closed and dropped a ticket, and their sheets, are gone
+          ([[tickets]]). (The effects they named, and their routes, stay while WikiKit
+          registers them.)
         - **Not yet**: a command enabled only when it applies (`ticket:30ff648a`) would let a
           stale move be drawn disabled rather than refused; a `:when` answered per object
           cannot say which of one command's several moves applies.
