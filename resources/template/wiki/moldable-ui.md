@@ -4206,8 +4206,22 @@ menus offered Edit to a device that may not edit.
   (`ui/disabled-html`); the browser's command loop puts the same marks on and takes them
   off (`client/enablement!`), and says the hint when a disabled command is run all the
   same; a native port's menus and its notice say it (`loop/withheld` given the answers and
-  the state). What is drawn for a command's sake alone (a toolbar's item,
-  `data-when-command`) is still hidden while its command may not be run.
+  the state).
+- **A toolbar's item that does not apply is drawn disabled, saying why**
+  (the author's instruction): what is drawn for a command's sake alone (`data-when-command`)
+  is marked as any gadget is, and hidden only where `co.fwoar.moldable.interact/hidden`
+  says — where the session was not given the operations the command needs (a reader on a
+  share link sees no Edit), or where it is a tool's own command (a mode's, which the tool
+  answers itself: the designer's `working_copy/holds`) that does not hold — a tool lays
+  out its own bar, as the prompt-first designer shows only what it offers. Those commands
+  say their hints in the table (`"hint"`) all the same: said when one is run regardless.
+- **A command can apply by what the document shown draws** (ticket a7bd063c):
+  `:when {:shows :annotate-selection :enabled-by "…"}` holds where the document's layout
+  draws that component, with no query — so Annotate and Highlight (the frame's `:page`
+  table) apply wherever a passage can be marked (a page, a source, a federated page, any
+  UI that asks for the behaviour), and say so elsewhere. It is answered with the other
+  `:when`s (`ui/enabled-commands`), so the server, the browser's own drawing and the
+  native core agree.
 
 - **`:ops`** names operations of the session's capability: the command is enabled
   only for a session that holds them all. They are the keeper's names (`wiki.cap/ops`

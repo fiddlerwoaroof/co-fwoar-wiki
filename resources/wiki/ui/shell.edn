@@ -101,6 +101,8 @@
     :highlight
     {:args [[:page :entity] [:passage :any] [:note :any]]
      :do [[:highlight :page :passage :note]]
+     :when {:shows :annotate-selection,
+            :enabled-by "Show something whose passages can be marked — a wiki page, a source, a federated page — to highlight a passage of it."}
      :symbol "highlighter"
      :sheet true
      :ops ["annotate"]
@@ -113,6 +115,8 @@
     :annotate
     {:args [[:page :entity] [:passage :any] [:note :any]]
      :do [[:annotate :page :passage :note]]
+     :when {:shows :annotate-selection,
+            :enabled-by "Show something whose passages can be marked — a wiki page, a source, a federated page — to annotate a passage of it."}
      :symbol "pencil.and.scribble"
      :sheet true
      :ops ["annotate"]

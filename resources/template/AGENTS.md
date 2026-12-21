@@ -385,7 +385,8 @@ a graph attribute they query.
 - **A command says when it applies; nothing shows or hides a control on its behalf.**
   `:ops` names the operations of the session's capability it needs (the keeper's names),
   `:when` is a condition and the words that say what would make it hold — `{:query q
-  :inputs [...] :enabled-by "…"}`, never a bare query ([[facts#8fed11e1]]); every port asks
+  :inputs [...] :enabled-by "…"}`, or `{:shows <component> :enabled-by "…"}` where what
+  decides is what the document shown draws, never a bare query ([[facts#8fed11e1]]); every port asks
   `co.fwoar.moldable.interact/enabled?` and draws what names a disabled command disabled
   or not at all, and **a disabled command always says what would enable it**
   (`interact/hint`: the operation the session lacks, or the `:enabled-by`; [[facts#1c19c138]])
@@ -399,7 +400,10 @@ a graph attribute they query.
   (`co.fwoar.moldable.toolbar/rows`): the browser's `:toolbar` component, a native port's
   platform toolbar. No frame draws a button for a command by hand, and no second key says
   which port's bar: a frame that has another control for a group leaves the group out of
-  its bar (`:without`). The bar follows the table in force (a UI document's commands are in
+  its bar (`:without`). **An item whose command does not apply is drawn disabled, saying
+  what would enable it** ([[facts#80164612]]); it is hidden only where the session may not
+  run its command at all, or where a tool's own (a mode's) command does not hold
+  (`interact/hidden`). The bar follows the table in force (a UI document's commands are in
   it while the document is shown; a view's own never are) and is placed in the flow, never
   over what it governs ([[moldable-ui]]). **In a Swift port the bar is always the platform's
   own** — the window's `NSToolbar` on the Mac, the navigation bar's items and the bottom
