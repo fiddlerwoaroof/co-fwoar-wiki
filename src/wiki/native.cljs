@@ -51,6 +51,11 @@
                                        reading order, as a JSON array; then what the
                                        graph loaded says is near. JSON [{ref, why} …]:
                                        what the port fetches ahead
+    copy-holds(name, state)            whether the copy holds all a drawing of the UI
+                                       `name` in `state` (JSON) needs to be the server's
+                                       (wiki.ahead/copy-holds?: not a UI only the server
+                                       draws, its page's text at hand): \"true\" or
+                                       \"false\" — what the port draws first from the copy
     share-coverage(preview, without)   what a share link would still cover with pages
                                        left out (wiki.coverage: the browser's own
                                        reckoning): `preview` what the server said the
@@ -216,6 +221,12 @@
                     limit (let [n (js/parseInt limit 10)] (if (js/isNaN n) 24 n))]
                 (js/JSON.stringify
                  (clj->js (ahead/reaches (:db (api/snapshot)) ref (filterv string? shown) limit))))))
+
+(api/offer! "copy-holds"
+            (fn [name state]
+              (let [state (try (js->clj (js/JSON.parse state)) (catch :default _ {}))]
+                (str (ahead/copy-holds? (str name) (if (map? state) state {})
+                                        (fn [ref] (let [t (api/host "text" ref)] (when (string? t) t))))))))
 
 (api/offer! "share-coverage"
             (fn [preview without]

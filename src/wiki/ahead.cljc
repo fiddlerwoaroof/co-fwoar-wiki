@@ -74,3 +74,19 @@
           second
           (take limit)
           vec))))
+
+(def servers-own
+  "The UIs whose drawing reads what only the server has — a search, the Ask runs, the
+  share links, a folder's listing, what the vectors say is like what, the ingest queue:
+  a port's copy never draws them as the server does, so its drawing of one is shown only
+  when the server has not answered for a while (co.fwoar.moldable-native's local first)."
+  #{"search" "ask" "asks" "answer" "run-task" "lists" "folder" "similar" "uncovered" "ingest"})
+
+(defn copy-holds?
+  "Whether a port's copy holds all a drawing of the UI `name` in `state` needs to be the
+  server's: it is not one of `servers-own`, and the text of the page it shows (the slot
+  \"page\") is at hand — `text`, (fn [ref]) -> the text or nil, the copy's."
+  [name state text]
+  (and (not (contains? servers-own name))
+       (let [page (get state "page")]
+         (or (not (string? page)) (str/blank? page) (string? (text page))))))

@@ -66,6 +66,12 @@
                                asker draws with the same code; with draw, its HTML. form \"pane\"
                                is a port's: the view is drawn as its pane; texts=1 and
                                texts-held in the query are as for a pane tree
+    POST /api/texts            {refs, held?, budget?}: pages' texts in bulk, for a port that
+                               draws from its own copy (fetching ahead): each ref, in the
+                               order given, that this request may read — less those whose
+                               version it holds already (held {ref version}, `text-version`),
+                               and no more once budget bytes are sent -> {texts {ref text},
+                               unchanged [ref], over [ref], missing [ref]}; `read`
     POST /api/annotate         {page, text, note, occurrence, kind?}: wiki pages get
                                [[<ann:id]] markers around the selection; stand-off
                                pages get a frontmatter anchor and are left untouched
@@ -1409,6 +1415,38 @@
                         [(subs pair 0 i) (subs pair (inc i))]))]
     (into (sorted-map) (remove (fn [[ref text]] (= (held ref) (text-version text)))) texts)))
 
+(def ^:private texts-at-most
+  "How many refs one POST /api/texts reads."
+  100)
+
+(defn- texts-asked
+  "Pages' texts in bulk (POST /api/texts), for a port that draws from its own copy and
+  fetches ahead what the reader is likely to open next: `refs` in the order given (the
+  likeliest first, at most `texts-at-most`), each read under the request's authority
+  (`may-read?`, then `page-text`: `wiki.namespaces/readable-file` through
+  `ui-store/file-text`; nothing is fetched from outside). A text whose version the port
+  holds already (`held` {ref version}, `text-version`) is said to be unchanged, not sent;
+  once `budget` bytes (UTF-8) have been sent no more are, and those left are `over`. What
+  may not be read and what has no text are both `missing`, so a reader is not told which.
+  -> {\"texts\" {ref text} \"unchanged\" [ref] \"over\" [ref] \"missing\" [ref]}"
+  [may-read? {:strs [refs held budget]}]
+  (let [refs   (->> (if (sequential? refs) refs []) (filter string?) distinct (take texts-at-most))
+        held   (if (map? held) held {})
+        budget (if (and (number? budget) (pos? budget)) (long budget) Long/MAX_VALUE)
+        text   (page-text may-read?)]
+    (loop [[ref & more :as left] refs spent 0
+           out {"texts" (sorted-map) "unchanged" [] "over" [] "missing" []}]
+      (cond
+        (empty? left) out
+        (>= spent budget) (update out "over" into left)
+        :else
+        (let [t (when (may-read? ref) (text ref))]
+          (cond
+            (nil? t) (recur more spent (update out "missing" conj ref))
+            (= (get held ref) (text-version t)) (recur more spent (update out "unchanged" conj ref))
+            :else (recur more (+ spent (alength (.getBytes ^String t "UTF-8")))
+                         (assoc-in out ["texts" ref] t))))))))
+
 (defn- reading
   "Run `f` — (fn [snapshot grant]) — with the framework's drawings handed what this
   request may read: the graph it may see, and its texts (`text`, (fn [ref])),
@@ -2031,6 +2069,8 @@
     "/api/embed-query" ["embed" nil]
     ;; a drawing, as GET /api/ui/<name> is: what is read is cut to the reader's authority
     ("/api/ui-panes" "/api/ui-records" "/api/ui-view") ["read" nil]
+    ;; pages' texts in bulk for a port's copy: each one read is asked of the reader's authority
+    "/api/texts" ["read" nil]
     ;; a reply is the operator's note on something shown, kept as a fact
     ("/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/reply" "/api/ticket") ["annotate" nil]
     "/api/save-page" ["edit" {:ns (:name (first (nss/split-ref (str (get req "ref" "")))))}]
@@ -2186,6 +2226,8 @@
           (finally (reindex!)))
         ;; one view of an object, apart from its UI: its data, for the asker to draw
         (= path "/api/ui-view") (ui-view request req)
+        ;; pages' texts in bulk, for a port that draws from its copy (fetched ahead)
+        (= path "/api/texts") (respond-json 200 (texts-asked (:may-read? (read-authority request)) req))
         ;; which of a UI's tested translators apply to the objects on the page: a
         ;; read (queries over the whole graph), posted because the list is long
         (= path "/api/ui-applicable")

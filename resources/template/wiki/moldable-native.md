@@ -371,9 +371,9 @@ share its lock):
   Markdown), so it is made with the drawings. Both ask the one host (the copy's texts, the
   namespaces), each on its own thread.
 - **The graph is loaded when something reads it** (`Session.readied`), not because a copy is
-  kept: online the server draws. In the wiki's apps that is soon, since fetching ahead asks
-  the graph what is near the page shown; the generic app loads none until the server is out of
-  reach.
+  kept. Since the apps draw from the copy first (below, "Local first") that is the first
+  drawing of a session that has a copy, online too; a session that does not draw first
+  (`Session.drawsFirst` off) loads none until the server is out of reach.
 - **A newer copy is loaded into a core beside the one in use** (`Session.renew`, the end of a
   sync) and takes its place when it is ready; what is in use answers meanwhile. A copy that
   came back unchanged (the same version, the same components) is not loaded again, and one that
@@ -1684,8 +1684,8 @@ order:
   ticket — measure; per-request work that grows with the graph; the Iroh transport (a
   connection made once and warmed, gzip, streamed answers, writes never sent twice);
   fetching ahead what the graph says the reader will open next; conditional requests;
-  drawing from the device's copy first (a default the operator decides, in the review
-  queue).
+  drawing from the device's copy first — decided by the operator: local first
+  (the author's instruction; below).
   - **Per-request work cut** (`ticket:8029fd8a`, the author's instruction). Profiled over this
     wiki's graph (107,570 datoms): the core spent about 30% of a page's drawing in
     datascript, much of it in two queries of the "in the graph" panel that matched
@@ -1730,13 +1730,112 @@ order:
       answer takes the tree's place only where the drawing differs (the reader's place
       on the page kept). So nothing stale stays on screen longer than a request takes;
       the gain is that the page is there on the tap. This is the server's own drawing
-      from moments before, not the device's (drawing from the device's copy first is a
-      separate question, review:e8dd00d8).
+      from moments before; where the device draws from its copy, what is fetched ahead
+      is the pages' texts instead, and the device draws the page itself (below, "Local
+      first").
     - **Measured**: `session.ahead.stats` counts navigations, those whose tree was at
       hand (the hit rate), and the trees and bytes fetched; each navigation and each
       fetch is logged (subsystem `co.fwoar.moldable`, category `ahead`: `log stream
       --predicate 'subsystem == "co.fwoar.moldable" && category == "ahead"'`). Not yet
       measured on a device over Iroh: no hit rate is known.
+  - **Local first** (`ticket:4c33258d`; the operator: "native apps should be local-first
+    with optimistic background fetch from the neighborhood of accessed entities",
+    the author's instruction; and "we shouldn't ever stall on server connectivity and we should
+    avoid rechecking connectivity too much", the author's instruction).
+    - **A tap is drawn from the copy at once** (MoldableCore's `Session+Drawing`,
+      `Session.drawsFirst`, on by default): the tree is asked of the server and of the
+      core over the copy at the same moment, and whichever is ready first is shown. The
+      core's, where the copy holds all the drawing needs — the application says what
+      that is (`Session.copyHolds`; the wiki's core answers `copy-holds`,
+      `wiki.ahead/copy-holds?`: not a UI only the server draws — a search, the Ask runs,
+      the share links, a folder's listing, what is like what, the ingest queue — and the
+      page's text at hand). The server's, where it comes first (the graph's core not yet
+      loaded, a long page). What `show` and `redraw` wait for is a tree shown, nothing
+      more: the address followed is written then, and the next tap is not held.
+    - **The server's tree reconciles** (`Session.reconciling`, behind what is shown): it
+      takes the copy's place only where it is another drawing (`PaneTree.sameDrawing`:
+      the trees compared as values — title, state, table, problems, regions and the
+      root — but for what came with them and the panes' uids and tokens, which only a
+      server that keeps output records gives). The same drawing is not shown again —
+      nothing flickers, the reader's place is kept — and the server's tree is kept beside
+      it (`served`), so a redraw still names the panes held. Where it differs and the copy
+      held all the drawing needed, the copy is older than the server: it is asked for
+      again behind what is shown, by its version (`copyDiffered`, `sync(quietly:)`; once
+      in ten minutes at most). Catching the copy up by difference, not by the snapshot's
+      version, is `ticket:6a22da5d`'s.
+    - **What the copy cannot draw whole waits on the server a while at most**
+      (`Session.patience`, 800 ms): then the copy's drawing is shown anyway (a page
+      without its text, as offline), and the server's still reconciles. With no copy at
+      all there is nothing else to show, and the screen being left stays, veiled, until
+      the server answers or fails. The server failing, what is shown stays, said to be
+      offline (`Offline: reading the copy …`, with Retry), its translators answered from
+      the copy.
+    - **What is fetched ahead is what the device needs to draw** (MoldableCore's
+      `Ahead.prefetch`, the application's): where the session draws from a copy, the
+      ranked neighbourhood of the page shown (`wiki.ahead/reaches`, as before, twelve at
+      most: `Ahead.readyLimit`) is not asked for as the server's trees but as the pages'
+      texts, all in one request — `POST /api/texts` (`wiki.server/texts-asked`: each ref
+      read under the request's authority, `may-read?` and then `page-text`, through
+      `wiki.namespaces/readable-file`; the versions the device holds named, so an
+      unchanged text is not sent again; no more once the budget is spent; what may not be
+      read and what has no text alike `missing`, so a reader is not told which; its
+      operation `read`, in `wiki.server/operation`). The budget is the one trees had
+      (400 KB, a quarter relayed or on an expensive network, nothing in Low Data Mode),
+      what is fetched is kept in the copy, and a navigation drops the counting as before.
+      A page so readied and then tapped is a hit. The graph's own changes come with the
+      copy as above ("since a generation", as the ticket first had it, is the copy's
+      version against the server's: `ticket:6a22da5d` makes it a difference).
+    - **The server is never asked whether it answers** (MoldableCore's `Reachability`,
+      `BackoffExchange`, in front of both carriers in WikiKit and in the generic app): it
+      is learnt from the requests made anyway. A request the carrier got no answer to
+      marks the server out of reach for a second, doubled at each failure in a row up to a
+      minute; meanwhile a read (a GET, or a read by POST: the framework's `/api/ui-panes`,
+      `/api/ui-records`, `/api/ui-view`, `/api/ui-applicable`, and the wiki's
+      `/api/texts`) is refused at once and the copy draws — so nothing waits out the 25 s
+      a connection over Iroh may take to make, or URLSession's minute, that a request a
+      moment ago found would not be met. Any answer, whatever its status, clears it; so
+      does a change of the device's network (`NWPathMonitor`). A write is always sent: it
+      is the person's act, and is told why it failed. `warm()` (launch, foreground) is
+      skipped while the server is taken to be out of reach.
+    - **Where it stalled before, and what was done** (the author's instruction): a tap, an
+      address followed, Back and Forward waited on the server's tree (up to 25 s over
+      Iroh before the copy was drawn, a minute over HTTPS) — now drawn from the copy at
+      once; a launch with no frame kept waited on the server's frame — now the copy's
+      after `patience`; a link's preview card and a sheet's view (`Session.panes`) asked
+      the server first — now the copy's where it holds the drawing whole (the server asked
+      behind it, what it came with kept), else the server's for `patience` at most; an
+      inspector's tab chosen (`Session.view`) waited on the server's data for the view —
+      now the copy's after `patience`; and every request during an outage waited out the
+      carrier's time limit — now refused at once while the server was out of reach a
+      moment ago. Left as they were: a search and Ask, which only the server can answer;
+      the session's operations asked again in the foreground (`renewOperations`), behind
+      what is shown.
+    - **Measured** (on the Mac, a release build; not yet on an iPhone or over Iroh —
+      `ticket:26bb1694`'s): a tap's first drawing from a real copy of this knowledge
+      base (`CoreCostsTests.testATapsFirstDrawingFromTheCopy`, `MOLDABLE_COPY`; the
+      server never answering, so the time is the device's alone), ten pages whose texts
+      the copy kept: median 604 ms from the tap to the page shown, the shortest 317 ms,
+      the longest 2.4 s (the first page, behind the frame); the core's drawing alone
+      161–384 ms. Before, the same tap waited on the server's tree: over Iroh its answer
+      on record was some hundreds of milliseconds on Wi-Fi, more on cellular, and a
+      server out of reach held it up to 25 s (now refused at once). The graph's core is
+      begun and the copy loaded once a session (1.3–2.6 s here, 85–93 MB), which the
+      first drawing from the copy waits for and the server's tree does not. The
+      fetch-ahead hit rate is simulated, over this knowledge base's link graph and
+      `wiki.ahead/reaches` (a reader following one of a page's wiki links, each alike; a
+      hit when its text was sent within the budget): twelve ranked and 400 KB, 79% of
+      7,389 links from 836 pages, 130 KB fetched a page on average; a quarter of the
+      budget (relayed), 70%; six ranked, 54%; twenty-four, 92%.
+    - **Tests**: MoldableKit `LocalFirstTests` (a tap drawn at once from the copy while
+      the server never answers; the server's same tree drawing nothing again and another
+      taking its place, the copy asked for again once; what the copy cannot draw whole
+      waiting `patience` at most; the server failing; what is fetched ahead being what the
+      device needs), `ReachabilityTests`; WikiKit `LocalFirstTests` (a page and the frame
+      drawn from the copy as the server draws them while the server never answers; a
+      page whose text the copy lacks; the texts fetched ahead in one request and the page
+      tapped then drawn whole from them, the server's tree the same); the server's
+      `texts-are-given-in-bulk-under-the-readers-authority`, `wiki.ahead-test`'s
+      `what-the-copy-holds-is-drawn-first`.
   - **Measuring** (`ticket:3dfe4b8e`, the author's instruction, the author's instruction). Three
     instruments:
     - `clojure -M:test -m wiki.native-bench [--doubled] [--repeat N] [PAGE ...]` draws
