@@ -16,7 +16,7 @@
             :reads     {:query [:find ?p :in $ ?c :where [?c :tool-call/reads ?p]] :inputs [[:prop :object]]}
             :run       {:query [:find ?r :in $ ?c :where [?r :ask/call ?c]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :name :label "tool"}]
              [:stat {:source :order :label "call"}]
              [:stat {:source :chars :label "chars returned"}]

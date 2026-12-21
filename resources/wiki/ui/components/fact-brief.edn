@@ -16,7 +16,7 @@
             ;; from a view that shows it inside another
             :ref   {:query [:find ?r :in $ ?f :where [?f :node/ref ?r]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :when :label "recorded"}]
              [:stat {:source :cited :label "cited by"}]]
             [:section {:title "What was said"}

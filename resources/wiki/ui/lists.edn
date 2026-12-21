@@ -13,8 +13,8 @@
  ;; what each slot holds: the views offered for it are those that fit
  :ui/slots {:list {:type :shared-list} :thing {:type :record}}
  :ui/sources
- {:open   {:query [:find ?l ?status :where [?l :entity/isa "open-shared-list"] [?l :shared-list/status ?status]]}
-  :closed {:query [:find ?l :where [?l :shared-list/status "closed"]]}}
+ {:open   {:query [:find ?list ?status :where [?list :entity/isa "open-shared-list"] [?list :shared-list/status ?status]]}
+  :closed {:query [:find ?list :where [?list :shared-list/status "closed"]]}}
  :ui/commands
  {:show   {:doc "See this list: what is on it, its links and its record" :args [[:list :entity]] :do [[:set :list :list] [:clear :thing]]}
   ;; a thing on it or a link to it, opened beside it with what can be done to it
@@ -27,13 +27,10 @@
                   {:from :shared-item, :gesture :select, :command [:open-thing :object]}
                   {:from :shared-link, :gesture :select, :command [:open-thing :object]}]
  :ui/layout
- [:stack
-  [:row
-   {:ratio [2 3] :min "13rem"}
-   [:stack
-    [:table {:source :open, :title "Lists"}]
-    [:button {:command [:create], :label "Make a list…"}]
-    [:table {:source :closed, :title "Closed"}]]
-   [:stack
-    [:inspector {:slot :list, :empty "Click a list to see what is on it, its links and its record."}]
-    [:inspector {:slot :thing, :empty "Click a thing on the list, or a link, to see what can be done to it."}]]]]}
+ [:list-detail
+  [:stack
+   [:table {:source :open, :title "Lists"}]
+   [:actions [:button {:command [:create], :label "Make a list…"}]]
+   [:table {:source :closed, :title "Closed"}]]
+  [:inspector {:slot :list, :empty "Click a list to see what is on it, its links and its record."}]
+  [:inspector {:slot :thing, :empty "Click a thing on the list, or a link, to see what can be done to it."}]]}

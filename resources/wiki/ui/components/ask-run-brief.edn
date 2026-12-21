@@ -19,7 +19,7 @@
             :ms       {:query [:find ?ms . :in $ ?r :where [?r :ask/ms ?ms]] :inputs [[:prop :object]]}
             :calls    {:query [:find (count ?c) . :in $ ?r :where [?r :ask/call ?c]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :status :label "status"}]
              [:stat {:source :model :label "model"}]
              [:stat {:source :via :label "asked in"}]

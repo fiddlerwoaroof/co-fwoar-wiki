@@ -15,7 +15,7 @@
             :note   {:query [:find ?n :in $ ?r :where [?r :ingest/note ?n]] :inputs [[:prop :object]]}
             :files  {:query [:find ?f :in $ ?r :where [?r :ingest/path ?f]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :status :label "status"}]
              [:stat {:source :at :label "uploaded"}]
              [:stat {:source :done :label "ingested"}]]

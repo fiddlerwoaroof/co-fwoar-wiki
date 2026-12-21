@@ -76,13 +76,13 @@
                       :when {:enabled-by "Apply the plan first: there is something to clean up after once a step is done."
                              :query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :count :label "steps"}]
              [:stat {:source :accepted :label "accepted"}]
              [:stat {:source :done :label "done"}]]
             [:list {:source :steps :view "plan-step-brief" :title "The plan: each step is done unless you skip it"}]
-            [:row
-             [:button {:command [:apply [:prop :object]] :label "Approve the plan"}]
+            [:actions
+             [:button {:command [:apply [:prop :object]] :label "Approve the plan" :primary true}]
              [:button {:command [:retry [:prop :object]] :label "Retry from its verification"}]
              [:button {:command [:cleanup [:prop :object]] :label "Clean up again"}]]
             [:table {:source :problems :title "Not to be done: what keeps a step from it"}]

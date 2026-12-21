@@ -12,7 +12,7 @@
 
  :ui/layout [:stack
              [:text "A command whose argument is a value, not something to point at, asks for it in a sheet."]
-             [:row
+             [:actions
               ;; refine-page lacks its model and note: the view that accepts it gathers them
               [:button {:command [:refine-page "example-concept"] :label "Refine the example…"}]
               ;; set-slot lacks its value, and no view accepts it: a field is made for the argument

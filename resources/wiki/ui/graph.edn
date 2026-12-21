@@ -47,8 +47,7 @@
   [:details {:summary "schema" :slot :schema} [:schema]]
   [:details
    {:summary "health" :slot :health}
-   [:row
-    {:ratio [2 3] :min "13rem"}
+   [:list-detail
     [:stack
      [:table {:source :errors, :title "Errors"}]
      [:table {:source :warnings, :title "Warnings"}]

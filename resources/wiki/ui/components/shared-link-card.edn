@@ -14,12 +14,12 @@
             :made  {:query [:find ?x . :in $ ?k :where [?k :shared-link/made ?x]] :inputs [[:prop :object]]}
             :until {:query [:find ?x . :in $ ?k :where [(get-else $ ?k :shared-link/until "never") ?x]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :list :label "opens"}]
              [:stat {:source :role :label "to"}]
              [:stat {:source :for :label "for"}]
              [:stat {:source :made :label "made"}]
              [:stat {:source :until :label "runs out"}]]
-            [:row {:min "9rem"}
+            [:actions
              [:button {:command [:list-address [:prop :object]] :label "Copy the link"}]
              [:button {:command [:list-unlink [:prop :object]] :label "End it…"}]]]}

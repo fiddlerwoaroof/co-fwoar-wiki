@@ -24,8 +24,8 @@
                      :inputs [[:prop :object]]}}
  :layout   [:stack
             [:shared-list-brief {:object [:prop :object]}]
-            [:row {:min "9rem"}
-             [:button {:command [:list-add [:prop :object]] :label "Put something on it…"}]
+            [:actions {:label "What can be done to the list"}
+             [:button {:command [:list-add [:prop :object]] :label "Put something on it…" :primary true}]
              [:button {:command [:list-link-edit [:prop :object]] :label "Link to edit…"}]
              [:button {:command [:list-link-claim [:prop :object]] :label "Link to claim…"}]
              [:button {:command [:list-sync [:prop :object]] :label "Bring in step"}]

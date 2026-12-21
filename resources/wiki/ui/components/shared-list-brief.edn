@@ -17,7 +17,7 @@
                              [(str "Its last change of links has not reached its room: a link made or ended is not so there until the list is brought in step.") ?said]]
                      :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :status :label "status"}]
              [:stat {:source :things :label "on it"}]
              [:stat {:source :links :label "links given"}]]

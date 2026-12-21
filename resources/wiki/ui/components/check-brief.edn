@@ -13,7 +13,7 @@
             :found {:query [:find (count ?f) . :in $ ?c :where [?f :finding/of ?c]] :inputs [[:prop :object]]}
             :hint  {:query [:find ?h :in $ ?c :where [?c :check/hint ?h]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :level :label "level"}]
              [:stat {:source :found :label "found"}]]
             [:list {:source :looks :title "Looks for"}]

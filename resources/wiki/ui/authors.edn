@@ -59,11 +59,11 @@
    [:choose {:source :authors :slot :author :label "Author"}]
    [:button {:command [:show-author] :label "Pick an author…"}]]
   [:heading {:source :chosen :level 3}]
-  [:row {:ratio [1 2] :min "13rem"}
+  [:together
    [:table {:source :authors :title "Authors by number of works"}]
    [:stack
     [:timeline {:source :works :title "Dated works"}]
     [:graph {:source :relations :title "Teachers, sources, opponents" :height 300}]]]
-  [:row {:ratio [1 1] :min "13rem"}
+  [:together
    [:list {:source :all-works :title "All works"}]
    [:list {:source :about :title "Pages about this author"}]]]}

@@ -14,7 +14,7 @@
             :resolved {:query [:find ?d . :in $ ?r :where [?r :review/resolved ?d]] :inputs [[:prop :object]]}
             :about    {:query [:find ?p :in $ ?r :where [?r :review/about ?p]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :status :label "status"}]
              [:stat {:source :kind :label "kind"}]
              [:stat {:source :raised :label "raised"}]

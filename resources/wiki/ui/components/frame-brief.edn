@@ -24,7 +24,7 @@
             :scripts {:query [:find ?script ?p :in $ % ?f :where (frame-chain ?f ?p) [?p :frame/script ?script]]
                       :inputs [[:rules :frame] [:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :kind :label "kind"}]
              [:stat {:source :slots :label "slots"}]
              [:stat {:source :open :label "open"}]]

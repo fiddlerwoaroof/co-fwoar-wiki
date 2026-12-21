@@ -22,8 +22,7 @@
  :ui/layout
  [:stack
   [:upload {}]
-  [:row
-   {:ratio [2 3] :min "13rem"}
+  [:list-detail
    [:stack
     [:table {:source :waiting, :title "Waiting to be ingested"}]
     [:table {:source :ingested, :title "Ingested"}]]

@@ -26,12 +26,12 @@
  :ui/layout
  [:stack
   [:text "Counts and views drawn from the graph store. This page is one EDN document, ui/catalog.edn."]
-  [:row
+  [:summary
    [:type-count {:type "person" :label "people"}]
    [:type-count {:type "work" :label "works"}]
    [:type-count {:type "concept" :label "concepts"}]
    [:type-count {:type "tool" :label "tools"}]]
-  [:row {:ratio [1 1] :min "13rem"}
+  [:together
    [:table {:source :types :title "Pages by type"}]
    [:table {:source :authors :title "Works by author"}]]
   [:section {:title "Lives"}

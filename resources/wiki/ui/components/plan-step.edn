@@ -20,7 +20,7 @@
             :item     {:query [:find ?i :in $ ?s :where [?s :step/item ?i]] :inputs [[:prop :object]]}}
  :layout   [:stack
             [:plan-step-brief {:object [:prop :object]}]
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :id :label "step"}]
              [:stat {:source :kind :label "kind"}]]
             [:list {:source :acts :title "What it needs: the acts the capability allows it"}]

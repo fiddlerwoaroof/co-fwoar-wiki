@@ -31,7 +31,7 @@
                               [(get-else $ ?w :frame/verdict "not judged") ?verdict]]
                       :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :verdict :label "verdict"}]
              [:stat {:source :model :label "model"}]]
             [:list {:source :why :title "Why"}]

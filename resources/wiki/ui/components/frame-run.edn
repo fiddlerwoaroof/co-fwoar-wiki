@@ -19,7 +19,7 @@
             :applied {:query [:find ?a :in $ ?f :where [?f :frame/applied ?a]] :inputs [[:prop :object]]}
             :steps   {:from :cleanup :relation :steps}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :verdict :label "verdict"}]
              [:stat {:source :model :label "model"}]]
             [:list {:source :why :title "Why it was chosen"}]

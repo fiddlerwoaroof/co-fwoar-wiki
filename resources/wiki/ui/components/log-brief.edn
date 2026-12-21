@@ -15,7 +15,7 @@
             :done     {:query [:find ?l :in $ ?l :where [?l :log/title _]] :inputs [[:prop :object]]}
             :mentions {:query [:find ?p :in $ ?l :where [?l :log/mentions ?p]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :day :label "day"}]
              [:stat {:source :op :label "operation"}]]
             [:list {:source :done :title "What was done"}]

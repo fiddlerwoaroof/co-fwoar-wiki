@@ -35,12 +35,11 @@
  :ui/translators [{:from :review, :gesture :select, :command [:show :object]}]
  :ui/layout
  [:stack
-  [:row
-   {:ratio [2 3] :min "13rem"}
+  [:together
    [:stack [:table {:source :open, :title "Waiting for you"}]]
    [:stack
-    [:row [:button {:command [:resolve [:state :item]], :label "Resolve…"}]]
+    [:actions [:button {:command [:resolve [:state :item]], :label "Resolve…"}]]
     [:inspector {:slot :item, :empty "Click a question to read and answer it."}]]]
-  [:row {:ratio [1 1] :min "13rem"}
+  [:together
    [:table {:source :answered, :title "Answered — waiting for the LLM to act"}]
    [:table {:source :resolved, :title "Resolved"}]]]}

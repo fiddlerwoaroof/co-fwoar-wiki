@@ -43,12 +43,10 @@
  :ui/translators [{:from :ticket, :gesture :select, :command [:show :object]}]
  :ui/layout
  [:stack
-  [:row
-   {:ratio [2 3] :min "13rem"}
+  [:list-detail
    [:stack
     [:table {:source :doing, :title "Doing"}]
     [:table {:source :open, :title "Open"}]
     [:button {:command [:file-ticket], :label "File a ticket…"}]
     [:table {:source :closed, :title "Done or dropped"}]]
-   [:stack
-    [:inspector {:slot :ticket, :empty "Click a ticket to read it and add a note."}]]]]}
+   [:inspector {:slot :ticket, :empty "Click a ticket to read it and add a note."}]]]}

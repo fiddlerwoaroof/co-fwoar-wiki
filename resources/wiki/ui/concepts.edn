@@ -28,7 +28,7 @@
  [{:from :entity :gesture :select :command [:show :object]}]
 
  :ui/layout
- [:row {:ratio [2 3] :min "13rem"}
+ [:together
   [:stack
    [:tree {:source :hierarchy :title "Broader and narrower"}]
    [:list {:source :loose :title "Concepts and doctrines in no hierarchy yet"}]]

@@ -24,7 +24,7 @@
                               [(contains? #{:rel/opposes :rel/critiques :rel/defends} ?rel)]]
                       :inputs [[:prop :object]]}
             :works   {:query [:find ?w :in $ ?c :where [?w :rel/about ?c]] :inputs [[:prop :object]]}}
- :layout   [:row {:ratio [1 1] :min "13rem"}
+ :layout   [:together
             [:tree {:source :kin :title "Broader and narrower"}]
             [:stack
              [:list {:source :opposed :title "Opposes, defends, criticised by"}]

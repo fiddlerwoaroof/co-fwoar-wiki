@@ -15,7 +15,7 @@
             :problems {:query [:find ?p :in $ ?s :where [?s :step/problem ?p]] :inputs [[:prop :object]]}}
  :layout   [:stack
             [:list {:source :does :title "What it does"}]
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :decision :label "decision"}]
              [:stat {:source :outcome :label "outcome"}]]
             [:object-moves {:object [:prop :object]}]

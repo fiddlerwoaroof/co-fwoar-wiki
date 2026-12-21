@@ -12,7 +12,7 @@
             :cites {:query [:find ?x :in $ ?e :where [?e :node/cites ?x]] :inputs [[:prop :object]]}
             :from  {:query [:find ?x :in $ ?e :where [?x :node/links-to ?e] [?x :node/ns "wiki"]]
                     :inputs [[:prop :object]]}}
- :layout   [:row {:ratio [1 1 1] :min "13rem"}
+ :layout   [:together
             [:list {:source :to :title "Links to"}]
             [:list {:source :from :title "Linked from"}]
             [:list {:source :cites :title "Cites"}]]}

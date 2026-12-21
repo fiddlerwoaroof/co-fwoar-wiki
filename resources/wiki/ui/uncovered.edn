@@ -15,6 +15,6 @@
  :ui/translators
  [{:from :entity :gesture :select :command [:show :object]}]
  :ui/layout
- [:row {:ratio [1 1] :min "13rem"}
+ [:list-detail
   [:uncovered-sources {:title "Least like any page"}]
   [:inspector {:slot :object :tab :view :title "Object" :empty "Click a source, or the page closest to it."}]]}

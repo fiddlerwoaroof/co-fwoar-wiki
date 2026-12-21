@@ -17,7 +17,7 @@
             :after   {:query [:find ?a ?s :in $ ?t :where [?t :ticket/after ?a] [?a :ticket/status ?s]] :inputs [[:prop :object]]}
             :part-of {:query [:find ?p :in $ ?t :where [?t :ticket/part-of ?p]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "7rem"}
+            [:summary
              [:stat {:source :status :label "status"}]
              [:stat {:source :kind :label "kind"}]
              [:stat {:source :opened :label "opened"}]

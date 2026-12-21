@@ -34,7 +34,7 @@
  [{:from :type :gesture :select :command [:show :object]}]
 
  :ui/layout
- [:row {:ratio [2 3] :min "13rem"}
+ [:together
   [:stack
    [:stat {:source :count :label "types"}]
    [:table {:source :sizes :title "How many of each" :presents [:type nil]}]

@@ -11,7 +11,7 @@
             :link {:query [:find ?x . :in $ ?i :where [?i :shared-item/link ?x]] :inputs [[:prop :object]]}
             :note {:query [:find ?x . :in $ ?i :where [?i :shared-item/note ?x]] :inputs [[:prop :object]]}}
  :layout   [:stack
-            [:row {:min "9rem"}
+            [:summary
              [:stat {:source :list :label "on"}]
              [:stat {:source :link :label "where to find it"}]
              [:stat {:source :note :label "note"}]]
