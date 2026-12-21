@@ -1,0 +1,22 @@
+;; A step of a world's plan in brief (ticket:8f3f4434): what it does, whether it is to
+;; be done — accepted, the default, or skipped — with the move that changes that
+;; (object-moves: Skip, or Accept again), and what keeps it from being done. The unit
+;; the plan is read in (frame-plan lists its steps through it), so skipping one is a
+;; choice made inside the plan; and the head of plan-step, which has the rest.
+{:doc      "a step of a world's plan in brief: what it does, accepted or skipped with the move that changes it, and what keeps it from being done"
+ :presents :plan-step
+ :title    "Step in brief"
+ :order    2
+ :props    {:object {:type :object :required true :doc "a step of a world's plan"}}
+ :example  {:object "frame:task-example/example-ingest-work/review_items#1!step"}
+ :sources  {:does     {:query [:find ?d :in $ ?s :where [?s :step/does ?d]] :inputs [[:prop :object]]}
+            :decision {:query [:find ?d . :in $ ?s :where [?s :step/decision ?d]] :inputs [[:prop :object]]}
+            :outcome  {:query [:find ?o . :in $ ?s :where [?s :step/outcome ?o]] :inputs [[:prop :object]]}
+            :problems {:query [:find ?p :in $ ?s :where [?s :step/problem ?p]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:list {:source :does :title "What it does"}]
+            [:row {:min "7rem"}
+             [:stat {:source :decision :label "decision"}]
+             [:stat {:source :outcome :label "outcome"}]]
+            [:object-moves {:object [:prop :object]}]
+            [:list {:source :problems :title "What keeps it from being done"}]]}

@@ -6,7 +6,11 @@
   events (POST /api/task-run-events: those so far, then each as it comes) and
   publishing them as the mark's live relation; the list that follows it is drawn from
   the rows (`live/drawer!`, by wiki.task-run-ui/events-html, as the server draws it).
-  Nothing here draws but through that."
+  When the run followed is done, the world it chose is shown (the document's command
+  `show-world`, run by the command loop): the approval is then the run's only click.
+  The cleanup that follows an approval is followed the same way (the :frame-cleanup-stream
+  mark; POST /api/frame-cleanup-events), its steps drawn by
+  wiki.task-run-ui/cleanup-html (ticket:8f3f4434). Nothing here draws but through that."
   (:require [clojure.string :as str]
             [co.fwoar.moldable.client :as client :refer [value-text]]
             [co.fwoar.moldable.dom :as dom :refer [$]]
@@ -45,7 +49,14 @@
                                (fn [ev]
                                  (when (mine)
                                    (swap! following update :rows conj (task-run-ui/event-row ev))
-                                   (publish!)))
+                                   (publish!)
+                                   ;; done: the world chosen shown, once — its plan is what is
+                                   ;; approved next, with no click to find it
+                                   (when (and (= "done" (get ev "type")) (not (:shown @following)))
+                                     (when-let [world (some (fn [[_ kind _ ref]] (when (and (= "chosen" kind) (seq (str ref))) ref))
+                                                            (:rows @following))]
+                                       (swap! following assoc :shown true)
+                                       (client/run-command! ["show-world" world] {} (mark))))))
                                {:on-error (fn [m]
                                             (when (mine)
                                               (swap! following update :rows conj [0 "error" (str "not followed: " m) nil])
@@ -53,6 +64,51 @@
 
 ;; the list is drawn from the rows, as the server draws it
 (live/drawer! "task-run-events" (fn [rows el] (task-run-ui/events-html rows (dom/data el "empty"))))
+
+(defonce ^{:private true :doc "The cleanup followed: {:world :rows :token :stream}, or nil."} cleaning (atom nil))
+
+(defn- cleanup-mark [] ($ "[data-behaviour=\"frame-cleanup\"]"))
+
+(defn- publish-cleanup! []
+  (when-let [name (some-> (cleanup-mark) (dom/data "live") not-empty)]
+    (live/publish! name (vec (:rows @cleaning)))))
+
+(defn follow-cleanup!
+  "Follow the cleanup of `world`: its steps so far, then each as it comes, published as
+  rows. One followed already is not asked for again; another ends the one before. Where
+  no cleanup of it has run on this server, that is said (the world's :frame/applied
+  says what one that ran before came to). `again?`: followed afresh even where it is
+  the one followed (a cleanup begun again by hand: Clean up again)."
+  ([world] (follow-cleanup! world false))
+  ([world again?]
+  (when (or again? (not= world (:world @cleaning)))
+    (when-let [abort (some-> @cleaning :stream :abort)] (abort))
+    (let [token (js-obj)
+          mine  #(= token (:token @cleaning))]
+      (reset! cleaning {:world world :rows [] :token token})
+      (publish-cleanup!)
+      (swap! cleaning assoc :stream
+             (sse/follow! (str js/WIKI_BASE "/api/frame-cleanup-events") {:world world}
+                          (fn [ev]
+                            (when (and (mine) (#{"step" "end"} (get ev "type")))
+                              (swap! cleaning update :rows conj (task-run-ui/cleanup-row ev))
+                              (publish-cleanup!)))
+                          {:on-error (fn [m]
+                                       (when (mine)
+                                         (swap! cleaning update :rows conj [0 "none" "" (str m)])
+                                         (publish-cleanup!)))}))))))
+
+(live/drawer! "frame-cleanup-steps" (fn [rows el] (task-run-ui/cleanup-html rows (dom/data el "empty"))))
+
+;; a world drawn applied has its cleanup followed; one not applied yet has none
+(client/on-draw! ::frame-cleanup
+                 (fn [_]
+                   (when-let [m (cleanup-mark)]
+                     (let [world (dom/data m "world")]
+                       (if (= "true" (dom/data m "applied"))
+                         (follow-cleanup! world)
+                         (do (when (= world (:world @cleaning)) (reset! cleaning nil))
+                             (publish-cleanup!)))))))
 
 ;; a UI drawn again keeps showing the run followed; one drawn with a run going follows the newest
 (client/on-draw! ::task-run

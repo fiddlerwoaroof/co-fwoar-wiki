@@ -1,0 +1,30 @@
+;; A task run's chosen world, read as one page from the judge's choice to done
+;; (ticket:8f3f4434; facts#59149650): what was chosen and why, its plan — checked as the
+;; run ended, each step to be done unless skipped there — the one click that approves it,
+;; and the cleanup that follows by itself, its steps as they come (a live relation:
+;; :frame-cleanup-stream, followed once the world is applied), and what applying came
+;; to. The run-task page shows the world the run chose by it; the inspector offers it
+;; among the world's other views.
+{:doc      "a task run's chosen world as one page: why it was chosen, its plan to approve (each step done unless skipped), the cleanup that follows as it goes, and what applying came to"
+ :presents :frame
+ :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
+ :title    "Run"
+ :order    4
+ :props    {:object {:type :object :required true :doc "a world's frame (an instance): the one a run chose"}}
+ :example  {:object "frame:task-example/example-ingest-work"}
+ :sources  {:verdict {:query [:find ?v . :in $ ?f :where [?f :frame/verdict ?v]] :inputs [[:prop :object]]}
+            :model   {:query [:find ?m . :in $ ?f :where [?f :frame/model ?m]] :inputs [[:prop :object]]}
+            :why     {:query [:find ?w :in $ ?f :where [?f :frame/why ?w]] :inputs [[:prop :object]]}
+            :done    {:query [:find (count ?s) . :in $ ?f :where [?s :step/of ?f] [?s :step/outcome "done"]] :inputs [[:prop :object]]}
+            :applied {:query [:find ?a :in $ ?f :where [?f :frame/applied ?a]] :inputs [[:prop :object]]}
+            :steps   {:from :cleanup :relation :steps}}
+ :layout   [:stack
+            [:row {:min "7rem"}
+             [:stat {:source :verdict :label "verdict"}]
+             [:stat {:source :model :label "model"}]]
+            [:list {:source :why :title "Why it was chosen"}]
+            [:frame-plan {:object [:prop :object]}]
+            [:frame-cleanup-stream {:as :cleanup :object [:prop :object] :applied :done}]
+            [:section {:title "Cleanup after the run: it begins by itself once the plan is approved"}
+             [:frame-cleanup-steps {:source :steps}]]
+            [:list {:source :applied :title "What applying came to"}]]}

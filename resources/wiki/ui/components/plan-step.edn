@@ -3,7 +3,8 @@
 ;; the capability Apply is done under allows it), what keeps it from being done and what
 ;; to look at first — the reviewer's decision, with the moves that change it (Accept,
 ;; Skip: the change command on :step/decision, staged), and what applying it came to.
-;; Useful on its own (a step opened from the plan) and as the unit of frame-plan.
+;; Useful on its own (a step opened from the plan); its head is plan-step-brief, the unit
+;; the plan is read in.
 {:doc      "a step of a world's plan: what it does, the acts it needs, its checks, accepted or skipped (with the moves that change it), and what applying it came to"
  :presents :plan-step
  :title    "Step"
@@ -12,25 +13,17 @@
  :example  {:object "frame:task-example/example-ingest-work/review_items#1!step"}
  :sources  {:id       {:query [:find ?id . :in $ ?s :where [?s :step/id ?id]] :inputs [[:prop :object]]}
             :kind     {:query [:find ?k . :in $ ?s :where [?s :step/kind ?k]] :inputs [[:prop :object]]}
-            :decision {:query [:find ?d . :in $ ?s :where [?s :step/decision ?d]] :inputs [[:prop :object]]}
-            :outcome  {:query [:find ?o . :in $ ?s :where [?s :step/outcome ?o]] :inputs [[:prop :object]]}
-            :does     {:query [:find ?d :in $ ?s :where [?s :step/does ?d]] :inputs [[:prop :object]]}
             :acts     {:query [:find ?a :in $ ?s :where [?s :step/acts ?a]] :inputs [[:prop :object]]}
-            :problems {:query [:find ?p :in $ ?s :where [?s :step/problem ?p]] :inputs [[:prop :object]]}
             :warnings {:query [:find ?w :in $ ?s :where [?s :step/warning ?w]] :inputs [[:prop :object]]}
             :why      {:query [:find ?w :in $ ?s :where [?s :step/why ?w]] :inputs [[:prop :object]]}
             :of       {:query [:find ?f :in $ ?s :where [?s :step/of ?f]] :inputs [[:prop :object]]}
             :item     {:query [:find ?i :in $ ?s :where [?s :step/item ?i]] :inputs [[:prop :object]]}}
  :layout   [:stack
+            [:plan-step-brief {:object [:prop :object]}]
             [:row {:min "7rem"}
              [:stat {:source :id :label "step"}]
-             [:stat {:source :kind :label "kind"}]
-             [:stat {:source :decision :label "decision"}]
-             [:stat {:source :outcome :label "outcome"}]]
-            [:list {:source :does :title "What it does"}]
-            [:object-moves {:object [:prop :object]}]
+             [:stat {:source :kind :label "kind"}]]
             [:list {:source :acts :title "What it needs: the acts the capability allows it"}]
-            [:list {:source :problems :title "What keeps it from being done"}]
             [:list {:source :warnings :title "What to look at before accepting it"}]
             [:list {:source :why :title "Refused, because"}]
             [:list {:source :of :title "A step of the plan of"}]

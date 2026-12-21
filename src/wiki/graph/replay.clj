@@ -513,8 +513,10 @@
   document `lists`, its views (shared-list-brief, shared-list-card, shared-item-card,
   shared-link-card) and the acceptors of its commands, the commands list-* and the effect
   shared-list; the types gain `shared-item`, `shared-link`, `shared-entry` and
-  `open-shared-list` — of which, again, there is only local state."
-  42)
+  `open-shared-list` — of which, again, there is only local state.
+  43: the run-a-task page as one page (ticket 8f3f4434): the views plan-step-brief and
+  frame-run, frame-plan's steps read through the brief and its Check button gone."
+  43)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

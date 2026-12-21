@@ -24,7 +24,7 @@
             [wiki.ui.preview :as preview]
             [wiki.coverage :as coverage]
             [wiki.ui.share :as share]
-            [wiki.ui.task-run]
+            [wiki.ui.task-run :as task-run]
             [wiki.ui.upload :as upload]
             [wiki.views :as views]
             [co.fwoar.moldable.route :as route]
@@ -353,14 +353,19 @@
                         (.then (fn [{:strs [cleanup]}]
                                  (cond
                                    (get cleanup "refused") (page/tell! "Clean up after the run" (get cleanup "refused"))
-                                   cleanup (cleanup-said! world))
+                                   ;; (a page that follows the cleanup itself — the run's —
+                                   ;; shows its steps in place: ticket:8f3f4434)
+                                   (and cleanup (not ($ "[data-behaviour=\"frame-cleanup\"]"))) (cleanup-said! world))
                                  (show-again!)))
                         (.catch (fn [e] (page/tell! "Apply the plan" (.-message e)) false))))))
 (client/effect! "frame-cleanup"
                 (fn [[a] _]
                   (let [world (str (plain a))]
                     (-> (dom/post-json "/api/frame-cleanup" {:world world})
-                        (.then (fn [_] (cleanup-said! world) false))
+                        (.then (fn [_]
+                                 (if ($ "[data-behaviour=\"frame-cleanup\"]")
+                                   (do (task-run/follow-cleanup! world true) false)
+                                   (do (cleanup-said! world) false))))
                         (.catch (fn [e] (page/tell! "Clean up after the run" (.-message e)) false))))))
 ;; a note rewritten, a passage marked: one effect each, whichever way the command
 ;; was given its values — the card's own editor and the selection's panel, or a

@@ -150,3 +150,77 @@
            (str "<ol class=\"task-run-events mono\" data-empty=\"" (esc empty) "\""
                 (when follows (str " data-follows=\"" (esc follows) "\" data-rows=\"task-run-events\""))
                 ">" (events-html rows empty) "</ol>"))})
+
+;; Cleanup after a world was applied, followed in the page that approved it (ticket:8f3f4434):
+;; it runs on the server's own thread (wiki.frame-cleanup), and its steps are a live
+;; relation as a run's events are — the invisible `:frame-cleanup-stream` provides them
+;; (`:steps`), the script (wiki.ui.task-run) follows the cleanup (POST
+;; /api/frame-cleanup-events) and publishes its rows, and `:frame-cleanup-steps` draws
+;; them (`cleanup-html`, the same on both sides). A cleanup is followed only once the
+;; world is applied; one that ran before the server began has nothing to follow (what it
+;; came to is the world's :frame/applied, which the views of the world show).
+
+(def cleanup-columns "The columns of a cleanup's steps, as the live relation has them." ["n" "name" "status" "said"])
+
+(defn cleanup-row
+  "An event of a cleanup (a map, as /api/frame-cleanup-events sends it) as a row of the
+  live relation: a step's number, name, status and what it said; its end as the row
+  [0 \"end\" status]."
+  [{:strs [type n name status said]}]
+  (if (= "end" type)
+    [0 "end" (str status) ""]
+    [n (str name) (str status) (str said)]))
+
+(def cleanup-empty "What the list says while there is no step." "Nothing has been cleaned up here yet: approving the plan begins it.")
+
+(defn cleanup-html
+  "What the list of a cleanup's steps holds, for its rows: a line a step, keyed by its
+  number — its name, its status and what it did — and the end, saying whether it was
+  done or stopped. With none, a line saying `none`."
+  [rows none]
+  (if (empty? rows)
+    (str "<li class=\"task-run-none dim\">" (esc (or (not-empty (str none)) cleanup-empty)) "</li>")
+    (apply str (for [[n name status said] rows]
+                 (cond
+                   ;; (no cleanup to follow on this server: what was said of it)
+                   (= "none" name)
+                   (str "<li data-key=\"none\" class=\"task-run-none dim\">" (esc said) "</li>")
+                   (= "end" name)
+                   (str "<li data-key=\"end\" class=\"cleanup-end\" data-status=\"" (esc status) "\">"
+                        (if (= "done" status) "Cleaned up: done." (str "Cleanup " (esc status) ": what came before stays done; Clean up again goes on from here."))
+                        "</li>")
+                   :else
+                   (str "<li data-key=\"" (esc (str n)) "\" class=\"cleanup-step\" data-status=\"" (esc status) "\">"
+                        "<span class=\"cleanup-name\">" (esc (str n)) " " (esc name) "</span>"
+                        " <span class=\"dim\">(" (esc status) ")</span>"
+                        (when (seq said) (str " <span class=\"cleanup-said\">" (esc said) "</span>"))
+                        "</li>"))))))
+
+(register! :frame-cleanup-stream
+  {:kind :behaviour
+   :doc "invisible: the cleanup after a world was applied, followed as it goes once the world is applied — providing, live, its steps as :steps, for a list to follow"
+   :props {:object  {:type :object :required true :doc "the world (a frame instance) whose cleanup is followed"}
+           :applied {:type :source :doc "how many of the world's steps are done: a cleanup is followed only where some is"}}
+   :provides {:steps {:doc "the steps of the cleanup followed: number, name, status, what it said (made in the browser as they come)"
+                      :columns cleanup-columns :live true
+                      :rows (fn [_ _ _] [])}}
+   :render (fn [_ {:keys [object applied as]} _]
+             (let [done (first (first (rows-of applied)))]
+               (behaviour-mark "frame-cleanup"
+                               {:live    (when as (m/live-name as :steps))
+                                :world   (str (if (map? object) (:ref object) object))
+                                :applied (if (and (number? done) (pos? done)) "true" "false")})))})
+
+(register! :frame-cleanup-steps
+  {:kind :view
+   :doc "the steps of a cleanup after a world was applied, as they come — the fact, what was applied, the transaction, the index, the checks, the lint, the embeddings, the log, the commits, the queue — each with what it did, and the end: done, or where it stopped. Given a live source: a :frame-cleanup-stream's :steps"
+   :props {:source {:type :source :required true :doc "the steps: number, name, status, what it said — a :frame-cleanup-stream's :steps"}
+           :empty  {:type :string :doc "what is said while there is none"}}
+   :prepare (fn [_ {:keys [source] none :empty} _]
+              (cond-> {"rows" (vec (for [[n name status said] (rows-of source)] [n (str name) (str status) (str said)]))
+                       "empty" (or (not-empty (str none)) cleanup-empty)}
+                (:live source) (assoc "follows" (:live source))))
+   :html (fn [{:strs [rows empty follows]} _ _ _]
+           (str "<ol class=\"frame-cleanup-steps\" data-empty=\"" (esc empty) "\""
+                (when follows (str " data-follows=\"" (esc follows) "\" data-rows=\"frame-cleanup-steps\""))
+                ">" (cleanup-html rows empty) "</ol>"))})

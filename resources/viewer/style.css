@@ -1949,3 +1949,23 @@ dialog.ui-sheet:has(.share-coverage) {
 .task-run-check-violated {
   color: var(--oxblood);
 }
+
+/* the cleanup after a run's world was applied (wiki.task-run-ui/cleanup-html): a step a
+   line, what it did beside it; one that stopped cleanup, and the end, said apart */
+.frame-cleanup-steps {
+  margin: 0.2rem 0;
+  padding-left: 1.5rem;
+}
+.frame-cleanup-steps .cleanup-name {
+  font-variant-numeric: tabular-nums;
+}
+.frame-cleanup-steps [data-status="fail"],
+.frame-cleanup-steps [data-status="warn"],
+.frame-cleanup-steps [data-status="stopped"] {
+  color: var(--oxblood);
+}
+.frame-cleanup-steps .cleanup-end {
+  list-style: none;
+  margin-top: 0.3rem;
+  font-weight: 600;
+}

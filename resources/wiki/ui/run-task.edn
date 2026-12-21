@@ -6,12 +6,15 @@
 ;; of each fills its frame, and the judge chooses one. The run goes on on the server
 ;; (wiki.task-runs; it outlives the page) and its events are drawn as they come — a live
 ;; relation the script publishes (wiki.ui.task-run), followed by the list, each step of a
-;; world with what its slot holds now and the checks it met — ending with
-;; the world chosen, whose frame is shown below by its view (frame-world): what is applied
-;; next. A page that comes back while a run is going follows it again from its start.
+;; world with what its slot holds now and the checks it met — ending with the world
+;; chosen, which is then shown below by itself, as one page with the run (frame-run,
+;; ticket:8f3f4434): why it was chosen, its plan, checked as the run ended — each step
+;; done unless skipped there — the one click that approves it, and the cleanup that
+;; follows by itself, as it goes. A page that comes back while a run is going follows it
+;; again from its start.
 ;; The runs are local state, read only under the `ask` operation, as the Ask runs are.
 {:ui/title "Run a task"
- :ui/doc   "Run a task through the frame harness: give it a document, or an upload (one waiting in the ingest queue, or files attached here), and the frames that fit are picked, a world of each fills its frame, and the judge chooses one. What it does is shown as it happens — each slot with what it holds — ending with the world chosen. Below, the runs so far."
+ :ui/doc   "Run a task through the frame harness: give it a document, or an upload (one waiting in the ingest queue, or files attached here), and the frames that fit are picked, a world of each fills its frame, and the judge chooses one. What it does is shown as it happens — each slot with what it holds — and then the world chosen, with its plan: approve it, skipping any step you will not have done, and the cleanup follows by itself. Below, the runs so far."
  :ui/exemplifies [:task-runner :task-run-stream :task-run-events]
  :ui/state {:run nil :world nil}
  ;; what each slot holds: the views offered for it are those that fit
@@ -31,7 +34,7 @@
   [:task-runner {}]
   [:task-run-stream {:as :stream :source :going}]
   [:task-run-events {:source :events}]
-  [:inspector {:slot :world, :empty "The world the judge chooses is shown here: its frame, to be applied."}]
+  [:object-view {:object [:state :world], :view "frame-run", :empty "The world the judge chooses is shown here once the run is done: its plan, to approve."}]
   [:row
    {:ratio [2 3] :min "13rem"}
    [:table {:source :runs, :title "Runs"}]
