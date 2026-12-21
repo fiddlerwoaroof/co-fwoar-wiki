@@ -1,0 +1,13 @@
+;; What making a link to edit a shared list needs to be told: whom it is for (kept here,
+;; never sent) and, if it is to run out, when. It :accepts the command list-link-edit.
+{:doc     "what making a link to edit a shared list needs to be told: whom it is for, and until when"
+ :accepts :list-link-edit
+ :title   "Make a link to edit the list"
+ :props   {:list {:type :object :doc "the list"}}
+ :args    {:for :whose :until :when}
+ :sources {:whose {:from :for-field :relation :value}
+           :when  {:from :until-field :relation :value}}
+ :layout  [:stack
+           [:text "Whoever has the link may change what is on the list, and is never told that anything is claimed. Its address is shown once, and copied."]
+           [:field {:as :for-field :label "for" :placeholder "whom it is for: kept here, never sent"}]
+           [:field {:as :until-field :label "runs out" :placeholder "optional: 2026-12-31T18:00:00Z"}]]}

@@ -1,0 +1,24 @@
+;; A shared list in brief: whether it is open, how many things are on it and how many
+;; links open it, and whether its last change of grants waits to reach its room. Useful
+;; on its own (a tab of the inspector) and as the head of shared-list-card.
+;;
+;; It has no :example: the lists are local state (.wiki-lists/, never committed, read only
+;; under `share`), so none can come with the program for a new knowledge base to show.
+{:doc      "a shared list in brief: whether it is open, how many things are on it, how many links open it, and whether a change waits to be sent"
+ :presents :shared-list
+ :title    "List"
+ :order    20
+ :props    {:object {:type :object :required true :doc "the shared list"}}
+ :sources  {:status {:query [:find ?s . :in $ ?l :where [?l :shared-list/status ?s]] :inputs [[:prop :object]]}
+            :things {:query [:find (count ?i) . :in $ ?l :where [?i :shared-item/of ?l]] :inputs [[:prop :object]]}
+            :links  {:query [:find (count ?k) . :in $ ?l :where [?k :shared-link/of ?l] (not [?k :shared-link/own true])] :inputs [[:prop :object]]}
+            :unsent {:query [:find ?said :in $ ?l
+                             :where [?l :shared-list/unsent true]
+                             [(str "Its last change of links has not reached its room: a link made or ended is not so there until the list is brought in step.") ?said]]
+                     :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row {:min "7rem"}
+             [:stat {:source :status :label "status"}]
+             [:stat {:source :things :label "on it"}]
+             [:stat {:source :links :label "links given"}]]
+            [:text {:source :unsent}]]}

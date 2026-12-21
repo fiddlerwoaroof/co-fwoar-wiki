@@ -488,6 +488,31 @@
       ],
       "doc": "One that keeps a copy of what this wiki shares, known by its key: this wiki, or a list's room. Read only under the share operation."
     },
+    "shared-item": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A thing on a shared list: local state, read only under the share operation."
+    },
+    "shared-link": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A link to a shared list: what it may do, for whom, until when; never its token or address. Local state, read only under the share operation."
+    },
+    "shared-entry": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A line of a shared list's record, brought home: when, by which link, what was done; never a claim. Local state, read only under the share operation."
+    },
+    "open-shared-list": {
+      "isa": [
+        "shared-list"
+      ],
+      "doc": "A shared list not closed: its links still open it.",
+      "when": "[:find ?l :where [?l :shared-list/status \"open\"]]"
+    },
     "ask-run": {
       "isa": [
         "record"

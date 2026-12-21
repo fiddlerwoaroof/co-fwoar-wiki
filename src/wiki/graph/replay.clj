@@ -508,8 +508,13 @@
   40: a command's :when says what would enable it (ticket 3570fa8f): its :enabled-by,
   in the documents and views, and the table's command a \"hint\".
   41: Annotate and Highlight apply where what is shown draws :annotate-selection (a
-  :when {:shows …}: ticket a7bd063c)."
-  41)
+  :when {:shows …}: ticket a7bd063c).
+  42: the owner's side of the shared lists is a moldable UI (ticket e4041171): the
+  document `lists`, its views (shared-list-brief, shared-list-card, shared-item-card,
+  shared-link-card) and the acceptors of its commands, the commands list-* and the effect
+  shared-list; the types gain `shared-item`, `shared-link`, `shared-entry` and
+  `open-shared-list` — of which, again, there is only local state."
+  42)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

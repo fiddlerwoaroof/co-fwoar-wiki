@@ -969,7 +969,11 @@ the stereotype; a frame's version is the transaction that last changed it
   a link: it is a permission, as a share's name is. A grant that could not be sent is said to
   be not done, and is sent by the next `sync`. `log` leaves out that anything was claimed,
   unless `--claims`. Local state, gitignored: `.wiki-home`, the signing key (keep a copy:
-  without it a list's grants can never be changed again), and `.wiki-lists/`.
+  without it a list's grants can never be changed again), and `.wiki-lists/`. A request Cloudflare
+  refuses before the Worker (its own HTML 403: the zone's WAF rule) is said to be that. The same
+  moves, and the lists with their links and record, are the UI `/ui/lists` (the commands
+  `list-*`, needing `share`; a link's address shown once, when made or asked for), done by
+  `POST /api/list` ([[share-edge-mirror]], "Shared lists"; the author's instruction).
 - `bin/wiki summaries …`, `bin/wiki render-page REF` — page summaries and the
   server-rendered article. Summaries are **committed graph facts**: one entity map per page
   in `graph/summaries/<ref>.json` (`:summary/text`, `:summary/hash`, `:summary/reviewed`,

@@ -1219,6 +1219,78 @@
     ":graph/label": "decided by",
     ":graph/inverse": "decides"
   },
+  ":shared-list/unsent": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "True where the list's last change of grants is kept here and has not reached its room (a link made or ended is not so there until `wiki list sync` succeeds). Local state from .wiki-lists/ (wiki.peers): read only under the share operation, and by no model."
+  },
+  ":shared-item/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The shared list a thing is on. A thing on a list is shared-item:<list>/<a digest of its id>, its :node/title what it is; one taken off the list is not in the graph. Local state from .wiki-lists/ (wiki.peers): read only under the share operation, and by no model.",
+    ":graph/label": "on",
+    ":graph/inverse": "has on it"
+  },
+  ":shared-item/position": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where a thing stands on its list, from 1: in the order things were added."
+  },
+  ":shared-item/link": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where to find a thing on a shared list, as whoever added it wrote it: text, never followed here."
+  },
+  ":shared-item/note": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "A note on a thing on a shared list, as whoever added it wrote it."
+  },
+  ":shared-link/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The shared list a link opens. A link is shared-link:<list>/<a digest of its id>, its :node/title what it may do and for whom; its token and its address are never in the graph: they are shown only by the command that asks for them, once. Local state from .wiki-lists/ (wiki.peers): read only under the share operation, and by no model.",
+    ":graph/label": "opens",
+    ":graph/inverse": "has the link"
+  },
+  ":shared-link/role": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What a link to a shared list may do: edit (change what is on it, never told of claims) or claim (mark a thing claimed: one link, for everybody)."
+  },
+  ":shared-link/for": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Whom a link to edit a shared list was made for, as the owner named them: kept here, never sent."
+  },
+  ":shared-link/until": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When a link to a shared list runs out (an ISO-8601 instant); one without it does not."
+  },
+  ":shared-link/made": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When a link to a shared list was made (an ISO-8601 instant)."
+  },
+  ":shared-link/own": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "True of the link this wiki keeps for itself, to bring its copy and the room's level: never given out, never ended but with the list."
+  },
+  ":shared-entry/of": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The shared list a line of the record is of. A line is shared-entry:<list>/<n>, from the record brought home (`wiki list log`); it never says what was claimed, which is asked for and shown once. Local state from .wiki-lists/ (wiki.peers): read only under the share operation, and by no model.",
+    ":graph/label": "of",
+    ":graph/inverse": "its record"
+  },
+  ":shared-entry/at": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "When what a line of a shared list's record says was done (an ISO-8601 instant)."
+  },
+  ":shared-entry/by": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The link that did what a line of a shared list's record says: none where home did it, or the link has ended since.",
+    ":graph/label": "by",
+    ":graph/inverse": "did"
+  },
+  ":shared-entry/did": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What was done, as a line of a shared list's record says it: what was set or taken off, what it was and what it is now."
+  },
   ":tool-call/name": {
     ":graph/layer": "pipeline",
     ":graph/doc": "The tool a model called in an Ask run: read_page, search_wiki, graph_query, ask_gemma or submit_answer."

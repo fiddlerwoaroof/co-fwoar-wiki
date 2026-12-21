@@ -1,0 +1,36 @@
+;; A shared list in full: the brief (shared-list-brief), what can be done to it — put a
+;; thing on it, make a link to edit it for somebody or the one to claim, bring it in step,
+;; see what was claimed, close it (the commands list-*, each needing `share`) — then what is
+;; on it, its links and its record. A thing or a link is opened by a click, with what can
+;; be done to it (shared-item-card, shared-link-card).
+;;
+;; No link's address is drawn here, nor anywhere: the command that makes one, or asks for
+;; one there is, is answered it, and shows it once. Nor is any claim: the record brought
+;; home has none, and the command that asks for them shows them once and keeps nothing.
+;;
+;; It has no :example, as shared-list-brief has none: the lists are local state.
+{:doc      "a shared list in full: what can be done to it, what is on it, the links that open it, and its record"
+ :presents :shared-list
+ :title    "List in full"
+ :order    1
+ :props    {:object {:type :object :required true :doc "the shared list"}}
+ :sources  {:things {:query [:find ?i ?n :in $ ?l :where [?i :shared-item/of ?l] [?i :shared-item/position ?n]]
+                     :inputs [[:prop :object]]}
+            :links  {:query [:find ?k ?role ?until :in $ ?l
+                             :where [?k :shared-link/of ?l] [?k :shared-link/role ?role]
+                             [(get-else $ ?k :shared-link/until "never") ?until]]
+                     :inputs [[:prop :object]]}
+            :record {:query [:find ?e ?at :in $ ?l :where [?e :shared-entry/of ?l] [?e :shared-entry/at ?at]]
+                     :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:shared-list-brief {:object [:prop :object]}]
+            [:row {:min "9rem"}
+             [:button {:command [:list-add [:prop :object]] :label "Put something on it…"}]
+             [:button {:command [:list-link-edit [:prop :object]] :label "Link to edit…"}]
+             [:button {:command [:list-link-claim [:prop :object]] :label "Link to claim…"}]
+             [:button {:command [:list-sync [:prop :object]] :label "Bring in step"}]
+             [:button {:command [:list-claims [:prop :object]] :label "What was claimed…"}]
+             [:button {:command [:list-close [:prop :object]] :label "Close the list…"}]]
+            [:table {:source :things :title "On it"}]
+            [:table {:source :links :title "Links"}]
+            [:table {:source :record :title "Its record, as last brought home"}]]}

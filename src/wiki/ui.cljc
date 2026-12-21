@@ -28,6 +28,21 @@
 
 ;; ------------------------------------------------- the wiki's commands and effects
 
+(def ^:private list-open
+  "When a command on a shared list applies: while it is open."
+  {:enabled-by "The list is closed: its links open nothing, and nothing more is done to it."
+   :query (quote [:find ?l . :in $ ?l :where [?l :shared-list/status "open"]]) :inputs [[:arg :list]]})
+
+(def ^:private list-to-send
+  "When a shared list is brought in step: while it is open, or its closing waits to be sent."
+  {:enabled-by "The list is closed, there as here: there is nothing to bring in step."
+   :query (quote [:find ?l . :in $ ?l :where (or [?l :shared-list/status "open"] [?l :shared-list/unsent true])]) :inputs [[:arg :list]]})
+
+(def ^:private link-given
+  "When a command on a link to a shared list applies: to one given out, not this wiki's own."
+  {:enabled-by "This wiki's own link is never given out, and ends only with the list."
+   :query (quote [:find ?k . :in $ ?k :where [?k :shared-link/role _] (not [?k :shared-link/own true])]) :inputs [[:arg :link]]})
+
 (m/extend-table!
  {:effects
   {:show-annotation    {:doc "show a note on its page" :arity 1}
@@ -74,6 +89,11 @@
    :save-page          {:doc "save a page's source" :arity 3}
    :share-page         {:doc "create a share link for a page" :arity 6}
    :share-leave-out    {:doc "leave a page out of the share being made, or put it back" :arity 1}
+   ;; the owner's shared lists (POST /api/list, wiki.lists/act!): what is done — create,
+   ;; add, remove, link-edit, link-claim, address, unlink, sync, claims, close — the list,
+   ;; item or link it is done to, and the values its sheet gave. A link's address comes
+   ;; only in the answer, and is shown once and copied, never drawn
+   :shared-list        {:doc "do something to a shared list: make it, put a thing on it or take one off, make or end a link, bring it in step, close it" :arity #{2 3 4 5}}
    :upload-files       {:doc "upload chosen files for ingest, and with a model, begin their ingest" :arity 4}
    :trash-and-reload   {:doc "move the note to the trash" :arity 1}
    :facet              {:doc "show only results of this kind" :arity 1}
@@ -134,6 +154,35 @@
    ;; (the :share-coverage component's nodes and rows name it)
    :share-leave-out {:unlisted true :doc "Leave a page out of the share, or put it back" :args [[:page :any]]
                      :do [[:share-leave-out :page]] :ops ["share"]}
+   ;; the owner's shared lists (wiki.lists, ui/lists.edn; facts#5ff2da5e): every move of
+   ;; `wiki list` on a list, a thing on it or a link to it, for who may make links. A list
+   ;; closed is done with: nothing more is done to it. What a sheet asks for is asked by a
+   ;; view that accepts the command (components/shared-*-values.edn). A link's address is
+   ;; never drawn: made or asked for, it is answered to the command alone, shown once and
+   ;; copied; what was claimed is shown only when asked for, and kept nowhere
+   :list-add        {:doc "Put something on the list" :args [[:list :shared-list] [:title :any] [:link :any] [:note :any]] :sheet true
+                     :do [[:shared-list "add" :list :title :link :note]] :ops ["share"] :when list-open}
+   :list-link-edit  {:doc "Make a link to edit the list, for somebody: who has it may change what is on it, and is never told of claims"
+                     :args [[:list :shared-list] [:for :any] [:until :any]] :sheet true
+                     :do [[:shared-list "link-edit" :list :for :until]] :ops ["share"] :when list-open}
+   :list-link-claim {:doc "Make the link to claim what is on the list: one for everybody, since one made for somebody would tell you what they claimed"
+                     :args [[:list :shared-list] [:until :any]] :sheet true
+                     :do [[:shared-list "link-claim" :list :until]] :ops ["share"] :when list-open}
+   :list-sync       {:doc "Bring this copy of the list and the Worker's level, send what waits to be sent, and bring the record home"
+                     :args [[:list :shared-list]] :do [[:shared-list "sync" :list]] :ops ["share"] :when list-to-send}
+   :list-claims     {:doc "Show what was claimed: the whole record, claims and all, read now and kept nowhere"
+                     :args [[:list :shared-list]] :do [[:shared-list "claims" :list]] :ops ["share"] :when list-open
+                     :confirm "What was claimed is shown once and kept nowhere. The list may be yours: see what others mean to give you?"}
+   :list-close      {:doc "Close the list: end it on the Worker, and every link to it"
+                     :args [[:list :shared-list]] :do [[:shared-list "close" :list]] :ops ["share"] :when list-open
+                     :confirm "Close this list? Every link to it will open nothing, and it cannot be opened again."}
+   :list-remove     {:doc "Take it off the list" :args [[:item :shared-item]] :do [[:shared-list "remove" :item]] :ops ["share"]
+                     :confirm "Take this off the list, here and for everybody with a link?"}
+   :list-address    {:doc "Copy the link: its address is shown once, and copied, to give to whom it is for"
+                     :args [[:link :shared-link]] :do [[:shared-list "address" :link]] :ops ["share"] :when link-given}
+   :list-unlink     {:doc "End the link, and every one narrowed from it"
+                     :args [[:link :shared-link]] :do [[:shared-list "unlink" :link]] :ops ["share"] :when link-given
+                     :confirm "End this link? Whoever has it, or one narrowed from it, can no longer open the list."}
    ;; files a port holds (dropped or chosen there: a value of the kind "files", asked
    ;; for through the view that edits one) uploaded for ingest, under a name and a note
    ;; (the upload box, components/upload.edn, accepts it where it stands)

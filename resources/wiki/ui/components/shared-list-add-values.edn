@@ -1,0 +1,14 @@
+;; What putting a thing on a shared list needs to be told: what it is, and, if wanted, where
+;; to find it and a note. It :accepts the command list-add.
+{:doc     "what putting a thing on a shared list needs to be told: what it is, where to find it, a note"
+ :accepts :list-add
+ :title   "Put something on the list"
+ :props   {:list {:type :object :doc "the list"}}
+ :args    {:title :new-title :link :new-link :note :new-note}
+ :sources {:new-title {:from :title-field :relation :value}
+           :new-link  {:from :link-field :relation :value}
+           :new-note  {:from :note-field :relation :value}}
+ :layout  [:stack
+           [:field {:as :title-field :label "what" :placeholder "a red kettle"}]
+           [:field {:as :link-field :label "where to find it" :placeholder "optional: https://"}]
+           [:field {:as :note-field :label "note" :placeholder "optional: size, colour, anything else"}]]}

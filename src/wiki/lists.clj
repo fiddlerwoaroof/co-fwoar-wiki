@@ -16,6 +16,11 @@
     list log LIST [--claims]         what was done to it, and by which link
     list close LIST                  end it, and every link to it
 
+  The same moves are the owner's moldable UI's (ui/lists.edn, the commands list-*:
+  `act!`, by POST /api/list, needing `share`; facts#5ff2da5e), done by the same functions
+  here. A link's address is answered to the command that makes it or asks for it, alone:
+  the graph the UI draws from has no token (wiki.peers), and the drawing none.
+
   **Home is where authority is.** It holds every grant there is and says them all,
   signed, each time one changes; the room holds a copy and can make none. It names there
   the one peer that decides claims: the room, by the id of its own key. A statement is
@@ -135,10 +140,14 @@
       0 (fail "no " what " " said)
       (fail "more than one " what " " said ": " (str/join ", " (map #(get % "id") found))))))
 
-(defn- the-list [said]
-  (let [l (one-of "list" (lists) (or said (fail "which list?")) #(= (get %1 "name") %2))]
-    (when (get l "closed") (fail "that list is closed"))
-    l))
+(defn- the-list
+  "The list `said` names; one closed only `waiting?` that its closing reach its room (which
+  only `sync` sends)."
+  ([said] (the-list said false))
+  ([said waiting?]
+   (let [l (one-of "list" (lists) (or said (fail "which list?")) #(= (get %1 "name") %2))]
+     (when (and (get l "closed") (not (and waiting? (get l "waiting")))) (fail "that list is closed"))
+     l)))
 
 (defn- locked
   "Run `f` while no other process changes a list."
@@ -169,8 +178,15 @@
       [(.statusCode res) (try (json/read-str (.body res)) (catch Exception _ nil))])
     (catch IOException _ [0 nil])))
 
-(defn- why [[status answer]]
-  (if (zero? status) "the Worker cannot be reached" (str "the Worker answered " status (some->> (get answer "error") (str ", ")))))
+(defn- why
+  "What an answer that is not 200 says. One that is not the Worker's JSON never reached
+  it: Cloudflare's zone refused it first (a WAF rule that lets only GET, HEAD and POST
+  /sync through blocks every POST of a list's)."
+  [[status answer]]
+  (cond (zero? status) "the Worker cannot be reached"
+        (nil? answer)  (str "Cloudflare refused it (" status ") before it reached the Worker: likely the zone's WAF rule,"
+                            " which must let POST /lists/<id>, /lists/<id>/peer, /lists/<id>/log and /l/<id> through")
+        :else          (str "the Worker answered " status (some->> (get answer "error") (str ", ")))))
 
 (defn- soon [] (+ (System/currentTimeMillis) 300000))
 
@@ -178,7 +194,7 @@
   (let [[status answer :as a] (post (str "/lists/" id "/peer") nil (signed "wiki peer" {"list" id "until" (soon)}))]
     (if (= 200 status)
       (get answer "peer")
-      (fail (why a) (when (= 403 status) " (is this wiki's key, `wiki list key`, its HOME_KEY?)")))))
+      (fail (why a) (when (and (= 403 status) answer) " (is this wiki's key, `wiki list key`, its HOME_KEY?)")))))
 
 (defn- tell!
   "Send the statement that waits to be sent, if one does -> the list; it waits still where
@@ -243,26 +259,24 @@
         (if more (recur last (into out entries)) (into out entries))))))
 
 (defn- sync!
-  "Bring the two copies level -> the list as it then is."
+  "Bring the two copies level -> the list as it then is. Of a list closed, only its
+  closing is sent."
   [l]
-  (let [{:strs [grants] :as l} (tell! l)
-        own (first (filter #(get % "own") grants))
-        [status answer :as a] (post (str "/l/" (get own "id")) (get own "token") {"op" "sync" "list" (get l "list")})]
-    (when-not (= 200 status) (fail "the list is not in step: " (why a)))
-    (record! (save! (update l "list" shared/merge-lists (get answer "list"))))))
+  (let [{:strs [grants closed] :as l} (tell! l)]
+    (if closed
+      l
+      (let [own (first (filter #(get % "own") grants))
+            [status answer :as a] (post (str "/l/" (get own "id")) (get own "token") {"op" "sync" "list" (get l "list")})]
+        (when-not (= 200 status) (fail "the list is not in step: " (why a)))
+        (record! (save! (update l "list" shared/merge-lists (get answer "list"))))))))
 
 (defn- change! [l f]
   (sync! (save! (update l "list" f))))
 
-;; ------------------------------------------------------------------ commands
+;; ------------------------------------------------------------------ what is done
 
-(defn- plain
-  "What somebody with a link wrote, safe to print: no control character, which a terminal
-  would obey."
-  [x]
-  (str/replace (str x) #"\p{Cntrl}" "?"))
-
-(defn- short-id [id] (plain (subs id 0 (min 8 (count id)))))
+(def ^:private plain peers/plain)
+(def ^:private short-id peers/short-id)
 
 (defn- create! [name]
   (when (str/blank? name) (fail "what is the list called?"))
@@ -279,19 +293,39 @@
       (when-not (.isAfter t (Instant/now)) (fail "that time is past"))
       (str t))))
 
-(defn- link! [l {edit "--edit" claim "--claim" whose "--for" until "--until"}]
+(defn- link!
+  "A link made to the list (or, to claim until the same time, the one there is) ->
+  [the list as it then is, the grant]."
+  [l {edit "--edit" claim "--claim" whose "--for" until "--until"}]
   (when (= (boolean edit) (boolean claim)) (fail "a link is to --edit or to --claim"))
   (when (and claim whose) (fail "a link to claim is for everybody: one made for somebody would tell you what they claimed"))
   (let [until (until-of until)
         had   (when claim (first (filter #(and (= "claim" (get % "role")) (= until (get % "until"))) (get l "grants"))))
         g     (or had (grant (if edit "edit" "claim") {:whose whose :until until}))]
-    (if had (tell! l) (say! (update l "grants" conj g)))
-    (println (address g))))
+    [(if had (tell! l) (say! (update l "grants" conj g))) g]))
 
-(defn- unlink! [l said]
-  (let [g (one-of "link" (remove #(get % "own") (get l "grants")) (or said (fail "which link?")) #(= (get %1 "for") %2))]
-    (say! (update l "grants" (fn [gs] (vec (remove #(= (get g "id") (get % "id")) gs)))))
-    (println "ended:" (short-id (get g "id")) (get g "for" ""))))
+(defn- the-link [l said]
+  (one-of "link" (remove #(get % "own") (get l "grants")) (or said (fail "which link?")) #(= (get %1 "for") %2)))
+
+(defn- unlink!
+  "End the grant `g` of the list, and every link narrowed from it -> the list."
+  [l g]
+  (say! (update l "grants" (fn [gs] (vec (remove #(= (get g "id") (get % "id")) gs))))))
+
+(defn- add! [l fields]
+  (when (str/blank? (get fields "title")) (fail "what is it?"))
+  (change! l (fn [sl] (shared/add sl replica (str (UUID/randomUUID)) fields))))
+
+(defn- remove! [l item]
+  (change! l (fn [sl] (shared/remove-item sl replica (get item "id")))))
+
+(defn- close! [l] (say! (assoc l "closed" true "grants" [])))
+
+(defn- record
+  "The record of the list brought home: an entry a line, claims not among it."
+  [l]
+  (let [l (record! l) f (log-file (get l "id"))]
+    [l (if (.isFile f) (map json/read-str (remove str/blank? (str/split-lines (slurp f)))) [])]))
 
 (defn- describe [l]
   (println (get l "name") (str "(" (get l "id") ")"))
@@ -306,15 +340,66 @@
                                          (some->> (get g "until") (str "until "))])))))
 
 (defn- print-entries [l entries]
-  (let [whose (into {} (map (juxt #(get % "id") #(if (get % "own") "this wiki" (get % "for"))) (get l "grants")))]
-    (doseq [{:strs [at link home narrowed did]} entries, {:strs [item was to statement] what "did"} did]
-      (println (subs at 0 19)
-               (if home "home" (str (short-id link) (some->> (whose link) (format " (%s)")) (when narrowed (str " " (plain (str/join "; " narrowed))))))
-               what
-               (cond statement (str "statement " statement)
-                     :else (str (short-id item)
-                                (when (seq was) (str " was " (json/write-str (dissoc was "added") :escape-slash false)))
-                                (when (seq to) (str " now " (json/write-str (dissoc to "added") :escape-slash false)))))))))
+  (doseq [{:strs [at who did]} (peers/entry-lines (get l "grants") entries)]
+    (println (subs at 0 19) who did)))
+
+;; ------------------------------------------------------------- from the owner's UI
+
+(defn- by-ref
+  "The open list, and the one of its items or links, a ref of the graph's names
+  (wiki.peers: shared-list:<id>, shared-item:<id>/<h>, shared-link:<id>/<h>) -> [list thing]."
+  ([ref] (by-ref ref false))
+  ([ref waiting?]
+  (let [[_ kind id] (re-matches #"(shared-list|shared-item|shared-link):([0-9a-f]+)(?:/[0-9a-f]+)?" (str ref))
+        l (or (when id (first (filter #(= id (get % "id")) (lists)))) (fail "no list " (plain ref)))
+        _ (when (and (get l "closed") (not (and waiting? (get l "waiting")))) (fail "that list is closed"))
+        thing (case kind
+                "shared-list" nil
+                "shared-item" (or (first (filter #(= ref (peers/item-ref id (get % "id"))) (shared/items (get l "list"))))
+                                  (fail "that is no longer on the list"))
+                "shared-link" (or (first (filter #(= ref (peers/link-ref id (get % "id"))) (get l "grants")))
+                                  (fail "that link has ended")))]
+    [l thing])))
+
+(defn act!
+  "What the owner's UI asks of the lists (POST /api/list: the command `shared-list`,
+  needing `share`), done as the command line does it -> {\"said\" what was done, and, of
+  a link made or asked for, \"address\" its address (to be shown once and copied, never
+  drawn), of the claims asked for, \"lines\" the whole record}. `object` is the list's ref,
+  or its item's or its link's (a name, for `create`); `values` the texts its sheet gave."
+  [op object values]
+  (let [[a b c] (map #(some-> % str str/trim not-empty) values)
+        name-of (fn [l] (plain (get l "name")))]
+    (locked
+     #(case op
+        "create" (let [l (create! (str/trim (str object)))] {"said" (str "made the list " (name-of l)) "ref" (peers/list-ref (get l "id"))})
+        "add"    (let [[l] (by-ref object)]
+                   (add! l (into {} (remove (comp nil? val)) {"title" a "link" b "note" c}))
+                   {"said" (str "put " (plain a) " on " (name-of l))})
+        "remove" (let [[l item] (by-ref object)]
+                   (remove! l item)
+                   {"said" (str "took " (plain (get item "title")) " off " (name-of l))})
+        "link-edit"  (let [[l] (by-ref object) [l g] (link! l {"--edit" true "--for" a "--until" b})]
+                       {"said" (str "a link " (peers/link-title g) ", to " (name-of l)) "address" (address g)})
+        "link-claim" (let [[l] (by-ref object) [l g] (link! l {"--claim" true "--until" a})]
+                       {"said" (str "the link " (peers/link-title g) ", to " (name-of l)) "address" (address g)})
+        "address" (let [[l g] (by-ref object)]
+                    (when (or (nil? g) (get g "own")) (fail "this wiki's own link is not given out"))
+                    {"said" (str "the link " (peers/link-title g) ", to " (name-of l)) "address" (address g)})
+        "unlink" (let [[l g] (by-ref object)]
+                   (when (or (nil? g) (get g "own")) (fail "this wiki's own link ends only with the list"))
+                   (unlink! l g)
+                   {"said" (str "ended the link " (peers/link-title g) ", and every one narrowed from it")})
+        "sync"   (let [[l] (by-ref object true) l (sync! l)]
+                   {"said" (if (get l "closed")
+                             (str (name-of l) " is closed there too")
+                             (str (name-of l) " is in step, and its record home"))})
+        "claims" (let [[l] (by-ref object)]
+                   {"said" (str "the whole record of " (name-of l) ", claims and all: read now, and kept nowhere")
+                    "lines" (vec (for [{:strs [at by did]} (peers/entry-lines (get l "grants") (claims-too l))]
+                                   (str (subs at 0 (min 19 (count at))) " " by " " did)))})
+        "close"  (let [[l] (by-ref object)] (close! l) {"said" (str "closed " (name-of l) ": its links open nothing")})
+        (fail "no such thing to do with a list: " (plain op))))))
 
 (def ^:private list-arg {:name "LIST" :required true :doc "its name, or the beginning of its id"})
 
@@ -356,18 +441,18 @@
            "show"   (if said
                       (describe (the-list said))
                       (doseq [l (lists)] (println (short-id (get l "id")) (get l "name") (if (get l "closed") "(closed)" ""))))
-           "link"   (link! (the-list said) opts)
-           "unlink" (unlink! (the-list said) more)
-           "add"    (describe (change! (the-list said) (fn [l] (shared/add l replica (str (UUID/randomUUID)) {"title" more}))))
-           "remove" (let [l    (the-list said)
-                          item (one-of "item" (shared/items (get l "list")) more (fn [i t] (= t (get i "title"))))]
-                      (describe (change! l (fn [l] (shared/remove-item l replica (get item "id"))))))
-           "sync"   (describe (sync! (the-list said)))
+           "link"   (println (address (second (link! (the-list said) opts))))
+           "unlink" (let [l (the-list said) g (the-link l more)]
+                      (unlink! l g)
+                      (println "ended:" (short-id (get g "id")) (get g "for" "")))
+           "add"    (describe (add! (the-list said) {"title" more}))
+           "remove" (let [l (the-list said)]
+                      (describe (remove! l (one-of "item" (shared/items (get l "list")) more (fn [i t] (= t (get i "title")))))))
+           "sync"   (let [l (sync! (the-list said true))] (if (get l "closed") (println "closed") (describe l)))
            "log"    (let [l (the-list said)]
                       (if (opts "--claims")
                         (print-entries l (claims-too l))
-                        (let [l (record! l)]
-                          (print-entries l (map json/read-str (str/split-lines (str/trim (slurp (log-file (get l "id"))))))))))
-           "close"  (do (say! (assoc (the-list said) "closed" true "grants" []))
+                        (apply print-entries (record l))))
+           "close"  (do (close! (the-list said))
                         (println "closed"))))
        0))))

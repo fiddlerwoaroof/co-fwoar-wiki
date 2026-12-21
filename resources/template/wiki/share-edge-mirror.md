@@ -307,14 +307,43 @@ the author's instruction):
   one `:authority/peer`. It is derived from the lists home keeps; a transaction filed or staged
   that asserts it is refused. It is local state, in no commit, read only under the operation
   `share`, and by no model at all (`wiki.restricted`, [[clojure-backend]]).
+- **The owner's side is a moldable UI** (the author's instruction): the document `lists`
+  (`/ui/lists`) shows the lists home keeps, and in each (the views `shared-list-brief`,
+  `shared-list-card`) what is on it, its links by whom they are for, what they may do and
+  until when, and its record as last brought home; a thing or a link opened by a click shows
+  what can be done to it (`shared-item-card`, `shared-link-card`). Every move of `wiki list`
+  is a command of the table — `create` (the document's, in the toolbar while it is shown),
+  `list-add`, `list-remove`, `list-link-edit`, `list-link-claim`, `list-address`,
+  `list-unlink`, `list-sync`, `list-claims`, `list-close` — each needing `share`, asking
+  what it lacks in a sheet (the views that accept them, `shared-*-values`), saying by its
+  `:when` where it applies (a list closed takes none; this wiki's own link is neither given
+  out nor ended). All are one effect, `shared-list`, and one route, `POST /api/list`, which
+  does it as the command line does (`wiki.lists/act!`); the Mac and iOS apps do the same
+  effect through the core.
+  For this the lists are in the graph further, under the same restriction: a thing on a list
+  (`shared-item:<list>/<h>`), a link (`shared-link:<list>/<h>`, its role, whom it is for,
+  when it was made and runs out) and a line of the record (`shared-entry:<list>/<n>`), where
+  `<h>` is a digest of the item's or the grant's own id — an editor writes the one, and the
+  other is the path of the link's address.
+  **A link's token and address are in no drawing.** A link is a permission, and no token is
+  ever written into a drawing ([[moldable-ui]]): so the graph has none, and the command
+  that makes a link, or asks for one there is (`list-address`, "Copy the link"), is
+  answered it alone. The browser copies it and shows it once, in a sheet over the UI, to
+  copy by hand where the clipboard is refused; a native port copies it and says so. Nothing
+  keeps it: closed, the sheet is gone, and the drawing never held it.
+  **Nor is a claim**: the record brought home has none, and `list-claims` (asked to confirm
+  first, since the list may be the owner's own) reads the whole record from the room and
+  shows it once in the same way, keeping nothing — as `log --claims` prints it.
 
 `spec/lists/Grants.tla` is a model of the grants, their ending and what a claim may rest on
 ([[sync-spec]]).
 
 The Worker's side is `wiki.edge.lists`, what is asked and answered
 `co.fwoar.moldable.shared-room`, and home's `wiki.lists` (`bin/wiki list`,
-[[command-reference]]). `test/edge/lists.mjs`, `test/edge/lists-home.mjs`, `test/edge/lists-browser.mjs` (three people, each with
-a browser of their own) and `test/wiki/peers_test.clj` hold them to the above.
+[[command-reference]]; and `/ui/lists`). `test/edge/lists.mjs`, `test/edge/lists-home.mjs`, `test/edge/lists-browser.mjs` (three people, each with
+a browser of their own) and `test/wiki/peers_test.clj` hold them to the above — the last also
+the owner's UI's route, against a Worker it makes in the test, and `test/ui/e2e.mjs` ("the
+owner's lists") the page, its sheet and an address shown once.
 
 ## Code
 
@@ -373,6 +402,8 @@ does not exercise Cloudflare itself; that was checked by the deploy (see the sta
 6. For shared lists: `bin/wiki list key | wrangler secret put HOME_KEY -c edge/wrangler.toml`
    (the key is the public half of `.wiki-home`, so nothing secret is printed). Without it the
    Worker grants no list.
+7. For shared lists, too: let the zone's WAF rule pass `POST /lists/<id>`, `/lists/<id>/peer`,
+   `/lists/<id>/log` and `POST /l/<id>` beside `POST /sync` (see Open questions).
 
 ## Alternatives considered
 
@@ -395,8 +426,13 @@ does not exercise Cloudflare itself; that was checked by the deploy (see the sta
 - Settled by the deploy: the route Worker's pass-through to its own hostname reaches the
   tunnel (pulls marked `X-Wiki-Edge-Pull`, see Notification and auth). Had it answered 508,
   the fallback was a second tunnel hostname for `ORIGIN`.
-- The zone's WAF rule allowing only GET and HEAD on the share hostname needs an exception for
-  `POST /sync`.
+- The zone's WAF rule allowing only GET and HEAD on the share hostname needs exceptions for
+  `POST /sync`; for home's requests of a list, `POST /lists/<id>`, `/lists/<id>/peer` and
+  `/lists/<id>/log`; and for the browsers that edit or claim, `POST /l/<id>`. Without them
+  Cloudflare answers those with its own HTML 403 ("Sorry, you have been blocked") and the
+  request never reaches the Worker: `wiki list`, and the lists' UI, say so — an answer that is
+  not the Worker's JSON is said to be Cloudflare's refusal, likely this rule, not a wrong
+  `HOME_KEY`.
 - Settled: Cloudflare Web Analytics injected its beacon into HTML pulled through the zone, breaking the
   hash check; the server and Worker now send `Cache-Control: no-transform`, which stops it.
 - Later, optionally: put the `ORIGIN` hostname behind Cloudflare Access so only the Worker

@@ -4,7 +4,8 @@
   gate that reads for somebody asks here.
 
   - the Ask runs, their tool calls and the task runs: `ask` (facts#10c781c7);
-  - the shared lists, the peers, and which peer is the authority for what: `share`, the
+  - the shared lists — what is on them, their links (never a token) and their record —
+    the peers, and which peer is the authority for what: `share`, the
     operation of who makes links (facts#fabef58a, facts#2273e2e8): that a peer exists is
     itself not told. **And never a model**, whatever the token it reads under may do
     (`to-a-model`): what it reads goes to whoever runs it."
@@ -14,7 +15,8 @@
 (def needs
   "The kind of a thing (its namespace and type) -> the operation that reads it."
   (array-map "ask-run" "ask" "tool-call" "ask" "task-run" "ask"
-             "shared-list" "share" "authority" "share" "peer" "share"))
+             "shared-list" "share" "authority" "share" "peer" "share"
+             "shared-item" "share" "shared-link" "share" "shared-entry" "share"))
 
 (defn operation
   "The operation that reads `ref`, where it is not `read`; else nil."

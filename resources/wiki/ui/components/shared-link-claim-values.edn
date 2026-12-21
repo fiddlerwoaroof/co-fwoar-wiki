@@ -1,0 +1,12 @@
+;; What making the link to claim what is on a shared list needs to be told: if it is to run
+;; out, when. It is one link, for everybody: one made for somebody would tell its owner what
+;; they claimed. It :accepts the command list-link-claim.
+{:doc     "what making the link to claim what is on a shared list needs to be told: until when"
+ :accepts :list-link-claim
+ :title   "Make the link to claim"
+ :props   {:list {:type :object :doc "the list"}}
+ :args    {:until :when}
+ :sources {:when {:from :until-field :relation :value}}
+ :layout  [:stack
+           [:text "The link to claim is one for everybody: whoever has it may mark what is on the list as theirs to give, and nothing says who did. Asked for again until the same time, it is the same link. Its address is shown once, and copied."]
+           [:field {:as :until-field :label "runs out" :placeholder "optional: 2026-12-31T18:00:00Z"}]]}

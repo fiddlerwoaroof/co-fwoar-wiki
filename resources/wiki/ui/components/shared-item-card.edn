@@ -1,0 +1,18 @@
+;; A thing on a shared list: what it is, where to find it and the note on it, as whoever
+;; added it wrote them, and a button to take it off the list (the command list-remove).
+;;
+;; It has no :example: the lists are local state.
+{:doc      "a thing on a shared list: what it is, where to find it, the note on it, and a button to take it off"
+ :presents :shared-item
+ :title    "On the list"
+ :order    1
+ :props    {:object {:type :object :required true :doc "the thing"}}
+ :sources  {:list {:query [:find ?l . :in $ ?i :where [?i :shared-item/of ?l]] :inputs [[:prop :object]]}
+            :link {:query [:find ?x . :in $ ?i :where [?i :shared-item/link ?x]] :inputs [[:prop :object]]}
+            :note {:query [:find ?x . :in $ ?i :where [?i :shared-item/note ?x]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:row {:min "9rem"}
+             [:stat {:source :list :label "on"}]
+             [:stat {:source :link :label "where to find it"}]
+             [:stat {:source :note :label "note"}]]
+            [:button {:command [:list-remove [:prop :object]] :label "Take it off the list…"}]]}

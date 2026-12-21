@@ -1,0 +1,39 @@
+;; The owner's side of the shared lists (wiki.lists; facts#5ff2da5e): the lists this wiki
+;; keeps, each with what is on it, its links and its record, and every move the command
+;; line `wiki list` makes, each a command of the table that needs `share`. The lists are
+;; local state (.wiki-lists/), laid over the graph and read only under `share` (wiki.peers,
+;; wiki.restricted): a session that may not share is shown none, and no model reads them.
+;;
+;; A link is a permission: no drawing holds its token or its address. Making one, or asking
+;; for one there is, answers it to that command alone, which copies it and shows it once.
+{:ui/title "Lists"
+ :ui/doc   "Lists kept here and on the Worker, shared by links: who has one may edit the list, or mark what is on it as claimed. Click a list to see what is on it, its links and its record, and to add to it, make or end a link, bring it in step or close it. A link's address is shown only when it is made or asked for, and copied then; what was claimed is shown only when asked for."
+ :ui/exemplifies [:inspector :button :shared-list-brief :shared-list-card :shared-link-card :shared-item-card]
+ :ui/state {:list nil :thing nil}
+ ;; what each slot holds: the views offered for it are those that fit
+ :ui/slots {:list {:type :shared-list} :thing {:type :record}}
+ :ui/sources
+ {:open   {:query [:find ?l ?status :where [?l :entity/isa "open-shared-list"] [?l :shared-list/status ?status]]}
+  :closed {:query [:find ?l :where [?l :shared-list/status "closed"]]}}
+ :ui/commands
+ {:show   {:doc "See this list: what is on it, its links and its record" :args [[:list :entity]] :do [[:set :list :list] [:clear :thing]]}
+  ;; a thing on it or a link to it, opened beside it with what can be done to it
+  :open-thing {:doc "See this, and what can be done to it" :args [[:thing :entity]] :do [[:set :thing :thing]]}
+  ;; a new list, with a room of its own on the Worker: its name asked in a sheet
+  :create {:doc "Make a new list, with a room of its own on the Worker (who has a link to it is shown its name)"
+           :args [[:name :any]] :sheet true :do [[:shared-list "create" :name]] :ops ["share"]
+           :toolbar "lists" :label "New List" :symbol "plus"}}
+ :ui/translators [{:from :shared-list, :gesture :select, :command [:show :object]}
+                  {:from :shared-item, :gesture :select, :command [:open-thing :object]}
+                  {:from :shared-link, :gesture :select, :command [:open-thing :object]}]
+ :ui/layout
+ [:stack
+  [:row
+   {:ratio [2 3] :min "13rem"}
+   [:stack
+    [:table {:source :open, :title "Lists"}]
+    [:button {:command [:create], :label "Make a list…"}]
+    [:table {:source :closed, :title "Closed"}]]
+   [:stack
+    [:inspector {:slot :list, :empty "Click a list to see what is on it, its links and its record."}]
+    [:inspector {:slot :thing, :empty "Click a thing on the list, or a link, to see what can be done to it."}]]]]}

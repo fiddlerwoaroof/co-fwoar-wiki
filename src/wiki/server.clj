@@ -103,6 +103,9 @@
                                plan's approval (\"run\": {id} or {error}; `ask` of it)
     POST /api/share-preview    {ref, depth} -> the pages a share would cover, and their links
     POST /api/share            {ref, mode, depth, pages? | without?, expires?, note?} -> the link
+    POST /api/list             {op, object, values}: the owner's lists (wiki.lists/act!, the
+                               command shared-list) — made, added to, linked, synced, closed;
+                               a link's address only in the answer to the one that asked
     POST /api/file-answer      {ref, title?, question?, answer, model?, overwrite?}:
                                writes a wiki page from a Query answer, with a
                                provenance [[facts#id]]; refuses to overwrite unless
@@ -184,6 +187,7 @@
             [wiki.markdown.wiki :as markdown]
             [wiki.render :as render]
             [wiki.search :as search]
+            [wiki.lists :as lists]
             [wiki.share :as share]
             [wiki.review :as review]
             [wiki.tickets :as tickets]
@@ -2041,6 +2045,8 @@
     ;; the operator's uploads: the only way anything but the operator writes raw/
     ("/api/ingest" "/api/ingest-file") ["ingest" nil]
     ("/api/share" "/api/share-preview") ["share" nil]
+    ;; the owner's shared lists: who makes links (wiki.lists, facts#5ff2da5e)
+    "/api/list" ["share" nil]
     "/api/ui-save" ["design" nil]
     ;; a world's plan checked and recorded, or applied: applying is done under the
     ;; request's token narrowed to the plan's acts (wiki.frame-write, `plan-authority`)
@@ -2168,6 +2174,16 @@
                                    :expires (get req "expires") :note (get req "note")})]
           (edge/notify-async! (get made "name") "sync")
           (respond-json 200 made))
+        ;; the owner's shared lists, from the UI's command shared-list: done as `wiki list`
+        ;; does it; what it refuses (a Worker that cannot be reached, a list closed) is said
+        ;; as an error. A link's address is in this answer only, to be shown once
+        (= path "/api/list")
+        (try
+          (respond-json 200 (lists/act! (str (get req "op" "")) (str (get req "object" ""))
+                                        (vec (filter string? (get req "values")))))
+          (catch clojure.lang.ExceptionInfo e
+            (if (:wiki/error (ex-data e)) (respond-json 409 {"error" (ex-message e)}) (throw e)))
+          (finally (reindex!)))
         ;; one view of an object, apart from its UI: its data, for the asker to draw
         (= path "/api/ui-view") (ui-view request req)
         ;; which of a UI's tested translators apply to the objects on the page: a

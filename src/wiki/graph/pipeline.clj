@@ -693,7 +693,7 @@
               uploads (if *local-state* (ingest/graph-items) [])
               [asks calls] (ask-runs/graph-items *local-state*)
               task-runs (task-runs/graph-items *local-state*)
-              [peers lists authorities] (peers/graph-items *local-state*)
+              [peers lists authorities shared-items shared-links shared-entries] (peers/graph-items *local-state*)
               known   (into (set (keys @nodes))
                             (concat (keep #(get % ":node/ref") records-tx)
                                     (map #(get % ":node/ref") reviews)
@@ -702,7 +702,7 @@
                                     (map #(get % ":node/ref") asks)
                                     (map #(get % ":node/ref") calls)
                                     (map #(get % ":node/ref") task-runs)
-                                    (map #(get % ":node/ref") (concat peers lists))))
+                                    (map #(get % ":node/ref") (concat peers lists shared-items shared-links shared-entries))))
               ref?    (fn [v] (and (vector? v) (seq v)
                                    (or (= ":node/ref" (first v))
                                        (every? #(and (vector? %) (= ":node/ref" (first %))) v))))
@@ -729,8 +729,13 @@
            (let [es (concat (items asks "ask-run" ask-runs/graph-attrs) (items calls "tool-call" ask-runs/call-attrs))]
              (vec (concat (filter #(contains? % ":node/ns") es) (remove #(contains? % ":node/ns") es))))
            (items task-runs "task-run" task-runs/graph-attrs)
-           (vec (concat (items peers "peer" peers/peer-attrs) (items lists "shared-list" peers/list-attrs)
-                        (items authorities "authority" peers/authority-attrs)))])
+           ;; (every entity first, then their references: an entry points at a link)
+           (let [es (concat (items peers "peer" peers/peer-attrs) (items lists "shared-list" peers/list-attrs)
+                            (items authorities "authority" peers/authority-attrs)
+                            (items shared-items "shared-item" peers/item-attrs)
+                            (items shared-links "shared-link" peers/link-attrs)
+                            (items shared-entries "shared-entry" peers/entry-attrs))]
+             (vec (concat (filter #(contains? % ":node/ns") es) (remove #(contains? % ":node/ns") es))))])
 
         ;; ---- the type hierarchy: graph/types.json, one entity per type
         types-tx

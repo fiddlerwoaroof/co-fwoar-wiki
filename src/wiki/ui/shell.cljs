@@ -409,6 +409,40 @@
                                               (some-> ($ "dialog.ui-describing[open] .share-url") .select)
                                               false))))))
                       (.catch (fn [e] (page/tell! "Share this page" (str "could not create the link: " (.-message e))) false)))))
+;; the owner's shared lists (POST /api/list, wiki.lists/act!: the commands list-*, the
+;; document `lists`): what is done, the list, thing or link it is done to, and what its sheet
+;; gave. What was done is said and what is showing drawn again. A link made or asked for
+;; comes in the answer alone: copied, and shown once in a sheet (to copy by hand where the
+;; clipboard is refused), never drawn and never kept; so is the whole record with its
+;; claims, asked for. What the Worker or Cloudflare refused is said as it was refused
+(defn- shown-once!
+  "Say what a command on a list answered: its address, copied and shown once; its lines."
+  [{:strs [said address lines]}]
+  (cond
+    address
+    (-> (js/Promise.resolve nil)
+        (.then (fn [_] (.writeText (.-clipboard js/navigator) address)))
+        (.then (fn [_] true) (fn [_] false))
+        (.then (fn [copied?]
+                 (-> (client/ask!
+                      {:title "A link to the list"
+                       :html (str "<p class=\"ui-notice\">" (esc (str said (if copied? ": copied" ""))) "</p>"
+                                  "<p class=\"share-result\"><input class=\"mono share-url\" readonly"
+                                  " aria-label=\"the link\" value=\"" (esc address) "\" /></p>"
+                                  "<p class=\"share-hint\">Whoever has it may do what it says: give it only to whom it is for."
+                                  " It is not shown again here; end it from the list's links.</p>")
+                       :describing? true}
+                      nil)
+                     (.catch (fn [_] nil)))
+                 (some-> ($ "dialog.ui-describing[open] .share-url") .select))))
+    lines (page/tell! said (if (seq lines) lines ["nothing was done to it yet"]))
+    :else nil))
+(client/effect! "shared-list"
+                (fn [[op object & values] _]
+                  (-> (dom/post-json "/api/list" {:op (value-text op) :object (value-text object)
+                                                  :values (mapv value-text values)})
+                      (.then (fn [out] (shown-once! out) (show-again!)))
+                      (.catch (fn [e] (page/tell! "Lists" (.-message e)) (show-again!))))))
 ;; in the sheet that asks for a share's values: a page of what it would cover is
 ;; left out, or put back (wiki.ui.share)
 (client/effect! "share-leave-out" (fn [[page] at] (share/toggle! (value-text page) at) false))
