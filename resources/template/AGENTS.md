@@ -296,6 +296,9 @@ A UI document is `<name>.edn`, a composite component `components/<tag>.edn`; bot
 data, nothing in them is evaluated. Run `bin/wiki ui --check` after editing any of them or
 a graph attribute they query.
 
+- **Every feature an operator uses has a moldable UI** ([[facts#5ff2da5e]]): what a command
+  of `bin/wiki` does for the operator is also a UI document whose commands do it, shown in
+  the browser and the native ports. A command line alone does not finish a feature.
 - **A knowledge base's `ui/` is an overlay, never a copy.** The program comes with its
   documents and views (`libs/wiki/resources/wiki/ui/`, listed by its `manifest.json`, over
   the framework's own); a file under `ui/` by the same name takes the place of one of them,
