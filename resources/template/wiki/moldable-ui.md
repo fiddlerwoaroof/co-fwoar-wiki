@@ -193,7 +193,7 @@ combinators (`co.fwoar.moldable.layout`) say it instead, and take no length:
 | `:actions` | what can be done here; the one the group is for says `:primary` on its button | buttons as wide as their labels, wrapping; the principal one filled | a wrapping row of buttons; the principal one `.borderedProminent` (an object's `:moves` too) |
 | `:summary` | figures about one object (stats, values) | a grid of figures, as many to a line as fit, without a view's heading or query line | an adaptive grid of figures, a stat without its panel |
 | `:together` | related parts read together | side by side where there is room, wrapping; a table, a tree or an inspector given twice a list's or a figure's room | `RatioRow`, its weights from what each part is |
-| `:list-detail` | a collection, then what is chosen from it | the collection beside, and narrower than, what is chosen; one above the other where narrow | the two side by side where there is room, else stacked |
+| `:list-detail` | a collection, then what is chosen from it | the collection beside, and narrower than, what is chosen; one above the other where narrow | columns where there is room (the Mac, an iPad); on an iPhone the collection alone, what is chosen pushed as the next screen and put away on Back ([[moldable-native]]) |
 | `:form` | values asked for together, and what is done with them | one under another, at a form's width | a column at a form's width |
 
 How wide a part is is decided by the port from what the part is, never by the document. A
@@ -203,9 +203,18 @@ documents were rewritten so: rows of figures became summaries, rows of buttons a
 views side by side `:together`, and a collection beside an inspector `:list-detail`.
 The same pass made the look quieter: a view with nothing to show says so in a line, not an
 empty box; a button standing alone is as wide as its label; and a column whose variable
-is a letter or two (`?t`, `?w`) is headed by the presentation type its entities share
-(`co.fwoar.moldable.views/column-headings`: "ticket", "wine"), for the browser and the
-ports alike. **A tab chosen in an inspector stays under the pointer**: a view shorter than the one it
+is a letter or two (`?t`, `?w`) is headed by what the query says it is — the subject of
+`[?t :ticket/status _]` a "ticket", the value of `[_ :recipe/ingredient ?i]` an "ingredient"
+(`co.fwoar.moldable.views/column-headings`, from `graph/find-columns`'s `:said`), the same
+for the browser and the ports, since the query alone decides; and an inspector's heading
+says an object's type once (`type-said?`: not again after a ref in the type's namespace).
+
+**Functionality is composed of reusable primitives, each with a semantic meaning**
+(the author's instruction). A new primitive says what something *is* — actions, figures, a choice —
+and is made of the primitives there are wherever it can be; how it is drawn is each
+port's. A choice of a few values, say, is `:choose` over a source of them, which a port
+may draw as a segmented control where there are few — not a row of buttons, each setting
+the same slot to another value, which says how it looks and not what it is. **A tab chosen in an inspector stays under the pointer**: a view shorter than the one it
 replaces shortens the page, and the browser then moved everything — the tabs with it —
 down the screen; the inspector now keeps, until its next tab is shown, the height that
 leaves what scrolls where it stood (`client/show-tab!`: held at its old height while the
@@ -1888,12 +1897,36 @@ The client and the designer were first written as plain JavaScript and then port
 
     A pattern is text with `{name}` (caught up to the next slash) and `{name*}` (the rest of
     the path); a row's third item fixes arguments and may say `:history "replace"`.
-    - *address → command*: when the address changes (a load, back, a link followed) the first
-      row it fits names the command, run through the one command loop with what was caught.
+    - *address → command*: when the address changes (a load, back, a link followed) the
+      most specific row it fits names the command, run through the one command loop with
+      what was caught.
     - *command → address*: when a command of the table is run by anything else — a gadget, a
-      translator, another script — the address becomes the one its row gives for those
-      arguments. A command not in the table leaves the address alone; one run for the address
-      it is already at adds no step to the history.
+      translator, another script — the address becomes the one the most specific of its
+      rows gives for those arguments. A command not in the table leaves the address alone;
+      one run for the address it is already at adds no step to the history.
+    - **A row is chosen by its specificity, both ways, never by where it is written**
+      (the author's instruction: "It should follow routing table precedence"; the author's instruction:
+      "the point of specificity is to pick the least surprising route"), as in the
+      operator's routedux, whose precedence is "a function of the type of matching done in
+      each segment … Exact matches are always preferred to wildcards moving from left to
+      right". What a row decides is a sequence of marks: of an address, its segments left
+      to right — *exact* (text alone), *parameter* (a `{name}` in it), *rest* (a
+      `{name*}`); of a command's arguments, each one the row *fixes*, catches by a
+      parameter or by a rest, or does *not carry*, the most decided first. Two sequences
+      are compared mark by mark, the first difference deciding, an exact mark over a
+      parameter over a rest, and a sequence that ends counting between an exact mark and a
+      parameter — so routedux's example comes out in its order, `/user/me/update`,
+      `/user/me`, `/user/me/{view}`, `/user/{id}/update`, `/user/{id}/{view}`, however the
+      table is written. Reading an address compares the rows it fits by its segments, then
+      by their arguments; building one (`path-for`) compares the rows the arguments fill by
+      the arguments, then the segments — one measure (`routes/specificity`,
+      `compare-specificity`), each way reading first what it is given. A row fixing an
+      argument is so more specific than one catching it: `/m/tickets` (fixing
+      `{:name "tickets"}`) is where the Tickets screen is shown, though `/ui/{name*}` also
+      shows it (routedux's `pathForAction` gives `/user/me` for the current user the same
+      way). The order the rows are written in decides only between rows equally specific;
+      with the shell's table, where every specific row is written above `/{page*}`, no
+      address reads differently than it did by the first row that fits.
   - **It emits what is being shown.** The component `:provides` a live relation, `:current`
     (`route/current`): a row keyed by the page's ref and one keyed `route:<part>` (index, log,
     graph, ui), with the kind and the file. Whatever follows it marks its own entry with no
@@ -1908,7 +1941,17 @@ The client and the designer were first written as plain JavaScript and then port
     its last segment, `route:<segment>`, and that row is published first, each key
     once (`routes/own`). So the top links keyed `route:ingest` and
     `route:tickets` are marked at `/m/ingest` and `/m/tickets`, where *UIs* was marked
-    before; `/ui/ingest`, the same UI at the address every UI has, still marks *UIs*.
+    before. **Which row is called so is the route of what is shown**, not the pattern
+    the address's text happened to fit (the author's instruction, the author's instruction): the
+    command and arguments the address runs, read back to their most specific row as
+    `path-for` reads them. So a typed or old `/ui/tickets`, which runs `show-ui
+    "tickets"` as `/m/tickets` does, is called `route:tickets` and marks *Tickets*
+    (and `/ui/ingest` *Ingest*, `/ui/graph` *Graph*), where until then it marked *UIs*.
+    The address stays as it was typed and history keeps it — a command run for the
+    address does not move it (`route/executed!`), as routedux does not rewrite the
+    address of an action an address began. The server draws no mark in its first
+    render (a follower is marked when the router publishes), and reads the same table
+    by the same measure (`store/route`), so the two drawings are as alike as before.
     The root (`/`) has no segment and publishes no row of its own. The route's row is
     of the address: it is left out where nothing of the application's is shown (a
     search's results over whatever address was there), and said again when a command's

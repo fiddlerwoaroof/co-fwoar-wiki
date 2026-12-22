@@ -2423,8 +2423,9 @@ order:
       called by its last segment — `route:ingest` for `/m/ingest` — and that row comes
       first (`co.fwoar.moldable.routes/own`, `current-rows`' `"route"`), each
       key once: `/m/ingest` gives `route:ingest`, `ui:ingest`, `route:ui`; `/ui` gives
-      `route:ui`, `ui:`; `/graph` gives `route:graph`; `/ui/ingest` gives `ui:ingest`,
-      `route:ui`, and still marks *UIs*. The root, `/`, has no segment to be called by
+      `route:ui`, `ui:`; `/graph` gives `route:graph`; `/ui/ingest` gave `ui:ingest`,
+      `route:ui`, and still marked *UIs* (since `ticket:cdaf6641` it gives
+      `route:ingest` first and marks *Ingest*: below). The root, `/`, has no segment to be called by
       and publishes no row of its own: what is at it is the application's to say
       (`route:index`, for the wiki). The same rows are published in the browser, where
       a follower with several rows the source names now marks only the first
@@ -2527,8 +2528,20 @@ order:
     for every row, the command its address runs is shown at that address again, and
     what is being shown there (`loop/current`) is called by its own key first. The same
     reading is the browser's, so its list of UIs links to `/m/ingest` too. `/ui/<name>`
-    typed or kept still shows the UI and still marks *UIs*, as before (facts#1505cace;
-    the browser's check of it stands). Nothing in Swift decides what an address shows
+    typed or kept still showed the UI and still marked *UIs*, as before (facts#1505cace).
+    **Then specificity, both ways** (`ticket:cdaf6641`; the author's instruction: "It should
+    follow routing table precedence"; the author's instruction: "the point of specificity is
+    to pick the least surprising route"): the core reads the table as the browser and
+    the server do ([[moldable-ui]], "A row is chosen by its specificity") — an address
+    by the most specific row it fits, a command's arguments by the most specific row
+    they fill, a fixed argument over a caught one — and what is being shown is the
+    route of the command and arguments the address runs, read back by the same
+    measure (`routes/own`). So a typed or old `/ui/tickets` shows Tickets and the
+    sidebar marks *Tickets* (`loop/current` gives `route:tickets`, `ui:tickets`,
+    `route:ui`), while the session's address stays `/ui/tickets` and Back brings what
+    came before it. Nothing changed in Swift: the session asks the core, as before
+    (`LiveTests`, `ShellBarTests`: a typed `/ui/tickets` and `/ui/ingest` mark their
+    own links). Nothing in Swift decides what an address shows
     any more: the session wrote a UI's state into its address only where the address was
     `/ui/<its name>` or one the core said shows it; the core's answer alone now decides.
     A port that changes what a UI document holds (a choice, a drill) runs the command
@@ -2675,6 +2688,91 @@ order:
     A drag that begins on a link drags its object, where it used to select text.
   - **A PDF is parsed off the main thread** (`PDFParse`), once for its bytes and not at each
     drawing; finding in one is still the main thread's.
+- **A list and what is chosen from it, as the platform shows one** (`:list-detail`;
+  `ticket:c13a31a4`, the author's instruction, the author's instruction). On an iPhone the tickets, the
+  ingest queue and the health report drew their inspector under their tables, off the
+  screen, so a tap changed something nobody could see. The port now lays a list-detail out
+  as iOS and the Mac lay out a list and its detail (`ListDetailPane`, `Semantic.swift`):
+  - **Where there is room** — the Mac, an iPad in regular width — they are columns, the
+    collection first and the narrower (`RatioRow`, as before). A list-detail nested in a
+    detail is one more column; on the Mac one too narrow for two wraps as a row does.
+  - **Where there is not** — an iPhone (compact width), or an iPad's column narrower than
+    two of the least a part is given — the collection alone fills the screen, and nothing
+    is drawn below it. What is chosen is **the next level of the navigation**: pushed onto
+    the navigation controller the page is in (`UIKitDetailController`'s), titled with the
+    object (`ListDetailPush.swift`). Back pops it as UIKit pops any screen, and the list
+    under it was never taken down, so it is where it was scrolled to.
+  - **The push follows the state, never the other way.** Choosing an item is still the
+    document's own translator or command setting a slot, so it is in the address
+    (`/ui/tickets?ticket=…`, written by the session's state query as any change of state
+    is); the level is there exactly while an inspector of the detail holds an object (its
+    pane's `"inspecting"`). Going back from it is the session's step back
+    (`Session.goBack`), where the address before is this UI's own: its route is run again
+    with the query as the state, so the item is no longer held and Forward brings it back.
+    Where the level came with the address (a deep link, the state brought back), or the
+    slot is still set after, the inspector's `close` is run through the loop — a gadget the
+    framework's inspector pane now carries whenever it holds an object,
+    `["clear-slot", slot]`. Either way the slot is empty and the same item chosen again
+    pushes again. An address that names the choice has the level there as it is first
+    shown, pushed without a transition; another screen shown takes the level away and runs
+    nothing. A list-detail in a pushed detail pushes a level of its own above it.
+  - **What decides is portable and tested on the Mac** (`ListDetailLayout`,
+    `DetailLevelStep`; `ListDetailTests`, and WikiKit's tickets drawn from the offline
+    copy, whose fixture now keeps the example ticket and the `tickets` document). The
+    UIKit push itself is built for the simulator, not driven by a test.
+  - **Not done**: a detail of two inspectors (the shared lists': the list, then a thing on
+    it) is one level, and Back empties both; the browser still stacks the two where narrow.
+
+### Forms, lists and choices drawn as the browser draws them
+
+The operator's screenshots of the Mac and iOS apps (the author's instruction, the author's instruction)
+showed where the SwiftUI port drew a pane otherwise than the browser. Each was mended in
+the port, except one, which was the document's:
+
+- **A field's placeholder is its prompt, never its title.** A text field was drawn as
+  `TextField(placeholder, …)` beside a label of its own: in a sheet's `Form` the platform
+  draws a field's title as a second label, so "File a ticket" read *Title · A short title for
+  the ticket · [empty field]*. A field is now drawn as the platform labels a control
+  (`LabeledContent`: in a form, its column of labels), the field's title hidden and the
+  placeholder its prompt. A field of code (`:code`) types in the monospaced face but asks
+  in the system's: on a phone the monospaced placeholder was cut short.
+- **A choice is not emptied as a text box is.** A view that accepts a command where it
+  stands is cleared when it is shown afresh and when its command is done
+  (`interact/accepted-clears`). The port emptied every live name the core named, a menu's
+  too, so ingest's model picker (an `:acceptor` of `model`) arrived holding `""` — none of
+  its options — and was drawn empty. The browser empties only a text box; now the port
+  does too (`Session.clear`, by the class of the gadget drawn under each name): shown
+  afresh a menu holds what it was drawn holding again, and done it keeps what was chosen.
+  A control never touched gives what it shows (`Session.drawnValue`), as a browser's
+  `<select>` does.
+- **The models are given to the core.** The wiki's core draws a UI from the copy where the
+  copy holds it, and was given no models (`:models`), so a picker it drew had nothing in it.
+  WikiKit keeps what the server says at `GET /api/models` beside the namespaces
+  (`keepModels`, when the reader starts and with every copy), and the core makes of it what
+  the server makes of its registry (`wiki.ui/available-models`, the one function the server,
+  the browser and the core share).
+- **A list's items drawn by a view are rows.** The list of UIs (`uis`, each document by its
+  `document-brief`) ran its entries together: a stack's parts stood 14 points apart and the
+  items 4, so a description sat nearer the next title than its own. An item drawn by a view
+  is now a row of its own, set off by a divider, its parts close together; and a text or a
+  label whose source has no rows keeps no room (a document with no description), as the
+  browser draws no element for it. The document said enough: a `:list` with a `:view`.
+- **A view's query is folded away**, under a disclosure named as the browser's caption is
+  (`datalog · <source>`), not printed under every view — under "no results" it read as
+  though it were the result.
+- **A `:row` with a `:min` lays out as the browser's.** Its children each have their least
+  and share what is over by their `:ratio` (as flex cells grow from their basis), where they
+  had shared the whole line — which squeezed a ticket's kind and id (`[1 1 4]`, 13rem)
+  below their least beside its Status menu; and the gap where a row names none is the
+  core's, 1.2rem. The semantic combinators (`:together`, `:list-detail`) keep the port's
+  own layout.
+- **A sub-ticket's title was drawn twice, and that was the document.** The knowledge base's
+  `subticket-view` listed each sub-ticket as `[?t ?title]`: the ticket, drawn by its title as
+  a link, and its title again as the row's note, in the browser as in the app. Its lists
+  now find the tickets alone.
+
+The ⊖ the screenshots show to the left of a text area is not the port's: it is the system's
+Writing Tools affordance on an editable text view, and is left as the system draws it.
 
 ## The designer on the Mac
 

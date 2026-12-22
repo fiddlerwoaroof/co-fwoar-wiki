@@ -472,7 +472,11 @@ a graph attribute they query.
 - **Which address shows what is the route table's** — the `:router` component's `:routes` in
   `ui/shell.edn`, read both ways and **on both sides**: the browser's
   `co.fwoar.moldable.route` and the server's `co.fwoar.moldable.store/route` read it through
-  `co.fwoar.moldable.routes`, the server as the frame is saved. Neither decides what an
+  `co.fwoar.moldable.routes`, the server as the frame is saved; **a row is chosen by its
+  specificity, an exact segment over a parameter, left to right, both ways** (a fixed
+  argument over a caught one; the order rows are written in only breaks a tie), and what
+  is shown is called by the row of what the address runs, not by the text it fit
+  ([[facts#71a7880d]], [[facts#e641ca8b]]). Neither decides what an
   address is for by any other means: a new kind of address is a row there and a
   command, never a branch in a script; and what is being shown is the router's live data
   (`route/current`), which a component follows — no script marks another's elements.
@@ -496,7 +500,12 @@ a graph attribute they query.
   (`:list-detail`), values asked for together (`:form`) — `co.fwoar.moldable.layout`,
   laid out by each port its own way. A document gives no length, ratio or column count for
   what one of them says; a row is for what none of them does, and a new arrangement a
-  document needs is a new combinator, not a property ([[moldable-ui]]).
+  document needs is a new combinator, not a property ([[moldable-ui]]) **Functionality is
+  composed of reusable primitives, each with a semantic meaning** ([[facts#9facbdcc]]): a new
+  one says what something *is* and is made of those there are where it can be (a choice of
+  a few values is `:choose` over a source of them, drawn by a port as it draws a short
+  choice — not buttons that each set a slot); a component made for one use is not a
+  primitive.
 - **A row keeps no room for its children**: each is as wide as what it holds, and what a
   row does otherwise — shares (`:ratio`), where children stand (`:distribute`, `:align`),
   the room between (`:gap`), how narrow one may be before the row wraps (`:min`) — is a property set
