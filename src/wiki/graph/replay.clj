@@ -553,8 +553,11 @@
   46: the namespaces are made, not read from namespaces.json (wiki.namespace-set; tickets
   44232780, edbf2f7f): each kind of entity of the types has one (`ticket:`, `shared-list:`
   …), so a ref of that kind is of it and no longer the wiki's, and the UI in the graph has a
-  document more (`entity`: an entity at its own address, drawn by its first view)."
-  46)
+  document more (`entity`: an entity at its own address, drawn by its first view).
+  47: a command is presented by place (ticket fe8750e8): the command keys :views, :icon,
+  :group-order and :pressed; the designer's commands say them, and it has another,
+  `designer-about`; the component :design-head is gone (what it drew is the toolbar's)."
+  47)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

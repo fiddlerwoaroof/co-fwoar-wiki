@@ -162,6 +162,7 @@
             [wiki.ask :as ask]
             [co.fwoar.moldable.change :as change]
             [co.fwoar.moldable.db :as d]
+            [co.fwoar.moldable.command-views :as command-views]
             [co.fwoar.moldable.interact :as interact]
             [co.fwoar.moldable.routes :as routes]
             [co.fwoar.moldable.store :as mstore]
@@ -625,10 +626,21 @@
   (let [table (get ui "table")]
     (if-not (and (string? shell) (some? (get table "ops")))
       shell
-      (let [off (set (interact/disabled {:table table :tested (get ui "tested")}))]
-        (mui/shown-html shell (fn [command]
-                                (when (contains? (get table "commands") command)
-                                  (contains? off command))))))))
+      ;; (hidden as the command loop hides one: where the session may not run its
+      ;; command at all, or a toggle that does not apply — every other is drawn
+      ;; disabled, saying why: facts#80164612)
+      (let [env  {:table table :tested (get ui "tested")}
+            off  (set (filter #(contains? (get table "commands") %) (interact/disabled env)))
+            hide (interact/hidden env off (command-views/toggles table))]
+        (-> (mui/shown-html shell (fn [command]
+                                    (when (contains? (get table "commands") command)
+                                      (contains? hide command))))
+            ;; (the rest marked as the loop marks them, saying why)
+            (mui/disabled-html (sort (remove hide off))
+                               (fn [written]
+                                 (let [command (mui/named-command written)]
+                                   (when (and (contains? off command) (not (contains? hide command)))
+                                     (or (interact/hint env command) true))))))))))
 
 (def ^:private no-graph
   "A snapshot of nothing: what the frame is drawn over before any graph is built."

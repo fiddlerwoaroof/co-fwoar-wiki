@@ -904,9 +904,9 @@ edits a working copy of a document that is written nowhere until **Save**.
     which *The designer in the frame* below undid), and the canvas is everything the
     sides leave — the width the UI is read at.
   - **No bar of its own**: undo and redo, *try it*, the sides' switches, Save and close
-    are the frame's toolbar's items while it is shown; what is being designed, where
-    the working copy stands and the request to a model (the box, the model, Ask) are
-    the design view's head line, which wraps where the region is narrow.
+    are the frame's toolbar's items while it is shown, and so are what is being
+    designed, where the working copy stands and the request to a model (the box, the
+    model, Ask): presentations of its commands (*A command presented by place*, below).
   - **The sides fold away**: *outline* (the outline and the components) and
     *properties* (the selected component, sources, dig, state, EDN) are switched from
     the toolbar, and how they were left is remembered in the browser. They start shown
@@ -4267,10 +4267,11 @@ menus offered Edit to a device that may not edit.
   (the author's instruction): what is drawn for a command's sake alone (`data-when-command`)
   is marked as any gadget is, and hidden only where `co.fwoar.moldable.interact/hidden`
   says — where the session was not given the operations the command needs (a reader on a
-  share link sees no Edit), or where it is a tool's own command (a mode's, which the tool
-  answers itself: the designer's `working_copy/holds`) that does not hold — a tool lays
-  out its own bar, as the prompt-first designer shows only what it offers. Those commands
-  say their hints in the table (`"hint"`) all the same: said when one is run regardless.
+  share link sees no Edit), or where it is a toggle that does not apply (one state of a
+  switch that is two commands, whose twin stands in its place: *A command presented by
+  place*, below) — a tool's own commands are drawn disabled like any other
+  (the author's instruction). Those commands say their hints in the table (`"hint"`), shown as
+  a disabled item's title.
 - **A command can apply by what the document shown draws** (ticket a7bd063c):
   `:when {:shows :annotate-selection :enabled-by "…"}` holds where the document's layout
   draws that component, with no query — so Annotate and Highlight (the frame's `:page`
@@ -4740,10 +4741,11 @@ as it is:
   the Designer*, *Save* and *Close* apply. The sides' and *show the designer*'s
   hand-drawn buttons (`data-side`, `#ud-full`) and the edits `design-side` and
   `design-full` are gone, and so is `.ud-bar` with its parts.
-- **What is not a command is the design view's.** The name of what is designed, the
+- **What is not a command was the design view's.** The name of what is designed, the
   status line (`#ud-status`) and the request to a model (`#ud-ask`: the box, the model
-  picker, Ask) are a head line (`.ud-head`) at the top of the design view, above the
-  proposal and the body.
+  picker, Ask) were a head line (`.ud-head`) at the top of the design view, above the
+  proposal and the body — until they went into the toolbar (*A command presented by
+  place*, below).
 - **The design view is drawn in the main region** — the article place — by
   `dom/draw!`, by difference with what is there (`set-content!` where the designer
   takes the place; the box of molding in place otherwise). The sidebar, the toolbar
@@ -4769,6 +4771,66 @@ as it is:
   there; molding in place, that the inspector's pane is kept but not shown while the
   designer is there and shown again after. The framework's (`test/browser.mjs`) closes
   through its frame's toolbar.
+
+**A command presented by place; the designer's bar as it was** (`ticket:fe8750e8`;
+the author's instruction, the author's instruction, the author's instruction, the author's instruction,
+the author's instruction, the author's instruction, the author's instruction). The operator asked why the
+nice buttons had gone from the designer: they went when it stopped being a full-window
+overlay (`2fbde357`, 2026-12-13; its bundle was built at `d27b2438` the next morning, so
+that is the first build that draws it). The overlay's one bar had, in order: the name;
+undo and redo *joined*, by their arrows (↶ ↷); *try it*, pressed while trying; the
+status; the request to a model (the box, the model picker, Ask); *show the designer*,
+only prompt first; *outline* and *properties* joined as switches, pressed (brass) while
+shown; *Save* in oxblood; *close*; *Commands*. An item whose command did not apply kept
+its place, faded (`.ud button:disabled`, opacity 0.4). The frame's toolbar that replaced
+it drew *Undo*, *Redo* and *Save* only where they applied, the switches as two worded
+commands each (*Hide Outline*, *Show Outline*), nothing faded, and the name, the status
+and the request in a second row, the design view's head line. Now:
+
+- **A command is a presentation type** (the author's instruction): what stands for it is drawn
+  in a presentation view (`co.fwoar.moldable.command-views`, methods of
+  `views/presentation-html`) chosen by the place — `:toolbar-item`, `:palette-row`, and
+  for a native port's menu `command-views/menu-item` (data: its title, symbol and view).
+  A command names its view for a place in its table entry, `:views {:toolbar :segment
+  :menu :plain}`, and the browser's icon, `:icon` (a glyph, or an image's address; a
+  native port draws `:symbol`). The toolbar's views: `button` (its short label, else its
+  label), `icon` (its icon alone, its label the title), `segment` (joined to the
+  segments and toggles beside it in its group: `.ui-toolbar-segments`), `toggle` (one
+  state of a switch that is two commands — drawn only where it applies, its twin in its
+  place, `aria-pressed` as its `:pressed` says). Any other name is a custom view,
+  registered by the code that has it (`command-views/view!`: a function of the
+  command's row and of what the tool in force holds — the mode's state — and what of
+  that it reads, which the row carries as its last column, `data`, so the bar is drawn
+  again when it changes) (the author's instruction). A port that cannot draw a custom view
+  draws a button. Groups take their place by the least `:group-order` their commands
+  say (50 where none does), then by name; the frame's own last.
+- **What is hidden, what is faded**: hidden only where the session may not run the
+  command at all, or where it is a toggle that does not apply (`interact/hidden`, given
+  `command-views/toggles` — the browser's command loop, the server's first drawing and a
+  native port's `Session.barCommands` alike); every other is drawn disabled where it
+  does not apply, faded as the overlay's were, with what would enable it as its hint
+  (the author's instruction). The server's first drawing marks them so as well
+  (`ui/disabled-html` over the frame, in `wiki.server`), so the loop finds nothing to
+  change on arrival.
+- **The designer's bar is the overlay's again, in the frame's toolbar**
+  (the author's instruction): `designer-about` (what is designed and how it stands — the
+  custom view `design-status`), *↶* *↷* (`segment`), *try it* (`designer-try` and
+  `designer-design` as a toggle), the request (`design-ask` presented in the custom view
+  `design-ask`: the box, the picker, Ask — a form that issues the command, as the head
+  line's did), *show the designer* (a toggle, only prompt first), *outline* |
+  *properties* (toggles, joined, pressed while shown), *Save* (oxblood), *close*, then
+  *Commands*. Undo, Redo and Save are always there, faded until they apply. **No head
+  line is left in the design view** (the author's instruction): the component `:design-head`
+  is gone, and the frame document `designer` begins with the proposal. Prompt first,
+  the request takes the whole width of the bar.
+- **On the Mac** the request is in the designer window's `NSToolbar` too: a command
+  whose toolbar view is `design-ask` is a `BarItem` of the role `.ask` (`BarAskView`: a
+  text field, a pop-up of the models, Ask), drawn from what the core's designer says of
+  it (`shown`'s `"ask"`: the models the store lists — `designer/opening` reads
+  `/api/models` — whether the session may ask, whether a request is under way). A
+  model's proposal is said above the canvas with *Accept* and *Discard* (`shown`'s
+  `"proposal"`). What is designed and its state are the window's title and subtitle,
+  as before (`designer-about` is one of the commands the port has another control for).
 
 **The same from a command, for a port** (`ticket:2240f78f`, the author's instruction). What
 "✎ design this view" does is now also a command of the framework's table: `design-view`

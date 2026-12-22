@@ -406,14 +406,23 @@ a graph attribute they query.
   the request's token (`co.fwoar.moldable.ui/*operations*`, bound by the application).
 - **A toolbar's items are found in the command table, never written in a document.** A
   command says it takes a place in one — `:toolbar` (its group), `:label`, `:short-label`,
-  `:symbol`, `:order` — and every port reads that one declaration
+  `:symbol`, `:order`, `:group-order` — and every port reads that one declaration
   (`co.fwoar.moldable.toolbar/rows`): the browser's `:toolbar` component, a native port's
   platform toolbar. No frame draws a button for a command by hand, and no second key says
   which port's bar: a frame that has another control for a group leaves the group out of
-  its bar (`:without`). **An item whose command does not apply is drawn disabled, saying
-  what would enable it** ([[facts#80164612]]); it is hidden only where the session may not
-  run its command at all, or where a tool's own (a mode's) command does not hold
-  (`interact/hidden`). The bar follows the table in force (a UI document's commands are in
+  its bar (`:without`). **A command is a presentation type, drawn in the view its place
+  asks for** ([[facts#5b8629b5]], [[facts#35c82424]]; `co.fwoar.moldable.command-views`,
+  through `views/presentation-html`): a toolbar's item, a menu's, a palette's row. It may
+  name its view for a place (`:views {:toolbar :segment}` — a toolbar's `button`, `icon`,
+  `segment`, `toggle`; a menu's `item`, `plain`) or a custom one, a gadget of its own
+  registered with `command-views/view!` and drawn from what the tool in force holds — the
+  designer's head line is two such views (facts#f8d3f2e8) — and an icon for the browser
+  (`:icon`). Nothing draws a command's item by hand beside its view; a port that cannot
+  draw a custom view draws a button. **An item whose command does not apply is drawn
+  disabled, saying what would enable it** ([[facts#80164612]], [[facts#b8c91b0a]]); it is
+  hidden only where the session may not run its command at all, or where it is a toggle
+  that does not apply — one state of a switch that is two commands, whose twin stands in
+  its place (`interact/hidden`). The bar follows the table in force (a UI document's commands are in
   it while the document is shown; a view's own never are) and is placed in the flow, never
   over what it governs ([[moldable-ui]]). **In a Swift port the bar is always the platform's
   own** — the window's `NSToolbar` on the Mac, the navigation bar's items and the bottom

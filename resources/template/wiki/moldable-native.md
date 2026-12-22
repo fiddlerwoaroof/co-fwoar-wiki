@@ -2661,8 +2661,26 @@ UI shown. The inspector's pencil and plus are not drawn for a session that may n
 keeps the command, disabled, and its tooltip says why (`interact/withheld`, the operations the
 connection was not given). [What a device may do](#what-a-device-may-do) says how to change it.
 
+**Asking a model is in the window's toolbar** (`ticket:fe8750e8`; the author's instruction,
+the author's instruction, the author's instruction). A command is a presentation type, drawn in the view
+its place asks for (`co.fwoar.moldable.command-views`; [[moldable-ui]], *A command presented
+by place*): `TableCommand` reads the views a command names (`toolbarView`, `menuView`; the
+rows' ninth column), a menu draws a `plain` one without its symbol, and a `toggle` that does
+not apply is not in a bar (`Session.barCommands`, the designer's `barItems`: the rule the
+browser's command loop has, `interact/hidden`) — the designer's twin heuristic (same group,
+symbol and order) is gone. `design-ask` names the custom view `design-ask`: in the designer's
+`NSToolbar` it is a `BarItem` of the role `.ask` (`BarAskView`: a field, a pop-up of the
+models, Ask; Return sends it), drawn from `shown`'s `"ask"` — the models `designer/opening`
+read from `/api/models` (none where the store will not say), whether the session may ask,
+whether a request is under way. The answer is said above the canvas, *Accept* or *Discard*
+(`shown`'s `"proposal"`). A disabled item's tooltip says what would enable it (the
+operation lacking, else the command's `"hint"`). iOS draws no designer, so `.ask` is a
+disabled item there. What is designed and how it stands are the window's title and
+subtitle (`designer-about`, the browser's custom view `design-status`, is among the
+commands the port has another control for).
+
 **Not there yet**: trying the copy, running a source's query in the Sources pane (Run),
-digging, dragging on the canvas itself, and asking a model; the web's designer has them,
+digging, and dragging on the canvas itself; the web's designer has them,
 from a page's HTML version. A new view begins from the
 designer's starting layout, not from a prompt. Nothing in the window offers what is missing. iOS
 has the server's designer in a sheet, as before.
