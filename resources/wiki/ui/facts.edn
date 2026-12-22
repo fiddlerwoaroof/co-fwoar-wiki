@@ -13,6 +13,30 @@
                    [_ :fact/time ?t]
                    [(subs ?t 0 7) ?m]]}}
 
+ ;; moving between its months (facts#cfa487f0): the month after and the month before the
+ ;; one shown, each disabled at its end, and any month, chosen among those that hold
+ ;; something (its argument a facts-month: the view that edits that kind is a menu of
+ ;; them). Their place is the toolbar's group "journal" — a native port's bar draws the
+ ;; two as joined buttons and the choice as a menu of the months; the browser's frame
+ ;; leaves the group out of its bar, for the row of months the page draws.
+ :ui/commands
+ {:newer-month {:doc "Go to the month after the one shown" :label "Newer Month" :short-label "Newer"
+                :toolbar "journal" :symbol "chevron.up" :order 1 :views {:toolbar "segment"}
+                :when {:query [:find ?m . :in $ % ?p :where (fact-later ?p ?m)]
+                       :inputs [[:rules :journal] [:state :page]]
+                       :enabled-by "This is the newest month of the facts."}
+                :do [[:journal-step "facts" "newer"]]}
+  :older-month {:doc "Go to the month before the one shown" :label "Older Month" :short-label "Older"
+                :toolbar "journal" :symbol "chevron.down" :order 2 :views {:toolbar "segment"}
+                :when {:query [:find ?m . :in $ % ?p :where (fact-earlier ?p ?m)]
+                       :inputs [[:rules :journal] [:state :page]]
+                       :enabled-by "This is the oldest month of the facts."}
+                :do [[:journal-step "facts" "older"]]}
+  :go-to-month {:doc "Go to a month of the facts" :label "Month" :toolbar "journal" :symbol "calendar" :order 3
+                :views {:toolbar "choices"}
+                :args [[:page :any "facts-month"]]
+                :do [[:show-page :page]]}}
+
  :ui/layout [:stack
              [:region {:name "article"}
               [:journal-pages {:source :months :journal "facts" :object [:state :page]}]

@@ -90,6 +90,7 @@
             [wiki.coverage :as coverage]
             [wiki.graph.core]
             [wiki.graph.said :as said]
+            [wiki.journal-months :as journal-months]
             [wiki.math :as math]
             [wiki.namespaces :as nss]
             [wiki.ui]
@@ -191,6 +192,10 @@
     show-similar ref     the view of the pages most like it, ui/similar.edn, in the
                          state {of ref} (`show-ui` with that state): drawn by the
                          server, or here from the neighbours the port kept
+    journal-step j by    the month after (by \"newer\") or before (\"older\") the one
+                         the journal j's page shows (the slot `page`), of the graph
+                         held here (wiki.journal-months/step): that page shown
+                         (`show-page`), nothing at that end
 
   nil for any other effect: the port does it as it is."
   [[effect & args] state]
@@ -205,6 +210,12 @@
     "show-similar"
     (let [{:strs [ref]} (views/describe-ref (plain-arg (first args)))]
       [["show-ui" {"value" "similar"} {"of" ref}]])
+    "journal-step"
+    (let [[journal by] (map plain-arg args)
+          shown        (plain-arg (get state "page"))
+          to           (some-> (:db (api/snapshot))
+                               (journal-months/step journal (if (seq shown) shown journal) by))]
+      (if to [["show-page" to]] []))
     nil))
 
 (api/effects! said)

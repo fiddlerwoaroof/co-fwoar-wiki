@@ -31,8 +31,21 @@
   :current {:from :route, :relation :current}
   :in-force {:from :commands, :relation :toolbar}}
  :ui/tables
- {:page
+ {:main
   {:doc
+   "What moves through the main column, whatever is shown in it: its scroll, by the keys that page through what is read (facts#cfa487f0). Heard by the one command loop as every key is; a port does the scroll. A key pressed while something is typed into is the field's."
+   :commands
+   {:scroll-top
+    {:doc "Scroll to the top" :args [] :do [[:scroll "top"]] :key "Home"}
+    :scroll-bottom
+    {:doc "Scroll to the bottom" :args [] :do [[:scroll "bottom"]] :key "End"}
+    :scroll-page-up
+    {:doc "Scroll up a page" :args [] :do [[:scroll "page-up"]] :key "PageUp"}
+    :scroll-page-down
+    {:doc "Scroll down a page" :args [] :do [[:scroll "page-down"]] :key "PageDown"}}}
+  :page
+  {:inherits [:main]
+   :doc
    "What is done with the page the main column shows. The main pane holds it, so whatever is shown there inherits it (facts#55bd55fe); what asks about a page is disabled where none is shown (facts#6caa95e8): the bar's and the menu bar's Edit, Share, Refine, Similar, Annotate and Highlight, the notes in the margin and their in-place editors, the page's editor, what a resting mouse shows (ui/page.edn's :hover translators)."
    :commands
    {:share-current
@@ -214,7 +227,7 @@
   [:model-registry {:as :models}]
   [:commands {:as :commands}]
   [:toolbar
-   {:id "toolbar", :source :in-force, :without ["ask" "annotate"], :label "Page and commands"}]
+   {:id "toolbar", :source :in-force, :without ["ask" "annotate" "journal"], :label "Page and commands"}]
   [:sidebar
    {:class "stacks"}
    [:wordmark]

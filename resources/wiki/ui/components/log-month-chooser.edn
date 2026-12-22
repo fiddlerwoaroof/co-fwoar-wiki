@@ -1,0 +1,16 @@
+;; A month of the log, chosen among those that hold an entry (wiki.journal-months). It :edits the
+;; kind of value "log-month" — what the log's go-to-month command's argument is
+;; (`[:page :any "log-month"]`, ui/log.edn) — so wherever a month of the log is asked for it
+;; is asked for here: a menu of its months, each the ref of its page (log:2026-11), the
+;; month as it stands chosen to begin with (the newest, for the log itself). A native
+;; port's toolbar draws the command as this menu (its "choices" view).
+{:doc     "a month of the log: the page of one that holds an entry, chosen among them"
+ :edits   "log-month"
+ :title   "Month"
+ :props   {:value {:type :string :doc "the month as it stands: the page shown (log, or log:2026-11)"}}
+ :value   :chosen
+ :sources {:months {:query [:find ?ref ?m :where [_ :log/date ?d] [(subs ?d 0 7) ?m] [(str "log:" ?m) ?ref]]}
+           :shown  {:query [:find (max ?ref) . :in $ % ?p :where (log-up-to ?p ?m) [(str "log:" ?m) ?ref]]
+                    :inputs [[:rules :journal] [:prop :value]]}
+           :chosen {:from :month :relation :value}}
+ :layout  [:menu {:as :month :source :months :label "month" :initial :shown}]}

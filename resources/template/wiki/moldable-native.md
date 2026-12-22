@@ -141,6 +141,24 @@ How native controls become CLIM gadgets and how a platform's events reach the tr
   asked for as above. It does not open while an object is pointed at or a sheet asks.
   A command bound to several chords (`:keys` a vector) takes the first as its menu
   item's shortcut.
+- **A key pressed with no modifier is the loop's too** (the author's instruction,
+  the author's instruction). A command's `:key` is one character or a key the framework names
+  (`co.fwoar.moldable.interact/named-keys`: `Home`, `End`, `PageUp`, `PageDown`, as the
+  web's `KeyboardEvent.key` calls them). A port's key monitor must say whether a press is
+  its own before it could ask, so the core works out with the table in force which keys
+  run what (`interact/bare-keys`, the loop's `bare-keys`, `moldableCore.bareKeys`;
+  `Session.command(forKey:)`, beside the commands that are disabled) and the port names
+  the key pressed and reads it (`Session.press`). On the Mac a local key-down monitor of
+  the window does so (`KeyPress.name`), unless an editable text view or a field has the
+  keyboard — a key pressed there is the field's — and a press that runs nothing is left
+  to the platform; on iOS (an iPad with a keyboard) the named keys are `UIKeyCommand`s,
+  under the system's text behaviour. A chord is still the menu bar's and the toolbar's.
+  The wiki's frame binds the four keys in the table of its main column, `:main`, which
+  `:page` inherits ([[viewer]]): `scroll-top`, `scroll-bottom`, `scroll-page-up`,
+  `scroll-page-down`, each the framework's `[:scroll where]` effect. The session records
+  it (`scrollAsked`, `scrollings`) and the main scroll moves its platform scroll view —
+  the one the SwiftUI `ScrollView` is drawn in (`mainScroll`, `MainScroll.swift`): to the
+  top, the end, or a page as the platform pages one (all of what is in view but a strip).
   - **A value is asked for in a sheet of all the command's arguments**, as the browser asks
     (the author's instruction). The core's `run` answers `"asking"` when a value (type `any`) is lacking, or
     the command always asks (`:sheet`), and it has not been asked yet. The answer lists
@@ -813,7 +831,29 @@ order:
     citing pages as presentations. `WikiKit`'s `Rail.swift` draws them. A heading drawn
     reports where it is in the scroll, and `Session.reading` is the last one scrolled up to
     the top (the first, above them all), kept through a redraw and forgotten when something
-    else is shown. `focus-note` points at `ann:<id>`, the note's card. The kicker (where the
+    else is shown. The heading index keeps the row it marks in sight in the rail's own
+    scroll, by as little as shows it, as the page is read (`keepInSight`, which the rail's
+    scroll gives what is drawn in it; the author's instruction); where the rail is a phone's
+    *On this page* sheet it opens with that row in its middle (the author's instruction). The
+    browser's index does the same (`data-keep-in-view`, `co.fwoar.moldable.live/keep-in-view!`).
+    `focus-note` points at `ann:<id>`, the note's card.
+  - **A journal's months are its commands, in the window's toolbar** (the author's instruction,
+    the author's instruction). `ui/log.edn` and `ui/facts.edn` have three, in the toolbar's group
+    `journal`: *Newer Month* and *Older Month* (`:views {:toolbar "segment"}`), each
+    disabled at its end and saying so (their `:when` asks the rules `[:rules :journal]`,
+    `wiki.journal-months`), and *Month*, whose one argument is a month of the journal
+    (`[:page :any "log-month"]`) and whose toolbar view is `choices`. The view that edits
+    that kind (`log-month-chooser`, `facts-month-chooser`) is a `:menu` of the months, each
+    the ref of its page, beginning on the month the state's `page` stands at; the core
+    reads that menu for a port (`moldableCore.choices`, `loop/choosing` and `choice-of`;
+    `Session.choices`) and the bar draws the command as a pull-down of those values, the
+    one shown checked and named as its title — choosing one runs the command with it
+    (`Session.barItem`, for any command whose toolbar view is `choices`; elsewhere, or where
+    nothing is offered, it is a button that asks in its sheet). The two step through the
+    effect `journal-step` (the core says it as `show-page` of the month the graph has next;
+    the browser asks the graph function `journal-step`). The browser's frame leaves the
+    group out of its bar (`:without`), for the row of months the page draws; in the page a
+    port draws only the journal's title. The kicker (where the
     page lives: `wiki/<ref>.md`, `sources/…`, `raw/…`) is the window's subtitle on the Mac.
   - **A note's mark is a place.** An inline Markdown extension can name the anchor a node
     is (`MarkdownExtensions.anchor`); a paragraph carries the anchors of what is in it, so a

@@ -2222,7 +2222,7 @@ The client and the designer were first written as plain JavaScript and then port
     the heading index gives it there; a task item's attribute order.
 - **The index, the log and the facts** (the author's instruction). `ui/document.edn` shows the index
   and the log — Markdown and the rail's heading index, with no notes, citations or graph panel,
-  as the viewer shows them. `ui/facts.edn` shows a month of the facts by the **`:facts`** component (and the other months by **`:journal-pages`**, as `ui/log.edn` does the log's): a row
+  as the viewer shows them. `ui/facts.edn` shows a month of the facts by the **`:facts`** component (and the other months by **`:journal-pages`**, as `ui/log.edn` does the log's; moving between them is also each document's commands *Newer Month*, *Older Month* and *Month*, in the toolbar's group `journal` — a native port's bar draws *Month* in its `choices` view, a menu of the values its argument may take: [[moldable-native]], the author's instruction): a row
   a line, its id and timestamp, the prompt drawn as Markdown, and a fact named in the address
   brought into view and flashed. The component holds text, not a page, so it declares the need
   **`:markdown`**: a capability that draws a piece of Markdown as a page's is drawn (a query
@@ -2565,7 +2565,9 @@ The client and the designer were first written as plain JavaScript and then port
   Annotate, Highlight, the notes in the margin and their editors, the page's editor, the
   link cards — so what is shown in the main column has them, the sidebar does not, and the
   table every UI has keeps what is the frame's own (routes, search, ask, open, the
-  palette). **A command that does not apply where it is inherited is disabled there**
+  palette). `:page` inherits `:main`, the column's own whatever it shows: Home, End, Page
+  Up and Page Down, each the framework's `[:scroll where]` (the author's instruction; [[viewer]],
+  "Keys that page through what is read"). **A command that does not apply where it is inherited is disabled there**
   (the author's instruction): its `:when`, answered for what is shown, says so.
 - **Presentation views** (the author's instruction): as CLIM draws any object in a *view* (a textual
   view, a menu's), `co.fwoar.moldable.views/presentation-html` draws a presentation in a view
@@ -4017,6 +4019,12 @@ platform's command modifier — ⌘, or Ctrl elsewhere). The browser used to hon
 both now honour both: the browser runs a chord wherever the focus is (one that holds
 only Shift, not while typing), and a native menu item takes a bare `:key` as its
 shortcut. `normalize-keys` moved to `interact` so the check and the ports share it.
+A `:key` may also name a key that types no character (`interact/named-keys`: `Home`, `End`,
+`PageUp`, `PageDown`, as `KeyboardEvent.key` names them; the author's instruction), and
+`interact/bare-keys` answers at once every key a press with no modifier runs, for a native
+port's key monitor, which must know whether a press is its own before it could ask
+([[moldable-native]]). A key's name is drawn in Apple's signs where a palette or a bar says
+it there (⇞ ⇟ ↖ ↘).
 
 Left from that ticket, each a ticket: an acceptor composite found by presentation
 type and a keyboard way to answer an argument that is pointed at (`ticket:0db4d0d2`,

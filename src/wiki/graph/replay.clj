@@ -568,8 +568,14 @@
   fixes the most (co.fwoar.moldable.routes/path-for; ticket 9e89b0ef, facts#65006850).
   51: an inspector's pane holding an object has its close gadget (clear-slot) whether or
   not it is titled, which a native port runs when a pushed detail level is left
-  (ticket c13a31a4, facts#4759ddd1, facts#45b75575)."
-  51)
+  (ticket c13a31a4, facts#4759ddd1, facts#45b75575).
+  52: the framework has the effect :scroll, and the frame a table more, :main, whose four
+  commands (scroll-top, scroll-bottom, scroll-page-up, scroll-page-down) are bound to the
+  keys that page through what is read; the log's and the facts' documents have three
+  commands each (newer-month, older-month, go-to-month) and the UI two components more
+  (log-month-chooser, facts-month-chooser), with the effect :journal-step (ticket
+  8dee3d42, facts#cfa487f0)."
+  52)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

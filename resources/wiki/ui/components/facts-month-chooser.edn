@@ -1,0 +1,16 @@
+;; A month of the facts, chosen among those that hold a fact (wiki.journal-months). It :edits the
+;; kind of value "facts-month" — what the facts's go-to-month command's argument is
+;; (`[:page :any "facts-month"]`, ui/facts.edn) — so wherever a month of the facts is asked for it
+;; is asked for here: a menu of its months, each the ref of its page (facts:2026-11), the
+;; month as it stands chosen to begin with (the newest, for the facts itself). A native
+;; port's toolbar draws the command as this menu (its "choices" view).
+{:doc     "a month of the facts: the page of one that holds a fact, chosen among them"
+ :edits   "facts-month"
+ :title   "Month"
+ :props   {:value {:type :string :doc "the month as it stands: the page shown (facts, or facts:2026-11)"}}
+ :value   :chosen
+ :sources {:months {:query [:find ?ref ?m :where [_ :fact/time ?t] [(subs ?t 0 7) ?m] [(str "facts:" ?m) ?ref]]}
+           :shown  {:query [:find (max ?ref) . :in $ % ?p :where (fact-up-to ?p ?m) [(str "facts:" ?m) ?ref]]
+                    :inputs [[:rules :journal] [:prop :value]]}
+           :chosen {:from :month :relation :value}}
+ :layout  [:menu {:as :month :source :months :label "month" :initial :shown}]}

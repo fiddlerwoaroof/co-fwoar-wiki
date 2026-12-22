@@ -120,6 +120,9 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
     the article are collected into `#toc` (ids are assigned and de-duplicated there, so anchors
     are reliable regardless of render path), with the current section highlighted on scroll and
     clicking an entry scrolling to it. It appears only when a page has at least two headings.
+    The highlighted entry is kept in sight in the index's own `.rail-scroll`, by as little as
+    shows it and never by scrolling the page (the list says `data-keep-in-view`;
+    `co.fwoar.moldable.live/keep-in-view!`; the author's instruction).
   - The **note index** ("Notes") lists this page's annotations and highlights, one row per
     margin card and in the same order (orphans first, then marks in article order). It is
     derived from the cards themselves (`buildAnnIndex()`), so it inherits their kind — 🖌 for a
@@ -499,6 +502,20 @@ shows as a UI does. The palette lists only what can be run where one is: a comma
 that is not enabled (*Edit this page* on the index, or for a reader who may not edit)
 is left out, by the one predicate the toolbar's items are shown by ([[moldable-ui]],
 "When a command is enabled").
+
+## Keys that page through what is read
+
+**Home, End, Page Up and Page Down are commands** (the author's instruction): `scroll-top`,
+`scroll-bottom`, `scroll-page-up` and `scroll-page-down`, in the table of the main column
+(`:main` in `ui/shell.edn`, which `:page` inherits, so whatever is shown there has them),
+each a `:key` naming the key as `KeyboardEvent.key` does and doing the framework's
+`[:scroll where]`. They are heard by the one command loop as every key is, and so not while
+something is typed into: a key pressed in a field stays the field's. On a page, where no
+UI's keys are otherwise heard, the loop hears these four as it hears the palette's chord:
+from the table in force (`co.fwoar.moldable.client`'s document listener). In the browser the
+effect scrolls the document — the main column is its scroll — to the top, the end, or seven
+eighths of a window up or down, as the browser's own paging goes; a native port moves its
+main scroll view ([[moldable-native]]).
 
 ## Refining a page
 

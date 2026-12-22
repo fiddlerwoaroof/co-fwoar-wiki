@@ -21,6 +21,7 @@
             [co.fwoar.moldable.platform :as platform]
             [wiki.coverage :as coverage]
             [wiki.frame-rules :as frame-rules]
+            [wiki.journal-months :as journal-months]
             [wiki.markdown.wiki :as markdown]
             [wiki.standoff :as standoff]
             [wiki.task-run-ui]
@@ -56,6 +57,8 @@
    :refine-current     {:doc "refine the shown page" :arity 0}
    :share-current      {:doc "share the shown page" :arity 0}
    :similar-current    {:doc "show what is like the shown page" :arity 0}
+   ;; the month after or before the one a journal's page shows (wiki.journal-months/step)
+   :journal-step       {:doc "go to the month after (\"newer\") or before (\"older\") the one shown of a journal" :arity 2}
    :show-similar       {:doc "show the documents most like one" :arity 1}
    :reply              {:doc "record a reply to it as a fact" :arity 2}
    :file-ticket        {:doc "file a ticket: the work asked for, recorded as a fact" :arity 2}
@@ -505,6 +508,8 @@
 ;; The frame rules, as the rule set a view asks for with [:rules :frame] (the frame
 ;; harness's inheritance, wiki.frame-rules): the same rules on every side that draws.
 (g/rules! :frame frame-rules/rules)
+;; the journals' months, as their commands ask with [:rules :journal] (wiki.journal-months)
+(g/rules! :journal journal-months/rules)
 
 (defn available-models
   "The model registry as the server says it (GET /api/models: {\"default\" id
@@ -712,7 +717,7 @@
 
 (register! :contents
   {:kind :view
-   :doc "a heading index, as the viewer's rail shows it: a row per heading of the source (level, id, text), each a link that scrolls to it, under a label that folds the list away (nothing for fewer than two). Given a live source to follow — the id being read — the script marks that row"
+   :doc "a heading index, as the viewer's rail shows it: a row per heading of the source (level, id, text), each a link that scrolls to it, under a label that folds the list away (nothing for fewer than two). Given a live source to follow — the id being read — the script marks that row and keeps it in sight in the index's own scroll (facts#cfa487f0)"
    :props {:source  {:type :source :required true :doc "the headings: level, id, text — a Markdown block's :sections"}
            :follows {:type :source :doc "a live source of the ids to mark as active: a :scroll-observer's :reading"}}
    ;; the headings (none for fewer than two), each with the command a click on it
@@ -730,7 +735,7 @@
              ""
              (str "<div class=\"rail-label\">On this page<button class=\"rail-collapse\" type=\"button\""
                   (command-attr ["fold" "toc"]) ">▾</button></div>"
-                  "<div class=\"rail-scroll\"><ul" (when follows (str " data-follows=\"" (esc follows) "\"")) ">"
+                  "<div class=\"rail-scroll\"><ul" (when follows (str " data-follows=\"" (esc follows) "\" data-keep-in-view")) ">"
                   (apply str (for [{:strs [level id text command]} headings]
                                (str "<li class=\"toc-l" level "\"><a href=\"#" (esc id) "\" data-key=\"" (esc id) "\""
                                     (command-attr command) ">" (esc text) "</a></li>")))

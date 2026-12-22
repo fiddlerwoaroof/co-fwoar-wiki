@@ -597,6 +597,14 @@
                   (when-let [ref (page-shown)]
                     (dom/navigate! (str "/similar" (js-invoke js/NS "href" ref))))
                   false))
+;; the month after or before the one a journal's page shows: the graph says which it is
+;; (wiki.journal-months/step, the graph function journal-step), and that page is shown
+(client/effect! "journal-step"
+                (fn [[journal by] _]
+                  (let [args [(str (plain journal)) (or (page-shown) (str (plain journal))) (str (plain by))]]
+                    (-> (dom/fetch-json (dom/api "graph?fn=journal-step&args=" (js/encodeURIComponent (js/JSON.stringify (clj->js args)))))
+                        (.then (fn [out] (when-let [ref (not-empty (str (get out "result")))] (show-page ref)) false))
+                        (.catch (fn [_] false))))))
 (client/effect! "share-current"  (fn [_ at] (when-let [ref (page-shown)] (run-command! ["share-page" ref] {} at)) false))
 
 ;; what the reader typed in reply to an object, recorded as a fact by the

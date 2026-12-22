@@ -10,6 +10,7 @@
   map key is its name, sets and seqs are vectors."
   (:require [co.fwoar.moldable.db :as d]
             [wiki.graph.checks :as checks]
+            [wiki.journal-months :as journal-months]
             [co.fwoar.moldable.api :as api]
             [wiki.graph.core :as g]
             ;; loaded for what it tells the framework of the wiki's objects
@@ -29,6 +30,9 @@
     relations ref opts   {eid rels} (opts: {skip [\":attr\" ...]})
     checks opts          the health report (opts: {only [ids]})
     presets              the explorer's example queries [{name q} ...]
+    journal-step j p by  the page of the month after (by \"newer\") or before
+                         (\"older\") the one page p of journal j shows, or nil
+                         at that end (wiki.journal-months/step)
   `snapshot` is {:db :built :stats :schema}; `grant` is what a query may call
   beyond datascript's built-ins. An unknown function throws ex-info with
   :status 400."
@@ -45,5 +49,6 @@
                   (->json (g/relations db (first args)
                                        {:skip (map g/kw (get (second args) "skip"))})))
     "presets"   (fn [_ _] (->json g/presets))
+    "journal-step" (fn [{:keys [db]} [journal page by]] (journal-months/step db (str journal) (str page) (str by)))
     "checks"    (fn [{:keys [db]} args]
                   (->json (checks/run db {:only (seq (get (first args) "only"))})))}))
