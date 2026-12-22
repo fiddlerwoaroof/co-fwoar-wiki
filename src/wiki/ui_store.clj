@@ -107,6 +107,13 @@
   :models capability. The server binds it to its model registry."
   nil)
 
+(def ^:dynamic *opens*
+  "What a drawing may offer to open: (fn [address] -> can the reader open what it
+  shows?), for the framework's :opens capability (a frame's links between screens).
+  The server binds it for a reader who may open less than the whole knowledge base
+  (a share link's); unbound, every address is offered."
+  nil)
+
 (def ^:dynamic *coverage*
   "What a drawing may be told of what a share link would cover: (fn [ref depth] ->
   wiki.share/preview's answer), for wiki.ui's :coverage capability. The server binds
@@ -153,7 +160,7 @@
   [snapshot & body]
   `(let [snapshot# ~snapshot]
      (binding [store/*given* {:text *text* :listing *listing* :search *search* :models *models*
-                              :coverage *coverage*
+                              :coverage *coverage* :opens *opens*
                               :history *history* :as-of *as-of*
                               :neighbours *neighbours* :uncovered *uncovered*
                               :schema (fn [] (views/schema-view snapshot#))

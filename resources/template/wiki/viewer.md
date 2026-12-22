@@ -590,6 +590,27 @@ its pages, an empty model list, and refuses the rest, so the home page, search (
 only — the embeddings are withheld), backlinks and graph panels simply show less, and
 editing, annotating, Ask and the share button are absent or refused.
 
+**A shared view offers only what the share serves** (the author's instruction, the author's instruction).
+The frame's links between screens (the `:links` component, `#toplinks`) are those to what the
+reader can open: whoever draws says so with the framework's `:opens` capability, (fn [address])
+— the server binds `wiki.ui-store/*opens*` for a share (`wiki.server/share-opens`) to what the
+route table says an address shows, where the share serves it: its index, a page it covers (the
+share token's `may-read?`), the pages like one. So a share's frame has *Index* alone: not the
+journals (which no share covers), the graph explorer, the list of UIs, the ingest queue or the
+tickets — a share serves no UI by name — and nothing in it tells its reader what lies beyond
+the share. Where nobody says (the knowledge base's own listener) every link is there. These are
+hidden rather than drawn disabled (as a top-bar command that does not apply is,
+the author's instruction): they are not commands that may come to apply, but places the reader cannot
+reach. The page's commands in the bar (*Edit*, *Share*, *Refine*) were shown on an address a
+share does not cover, which the mirror answers with the index's drawing: the command loop showed
+an item drawn for a command's sake wherever the table it asked had no such command (the
+frame's, once no page is shown); it now hides one whose command is no command of the table in
+force (`co.fwoar.moldable.client/enablement!`). A UI that cannot be shown says why as a notice
+(`.ui-notice`, a `div` and not the page's first paragraph, so the article's drop cap —
+`article > p:first-of-type::first-letter`, which no longer takes a `.g-empty` either — does not
+open it), and offers *Design a UI called …* and *✎ design* only where `design-ui` is enabled:
+to a session that may `design` (`data-when-command`).
+
 **Ask is offered only to a session that may ask** (the author's instruction). The model picker, the "↵ to ask" hint and the **⟳ refine** button carry no meaning for a visitor whose session lacks the `ask` operation (`GET /api/session`), so they are not there and Enter in the search box does nothing more than search: the commands `ask` and `refine-current` say they need `ask`, and the command loop shows what is drawn for a command only where it is enabled (`data-when-command`; [[moldable-ui]], "When a command is enabled", `ticket:47c5e005`, the author's instruction — before, `updateAskAccess` and `sessionMay` in `share.js` hid them by hand). A share's session is `read` alone, so a shared view has no Ask at all; the same holds for a read-only visitor to the main listener. Nor does a shared view start a model in the background: a shared page is served with its summary if one exists, and never generates one (see *Link previews* below). Share links can also be mirrored to a Cloudflare Worker, which pulls each share through its `/s/<name>/api/sitemap` and keeps serving it while the laptop sleeps: see [[share-edge-mirror]].
 
 ## Graph store

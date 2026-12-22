@@ -518,8 +518,11 @@
   frame-run, frame-plan's steps read through the brief and its Check button gone.
   44: the moves drawn as a menu (ticket 761c71d4): the framework's command run-chosen, and
   object-moves' :control and :label; with the semantic layout combinators the documents
-  and views were rewritten in (ticket 3ec6ecec)."
-  44)
+  and views were rewritten in (ticket 3ec6ecec).
+  45: the framework has the capability :opens, which the component :links needs (a frame's
+  links are those to what the reader can open: a share's to what it serves — ticket
+  a8609fad, facts#1bdba00a)."
+  45)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

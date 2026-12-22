@@ -942,9 +942,11 @@ the stereotype; a frame's version is the transaction that last changed it
   `share --list`, `share --revoke NAME` — a share link `/s/<five-words>/` to a wiki,
   `source:`, `raw:` or federated page: rendered standalone (`page`), or the sub-wiki within N
   links of it in the full viewer under `/s/<name>/…`, cut down to those pages. The links followed
-  are to wiki pages and `source:` pages (so a page's citations and a source's links to other
-  sources resolve inside the share); `raw:` files and federated pages are covered only when
-  listed explicitly (`POST /api/share` `pages`). Also the
+  are to wiki pages, `source:` pages and `raw:` files that are text (so a page's citations and a
+  source's links to other sources resolve inside the share; a cited raw file comes with the page
+  citing it even at the last level, and leads nowhere further — the author's instruction); other
+  `raw:` files and federated pages are covered only when listed explicitly (`POST /api/share`
+  `pages`). Also the
   viewer's **⤴ share** button (needs the `share` operation). `serve --share-port N` opens a
   localhost listener that serves only share links, for a tunnel the operator runs
   (`--share-base URL` records its address; `--share-tunnel tailscale|cloudflared` runs the

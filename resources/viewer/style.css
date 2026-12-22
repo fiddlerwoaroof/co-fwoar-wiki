@@ -540,9 +540,11 @@ article h6 {
 article p {
   margin: 0 0 1.1rem;
 }
-/* (the text directly in the article, or in the measure the page's document sets it in) */
-article > p:first-of-type::first-letter,
-article > .ui-measure > p:first-of-type::first-letter {
+/* (the text directly in the article, or in the measure the page's document sets it in —
+   its prose: a notice standing there, why something is not shown, is not opened with a
+   drop cap, facts#1bdba00a) */
+article > p:first-of-type:not(.g-empty)::first-letter,
+article > .ui-measure > p:first-of-type:not(.g-empty)::first-letter {
   font-family: var(--display);
   font-size: 3.3em;
   line-height: 0.82;

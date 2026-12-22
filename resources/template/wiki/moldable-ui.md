@@ -181,8 +181,31 @@ views can do in every toolkit and name nothing of a stylesheet's
 Lengths reach a port taken apart (`{"length" "amount" "unit"}`), as `:measure`'s does. A
 cell that shares the width is a query container (its width does not depend on what is in
 it); one at its own width cannot be, and what is in it adapts to the box the row is in.
-The shipped documents' rows that held views side by side say what they had —
-`:ratio` and `:min "13rem"` — and rows of figures, buttons and text say nothing. **A tab chosen in an inspector stays under the pointer**: a view shorter than the one it
+**A layout says what its parts are for, and each port lays them out** (ticket:3ec6ecec,
+the author's instruction). A row says how its children stand; most rows said something else —
+these are actions, these are figures about the object, this is a collection and that is
+what is chosen from it — and said it as lengths and ratios, so every document carried its
+own appearance and no port could do better than copy the browser. The semantic
+combinators (`co.fwoar.moldable.layout`) say it instead, and take no length:
+
+| Combinator | Says | Browser | SwiftUI |
+|---|---|---|---|
+| `:actions` | what can be done here; the one the group is for says `:primary` on its button | buttons as wide as their labels, wrapping; the principal one filled | a wrapping row of buttons; the principal one `.borderedProminent` (an object's `:moves` too) |
+| `:summary` | figures about one object (stats, values) | a grid of figures, as many to a line as fit, without a view's heading or query line | an adaptive grid of figures, a stat without its panel |
+| `:together` | related parts read together | side by side where there is room, wrapping; a table, a tree or an inspector given twice a list's or a figure's room | `RatioRow`, its weights from what each part is |
+| `:list-detail` | a collection, then what is chosen from it | the collection beside, and narrower than, what is chosen; one above the other where narrow | the two side by side where there is room, else stacked |
+| `:form` | values asked for together, and what is done with them | one under another, at a form's width | a column at a form's width |
+
+How wide a part is is decided by the port from what the part is, never by the document. A
+row stays for what none of them says (a toolbar of fields, a row that fills the window,
+`:grow`), and a new arrangement a document needs is a new combinator. The shipped
+documents were rewritten so: rows of figures became summaries, rows of buttons actions,
+views side by side `:together`, and a collection beside an inspector `:list-detail`.
+The same pass made the look quieter: a view with nothing to show says so in a line, not an
+empty box; a button standing alone is as wide as its label; and a column whose variable
+is a letter or two (`?t`, `?w`) is headed by the presentation type its entities share
+(`co.fwoar.moldable.views/column-headings`: "ticket", "wine"), for the browser and the
+ports alike. **A tab chosen in an inspector stays under the pointer**: a view shorter than the one it
 replaces shortens the page, and the browser then moved everything — the tabs with it —
 down the screen; the inspector now keeps, until its next tab is shown, the height that
 leaves what scrolls where it stood (`client/show-tab!`: held at its old height while the

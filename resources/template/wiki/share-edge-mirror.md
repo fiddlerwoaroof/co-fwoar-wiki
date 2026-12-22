@@ -117,6 +117,30 @@ the rest), drawn by the server:
   is still anchored on the whole knowledge base's vectors; only what is named is cut
   down — [[moldable-ui]].)
 - Whatever has no view still falls back on the hand-written script.
+- **A share offers only what it serves** (the author's instruction; [[viewer]], "Sharing"): the
+  frame's links are drawn under the framework's `:opens` capability, which the server binds
+  for a share (`wiki.server/share-opens`: its index, the pages it covers, the pages like
+  one). Its frame links to its index alone — not the journals, the graph explorer, the list
+  of UIs, the ingest queue or the tickets, which a share never serves — so no link tells of
+  what lies beyond it, and the mirror keeps those drawings as the laptop made them. An
+  address it does not cover is answered by the mirror with the index's drawing; there the
+  bar offered the page's *Edit*, *Share* and *Refine* (the author's instruction), now hidden by the
+  command loop where no page is shown. The laptop now answers such an address the same way
+  (it drew the frame alone, empty, for a viewer address the share does not cover), so laptop
+  and mirror say the same there too. `test/edge/run.sh` checks the links from the laptop and
+  the mirror; `test/edge/browser.mjs` the bar at such an address, and that `/graph` says why
+  it is not shown as a notice, without a drop cap, and offers no designing.
+- **A raw file that is text, cited by a covered page, is covered with it**
+  (the author's instruction): `wiki.share/closure` reaches a raw Markdown or plain-text file a page
+  links to as it reaches an extracted source — a page here cites a raw Markdown file
+  directly, where another kind of file is cited by its extraction — and one cited by the
+  last level is covered too, as one more level: a citation comes with the page that makes
+  it. Nothing is reached through such a file (one shared as the root still leads on). Other
+  raw files (a PDF as it was given) are still covered only when listed. It is drawn by its
+  view at its own address, as the laptop draws it, and the mirror keeps that drawing and the
+  file. **A share's pages are fixed in its token when it is made**: a share made before this
+  does not gain the files its pages cite; make it again (`bin/wiki share REF --depth N`, then
+  revoke the old one) for them to be in it.
 - Cost: a sync draws every covered page once, about 30 ms each; the sidebar catalog is drawn
   once per snapshot, not per page. Measured on the largest share here (318 pages, 696
   entries) the sitemap takes about 6 s.

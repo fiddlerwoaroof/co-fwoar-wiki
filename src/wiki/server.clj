@@ -1765,6 +1765,24 @@
                       (if (empty? more) found (recur (merge found more) (vals more)))))]
     (json/write-str {"documents" documents "library" used})))
 
+(defn- share-opens
+  "What a share's reader can open, by address (the :opens capability: the frame's
+  links): what the route table says the address shows, where the share serves it —
+  its index, a page it covers (`may-read?`, the share token's), the pages like one
+  (drawn in the browser from its neighbours.json). Not the journals it does not
+  cover, nor a UI (a share serves none by name: the graph explorer, the list of
+  UIs, the ingest queue, the tickets) — so no link tells of what lies beyond it
+  (facts#1bdba00a)."
+  [may-read?]
+  (fn [address]
+    (let [{:keys [command params]} (try (ui-store/route (str address)) (catch Exception _ nil))]
+      (case command
+        "show-home"    true
+        "show-similar" true
+        "show-page"    (let [p (or (not-empty (get params "page")) "index")]
+                         (boolean (or (= "index" p) (may-read? p))))
+        false))))
+
 (defn- scoped-get
   "A GET inside a shared sub-wiki (`path` is the part after /s/<name>): the
   viewer, the covered pages, and the viewer's data files cut down to them.
@@ -1787,7 +1805,9 @@
                 ([content?] (shell content? rel))
                 ([content? rel]
                  {:status 200 :headers {"Content-Type" "text/html; charset=utf-8"}
-                  :body (rebase (binding [mui/*operations* ["read"]] ; a share reads, and nothing else
+                  :body (rebase (binding [mui/*operations* ["read"] ; a share reads, and nothing else
+                                          ;; and the frame offers only what it serves (facts#1bdba00a)
+                                          ui-store/*opens* (share-opens may-read?)]
                                   (render-shell rel (get-in request [:headers "host"]) content? small false
                                                 (when small (page-view small text (page-listing may-read?)))))
                                 base)}))
@@ -1822,15 +1842,19 @@
       (= rel "namespaces.json") (serve-file (nss/file rel) rel request)
       (= rel "ui.json") {:status 200 :headers {"Content-Type" "application/json; charset=utf-8"}
                          :body (share-ui-json)}
-      ;; any other knowledge-base file is outside the share, whatever it is
+      ;; any other knowledge-base file is outside the share, whatever it is; an address
+      ;; of the viewer's there is answered as any the share does not cover (below)
       (.exists (nss/file (first parts))) (if (and (nss/spa-path? rel) (not (.isFile (nss/file rel))))
-                                           (shell false)
+                                           (shell true "index")
                                            not-found)
       (and (not= rel "") (viewer-file rel request)) (viewer-file rel request)
       ;; what a command of the browser's shows: the frame, as the share's index
       ;; arrives — which is what the share's mirror answers such an address with
       (and (nss/spa-path? rel) (command? rel)) (shell true "index")
-      (nss/spa-path? rel) (shell (boolean (or (= rel "index") (some #{rel} pages))))
+      ;; a page it covers, drawn; any other address, the frame as the share's index
+      ;; arrives — as its mirror answers an address not in its sitemap, so the two say
+      ;; the same, and nothing of what the share does not cover (facts#4742a609)
+      (nss/spa-path? rel) (if (or (= rel "index") (some #{rel} pages)) (shell true) (shell true "index"))
       :else not-found))))
 
 (defn- themed-rels

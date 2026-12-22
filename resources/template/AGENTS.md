@@ -471,6 +471,13 @@ a graph attribute they query.
   it with `draw!`.
 - **Components adapt to their box, not the window**: CSS container queries (`@container`,
   `cqi`), never `@media`.
+- **A layout says what its parts are, not how they look** ([[facts#dc1408f0]]): actions
+  (`:actions`, the principal one `:primary` on its button), figures about an object
+  (`:summary`), parts read together (`:together`), a collection and what is chosen from it
+  (`:list-detail`), values asked for together (`:form`) — `co.fwoar.moldable.layout`,
+  laid out by each port its own way. A document gives no length, ratio or column count for
+  what one of them says; a row is for what none of them does, and a new arrangement a
+  document needs is a new combinator, not a property ([[moldable-ui]]).
 - **A row keeps no room for its children**: each is as wide as what it holds, and what a
   row does otherwise — shares (`:ratio`), where children stand (`:distribute`, `:align`),
   the room between (`:gap`), how narrow one may be before the row wraps (`:min`) — is a property set

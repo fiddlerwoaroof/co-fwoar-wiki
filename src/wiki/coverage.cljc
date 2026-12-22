@@ -32,24 +32,32 @@
   [text]
   (set (remove str/blank? (map str/trim (str/split (str text) #"\n")))))
 
+(defn- raw? [ref] (str/starts-with? (str ref) "raw:"))
+
 (defn shared
   "The pages still in: reachable from the root within the depth, never through a
-  page left out -> {ref distance}."
+  page left out -> {ref distance}. As wiki.share/closure has it, a raw file reached
+  is a citation (the preview's only edges to raw files are to those that are text):
+  nothing is reached through it, and those the last pages reached cite come with
+  them, one step further (facts#4742a609)."
   [{:strs [root depth edges]} without]
   (let [without (set without)
-        links   (reduce (fn [m [a b]] (update m a (fnil conj []) b)) {} edges)]
+        links   (reduce (fn [m [a b]] (update m a (fnil conj []) b)) {} edges)
+        step    (fn [out frontier d keep?]
+                  (reduce (fn [[out found] b]
+                            (if (or (contains? out b) (contains? without b) (not (keep? b)))
+                              [out found]
+                              [(assoc out b d) (conj found b)]))
+                          [out []]
+                          (mapcat #(get links % []) (remove #(and (not= root %) (raw? %)) frontier))))]
     (if-not root
       {}
       (loop [out {root 0}, frontier [root], d 1]
-        (if (or (> d (or depth 0)) (empty? frontier))
-          out
-          (let [[out found] (reduce (fn [[out found] b]
-                                      (if (or (contains? out b) (contains? without b))
-                                        [out found]
-                                        [(assoc out b d) (conj found b)]))
-                                    [out []]
-                                    (mapcat #(get links % []) frontier))]
-            (recur out found (inc d))))))))
+        (cond
+          (empty? frontier) out
+          (> d (or depth 0)) (first (step out frontier d raw?))
+          :else (let [[out found] (step out frontier d any?)]
+                  (recur out found (inc d))))))))
 
 (defn states
   "Each page of the preview as \"in\", \"out\" (left out) or \"dropped\" (no longer

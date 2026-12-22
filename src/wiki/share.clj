@@ -22,8 +22,8 @@
 
   --mode viewer (the default at any other depth) shares the sub-wiki: the page and the wiki pages reachable from it
   REF is a wiki page, or a source:, raw: or cached federated page (wp: &c.);
-  the pages added by --depth are always wiki pages, found
-  in at most N links — less the pages named by --without and whatever was
+  the pages added by --depth are wiki pages and extracted sources, found
+  in at most N links (with the raw Markdown or text files they cite, wherever they are) — less the pages named by --without and whatever was
   reachable only through them — fixed when the link is made — pages linked later are not
   included, and a later edit cannot widen what an old link reaches. The link
   opens the full viewer under its own address, /s/<name>/<page>, so each share
@@ -105,29 +105,55 @@
                 (not (contains? nss/specials ref))
                 (.isFile (nss/file "wiki" (str ref ".md"))))))
 
-(defn- linked-pages
-  "The pages a page links to that a share reaches on its own: wiki pages and
-  extracted sources (source:), so a shared page's citations and a source's links
-  to other sources (a playlist's transcripts) resolve inside the share. raw:
-  files (the operator's own material) and federated caches are covered only when
-  listed explicitly."
+(defn- raw-text?
+  "Is `ref` a raw file that is text — Markdown or plain text, drawn from its text as
+  an extracted source is?"
   [ref]
+  (and (str/starts-with? ref "raw:") (shareable? ref) (or (markdown? ref) (plain-text? ref))))
+
+(defn- links-of [ref]
   (if (markdown? ref)
-    (distinct (filter #(or (wiki-page? %)
-                           (and (str/starts-with? % "source:") (shareable? %)))
-                      (map str/trim (pipeline/links-in (text/read-text (page-file ref))))))
+    (map str/trim (pipeline/links-in (text/read-text (page-file ref))))
     []))
+
+(defn- cited-raw
+  "The raw files that are text a page links to (a page citing a raw Markdown file
+  directly, as it cites an extraction of any other kind): a shared page's citations
+  resolve inside the share whatever the depth (facts#4742a609)."
+  [ref]
+  (distinct (filter raw-text? (links-of ref))))
+
+(defn- linked-pages
+  "The pages a page links to that a share reaches on its own: wiki pages,
+  extracted sources (source:) and the raw files that are text (`cited-raw`), so a
+  shared page's citations and a source's links to other sources (a playlist's
+  transcripts) resolve inside the share. A raw file reached so is a citation, and
+  nothing is reached through it (`levels`). Other raw files (the operator's own material, a PDF
+  as it was given) and federated caches are covered only when listed explicitly."
+  [ref]
+  (distinct (filter #(or (wiki-page? %)
+                         (and (str/starts-with? % "source:") (shareable? %))
+                         (raw-text? %))
+                    (links-of ref))))
 
 (defn- levels
   "The closure as levels: [[root] [pages one link away] ...], never passing
-  through or including a page in `without`."
+  through or including a page in `without`. The raw files that are text the last
+  level cites come with it, as one more level: a citation is covered with the page
+  that makes it."
   [root depth without]
   (loop [found [[root]], seen #{root}, d 0]
-    (let [nxt (vec (distinct (remove #(or (seen %) (contains? without %))
-                                     (mapcat linked-pages (peek found)))))]
-      (if (or (>= d depth) (empty? nxt))
-        found
-        (recur (conj found nxt) (into seen nxt) (inc d))))))
+    (let [fresh (fn [refs] (vec (distinct (remove #(or (seen %) (contains? without %)) refs))))
+          ;; (a raw file reached as a citation leads nowhere; one shared as the root does)
+          from  (remove #(and (not= root %) (raw-text? %)) (peek found))
+          ;; (the raw files cited first: a deeper closure extends a shallower one, whose
+          ;; last level is those)
+          nxt   (fresh (concat (mapcat cited-raw from) (mapcat linked-pages from)))]
+      (cond
+        (empty? nxt) found
+        (>= d depth) (let [cited (fresh (mapcat cited-raw from))]
+                       (cond-> found (seq cited) (conj cited)))
+        :else (recur (conj found nxt) (into seen nxt) (inc d))))))
 
 (defn closure
   "The page and every wiki page or source reachable from it in at most `depth` links, the
@@ -151,7 +177,9 @@
      "nodes" (vec (for [[d refs] (map-indexed vector lv), r refs]
                     {"ref" r "depth" d
                      "title" (title-for r)}))
-     "edges" (vec (for [a (apply concat lv), b (linked-pages a) :when (and (in? b) (not= a b))]
+     ;; (none from a raw file cited: it leads nowhere — `levels`)
+     "edges" (vec (for [a (apply concat lv) :when (or (= root a) (not (raw-text? a)))
+                        b (linked-pages a) :when (and (in? b) (not= a b))]
                     [a b]))}))
 
 (defn- listed
