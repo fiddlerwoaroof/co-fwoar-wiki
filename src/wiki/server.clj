@@ -744,9 +744,7 @@
   "The models that can be asked, for a drawing that offers them, in the registry's
   order: [[id label role default?] ...] — default? for the one the registry names."
   []
-  (let [{:strs [models default]} (models/payload)]
-    (vec (for [m models :when (get m "available")]
-           [(get m "id") (get m "label") (get m "role") (= default (get m "id"))]))))
+  (wiki-ui/available-models (models/payload)))
 
 (defn- page-listing
   "What a drawing may list of a folder, under a reader's authority: (fn [ref])."

@@ -53,6 +53,7 @@
             [shadow.cljs.modern :refer [js-await]]
             [wiki.markdown.wiki :as markdown]
             [wiki.namespaces :as nss]
+            [wiki.ui :as wiki-ui]
             [wiki.views :as views]))
 
 (defonce ^:private loaded (atom nil)) ; a promise of {:snapshot :library :namespaces}
@@ -127,10 +128,7 @@
     (do (reset! models-cache []) (js/Promise.resolve []))
     (-> (fetch-json "/api/models")
         (.then (fn [out]
-                 (let [{:strs [models default]} (js->clj out)]
-                   (reset! models-cache
-                           (vec (for [m models :when (get m "available")]
-                                  [(get m "id") (get m "label") (get m "role") (= default (get m "id"))]))))))
+                 (reset! models-cache (wiki-ui/available-models (js->clj out)))))
         (.catch (fn [_] (reset! models-cache []))))))
 
 (defn- fetch-search!

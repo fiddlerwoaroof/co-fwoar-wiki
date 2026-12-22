@@ -76,9 +76,11 @@
   for a port to do (`said`, co.fwoar.moldable-native.api/effects!).
 
   The graph's attributes are read from the graph loaded (wiki.views/schema-view).
-  What only the server has — a folder's listing, a search, the models — is not
-  given, and what needs it draws its absence; so does what is like what, where the
-  host kept no answer of the server's.
+  What only the server has — a folder's listing, a search — is not given, and
+  what needs it draws its absence; so does what is like what, where the host
+  kept no answer of the server's. The models that can be asked are what the
+  server last said of them (GET /api/models), where the host kept its answer
+  (`models`).
 
   scripts/build-native.sh compiles it into WikiKit's resources (wiki-core.js)."
   (:require [co.fwoar.moldable.ui :as ui]
@@ -125,6 +127,10 @@
              ;; what the server last said, where the port kept it
              :neighbours (fn [ref] (let [found (kept "neighbours" ref)] (when (vector? found) found)))
              :uncovered  (fn [] (let [found (kept "uncovered")] (when (vector? found) found)))
+             ;; the models that can be asked: the registry the server last sent
+             ;; (GET /api/models), where the port kept it — a picker drawn here offers
+             ;; what the browser's offers (facts#cfa487f0)
+             :models     (fn [] (let [registry (kept "models")] (when (map? registry) (wiki.ui/available-models registry))))
              :schema (fn [] (views/schema-view snapshot))
              :query-presets views/query-presets})
   :around (fn [draw]

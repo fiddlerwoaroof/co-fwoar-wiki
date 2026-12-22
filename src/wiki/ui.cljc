@@ -506,6 +506,17 @@
 ;; harness's inheritance, wiki.frame-rules): the same rules on every side that draws.
 (g/rules! :frame frame-rules/rules)
 
+(defn available-models
+  "The model registry as the server says it (GET /api/models: {\"default\" id
+  \"models\" [{\"id\" \"label\" \"role\" \"available\"} ...]}) -> the models that can
+  be asked, in its order, as the :models capability gives them: [[id label role
+  default?] ...] — default? for the one it names. What every side that draws makes
+  of the registry: the server of its own, the browser and the native core of the
+  answer they were sent."
+  [{:strs [models default]}]
+  (vec (for [m models :when (get m "available")]
+         [(get m "id") (get m "label") (get m "role") (= default (get m "id"))])))
+
 (m/capability! :models
   "(fn []) -> the models that can be asked, each [id label role], or nil where that is not known (the server knows; a UI drawn in the browser does not)."
   (fn [env] (fn [] (when-let [models (:models (:given env))] (models)))))
