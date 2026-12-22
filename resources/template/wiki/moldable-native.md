@@ -2474,6 +2474,35 @@ order:
 
     (The first and the third of these are the next item, `ticket:2240f78f`; the second
     is `ticket:50b2307d`.)
+  - **A screen is shown at its own address** (`ticket:9e89b0ef`, the author's instruction:
+    "UIs->Tickets->Sidebar shows UIs active instead of Tickets. The bidirectional routing
+    projection between screens and "URLs" isn't preserved in native apps"). The sidebar
+    did follow the session's address by key; the address was wrong. The route table read
+    from command to address (`co.fwoar.moldable.routes/path-for`) took the first row that
+    fits, and `/ui/{name*}` comes before `/m/tickets`, so showing the tickets UI — a link
+    in the list of UIs (whose address is the document's `:moldable/address`, made by that
+    same reading), or any command run — was put at `/ui/tickets`, which is of the UIs'
+    part and marks *UIs*, while the title said Tickets. Now of the rows that fit it takes
+    the one that fixes the most arguments, so the table read both ways is one projection:
+    for every row, the command its address runs is shown at that address again, and
+    what is being shown there (`loop/current`) is called by its own key first. The same
+    reading is the browser's, so its list of UIs links to `/m/ingest` too. `/ui/<name>`
+    typed or kept still shows the UI and still marks *UIs*, as before (facts#1505cace;
+    the browser's check of it stands). Nothing in Swift decides what an address shows
+    any more: the session wrote a UI's state into its address only where the address was
+    `/ui/<its name>` or one the core said shows it; the core's answer alone now decides.
+    A port that changes what a UI document holds (a choice, a drill) runs the command
+    that changes it through the session (`Session.run`/a gesture), and the session
+    writes the state into the address as a step of the history (`syncStateQuery`, the
+    core's `stateQuery`); Back runs the address's route again with its query as the
+    UI's state (`Session.queryState`), so a level pushed by a choice and Back stay in
+    step with `route/current`. Tested: `the-route-table-is-read-on-the-server-too`
+    (every row both ways), `loop_test`
+    (`every-screen-has-its-address-and-the-address-its-screen`), MoldableKit's
+    `LiveTests.testTheSidebarMarksTheScreenALinkBroughtAndWhatBackBrings` (UIs, then
+    Tickets: `/m/tickets`, Tickets marked; Back marks UIs, Forward Tickets) and
+    WikiKit's `ShellBarTests` (the shipped shell: UIs, then Ingest, Back, Forward). Not
+    looked at in a running app.
   - **A table that follows its document's order, rows edited in place, a file imported,
     and a view molded where it is** (`ticket:2240f78f`, the author's instruction; the
     framework's side is in [[moldable-ui]]). With it none of the framework's own

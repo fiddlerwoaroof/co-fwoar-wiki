@@ -562,8 +562,11 @@
   :actions, the wine brief's figures a :summary; an inspector says an object's type once.
   49: what is shown, changed underneath, is kept and said to have changed (ticket 8813a3c2,
   facts#8d71877c): the framework's command `reload` and its effect, and the shell's place
-  `changed` the note is drawn in."
-  49)
+  `changed` the note is drawn in.
+  50: a document's :moldable/address is the route of its own where it has one (`/m/ingest`,
+  not `/ui/ingest`): the route table read from command to address takes the row that
+  fixes the most (co.fwoar.moldable.routes/path-for; ticket 9e89b0ef, facts#65006850)."
+  50)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
