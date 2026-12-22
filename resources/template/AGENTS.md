@@ -725,8 +725,15 @@ a graph attribute they query.
   graph of a token that may not ask, and never in a share.
 - **No request waits for a rebuild of the graph** ([[viewer]], "A rebuild under way"): a
   drawing is made over the graph as it is and says one is under way (`"rebuilding"`), and a
-  port that was told so draws again when it has ended. What a rebuild writes it writes whole
+  port that was told so asks for what it shows again when it has ended. What a rebuild writes it writes whole
   (`wiki.text/spit-whole!`), and no test rebuilds this knowledge base's own graph.
+- **What is shown is never drawn again by itself** ([[facts#8d71877c]]): a drawing of it that
+  comes unasked — after a rebuild, the server's after a native port's own from its copy —
+  is kept aside, and a discreet note in the flow says the page has changed beside a gadget
+  for the global table's `reload`; it is drawn only when the reader runs that. Which of
+  keeping, drawing and noting is `co.fwoar.moldable.interact/underneath`'s to say (the
+  first drawing of what has nothing whole shown yet is drawn: that is no reload), and every
+  port asks it. What is fetched ahead fills the cache silently.
 - A new server route names the operation it needs in `wiki.server/operation`; every read by
   a client-supplied ref goes through `wiki.namespaces/readable-file`.
 - **The full Datahike and UI suites run only on main** ([[facts#daa8c423]]): on a ticket's or an

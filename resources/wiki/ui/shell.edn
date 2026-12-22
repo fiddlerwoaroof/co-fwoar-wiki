@@ -236,6 +236,7 @@
   [:main
    {:id "main", :table :page}
    [:place {:name "kicker", :class "kicker mono"}]
+   [:place {:name "changed", :hidden true, :label "Changed since it was shown"}]
    [:place {:name "article", :role "article", :class "reveal"}]
    [:rail
     {:id "rail", :class "rail", :label "About this page"}

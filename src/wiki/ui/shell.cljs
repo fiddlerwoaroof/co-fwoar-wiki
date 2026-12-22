@@ -10,6 +10,7 @@
   `on-attach!`) and the wiki's components, capabilities and commands (wiki.ui)."
   (:require [clojure.string :as str]
             [co.fwoar.moldable.ui :as ui]
+            [co.fwoar.moldable.interact :as interact]
             [wiki.namespaces :as nss]
             [wiki.ui]
             [wiki.ui.ask :as ask]
@@ -90,7 +91,7 @@
 ;; that names a property of a viewer object goes through a string, so advanced
 ;; compilation cannot rename it.
 
-(declare watch-rebuild! describe-ref)
+(declare watch-rebuild! describe-ref unchanged!)
 
 (dom/host!
  {:mount   "#article"
@@ -103,8 +104,11 @@
   :showing! (fn [{:keys [label]}]
               (dom/text! ($ "#kicker") label)
               (reconcile-place! "backlinks" ""))
-  ;; the shell tidies before another view shows: an open editor, the search box
-  :leaving! (fn [] (.dispatchEvent js/window (js/CustomEvent. "wiki:navigate")))
+  ;; the shell tidies before another view shows: an open editor, the search box, what
+  ;; came underneath the view being left
+  :leaving! (fn []
+              (unchanged!)
+              (.dispatchEvent js/window (js/CustomEvent. "wiki:navigate")))
   :lost!    (fn [path] (show-lost! path))
   :scroll-to-fragment! (fn [id] (js/scrollToFragment id))
   :current  (fn [] (js->clj (unchecked-get js/state "current")))
@@ -225,33 +229,105 @@
 ;; ---- a rebuild of the graph under way. The server waits for none: what it draws
 ;; meanwhile is drawn over the graph as it was, and says so ("rebuilding"). The one watch
 ;; follows POST /api/rebuild-events, a stream that ends with the rebuild, and what is showing is
-;; then drawn again where it stands — nothing scrolled, nothing revealed anew. A share
-;; has no such route, and nothing is rebuilt behind it.
+;; then asked for again — and not drawn over what is shown (facts#8d71877c): where it
+;; differs, a discreet note in the frame's `changed` place says the page has changed,
+;; beside a gadget naming the global table's `reload`, which shows it where it stands —
+;; nothing scrolled, nothing revealed anew. Which of keeping, drawing and noting it is
+;; the framework's to say (interact/underneath), as it is a native port's. A share has no
+;; such route, and nothing is rebuilt behind it.
 (declare refresh-companions! adopt-page!)
 (defonce ^:private rebuild-watch (atom nil)) ; the one rebuild stream followed ({:abort}), or nil
+(defonce ^:private came (atom nil)) ; what came underneath what is shown: {:ref :ui} of a page, {} of a UI, or nil
 
-(defn- draw-again-quietly!
-  "What is showing, drawn again in place by its difference: a UI document by the
-  command loop, a page by its view. Not while its source is being edited."
+(defn- unchanged!
+  "Nothing is waiting underneath what is shown: the note goes."
+  []
+  (reset! came nil)
+  (when-let [el ($ "#changed")]
+    (when-not (.-hidden el)
+      (reconcile-place! "changed" "")
+      (set! (.-hidden el) true))))
+
+(defn- note-changed!
+  "What is shown has changed underneath it: `waiting` is what came (`came`), and the
+  note says so, in the framework's words, beside the gadget that shows it."
+  [waiting]
+  (reset! came waiting)
+  (when-let [el ($ "#changed")]
+    (let [{:strs [text command label]} interact/changed-note]
+      (reconcile-place! "changed" (str "<p class=\"changed-note\"><span class=\"changed-text\">" (esc text) "</span> "
+                                       "<button type=\"button\" class=\"changed-reload\" data-command=\"" (esc (js/JSON.stringify #js [command])) "\">"
+                                       (esc label) "</button></p>"))
+      (set! (.-hidden el) false))))
+
+(def ^:private page-places
+  "The places a page's view fills, compared with what came to say whether it changed."
+  ["article" "toc" "ann-index" "margin-notes" "backlinks" "graph-panel" "page-behaviours"])
+
+(defn- page-again
+  "The page `ref` drawn again over the graph as it now is -> a promise of the server's
+  answer, or nil where what came cannot stand for it (another page shown meanwhile, or a
+  drawing still waiting on something)."
+  [ref]
+  (-> (client/busy! (dom/fetch-json (ui-path (get (describe-ref ref) "ui") {"page" ref})))
+      (.then (fn [ui]
+               (let [article (get-in ui ["regions" "article"])]
+                 (when (and (= ref (get (dom/current) "ref"))
+                            (seq article) (not (str/includes? article "ui-waiting")))
+                   ui))))
+      (.catch (fn [_] nil))))
+
+(defn- offer-again!
+  "A rebuild has ended: what is showing, asked for again, and kept, drawn or said to
+  have changed as the framework says (interact/underneath). Not while its source is being
+  edited. A UI document's drawing is not asked for: it is said to have changed, and its
+  reload draws it again by its difference."
   []
   (let [cur  (dom/current)
         kind (get cur "kind")
         ref  (get cur "ref")]
     (cond
       (and (exists? js/state) (unchecked-get js/state "editing")) nil
-      (= "ui" kind) (client/redraw! false)
+      (= "ui" kind)
+      (when (= "note" (interact/underneath {"shown" true "whole" true}))
+        (note-changed! {}))
       (and ref (= "page" (get cur "view")))
-      (-> (client/busy! (dom/fetch-json (ui-path (get (describe-ref ref) "ui") {"page" ref})))
-          (.then (fn [ui]
-                   (let [article (get-in ui ["regions" "article"])]
-                     (when (and (= ref (get (dom/current) "ref"))
-                                (seq article) (not (str/includes? article "ui-waiting")))
-                       (adopt-page! ref ui {:quiet? true})))))
-          (.catch (fn [_] nil))))))
+      (.then (page-again ref)
+             (fn [ui]
+               (when ui
+                 (when (get ui "rebuilding") (watch-rebuild!))
+                 (let [regions (get ui "regions")
+                       same    (every? (fn [id] (if-let [el ($ (str "#" id))]
+                                                  (dom/drawn-as? el (get regions id ""))
+                                                  true))
+                                       page-places)]
+                   (case (interact/underneath {"shown" true "whole" true "same" same})
+                     "note" (note-changed! {:ref ref :ui ui})
+                     "draw" (adopt-page! ref ui {:quiet? true})
+                     nil))))))))
+
+(defn- reload!
+  "The `reload` command's effect: what is shown, as it now is — what came underneath it,
+  drawn where it stands; with nothing waiting, asked for again and drawn so. -> a promise
+  of false (no UI state changed)."
+  []
+  (let [{waiting :ref ui :ui} @came
+        cur (dom/current)
+        ref (get cur "ref")]
+    (unchanged!)
+    (cond
+      (= "ui" (get cur "kind")) (.then (js/Promise.resolve (client/redraw! false)) (fn [_] false))
+      (and waiting ui (= waiting ref)) (do (adopt-page! ref ui {:quiet? true}) (js/Promise.resolve false))
+      (and ref (= "page" (get cur "view")))
+      (.then (page-again ref) (fn [ui] (when ui (adopt-page! ref ui {:quiet? true})) false))
+      :else (js/Promise.resolve false))))
+
+(client/effect! "reload" (fn [_ _] (reload!)))
 
 (defn- watch-rebuild!
   "Follow the graph's rebuild to its end, as a Server-Sent Event (POST
-  /api/rebuild-events; ticket:691155aa); if one was under way, draw again."
+  /api/rebuild-events; ticket:691155aa); if one was under way, ask for what is shown
+  again and offer it (`offer-again!`)."
   []
   (when (and (not (seq js/WIKI_BASE)) (nil? @rebuild-watch))
     (reset! rebuild-watch
@@ -261,7 +337,7 @@
                                 (reset! rebuild-watch nil)
                                 (when rebuilt
                                   (-> (js/Promise.resolve (refresh-companions!))
-                                      (.then (fn [_] (draw-again-quietly!)))))))
+                                      (.then (fn [_] (offer-again!)))))))
                             {:on-error (fn [_] (reset! rebuild-watch nil))
                              :on-end   (fn [] (reset! rebuild-watch nil))}))))
 
@@ -661,7 +737,9 @@
   behaviour is attached to what its components drew (wiki.ui.page)."
   ([ref ui] (adopt-page! ref ui nil))
   ([ref ui {:keys [quiet?]}]
-  ;; drawn over a graph being rebuilt (or arrived drawn, which does not say): once more after
+  ;; drawn over a graph being rebuilt (or arrived drawn, which does not say): asked once
+  ;; more after, and offered (`offer-again!`). Arriving afresh, nothing is waiting under it
+  (when-not quiet? (unchanged!))
   (when (or (nil? ui) (get ui "rebuilding")) (watch-rebuild!))
   (when-not (unchecked-get js/state "models") (sync-models!))
   (let [{:keys [path title current active arrive] ui-name :ui} (shown-as ref)

@@ -262,12 +262,31 @@ for meanwhile is made at once over the graph as it was, and its answer says so
 `{"type": "end", "rebuilt": …}` (the author's instruction, ticket:691155aa: a page follows, never
 asks again). The browser (`wiki.ui.shell/watch-rebuild!`) follows it — after a write of its
 own, after an answer that said one was under way, and once when a page arrives — and when
-the rebuild has ended draws what is showing again where it stands, by its difference: nothing
-is scrolled or revealed anew, and a page whose source is being edited is left alone. So what
-was just written shows first as the files have it (a page's text at once) and what the graph
-adds to it (a note's place in the index, a backlink, a ticket's row on the board) when the
-rebuild lands. A native port is told the same (`"rebuilding"` in a pane tree's answer) and
-does not yet draw again on its own. The files a rebuild writes (`graph/db.json`,
+the rebuild has ended asks for what is showing again (`offer-again!`).
+
+**What is shown is never drawn again by itself** (the operator: "if the current page update
+async, it shouldn't reload automatically but should prompt the user to reload (discreet
+"reload" note somewhere)", the author's instruction; `ticket:8813a3c2`). A page's new drawing is
+compared, place by place, with what was last drawn there (`co.fwoar.moldable.dom/drawn-as?`:
+the drawing, not the page a script or the reader has changed since); what to do with it is
+the framework's to say, as it is a native port's (`co.fwoar.moldable.interact/underneath`):
+the same drawing is left alone and nothing is said; another is kept aside, and a quiet note —
+"This page has changed." and a **Reload** — appears in the frame's `changed` place, between
+the kicker and the page, in the flow and over nothing (a `:place` of `ui/shell.edn`, hidden
+while empty; `.changed-note` in `style.css`, finger-sized under `pointer: coarse`). The note's
+words and the command are the framework's (`interact/changed-note`); its button is a gadget
+naming the global table's `reload`, whose effect the shell gives (`reload!`): the drawing
+kept aside is drawn where it stands, by its difference — nothing scrolled or revealed anew —
+or, with none waiting, the page is asked for again and drawn so. A UI document is not asked
+for again: it is said to have changed, and its reload draws it again by its difference
+(`client/redraw!`). Until the reader reloads, nothing of what is shown changes, so what is
+being typed or has been selected stays; a page whose source is being edited is left alone and
+nothing is said. Going to another page or UI drops what was kept aside, and the note with it.
+So what was just written shows first as the files have it (a page's text at once), and what
+the graph adds to it (a note's place in the index, a backlink, a ticket's row on the board)
+when the reader reloads after the rebuild lands. A native port does the same
+([[moldable-native]], "Local first": WikiKit's `RebuildWatch` follows the stream, and
+MoldableCore's `Session.askUnderneath` asks again and offers what changed). The files a rebuild writes (`graph/db.json`,
 `graph/transactions.json`, `graph/meta.json`, `search-index.json`, `index.md`) are each
 written beside and moved into place (`wiki.text/spit-whole!`), so a request never reads half
 of one.

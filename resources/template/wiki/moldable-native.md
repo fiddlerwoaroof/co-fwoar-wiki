@@ -1755,19 +1755,47 @@ order:
       loaded, a long page). What `show` and `redraw` wait for is a tree shown, nothing
       more: the address followed is written then, and the next tap is not held.
     - **The server's tree reconciles** (`Session.reconciling`, behind what is shown): it
-      takes the copy's place only where it is another drawing (`PaneTree.sameDrawing`:
-      the trees compared as values — title, state, table, problems, regions and the
-      root — but for what came with them and the panes' uids and tokens, which only a
-      server that keeps output records gives). The same drawing is not shown again —
-      nothing flickers, the reader's place is kept — and the server's tree is kept beside
-      it (`served`), so a redraw still names the panes held. Where it differs and the copy
-      held all the drawing needed, the copy is older than the server: it is asked for
-      again behind what is shown, by its version (`copyDiffered`, `sync(quietly:)`; once
-      in ten minutes at most). Catching the copy up by difference, not by the snapshot's
+      is compared with what is shown (`PaneTree.sameDrawing`: the trees compared as
+      values — title, state, table, problems, regions and the root — but for what came
+      with them and the panes' uids and tokens, which only a server that keeps output
+      records gives). The same drawing is not shown again — nothing flickers, the
+      reader's place is kept — and the server's tree is kept beside it (`served`), so a
+      redraw still names the panes held. Where it differs and the copy held all the
+      drawing needed, the copy is older than the server: it is asked for again behind
+      what is shown, by its version (`copyDiffered`, `sync(quietly:)`; once in ten
+      minutes at most). Catching the copy up by difference, not by the snapshot's
       version, is `ticket:6a22da5d`'s.
+    - **Another drawing is offered, never drawn over what is shown** (the operator: "if
+      the current page update async, it shouldn't reload automatically but should prompt
+      the user to reload (discreet "reload" note somewhere)", the author's instruction;
+      `ticket:8813a3c2`). Where the server's tree is another drawing of what is shown, what
+      is drawn stays — and with it what is being typed or has been selected — and
+      `Session.changed` holds the server's tree and says so: a quiet bar under the page,
+      in the flow and over nothing (MoldableSwiftUI's `ChangedBar`, above the notice bar:
+      "This page has changed." in the footnote's secondary style, an `arrow.clockwise`,
+      and a borderless, finger-sized **Reload**), on the Mac and on iOS alike. Which of
+      keeping, drawing and noting is the core's to say, not Swift's (`Core.underneath`,
+      `co.fwoar.moldable-native.loop/underneath` over `co.fwoar.moldable.interact/underneath`,
+      the browser's decision too): the same drawing is kept; a drawing shown before
+      anything whole of it was — nothing shown yet, or what the copy drew without what it
+      needed (below) — is drawn, which is no reload; anything else is noted. The note's
+      words and command are the framework's (`interact/changed-note`). Its button runs the
+      global table's `reload` through the one command loop, and the session does its
+      effect (`Session.reload`): the tree that came is shown at once, nothing asked again;
+      with none waiting, the server is asked — alone, not the copy first, which is what it
+      is to be told from. Any drawing asked for later, and going to another screen, drops
+      what came. The trees fetched ahead are untouched: they fill the cache silently, and
+      only what is shown is ever noted.
+    - **A rebuild of the server's graph is followed to its end** (WikiKit's
+      `RebuildWatch`, as the browser's `watch-rebuild!`, [[viewer]], "A rebuild under
+      way"): a tree that came saying `"rebuilding"` starts the one watch on `POST
+      /api/rebuild-events` (`Transport.stream`, over HTTP or Iroh); where one was under
+      way, the session asks for what is shown again (`Session.askUnderneath`: the server's
+      tree, compared and noted as above, never drawn by itself).
     - **What the copy cannot draw whole waits on the server a while at most**
       (`Session.patience`, 800 ms): then the copy's drawing is shown anyway (a page
-      without its text, as offline), and the server's still reconciles. With no copy at
+      without its text, as offline), and the server's still reconciles — and is drawn when
+      it comes, since what was shown was waiting on it. With no copy at
       all there is nothing else to show, and the screen being left stays, veiled, until
       the server answers or fails. The server failing, what is shown stays, said to be
       offline (`Offline: reading the copy …`, with Retry), its translators answered from

@@ -510,6 +510,36 @@ body {
   transform: translateY(-2px);
 }
 
+/* what is shown has changed underneath it (facts#8d71877c): said quietly, in the flow
+   between the kicker and the page, with the gadget that reloads it */
+#changed[hidden] {
+  display: none;
+}
+.changed-note {
+  margin: -1rem 0 1.2rem;
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+.changed-reload {
+  font: inherit;
+  color: var(--oxblood);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .changed-reload {
+    min-height: 44px;
+    padding: 0 0.6rem;
+  }
+}
+
 article h1 {
   font-family: var(--display);
   font-weight: 400;

@@ -2822,6 +2822,30 @@ regular expression) takes whole frames off what has come and leaves the rest for
 function until it ends — the Ask box, a task run and a cleanup all read theirs with it. The
 address is the caller's, so nothing of an application's routes is in the library.
 
+## What is shown is not drawn over by what comes underneath it
+
+A drawing of what is shown may come that nobody asked for: a native port's server answer
+after it drew from its copy, the page asked for again when a rebuild of the graph has
+ended. **It is never drawn over what is shown by itself** (the operator: "if the current
+page update async, it shouldn't reload automatically but should prompt the user to reload
+(discreet "reload" note somewhere)", the author's instruction; `ticket:8813a3c2`). What a port
+does with it is the framework's to say, and every port asks the one portable function,
+`co.fwoar.moldable.interact/underneath` (`{"shown" "whole" "same"}` -> `"keep"` the same
+drawing, nothing drawn again; `"draw"` where nothing whole of it is shown yet — nothing, or
+a drawing made without what it needed — which is no reload; else `"note"`), the native core
+through `co.fwoar.moldable-native.loop/underneath`. A note keeps what is drawn — and what is
+being typed or has been selected in it — and says, discreetly and in the flow, never over
+what it governs, what `interact/changed-note` says ("This page has changed.") beside a
+gadget naming the command that shows it: the global table's **`reload`** (its effect
+`[:reload]`, `{:doc "show what is shown as it now is"}`). It always applies — with nothing
+waiting, what is shown is drawn again — and every port does its effect: the browser's client
+by the application's `effect! "reload"` where it gives one (the wiki's shell draws the page
+kept aside), else by drawing the UI again where it stands (`redraw!`); a native session by
+showing the tree that came, or asking the server alone. `co.fwoar.moldable.dom/drawn-as?`
+says whether some HTML is what was last drawn in an element, compared with that drawing and
+not with the page. Where each port draws the note: [[viewer]] ("A rebuild under way") and
+[[moldable-native]] ("Local first").
+
 ## From the Glamorous Toolkit
 
 The GTInspector and GT-Examples chapters of
