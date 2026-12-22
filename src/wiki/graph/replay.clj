@@ -556,8 +556,11 @@
   document more (`entity`: an entity at its own address, drawn by its first view).
   47: a command is presented by place (ticket fe8750e8): the command keys :views, :icon,
   :group-order and :pressed; the designer's commands say them, and it has another,
-  `designer-about`; the component :design-head is gone (what it drew is the toolbar's)."
-  47)
+  `designer-about`; the component :design-head is gone (what it drew is the toolbar's).
+  48: more of the documents in the semantic combinators (ticket 3ec6ecec, facts#9facbdcc):
+  the query bars of search, inspect and authors are :form, the UIs' new-UI buttons
+  :actions, the wine brief's figures a :summary; an inspector says an object's type once."
+  48)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

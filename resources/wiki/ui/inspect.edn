@@ -35,7 +35,7 @@
 
  :ui/layout
  [:stack
-  [:row {:ratio [1 2] :min "13rem"}
+  [:form {:label "Where to start"}
    [:choose {:source :typed :slot :path :label "Start from"}]
    [:input {:slot :query :label "or find with a query" :rows 2 :code true
             :placeholder "[:find ?w ?until :where [?w :entity/isa \"cellared\"] [?w :wine/drink-until ?until]]"}]]

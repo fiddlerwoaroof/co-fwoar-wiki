@@ -8,10 +8,11 @@
  ;; Shown alone (/ui/search) the document has its own box to type in and its own choice of
  ;; how to look: in the viewer's shell those are the sidebar's, and only the regions are used.
  :ui/layout [:stack
-             [:row {:ratio [3 1 1 1] :min "13rem"}
+             [:form {:label "What to look for, and how"}
               [:input {:slot :q :label "look for" :placeholder "what to look for…"}]
-              [:button {:command [:set-slot :mode "=hybrid"] :label "hybrid"}]
-              [:button {:command [:set-slot :mode "=semantic"] :label "semantic"}]
-              [:button {:command [:set-slot :mode "=lexical"] :label "lexical"}]]
+              [:actions {:label "How to look"}
+               [:button {:command [:set-slot :mode "=hybrid"] :label "hybrid"}]
+               [:button {:command [:set-slot :mode "=semantic"] :label "semantic"}]
+               [:button {:command [:set-slot :mode "=lexical"] :label "lexical"}]]]
              [:region {:name "article"}
               [:search-results {:query :q :mode :mode}]]]}
