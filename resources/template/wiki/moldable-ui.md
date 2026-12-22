@@ -2877,8 +2877,19 @@ page update async, it shouldn't reload automatically but should prompt the user 
 does with it is the framework's to say, and every port asks the one portable function,
 `co.fwoar.moldable.interact/underneath` (`{"shown" "whole" "same"}` -> `"keep"` the same
 drawing, nothing drawn again; `"draw"` where nothing whole of it is shown yet — nothing, or
-a drawing made without what it needed — which is no reload; else `"note"`), the native core
-through `co.fwoar.moldable-native.loop/underneath`. A note keeps what is drawn — and what is
+a drawing made without what it needed — which is no reload; `"draw"` too where it is the
+session's own doing, `"own"`; else `"note"`), the native core through
+`co.fwoar.moldable-native.loop/underneath`. **What the session's own command wrote is drawn
+again whole** (the operator: "A full reload is appropriate after an edit via the form, but
+not an edit from another session or direct file modification", the author's instruction): a port
+holds each write a command of its own made, keyed by what was shown (`interact/wrote`: the
+browser's shell by a page's ref or a UI's name, a native session by its document's name and
+state), and when a rebuild of the graph ends it asks `interact/rebuilt`, which says whether
+what is shown is its own doing — then told to `underneath` as `"own"` — and lets every held
+write go: what comes after is another's. A change that comes in the same rebuild as the
+reader's write is drawn with it. The framework's client tells its host when its own writing
+commands succeed (`change`, the schema, a fact, an import: `co.fwoar.moldable.dom/wrote!`,
+the host's `:wrote!`). A note keeps what is drawn — and what is
 being typed or has been selected in it — and says, discreetly and in the flow, never over
 what it governs, what `interact/changed-note` says ("This page has changed.") beside a
 gadget naming the command that shows it: the global table's **`reload`** (its effect

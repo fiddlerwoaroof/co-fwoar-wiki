@@ -91,7 +91,7 @@
 ;; that names a property of a viewer object goes through a string, so advanced
 ;; compilation cannot rename it.
 
-(declare watch-rebuild! describe-ref unchanged!)
+(declare watch-rebuild! describe-ref unchanged! wrote!)
 
 (dom/host!
  {:mount   "#article"
@@ -109,6 +109,8 @@
   :leaving! (fn []
               (unchanged!)
               (.dispatchEvent js/window (js/CustomEvent. "wiki:navigate")))
+  ;; a command of the reader's own wrote (the framework's change, schema, facts)
+  :wrote!   (fn [ref] (wrote! ref))
   :lost!    (fn [path] (show-lost! path))
   :scroll-to-fragment! (fn [id] (js/scrollToFragment id))
   :current  (fn [] (js->clj (unchecked-get js/state "current")))
@@ -235,9 +237,27 @@
 ;; nothing scrolled, nothing revealed anew. Which of keeping, drawing and noting it is
 ;; the framework's to say (interact/underneath), as it is a native port's. A share has no
 ;; such route, and nothing is rebuilt behind it.
+;; What the reader wrote themself — a page saved from its editor, a note filed, a ticket
+;; moved, a `change` — is the exception (facts#fb0046ce): each such write is held here by
+;; what was shown (`written`, interact/wrote) until the rebuild that follows has ended,
+;; and what that rebuild brings to it is drawn again whole, not noted (interact/rebuilt).
 (declare refresh-companions! adopt-page!)
 (defonce ^:private rebuild-watch (atom nil)) ; the one rebuild stream followed ({:abort}), or nil
 (defonce ^:private came (atom nil)) ; what came underneath what is shown: {:ref :ui} of a page, {} of a UI, or nil
+(defonce ^:private written (atom [])) ; the reader's own writes, by what was shown (interact/wrote)
+
+(defn- shown-key
+  "What is shown, as the reader's writes are held by: a page by its ref, a UI by its name."
+  ([] (let [cur (dom/current)]
+        (if (= "ui" (get cur "kind")) ["ui" (str (get cur "name"))] (shown-key (get cur "ref")))))
+  ([ref] ["page" (str ref)]))
+
+(defn- wrote!
+  "A command of the reader's own has written, with what is shown (or the page `ref`, about
+  to be shown): held until the rebuild it began has ended, which is followed."
+  [ref]
+  (swap! written interact/wrote (if (seq (str ref)) (shown-key ref) (shown-key)))
+  (watch-rebuild!))
 
 (defn- unchanged!
   "Nothing is waiting underneath what is shown: the note goes."
@@ -279,18 +299,21 @@
 
 (defn- offer-again!
   "A rebuild has ended: what is showing, asked for again, and kept, drawn or said to
-  have changed as the framework says (interact/underneath). Not while its source is being
-  edited. A UI document's drawing is not asked for: it is said to have changed, and its
-  reload draws it again by its difference."
-  []
+  have changed as the framework says (interact/underneath) — told whether it is the
+  reader's own doing (`own`: the rebuild a write of theirs began). Not while its source
+  is being edited. A UI document's drawing is not asked for: it is said to have changed,
+  and its reload draws it again by its difference — or, the reader's own, drawn so now."
+  [own]
   (let [cur  (dom/current)
         kind (get cur "kind")
         ref  (get cur "ref")]
     (cond
       (and (exists? js/state) (unchecked-get js/state "editing")) nil
       (= "ui" kind)
-      (when (= "note" (interact/underneath {"shown" true "whole" true}))
-        (note-changed! {}))
+      (case (interact/underneath {"shown" true "whole" true "own" own})
+        "note" (note-changed! {})
+        "draw" (do (unchanged!) (client/redraw! false))
+        nil)
       (and ref (= "page" (get cur "view")))
       (.then (page-again ref)
              (fn [ui]
@@ -301,9 +324,9 @@
                                                   (dom/drawn-as? el (get regions id ""))
                                                   true))
                                        page-places)]
-                   (case (interact/underneath {"shown" true "whole" true "same" same})
+                   (case (interact/underneath {"shown" true "whole" true "same" same "own" own})
                      "note" (note-changed! {:ref ref :ui ui})
-                     "draw" (adopt-page! ref ui {:quiet? true})
+                     "draw" (do (unchanged!) (adopt-page! ref ui {:quiet? true}))
                      nil))))))))
 
 (defn- reload!
@@ -327,7 +350,8 @@
 (defn- watch-rebuild!
   "Follow the graph's rebuild to its end, as a Server-Sent Event (POST
   /api/rebuild-events; ticket:691155aa); if one was under way, ask for what is shown
-  again and offer it (`offer-again!`)."
+  again and offer it (`offer-again!`). At its end the reader's own writes are let go
+  of, whether one was under way or not (interact/rebuilt): what comes after is not theirs."
   []
   (when (and (not (seq js/WIKI_BASE)) (nil? @rebuild-watch))
     (reset! rebuild-watch
@@ -335,9 +359,11 @@
                             (fn [{:strs [type rebuilt]}]
                               (when (= "end" type)
                                 (reset! rebuild-watch nil)
-                                (when rebuilt
-                                  (-> (js/Promise.resolve (refresh-companions!))
-                                      (.then (fn [_] (offer-again!)))))))
+                                (let [{:strs [own] held "written"} (interact/rebuilt @written (shown-key))]
+                                  (reset! written held)
+                                  (when rebuilt
+                                    (-> (js/Promise.resolve (refresh-companions!))
+                                        (.then (fn [_] (offer-again! own))))))))
                             {:on-error (fn [_] (reset! rebuild-watch nil))
                              :on-end   (fn [] (reset! rebuild-watch nil))}))))
 
@@ -358,14 +384,16 @@
   wiki is read again, and what is showing is drawn again — a UI by the command
   loop (-> a promise of true), a page by its route (false). The graph is rebuilt
   after a write and nothing waits for that: it is drawn once more when the
-  rebuild has ended (watch-rebuild!)."
-  []
-  (watch-rebuild!)
+  rebuild has ended (watch-rebuild!) — the reader's own write, drawn and not noted
+  (`wrote!`; `wrote?` false where nothing was written: a refusal)."
+  ([] (show-again! true))
+  ([wrote?]
+  (if wrote? (wrote! nil) (watch-rebuild!))
   (-> (js/Promise.resolve (refresh-companions!))
       (.then (fn [_]
                (if (= "ui" (get (dom/current) "kind"))
                  true
-                 (do (route/dispatch!) false))))))
+                 (do (route/dispatch!) false)))))))
 
 (defn- filed!
   "Write `body` to the server's route `path`, then show what there now is. A
@@ -523,7 +551,7 @@
                   (-> (dom/post-json "/api/list" {:op (value-text op) :object (value-text object)
                                                   :values (mapv value-text values)})
                       (.then (fn [out] (shown-once! out) (show-again!)))
-                      (.catch (fn [e] (page/tell! "Lists" (.-message e)) (show-again!))))))
+                      (.catch (fn [e] (page/tell! "Lists" (.-message e)) (show-again! false))))))
 ;; in the sheet that asks for a share's values: a page of what it would cover is
 ;; left out, or put back (wiki.ui.share)
 (client/effect! "share-leave-out" (fn [[page] at] (share/toggle! (value-text page) at) false))
@@ -620,6 +648,7 @@
                       (do (say "recording…")
                           (-> (dom/post-json "/api/reply" {:object (plain a) :text text})
                               (.then (fn [out]
+                                       (wrote! nil)
                                        (when-let [area (some-> box ($ "textarea"))] (set! (.-value area) ""))
                                        (say (str "recorded as " (get out "cite")))
                                        true))

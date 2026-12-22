@@ -72,12 +72,15 @@
   (.add (.-classList el) "flash"))
 
 (defn- post!
-  "POST JSON -> a promise of [ok? answer], the answer a map with string keys."
+  "POST JSON to a route that writes (a note, a passage marked) -> a promise of [ok?
+  answer], the answer a map with string keys. Written, it is the reader's own write
+  (`dom/wrote!`: what its rebuild brings is drawn, not noted — facts#fb0046ce)."
   [url body]
   (-> (js/fetch url #js {:method "POST"
                          :headers #js {"Content-Type" "application/json"}
                          :body (js/JSON.stringify (clj->js body))})
       (.then (fn [res]
+               (when (.-ok res) (dom/wrote!))
                (-> (.json res)
                    (.catch (fn [_] #js {}))
                    (.then (fn [out] [(.-ok res) (js->clj out)])))))))

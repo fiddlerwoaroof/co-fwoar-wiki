@@ -261,6 +261,8 @@
                                       (throw (js/Error. (or (unchecked-get out "error") (str "HTTP " (.-status res))))))
                                     (doseq [w (array-seq (or (unchecked-get out "warnings") #js []))]
                                       (js/console.warn "file-answer:" w))
+                                    ;; (the reader's own write, the page about to be shown: facts#fb0046ce)
+                                    (dom/wrote! (unchecked-get out "ref"))
                                     (.pushState js/history nil "" (str "/" (dom/enc (unchecked-get out "ref"))))
                                     (js/route))))))
               (.catch (fn [e]

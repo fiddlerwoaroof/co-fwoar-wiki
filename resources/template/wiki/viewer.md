@@ -285,9 +285,24 @@ for again: it is said to have changed, and its reload draws it again by its diff
 (`client/redraw!`). Until the reader reloads, nothing of what is shown changes, so what is
 being typed or has been selected stays; a page whose source is being edited is left alone and
 nothing is said. Going to another page or UI drops what was kept aside, and the note with it.
-So what was just written shows first as the files have it (a page's text at once), and what
-the graph adds to it (a note's place in the index, a backlink, a ticket's row on the board)
-when the reader reloads after the rebuild lands. A native port does the same
+
+**What the reader wrote themself is drawn again whole** (the operator, asked whether a change
+the reader made should wait behind the note: "A full reload is appropriate after an edit via
+the form, but not an edit from another session or direct file modification",
+the author's instruction). A write of the session's own — the editor's save (`wiki.ui.edit/save-page!`),
+a note rewritten or a passage marked (`wiki.ui.page`'s writes), a ticket's or review item's
+move, a list's command, a plan applied, a reply, an answer filed, and the framework's own
+`change`, schema and fact commands (which tell the shell through the host's `:wrote!`) — is
+held by what was shown when it was made (a page by its ref, a UI by its name;
+`interact/wrote`, the shell's `written`), and the rebuild it began is followed. When that
+rebuild ends, the writes held are let go of (`interact/rebuilt`, asked at every end, whether
+one was under way or not), and what is shown, where a write was held for it, is told to
+`interact/underneath` as the reader's own doing (`"own"`): drawn as it now is, whole, and no
+note is shown. So what was just written shows first as the files have it (a page's text at
+once), and what the graph adds to it (a note's place in the index, a backlink, a ticket's row
+on the board) as soon as the rebuild lands. A change from another session, an agent or a file
+edited on disk is still only noted; one that comes in the same rebuild as the reader's write
+is drawn with it, as that rebuild is the one the write asked for. A refusal holds nothing. A native port does the same
 ([[moldable-native]], "Local first": WikiKit's `RebuildWatch` follows the stream, and
 MoldableCore's `Session.askUnderneath` asks again and offers what changed). The files a rebuild writes (`graph/db.json`,
 `graph/transactions.json`, `graph/meta.json`, `search-index.json`, `index.md`) are each

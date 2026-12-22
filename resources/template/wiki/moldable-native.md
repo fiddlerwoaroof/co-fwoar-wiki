@@ -1826,12 +1826,28 @@ order:
       is to be told from. Any drawing asked for later, and going to another screen, drops
       what came. The trees fetched ahead are untouched: they fill the cache silently, and
       only what is shown is ever noted.
+    - **What the session wrote itself is drawn again whole** (the operator: "A full
+      reload is appropriate after an edit via the form, but not an edit from another
+      session or direct file modification", the author's instruction). A command of the
+      session's own that writes — the `change` command, the schema's and facts' commands,
+      an import, and WikiKit's writes (a page saved, a note or passage filed, a ticket's
+      move, a list's command: `WikiReader.file`) — ends in `Session.wroteShown`: the write
+      is held by the document's name and state (`Session.written`, as the core says:
+      `Core.wrote`), the application told (`onWrite`: WikiKit's `RebuildWatch` follows the
+      rebuild the write began), and what is shown drawn again by the server alone — not the
+      copy first, which is older than the write and would only be noted. When the rebuild
+      ends, `Session.rebuildEnded` asks the core whether what is shown is the session's own
+      doing and lets every held write go (`Core.rebuilt`), and `askUnderneath(own:)` tells
+      `underneath` so: the session's own is drawn, another's noted. Swift decides none of
+      it. A change from elsewhere that comes in that same rebuild is drawn with it.
     - **A rebuild of the server's graph is followed to its end** (WikiKit's
       `RebuildWatch`, as the browser's `watch-rebuild!`, [[viewer]], "A rebuild under
-      way"): a tree that came saying `"rebuilding"` starts the one watch on `POST
-      /api/rebuild-events` (`Transport.stream`, over HTTP or Iroh); where one was under
-      way, the session asks for what is shown again (`Session.askUnderneath`: the server's
-      tree, compared and noted as above, never drawn by itself).
+      way"): a tree that came saying `"rebuilding"`, or a write of the session's own
+      (`Session.onWrite`), starts the one watch on `POST /api/rebuild-events`
+      (`Transport.stream`, over HTTP or Iroh); at its end the session is told
+      (`Session.rebuildEnded`), and where one was under way it asks for what is shown
+      again (`Session.askUnderneath`: the server's tree, compared and noted as above, never
+      drawn by itself unless the session's own write began the rebuild).
     - **What the copy cannot draw whole waits on the server a while at most**
       (`Session.patience`, 800 ms): then the copy's drawing is shown anyway (a page
       without its text, as offline), and the server's still reconciles — and is drawn when

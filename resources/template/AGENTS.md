@@ -739,7 +739,8 @@ a graph attribute they query.
 - **What is shown is never drawn again by itself** ([[facts#8d71877c]]): a drawing of it that
   comes unasked — after a rebuild, the server's after a native port's own from its copy —
   is kept aside, and a discreet note in the flow says the page has changed beside a gadget
-  for the global table's `reload`; it is drawn only when the reader runs that. Which of
+  for the global table's `reload`; it is drawn only when the reader runs that — except what the
+  session's own command wrote, which is drawn again whole ([[facts#fb0046ce]]). Which of
   keeping, drawing and noting is `co.fwoar.moldable.interact/underneath`'s to say (the
   first drawing of what has nothing whole shown yet is drawn: that is no reload), and every
   port asks it. What is fetched ahead fills the cache silently.
