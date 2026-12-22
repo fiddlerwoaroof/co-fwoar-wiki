@@ -176,7 +176,8 @@
   [^File root & [prior]]
   (let [cfg      @config
         text     (fn [rel] (let [f (io/file root rel)] (when (.isFile f) (slurp f :encoding "UTF-8"))))
-        prefixes (for [ns (json/read-str (or (text "namespaces.json") "[]")) :let [p (get ns "prefix")] :when (seq p)] p)
+        ;; (the namespaces as made for `root`: wiki.namespace-set)
+        prefixes (for [ns (nss/registry-json root) :let [p (get ns "prefix")] :when (seq p)] p)
         pages    (meta-pages root)
         kept     (set (map :ref pages))
         ;; the one fact a new knowledge base starts with: where its documentation came from
@@ -419,10 +420,10 @@
 ;; ----------------------------------------------------------------- init
 
 (defn initialized?
-  "Is the directory a knowledge base? It has the namespace registry, which every
-  command reads first."
+  "Is the directory a knowledge base? It has the graph's vocabulary, which every command
+  reads first (the namespaces are made from the program and its graph: wiki.namespace-set)."
   [^File root]
-  (.isFile (io/file root "namespaces.json")))
+  (or (.isFile (io/file root "graph" "schema.json")) (.isFile (io/file root "namespaces.json"))))
 
 (defn- own-fact
   "The template's files made to cite the knowledge base's own copy of the one fact, for

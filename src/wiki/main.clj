@@ -2,7 +2,7 @@
   "The backend's single entry point: `wiki [--root DIR] <command> [args]`.
 
   It operates on a knowledge base — a directory laid out with wiki/, raw/,
-  sources/, annotations/, graph/, index.md, log.md, facts.md and namespaces.json
+  sources/, annotations/, graph/, index.md, log/ and facts/ (its namespaces made from the graph)
   — given by --root, else $WIKI_ROOT, else the working directory. Nothing is
   resolved relative to the program itself, so one program serves any such
   directory:

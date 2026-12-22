@@ -2242,7 +2242,9 @@ The client and the designer were first written as plain JavaScript and then port
   out itself gets none, rather than failing the whole drawing, where its query cannot run (a
   page the graph has no node for); and an address is escaped exactly as the viewer's
   `encodeURIComponent` escapes it (`~`, `(`, `)`, `!`, `'` left as they are), on the server and
-  in the browser alike.
+  in the browser alike — and now with `:` left as it is too, as every address keeps it
+  (`co.fwoar.moldable.routes/component`; the author's instruction; [[viewer]], "A colon in an
+  address").
 - **A raw file that is not text** — a PDF, a saved web page — is `ui/frame.edn`: the
   **`:raw-frame`** component draws the path back and the file in a frame (a web page's
   sandboxed; a PDF's not, or the browser's PDF viewer is disabled), with the pages citing it.
@@ -4069,6 +4071,17 @@ at), and nowhere else.
   no longer ask for `.ui-root`), and Escape, `/` and Enter are heard while an object
   is wanted wherever it is asked for. Before, a command that lacked an object there
   waited with no line, no cancel and no Escape.
+- **Everything the loop hears is marked, the frame included** (the author's instruction,
+  `ticket:7dff0e22`). The frame's sidebar draws its pages as presentations
+  (`catalog-drawers`, heard by the listener on `<body>`), but the marks were made only
+  inside the UI's root, so its pages were not outlined and the rest of it was not dimmed.
+  Now every presentation of the document is asked whether it answers (each as the
+  listener that hears it finds it: `presentations-around` under its nearest
+  `[data-ui-listening]`), and `.ui-accepting` is put on every listening element outside
+  the UI's root as well as on the root; all of it is taken off when the wait ends.
+  Choosing a page in the sidebar answers the command, as choosing one in the page does.
+  A native port already did so: what can answer is worked out over every tree the
+  session shows, the frame's among them (`Session`'s `Interaction.Basis.roots`).
 
 **In a native port** both are the core's ([[moldable-native]]): the loop's `palette`
 is the same list, its `run` keeps the history (the core holds it) and says what to

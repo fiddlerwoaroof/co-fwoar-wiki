@@ -3,9 +3,9 @@
    existence, view dispatch, and annotatability. Mirrors scripts/namespaces.py.
 
    The per-namespace *data* (name, prefix, directory, suffix, annotatable,
-   standoff, federated, api, page_url, expand) lives in namespaces.json at the
-   repo root, shared with scripts/namespaces.py — a new federated wiki is
-   added there and nowhere else. init() fetches it once at boot and merges in
+   standoff, federated, api, page_url, expand, entities) is the server's: made from
+   the program and the graph (wiki.namespace-set; a federated wiki is a namespace
+   entity of the graph) and served at /namespaces.json. init() fetches it once at boot and merges in
    the per-namespace *behavior* (href/filePath/label/exists/show) below, which
    can't be serialized since it calls into app.js's view-dispatch functions.
    Loaded before app.js; app.js's boot() awaits init() before anything else
@@ -35,19 +35,31 @@ function docKnown(path) {
   );
 }
 
+/* One part of an address as encodeURIComponent writes it, but with ":" left as it is
+   (facts#bd34bce8): a namespaced ref reads ticket:4c33258d in the address bar, as
+   co.fwoar.moldable.routes/component writes it on every other side. */
+function addressPart(s) {
+  return encodeURIComponent(s).replace(/%3A/g, ":");
+}
+
+/* A path's parts each as an address writes it, the slashes kept. */
+function addressPath(p) {
+  return p.split("/").filter(Boolean).map(addressPart).join("/");
+}
+
 /* Per-name behavior for the non-federated namespaces; federated ones (wp,
    rldev, osdev, lm) share one shape, built by federatedBehavior() below —
-   lm subpages carry "/", so hrefs use encodeRawPath (per-segment) not
-   encodeURIComponent. */
+   lm subpages carry "/", so hrefs use addressPath (per-segment) not
+   addressPart. */
 const NS_BEHAVIOR = {
   source: {
-    href: (rest) => "/source:" + encodeRawPath(rest), // sources/ may nest (per-segment, like raw:)
+    href: (rest) => "/source:" + addressPath(rest), // sources/ may nest (per-segment, like raw:)
     filePath: (rest) => `sources/${rest}`,
     label: (rest) => rest.replace(/_/g, " "),
     exists: () => true, // not prefetched
   },
   raw: {
-    href: (rest) => "/raw:" + encodeRawPath(rest),
+    href: (rest) => "/raw:" + addressPath(rest),
     filePath: (rest) => `raw/${rest}`,
     label: (rest) => rest, // raw paths are shown verbatim — underscores are real
     exists: () => true, // operator-owned; not prefetched
@@ -59,7 +71,7 @@ const NS_BEHAVIOR = {
     exists: (rest) => docKnown(`annotations/${rest}.md`),
   },
   wiki: {
-    href: (rest) => "/" + encodeURIComponent(rest),
+    href: (rest) => "/" + addressPart(rest),
     filePath: (rest) => `wiki/${rest}.md`,
     label: (rest) => rest.replace(/_/g, " "),
     exists: (rest) => docKnown(`wiki/${rest}.md`),
@@ -67,10 +79,11 @@ const NS_BEHAVIOR = {
 };
 
 /* A namespace this script has nothing particular to say about (the journals'
-   months, log: and facts:): what namespaces.json says of it is enough. */
+   months, log: and facts:, and each kind of entity's): what the server's namespaces
+   (GET /namespaces.json) say of it is enough. */
 function plainBehavior(rec) {
   return {
-    href: (rest) => "/" + rec.prefix + encodeRawPath(rest),
+    href: (rest) => "/" + rec.prefix + addressPath(rest),
     filePath: (rest) => `${rec.directory}/${rest}${rec.suffix || ""}`,
     label: (rest) => rest.replace(/_/g, " "),
     exists: () => true, // not prefetched
@@ -79,7 +92,7 @@ function plainBehavior(rec) {
 
 function federatedBehavior(name, dir) {
   return {
-    href: (rest) => `/${name}:` + encodeRawPath(rest.replace(/ /g, "_")),
+    href: (rest) => `/${name}:` + addressPath(rest.replace(/ /g, "_")),
     filePath: (rest) => `${dir}/${rest.replace(/ /g, "_")}.wikitext`,
     label: (rest) => rest.replace(/_/g, " "),
     exists: () => true, // fetched on demand
@@ -137,7 +150,7 @@ const NS = {
     if (this.specials[base]) {
       return (
         this.specials[base].href +
-        (h === -1 ? "" : "#" + encodeURIComponent(ref.slice(h + 1)))
+        (h === -1 ? "" : "#" + addressPart(ref.slice(h + 1)))
       );
     }
     const { ns, rest } = this.parse(ref);

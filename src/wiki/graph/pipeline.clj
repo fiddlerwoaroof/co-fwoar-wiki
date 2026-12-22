@@ -848,7 +848,7 @@
                         {:warning (str rel ": invalid JSON (" (ex-message e) ") — skipped")})))
         {:keys [db warnings llm-report]}
         (g/build-db {:schema     schema
-                     :namespaces (json/read-str (slurp (nss/file "namespaces.json")))
+                     :namespaces (nss/all-json)
                      :pipeline   txs
                      :llm-files  (remove :warning files)})
         warnings  (into (vec (keep :warning files)) warnings)

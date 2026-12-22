@@ -2163,5 +2163,41 @@
     ":graph/doc": "Of an upgrade record: the review items it filed for what needs fixing (never fixed silently).",
     ":graph/label": "filed",
     ":graph/inverse": "filed by"
+  },
+  ":namespace/prefix": {
+    ":graph/layer": "llm",
+    ":graph/doc": "What a ref of the namespace begins with (\"wp:\"): a federated wiki's namespace, asserted from the facts that declare it (wiki.namespace-set; facts#b2d576b6). The namespaces are made from these, the program's own and a namespace for each kind of entity, and served by the server (GET /namespaces.json; facts#e4f4be24) — never kept in a file."
+  },
+  ":namespace/directory": {
+    ":graph/layer": "llm",
+    ":graph/doc": "The directory of the knowledge base that holds the namespace's files (a federated wiki's cache: \"wikipedia\")."
+  },
+  ":namespace/suffix": {
+    ":graph/layer": "llm",
+    ":graph/doc": "What a file of the namespace ends with, after the ref's own part (\".wikitext\")."
+  },
+  ":namespace/annotatable": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Whether passages of the namespace's pages can be annotated."
+  },
+  ":namespace/standoff": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Whether a note on one of its pages is anchored stand-off (in the note's frontmatter; the page is never changed)."
+  },
+  ":namespace/federated": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Whether the namespace is a federated wiki: a local cache of another wiki's pages, fetched only when the operator asks."
+  },
+  ":namespace/api": {
+    ":graph/layer": "llm",
+    ":graph/doc": "A federated wiki's MediaWiki API, where its pages are fetched from."
+  },
+  ":namespace/page-url": {
+    ":graph/layer": "llm",
+    ":graph/doc": "A federated wiki's address for a page, {title} standing for the page's title."
+  },
+  ":namespace/expand": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Whether a federated wiki's templates are expanded by its API when a page is fetched."
   }
 }

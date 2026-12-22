@@ -1,0 +1,17 @@
+;; An entity of the graph at its own address — a ticket (/ticket:c01fe636), a review
+;; item, a shared list, a finding of the health report, a frame: any ref of a kind's
+;; namespace (wiki.namespace-set; facts#52b47afa). It is drawn by its default view: the
+;; first of the views its type has, as the inspector orders them (:order, then the more
+;; specific type), so a new view is one new file and nothing here names a type. What the
+;; reader may not read is not in the graph it is drawn from, and is not found.
+{:ui/title "Entity"
+ :ui/doc   "Any entity of the graph at its own address, drawn by the first of the views its type has."
+ :ui/internal true
+ :ui/state  {:page "ticket:c01fe636"}
+ :ui/slots  {:page {:type :entity}}
+
+ ;; (the view alone in the article: where there is none — nothing called that, or nothing the
+ ;; reader may read — the article is empty, and the viewer says it is not found)
+ :ui/layout [:stack
+             [:region {:name "article"}
+              [:object-view {:object [:state :page]}]]]}

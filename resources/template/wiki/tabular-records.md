@@ -76,9 +76,10 @@ cellar, what is on hand now). Every record says which files its rows are in
   ([[graph-store]], "Types are in the graph"): a `wine` is a `record`, which is an
   `entity`; a `drink` and a `purchase` are also `event`s. Computed types work as for
   anything else — a `cellared` wine is one with bottles on hand.
-- It has **no page**, no place in the search index or the embeddings, and no namespace in
-  `namespaces.json`: `/wine:5410065` is not an address. What there is to open is its
-  views. So the global command table says that a click on a `record` **inspects** it
+- It has **no page**, and no place in the search index or the embeddings. Its kind is a
+  type, and every type has a namespace of its own whose refs are graph entities
+  ([[viewer]], "Namespace registry"; the author's instruction): `/wine:5410065` is its address,
+  drawn by the first of the views its type has. What there is to open is its views. So the global command table says that a click on a `record` **inspects** it
   (`/ui/inspect?path=…`, where the views that present its type are its tabs), where a click
   on any other entity opens its page; a document may say otherwise, as the cellar does.
 - A share link's cut-down graph holds only the pages the share covers. A record is not a

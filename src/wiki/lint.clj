@@ -249,12 +249,12 @@
 
 (defn fixture-inputs-hash
   "The hash the fixtures' stamp holds: sha256 over \"<hex>  <path>\" lines for the
-  Meta pages (the index names them), the schema, the types, the namespaces, the
+  Meta pages (the index names them), the schema, the types, the namespaces' making, the
   program's UI documents and components, and the portable code the panes are drawn
   by (the native bundle's inputs)."
   []
   (let [metas (map #(str "wiki/" (:ref %) ".md") (init/meta-pages (nss/file ".")))
-        paths (sort (filter exists? (concat metas ["graph/schema.json" "graph/types.json" "namespaces.json"]
+        paths (sort (filter exists? (concat metas ["graph/schema.json" "graph/types.json" "libs/wiki/src/wiki/namespace_set.cljc"]
                                             (files-under "libs/wiki/resources/wiki/ui"))))
         code  (some #(when (= "wiki-native-inputs" (:stamp %)) (bundle-inputs-hash (:src %) %)) bundles)]
     (sha256-hex

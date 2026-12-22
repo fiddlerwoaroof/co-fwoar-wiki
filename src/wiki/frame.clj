@@ -1246,7 +1246,7 @@
   ([db authority]
    {:conn (overlay/laid db)
     :vocab (g/vocabulary (read-json "graph/schema.json"))
-    :namespaces (read-json "namespaces.json")
+    :namespaces (nss/all-json)
     :authority (or authority {:may-read? (constantly true) :may-graph? true :may-embed? true})
     ;; the last cut made of the reading: [the db it was cut from, the cut]
     :cut (atom nil)}))

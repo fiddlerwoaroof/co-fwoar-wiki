@@ -163,6 +163,7 @@
             [co.fwoar.moldable.change :as change]
             [co.fwoar.moldable.db :as d]
             [co.fwoar.moldable.interact :as interact]
+            [co.fwoar.moldable.routes :as routes]
             [co.fwoar.moldable.store :as mstore]
             [co.fwoar.moldable.ui :as mui]
             [wiki.cap :as cap]
@@ -1539,9 +1540,20 @@
                             (seq like) (assoc "like" like))))
       (respond-json 404 {"error" (str "no view " view " of " object " in " name)}))))
 
+(defn- namespaces-for
+  "The namespaces a reader is told (GET /namespaces.json; facts#b2d576b6, facts#e4f4be24):
+  every one, as they are made from the program and the graph (wiki.namespaces), less the
+  kinds of entity that ask an operation `may?` (fn [op]) does not allow (wiki.restricted:
+  that there are shared lists is not told to whoever may not read them)."
+  [may?]
+  (vec (remove #(when-let [op (get restricted/needs (get % "name"))] (not (may? op))) (nss/all-json))))
+
 (defn- handle-get* [path request]
   (cond
     (= path "/api/session") (respond-json 200 (session-info request))
+    ;; the namespaces, made on request: what a browser, a native app and a share's mirror
+    ;; resolve refs by (a `read`, as every GET here is)
+    (= path "/namespaces.json") (respond-json 200 (namespaces-for #(permitted? request % nil)))
     ;; is the graph being rebuilt: what a browser asks until it is not, then draws again
     (= path "/api/rebuild") (respond-json 200 {"pending" (rebuilding?)})
     (str/starts-with? path "/api/wp/")
@@ -1839,7 +1851,8 @@
          :body body})
 
       (share/covers-file? pages rel) (serve-file (nss/file rel) rel request)
-      (= rel "namespaces.json") (serve-file (nss/file rel) rel request)
+      ;; (a share reads none of what asks an operation of its own: wiki.restricted)
+      (= rel "namespaces.json") (respond-json 200 (namespaces-for (constantly false)))
       (= rel "ui.json") {:status 200 :headers {"Content-Type" "application/json; charset=utf-8"}
                          :body (share-ui-json)}
       ;; any other knowledge-base file is outside the share, whatever it is; an address
@@ -1956,7 +1969,8 @@
       (pr-str [token host (:built (web/load-snapshot))
                (for [rel (keep share/rel-of pages)] (stat (nss/file rel)))
                (for [p pages :when (summaries/wiki-ref? p)] (stat (nss/file summaries/dir (str p ".json"))))
-               (for [rel ["namespaces.json" "index.md" "search-index.json" "graph/db.json"]] (stat (nss/file rel)))
+               (nss/all-json) ; (made, not a file: wiki.namespaces)
+               (for [rel ["index.md" "search-index.json" "graph/db.json"]] (stat (nss/file rel)))
                (under "ui")
                (if-let [dir @viewer-dir]
                  (for [rel (viewer-rels)]
@@ -2036,7 +2050,7 @@
                  :body (share/page-html (first pages))})
         not-found)
       (= rest "") {:status 302
-                   :headers {"Location" (str base "/" (str/join "/" (map #(java.net.URLEncoder/encode ^String % "UTF-8")
+                   :headers {"Location" (str base "/" (str/join "/" (map routes/component
                                                                          (str/split (first pages) #"/"))))}}
       :else (sealed (scoped-get (str "/" rest) request pages base
                                 ;; the token is the only authority a share has

@@ -1135,8 +1135,10 @@ order:
     needs) and `host` (the port's host object, `moldableHost`); `co.fwoar.moldable-native.core`
     is now only the framework application's entry (its adapter, then `install!`).
   - **What a drawing is handed comes through the host object**, as the plan had it:
-    `text(ref)`, a page's Markdown, and `namespaces()`, `namespaces.json`, both answered
-    by the port from its copy (`Core.provide`). The graph's attributes are read from the
+    `text(ref)`, a page's Markdown, and `namespaces()`, the namespaces the server served
+    (`GET /namespaces.json`, made from the program and the graph — no file of the
+    knowledge base's: the author's instruction), both answered by the port from its copy
+    (`Core.provide`): the copy keeps the set it was last given, as it keeps the graph. The graph's attributes are read from the
     graph loaded; a listing, a search and the models are not given, and what needs them
     draws their absence.
   - **The texts a page needs are what the server read to draw it:** `GET

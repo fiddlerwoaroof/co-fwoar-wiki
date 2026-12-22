@@ -82,7 +82,7 @@
 (defn- file-text
   "A file of the knowledge base by its path -> a promise of its text, or nil."
   [path]
-  (-> (js/fetch (str "/" (str/join "/" (map js/encodeURIComponent (str/split path #"/")))))
+  (-> (js/fetch (str "/" (str/join "/" (map views/url-encode (str/split path #"/")))))
       (.then (fn [^js r] (when (.-ok r) (.text r))))
       (.catch (fn [_] nil))))
 
@@ -94,7 +94,7 @@
   (if (share?)
     (-> (file-text (str (get (binding [nss/*namespaces* namespaces] (views/describe-ref ref)) "path")))
         (.then (fn [text] (swap! texts assoc ref (if (string? text) text :none)))))
-    (-> (js/fetch (str "/api/markdown?ref=" (js/encodeURIComponent ref)))
+    (-> (js/fetch (str "/api/markdown?ref=" (views/url-encode ref)))
         (.then (fn [^js r] (if (.-ok r) (.json r) nil)))
         (.then (fn [^js out] (swap! texts assoc ref (if out (.-text out) :none))))
         (.catch (fn [_] (swap! texts assoc ref :none))))))
@@ -106,7 +106,7 @@
   [ref]
   (let [[_ ns path] (re-matches #"(source|raw):(.*)" ref)
         url (str "/api/" (if (= "raw" ns) "raw-ls" "source-ls") "/"
-                 (str/join "/" (map js/encodeURIComponent (remove str/blank? (str/split (or path "") #"/")))))]
+                 (str/join "/" (map views/url-encode (remove str/blank? (str/split (or path "") #"/")))))]
     (-> (js/fetch url)
         (.then (fn [^js r] (if (.-ok r) (.json r) nil)))
         (.then (fn [^js out]
@@ -313,7 +313,7 @@
   (js-await [{:keys [snapshot documents library]} (load!)]
     (js-await [source (if-let [text (get documents name)]
                         (js/Promise.resolve text)
-                        (-> (fetch-json (str "/api/ui/" (js/encodeURIComponent name)))
+                        (-> (fetch-json (str "/api/ui/" (views/url-encode name)))
                             (.then (fn [^js out] (.-source out)))))]
       (js-await [{:keys [html state regions]} (render source given)]
         (let [table (ui/table (framed source documents) (:db snapshot) library)]
@@ -333,7 +333,7 @@
   (js-await [{:keys [snapshot documents library]} (load!)]
     (js-await [source (if-let [text (get documents name)]
                         (js/Promise.resolve text)
-                        (-> (fetch-json (str "/api/ui/" (js/encodeURIComponent name)))
+                        (-> (fetch-json (str "/api/ui/" (views/url-encode name)))
                             (.then (fn [^js out] (.-source out)))))]
       (js-await [{:keys [records state regions]} (render-records source given known)]
         (let [table (ui/table (framed source documents) (:db snapshot) library)]

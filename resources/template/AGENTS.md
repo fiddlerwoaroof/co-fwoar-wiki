@@ -83,10 +83,20 @@ Refs and viewer URLs use the same namespaces everywhere:
 | `ann:` | `annotations/<id>.md` | redirects to `/<page-ref>#ann:<id>` |
 | special | `index` → index.md; `log`, `facts` → the newest month of each journal | `/`, `/log`, `/facts` |
 | `log:` `facts:` | one month of a journal: `log/<YYYY-MM>.md`, `facts/<YYYY-MM>.md` | `/log:2026-12`, `/facts:2026-12` |
+| `<kind>:` | an entity of the graph of that type (`ticket:`, `review:`, `shared-list:`, `finding:`, `frame:` …) | `/ticket:<id>`, drawn by its type's first view |
 | (viewer only) | the graph explorer; a UI document `ui/<name>.edn` | `/graph`, `/ui/<name>` |
 
-A namespace's data lives in `namespaces.json`, shared by the backend and the viewer: **a
-new namespace or federated wiki is added there and nowhere else.**
+**The namespaces are made, never kept in a file** (`wiki.namespace-set`; [[facts#b2d576b6]],
+[[facts#e4f4be24]]): a federated wiki is a `namespace` entity of the graph, asserted by an
+LLM-layer transaction from the facts that declare it (`:namespace/prefix` …); the program's
+own (source, raw, ann, the journals' months, the wiki) are the program's; and each type of
+`graph/types.json` that no namespace names has one whose refs are graph entities, shown at
+their own address by the first of the views their type has. **A new federated wiki is a
+transaction, a new kind a type, and nothing is added to a file of namespaces.** The server
+serves them (`GET /namespaces.json`, under `read`, less the kinds a reader may not read);
+the browser, the native apps and a share's mirror ask it; JVM commands make them from the
+graph's files. An address writes a ref's `:` as it is, never `%3A` ([[facts#bd34bce8]];
+`co.fwoar.moldable.routes/component`), and reads `%3A` from an old link.
 
 ## Special files
 

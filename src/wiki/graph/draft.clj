@@ -203,7 +203,7 @@
         schema   (json/read-str (slurp (nss/file "graph" "schema.json")))
         conn     (overlay/laid db)
         {:keys [warnings report]} (g/apply-llm! conn (g/vocabulary schema)
-                                                (json/read-str (slurp (nss/file "namespaces.json")))
+                                                (nss/all-json)
                                                 {:file rel :data tx :committed (str (java.time.Instant/now))})]
     [(boolean (and report (empty? warnings)))
      (conj (mapv #(str "warning: " %) warnings)

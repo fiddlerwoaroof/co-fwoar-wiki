@@ -562,6 +562,13 @@
       ],
       "doc": "A label issues carry."
     },
+    "namespace": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A namespace of refs that the graph asserts: a federated wiki, from the facts that declare it (wiki.namespace-set; facts#b2d576b6). The program's own namespaces and one for each kind of entity are made beside them, not asserted.",
+      "when": "[:find ?n :where [?n :namespace/prefix _]]"
+    },
     "memory": {
       "isa": [
         "record"

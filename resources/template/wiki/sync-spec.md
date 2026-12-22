@@ -39,7 +39,8 @@ host-only. Run it after any change under `spec/`.
 **What exists, as it is** ([[graph-store]], "A store per branch"):
 
 - The served branch's store is a sequence of *marks*, each a git commit brought in under a
-  *derivation* (the schema, `namespaces.json` and `wiki.graph.replay/derivation-version`). A
+  *derivation* (the schema, the namespaces — made, no longer a file: the author's instruction — and
+  `wiki.graph.replay/derivation-version`). A
   mark's transaction is its place in the sequence, so a number is used again after a rewind.
 - A copy is named by commit, transaction and generation (the author's instruction,
   the author's instruction). The generation is the running hash over the marks; an ideal hash of a
@@ -80,7 +81,7 @@ host-only. Run it after any change under `spec/`.
   gives a writer. The one place a reader can see between a writer's steps — a head past its
   last mark — is modelled, as a switch.
 - *The derivation* is one number standing for three things the real generation hashes: the
-  schema and `namespaces.json`, which are hashed as read, and `derivation-version`, which is
+  schema and the namespaces, which are hashed as read (or made), and `derivation-version`, which is
   raised by hand. The variant that leaves the derivation out of the generation leaves out
   all three, though only the last can really be forgotten.
 - *Time* is the age of a retired state in ticks, not a clock.

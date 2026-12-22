@@ -4,8 +4,11 @@
   Every [[ref]] / viewer URL namespace — (none) -> wiki/<ref>.md,
   wp: -> wikipedia/<slug>.wikitext, source: -> sources/<name>, raw: -> raw/<path>,
   ann: -> annotations/<id>.md, plus the specials index/log/facts — resolves here.
-  The per-namespace data lives in namespaces.json at the repo root, shared with
-  the viewer; a new namespace is added there and nowhere else. What a ref means is
+  The namespaces are made, not kept (wiki.namespace-set; facts#b2d576b6,
+  facts#e4f4be24): a federated wiki is a `namespace` entity of the graph, asserted by an
+  LLM-layer transaction; the program's are the program's; a kind of entity of
+  graph/types.json has one of its own. The server serves them (GET /namespaces.json) to
+  whoever draws elsewhere. What a ref means is
   worked out from it by wiki.refs, which the browser runs too; here is what has the
   files: the registry read, the journals' months, a ref's file.
 
@@ -15,6 +18,7 @@
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [wiki.namespace-set :as nset]
             [wiki.refs :as refs]
             [wiki.text :as text]))
 
@@ -30,24 +34,93 @@
   ^java.io.File [& parts]
   (apply io/file *root* parts))
 
-(def ^:private registries (atom {}))
+(def ^:private registries
+  "root -> {:key what the namespaces were made from (`made-of`) :at when that was last
+  looked at (ms) :nss the namespaces}."
+  (atom {}))
+
+(defn- json-of [^java.io.File f]
+  (when (.isFile f) (try (json/read-str (slurp f)) (catch Exception _ nil))))
+
+(defn- made-of
+  "What a root's namespaces are made from, cheaply told apart: a namespaces.json of its own,
+  graph/types.json, the LLM layer's transactions and the stage."
+  [^java.io.File root]
+  (let [stat (fn [^java.io.File f] [(.lastModified f) (.length f)])
+        llm  (io/file root "graph" "llm")]
+    [(stat (io/file root "namespaces.json")) (stat (io/file root "graph" "types.json"))
+     (stat llm) (count (or (.list llm) [])) (stat (io/file root "graph" "stage.json"))]))
+
+(defn- names-a-namespace? [^String text] (str/includes? text "\"namespace:"))
+
+(def ^:private tx-namespaces
+  "[path modified length] -> a transaction file's tx-data where it names a namespace, else
+  :none: a committed transaction never changes, so each is read once."
+  (atom {}))
+
+(defn- naming-namespaces
+  "A transaction file's tx-data, where it names a namespace; nil otherwise."
+  [^java.io.File f]
+  (let [k [(.getPath f) (.lastModified f) (.length f)]
+        v (or (@tx-namespaces k)
+              (let [t (slurp f)
+                    v (or (when (names-a-namespace? t) (try (json/read-str t) (catch Exception _ nil))) :none)]
+                (swap! tx-namespaces assoc k v)
+                v))]
+    (when-not (= :none v) v)))
+
+(defn registry-json
+  "The namespaces of the knowledge base at `root`, made (wiki.namespace-set/compose) ->
+  JSON-shaped records (string keys), in their order: its own namespaces.json where it has
+  one, else the federated wikis its graph's transactions assert (graph/llm/, then the
+  stage) and the program's; and a namespace for each kind of entity graph/types.json
+  declares."
+  [^java.io.File root]
+  (let [llm    (io/file root "graph" "llm")
+        datas  (concat (keep #(naming-namespaces (io/file llm %))
+                             (sort (filter #(str/ends-with? % ".json") (or (.list llm) []))))
+                       (let [f (io/file root "graph" "stage.json")]
+                         (when (and (.isFile f) (names-a-namespace? (slurp f))) [(json-of f)])))]
+    (nset/compose {:legacy (json-of (io/file root "namespaces.json"))
+                   :datas  datas
+                   :types  (or (get (json-of (io/file root "graph" "types.json")) "types") {})})))
+
+(defn registry-text
+  "The namespaces of the knowledge base at `root`, as the JSON the server serves (GET
+  /namespaces.json) and a port binds."
+  [^java.io.File root]
+  (json/write-str (registry-json root)))
+
+(defn- keywordized [records] (mapv #(into {} (for [[k v] %] [(keyword k) v])) records))
 
 (defn- load-registry [^java.io.File root]
-  (or (@registries root)
-      (let [r (json/read-str (slurp (io/file root "namespaces.json")) :key-fn keyword)]
-        (swap! registries assoc root r)
-        r)))
+  (let [now (System/currentTimeMillis)
+        {:keys [key at nss]} (@registries root)]
+    (if (and nss (< (- now at) 2000))
+      nss
+      (let [k (made-of root)]
+        (if (and nss (= k key))
+          (do (swap! registries assoc-in [root :at] now) nss)
+          (let [r (keywordized (registry-json root))]
+            (swap! registries assoc root {:key k :at now :nss r})
+            r))))))
 
 (defn forget-registry!
-  "Read a root's namespaces.json again when next asked: it was read once (a replay of the
-  history changes it under the same root, wiki.graph.replay)."
+  "Make a root's namespaces again when next asked (a replay of the history changes what
+  they are made of under the same root, wiki.graph.replay)."
   [root]
   (swap! registries dissoc (io/file root)))
 
 (defn all
-  "Every namespace record, in namespaces.json order."
+  "Every namespace record, in their order (`registry-json`)."
   []
   (load-registry *root*))
+
+(defn all-json
+  "Every namespace record as JSON has it (string keys), in their order: what the graph's
+  builder is given, and what the server serves."
+  []
+  (mapv #(into (array-map) (for [[k v] %] [(name k) v])) (all)))
 
 (defn by-name
   "Look up a namespace by its short name (\"wp\", \"raw\", ...)."

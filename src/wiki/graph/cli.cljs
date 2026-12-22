@@ -17,7 +17,8 @@
             [datascript.core :as d]
             [wiki.graph.checks :as checks]
             [wiki.graph.core :as g]
-            [wiki.graph.interop :refer [->js load-db]]))
+            [wiki.graph.interop :refer [->js load-db]]
+            [wiki.namespace-set :as nset]))
 
 ;; The compiled file lives in scripts/, one level below the repo root.
 (def root (path/join js/__dirname ".."))
@@ -75,7 +76,11 @@
                                        ") — skipped")})))]
     {:schema-js  schema-js
      :schema     (js->clj schema-js)
-     :namespaces (js->clj (read-json (path/join root "namespaces.json")))
+     ;; (made as the JVM makes them: wiki.namespace-set)
+     :namespaces (let [file (fn [& p] (let [f (apply path/join root p)] (when (fs/existsSync f) (js->clj (read-json f)))))]
+                   (nset/compose {:legacy (file "namespaces.json")
+                                  :datas  (concat (map :data (remove :warning files)) [(file "graph" "stage.json")])
+                                  :types  (or (get (file "graph" "types.json") "types") {})}))
      :pipeline   (js->clj (read-json tx-path))
      :llm-files  (vec (remove :warning files))
      :warnings   (vec (keep :warning files))}))

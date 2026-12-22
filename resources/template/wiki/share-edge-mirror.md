@@ -51,7 +51,9 @@ Only the share is pulled, never the whole wiki (the author's instruction).
 - **Page mode:** one entry, `""`, the standalone page.
 - **Viewer mode:** **each covered page's own address** (`alpha`, `source:Foo.txt` — the
   viewer's shell with the page drawn in it by its view; see *Pages drawn by their views*
-  below), the covered pages' files, `index` (the shell with the share's index drawn), `namespaces.json`, the scoped `catalog.json`, `backlinks.json` and `index.md`,
+  below), the covered pages' files, `index` (the shell with the share's index drawn), `namespaces.json` (the namespaces as
+  the server makes them, less every kind of entity that asks an operation of its own: the
+  mirror is given them with the share, as it is given everything — the author's instruction), the scoped `catalog.json`, `backlinks.json` and `index.md`,
   `graph.json` (the graph snapshot cut down to the share, `share/scoped-db`, in
   `graph/db.json`'s shape), `search.json` (the search index cut down to the share's documents,
   its statistics the share's own), `neighbours.json` (what is like each covered page among

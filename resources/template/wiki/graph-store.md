@@ -157,8 +157,10 @@ difference whenever what it follows from changes (see "Schema and types in a sto
 lasts").
 
 **A record is the kind of its own attributes, and an application may declare types of its
-own objects** ([[presentation-types-and-prototypes]]). A ref `kind:…` of no namespace in
-`namespaces.json` is in a namespace of that kind (`frame:`, `task:`), never the wiki's. A
+own objects** ([[presentation-types-and-prototypes]]). A ref `kind:…` of no other namespace is
+in a namespace of that kind (`frame:`, `task:`), never the wiki's — and every type of
+`graph/types.json` has such a namespace among the namespaces the program makes
+(`wiki.namespace-set`; the author's instruction). A
 node that names no file and whose own attributes are all of one declared type's namespace is
 of that type, so a slot `frame:x/name` is a `slot`, not a `frame`. The host the library is
 adapted to may also name types its objects declare (`:object-types` in
@@ -934,10 +936,10 @@ the author's instruction, the author's instruction). The commands and the server
   draws right, and the history holds only commits. A clean checkout at its store's commit
   is not laid over at all: that is found by `git status` over the directories the graph is
   derived from (`wiki/`, `sources/`, `raw/`, `annotations/`, `facts/`, `log/`,
-  `embeddings/`, `graph/`, `ui/`, `namespaces.json`), without deriving anything. A file
+  `embeddings/`, `graph/`, `ui/`), without deriving anything. A file
   changed elsewhere — the program's own, a scratch file — is no reason to derive again.
-  The directories are the namespaces' own (`namespaces.json`), so a federated wiki added
-  there is among them. A committed transaction file edited in the working tree is reported
+  The directories are the namespaces' own (`wiki.namespaces/all`), so a federated wiki
+  added by a transaction is among them. A committed transaction file edited in the working tree is reported
   as it is by the ledger: its statements stand.
 - **What a reading costs when nothing is laid over** (about 130 ms here): the store is read
   again from the disk, git says where the checkout is and what its line is, and each
@@ -1001,8 +1003,10 @@ and asking whether it is current must be one small question.
   into Datahike; and `generation`, the mark's, which refines the operator's (commit,
   transaction) in turn, as the operator approved: the author's instruction). The generation is a
   running hash over the marks (the author's instruction, the author's instruction): each mark's is the hash of the one before it, the git commit, what
-  the replay takes from the present rather than from the commit — the schema and
-  `namespaces.json`, which decides the namespace a minted ref is given — and the version of
+  the replay takes from the present rather than from the commit — the schema and the
+  namespaces (`wiki.graph.replay/namespaces-at`: the commit's `namespaces.json` where it has
+  one, else those made from its transactions and types), which decide the namespace a
+  minted ref is given — and the version of
   the derivation (`wiki.graph.replay/derivation-version`, raised whenever the code would
   derive a commit otherwise). Everything else a commit derives from (`graph/types.json`, the
   record mappings, the pages) is read from the commit's own files, and so is named by the
@@ -1408,7 +1412,7 @@ health checks), derived once. `replay!` brings a store along a range of the line
   its own: when the graph began it was derived by Python and node (`scripts/build_graph.py`),
   and the code has since moved (`src/` to `libs/wiki/src/`), so a checkout and a JVM per
   commit would not even run the same program, and would cost a JVM's start each time.
-  The store's schema and `namespaces.json` are those of HEAD, which go with the code; a
+  The store's schema and namespaces are those of HEAD, which go with the code; a
   schema's own history is its migrations'. Two consequences: what the files said under an
   older schema that the present one cannot hold — a value where a reference is now declared,
   as the cellar's producers before they were made entities — is left out and counted; and a

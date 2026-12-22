@@ -96,7 +96,7 @@
       (do (dom/html! ($ "#ask-cands")
                      (str "<span class=\"ask-label\">seeded from</span>"
                           (apply str (for [c (get ev "candidates")]
-                                       (str "<a href=\"/" (js/encodeURIComponent (get c "ref")) "\">" (escape (get c "title")) "</a>")))))
+                                       (str "<a href=\"/" (dom/enc (get c "ref")) "\">" (escape (get c "title")) "</a>")))))
           (dom/text! status (str (get ev "model") " · reading the wiki…")))
 
       "reasoning"
@@ -111,7 +111,7 @@
             args  (get ev "arguments")
             arg   (or (not-empty (get args "ref")) (not-empty (get args "query")) "")
             tool  (get ev "name")
-            link  (fn [ref] (str "<a href=\"/" (js/encodeURIComponent ref) "\">" (escape ref) "</a>"))
+            link  (fn [ref] (str "<a href=\"/" (dom/enc ref) "\">" (escape ref) "</a>"))
             li    (.createElement js/document "li")]
         (set! (.-hidden tools) false)
         (set! (.-id li) (str "tc-" (get ev "id")))
@@ -261,7 +261,7 @@
                                       (throw (js/Error. (or (unchecked-get out "error") (str "HTTP " (.-status res))))))
                                     (doseq [w (array-seq (or (unchecked-get out "warnings") #js []))]
                                       (js/console.warn "file-answer:" w))
-                                    (.pushState js/history nil "" (str "/" (js/encodeURIComponent (unchecked-get out "ref"))))
+                                    (.pushState js/history nil "" (str "/" (dom/enc (unchecked-get out "ref"))))
                                     (js/route))))))
               (.catch (fn [e]
                         (page/tell! "Save to the wiki" (str "Could not file the answer: " (.-message e)) btn)

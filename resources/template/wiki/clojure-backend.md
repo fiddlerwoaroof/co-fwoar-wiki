@@ -44,9 +44,12 @@ and graph panel, and no page errors.
 
 A knowledge base, for these purposes, is a directory with `wiki/`, `raw/`, `sources/`,
 `annotations/`, `graph/` (`schema.json`, `llm/`), the federated caches, `index.md`,
-`log/`, `facts/`, `namespaces.json` and `models.json`. Not yet separated:
-`namespaces.json` and `graph/schema.json` are configuration that still lives in the
-knowledge base with no built-in default.
+`log/`, `facts/` and `models.json`. Its namespaces are not a file of it: they are made
+from the program's own and its graph's (`wiki.namespace-set`: the federated wikis its
+transactions assert, a namespace for each kind of entity — [[viewer]], "Namespace
+registry"; the author's instruction, the author's instruction). Not yet separated: `graph/schema.json` is
+configuration that still lives in the knowledge base with no built-in default. (A knowledge
+base older than this, with a `namespaces.json` of its own, is still read from it.)
 
 ## Capabilities
 

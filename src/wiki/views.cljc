@@ -59,12 +59,15 @@
   \"facts\", a federated wiki's page is
   \"federated\", a raw PDF or web page is shown in a \"frame\", any other file under
   source: or raw: is a \"source\", a source: or raw: path with no extension on its last
-  part a \"folder\", and anything else a \"page\". (Whether a page is there is not
-  asked here: the server, which has the files, asks.)"
+  part a \"folder\", an entity of a kind's namespace (ticket:, shared-list: — its refs are
+  graph entities) an \"entity\" (the first view its type has), and anything else a
+  \"page\". (Whether a page is there is not asked here: the server, which has the files,
+  asks.)"
   [ref]
   (let [ref (str ref)]
     (cond
       (= "index" ref)                                  "document"
+      (:entities (first (split-ref ref)))              "entity"
       ;; a journal — its newest month — or one month of it (log:2026-12)
       (or (= "log" ref) (str/starts-with? ref "log:")) "log"
       (or (= "facts" ref) (str/starts-with? ref "facts:")) "facts"
@@ -212,7 +215,7 @@
         (if (#{"wiki" "raw"} (:name ns)) rest (str/replace rest "_" " "))))))
 
 (defn describe-ref
-  "Everything a port or shell asks of a ref, from the knowledge base's `namespaces.json` (wiki.namespaces):
+  "Everything a port or shell asks of a ref, from the knowledge base's namespaces (wiki.namespaces, made by wiki.namespace-set):
   {\"ref\" (canonical: federated spaces as underscores, raw/source slashes trimmed)
    \"kind\" (\"index\" | \"log\" | \"facts\" | \"federated\" | \"raw\" | \"source\" | \"ann\" | \"page\")
    \"ns\" (the namespace's name, or nil for specials)

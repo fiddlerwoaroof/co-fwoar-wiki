@@ -19,7 +19,8 @@
   Each share has a Durable Object (index.mjs exports the class; its methods call
   sync!, revoke! and alarm! here) that runs one sync at a time, folds notifications
   that arrive meanwhile into one more pass, and pages a large sync through alarms."
-  (:require [wiki.edge.lists :as lists]
+  (:require [co.fwoar.moldable.routes :as routes]
+            [wiki.edge.lists :as lists]
             [wiki.edge.macaroon :as macaroon]
             [wiki.edge.query :as query]))
 
@@ -54,11 +55,13 @@
 (defn- ^:async sha256-hex [buf]
   (hex (await (.digest js/crypto.subtle "SHA-256" buf))))
 
-(defn- encode-path [path]
-  (.join (.map (.split path "/") js/encodeURIComponent) "/"))
+(defn- encode-path
+  "A path's parts each as an address writes it: `:` left as it is (facts#bd34bce8)."
+  [path]
+  (.join (.map (.split path "/") routes/component) "/"))
 
 (defn- share-url [env name path]
-  (str (.replace (.-ORIGIN env) (js/RegExp. "/+$") "") "/s/" (js/encodeURIComponent name) "/"
+  (str (.replace (.-ORIGIN env) (js/RegExp. "/+$") "") "/s/" (routes/component name) "/"
        (encode-path path)))
 
 (defn- prefix [name] (str "shares/" name "/"))

@@ -439,7 +439,7 @@
   ([{:keys [applied]}]
    (let [k          (key-now)
          schema     (read-json "graph" "schema.json")
-         namespaces (read-json "namespaces.json")
+         namespaces (nss/all-json)
          no-store?  (no-store?)]
      (read-present
       {:schema schema :namespaces namespaces}

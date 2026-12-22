@@ -625,13 +625,13 @@
                  (let [id (some-> (.-hash js/location) (subs 1) js/decodeURIComponent not-empty)]
                    (if (or (nil? id) (.getElementById js/document (str "fact-" id)) (not= "facts" ref))
                      (js/scrollToLocationHash (fn [id] (str "fact-" id)) #js {:behavior "smooth" :block "center"} true)
-                     (-> (js/fetch (str js/WIKI_BASE "/api/markdown?ref=" (js/encodeURIComponent (str "facts#" id))))
+                     (-> (js/fetch (str js/WIKI_BASE "/api/markdown?ref=" (dom/enc (str "facts#" id))))
                          (.then (fn [^js r] (when (.-ok r) (.json r))))
                          (.then (fn [^js out]
                                   (when-let [[_ month] (some->> (some-> out .-text str/split-lines)
                                                                 (some #(when (str/starts-with? % (str id " ")) %))
                                                                 (re-find #"^[^ ]+ ([0-9]{4}-[0-9]{2})"))]
-                                    (.replaceState js/history nil "" (str js/WIKI_BASE "/facts:" month "#" (js/encodeURIComponent id)))
+                                    (.replaceState js/history nil "" (str js/WIKI_BASE "/facts:" month "#" (dom/enc id)))
                                     (dom/route!))))
                          (.catch (fn [_] nil))))))}
 

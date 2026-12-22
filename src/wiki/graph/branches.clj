@@ -591,7 +591,7 @@
    (refresh! store)
    (let [head    (git "rev-parse" "HEAD")
          basics  (delay {:schema     (or schema (read-json "graph" "schema.json"))
-                         :namespaces (or namespaces (read-json "namespaces.json"))})
+                         :namespaces (or namespaces (nss/all-json))})
          inputs  (delay (assoc @basics :line (ledger/line) :txs (or txs (pipeline/build))))
          branch  (current-branch)]
      ;; (a branch whose own store no longer begins the line — main was merged into it, and
@@ -701,7 +701,7 @@
   checkout of it under `dir`), and the mark. -> {:applied :asserted :retracted :removed}"
   [conn commit {:keys [schema namespaces dir]}]
   (let [schema     (or schema (read-json "graph" "schema.json"))
-        namespaces (or namespaces (read-json "namespaces.json"))]
+        namespaces (or namespaces (nss/all-json))]
     (when (empty? (d/datoms @conn :aevt :attr/ident))
       (migrate/begin! conn schema))
     (let [done (ledger/catch-up! conn {:schema schema :namespaces namespaces :line (ledger/line commit) :commit commit})
@@ -739,7 +739,7 @@
       (do (when-let [at (and (not= (:git base) (git "rev-parse" "HEAD")) (not= :as-of (:how base))
                                  (:commit (stopped store branch (:db (reading store {:overlay? false})) (:git base)
                                                    {:schema (read-json "graph" "schema.json")
-                                                    :namespaces (read-json "namespaces.json")})))]
+                                                    :namespaces (nss/all-json)})))]
             (println (str "  the merge " (short-id at) " conflicts with what was there: nothing after the store's commit is "
                           "read until a transaction file settles it (wiki store bring says what)")))
           (println (str "this checkout" (when branch (str " (" branch ")")) " reads the store of " (:name base) " at "

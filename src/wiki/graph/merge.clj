@@ -176,7 +176,7 @@
 
 (defn- inputs-of [{:keys [schema namespaces]}]
   {:schema     (or schema (read-json "graph" "schema.json"))
-   :namespaces (or namespaces (read-json "namespaces.json"))})
+   :namespaces (or namespaces (nss/all-json))})
 
 (defn would-conflict
   "Before git merges: what a merge of `rev` and the git branch `name` (either into the

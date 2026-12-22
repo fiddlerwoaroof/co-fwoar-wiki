@@ -48,6 +48,7 @@
             [wiki.graph.ledger :as ledger]
             [wiki.graph.migrate :as migrate]
             [wiki.graph.pipeline :as pipeline]
+            [wiki.namespace-set :as nset]
             [wiki.namespaces :as nss]
             [wiki.text :as text])
   (:import (java.security MessageDigest)
@@ -327,6 +328,32 @@
 
 (defn- read-json [rev path] (json/read-str (git "show" (str rev ":" path))))
 
+(defn- shown
+  "A file of a commit, read, or nil where the commit has none (or it is not JSON)."
+  [rev path]
+  (let [{:keys [exit out]} (sh/sh "git" "show" (str rev ":" path) :dir (str nss/*root*))]
+    (when (zero? exit) (try (json/read-str out) (catch Exception _ nil)))))
+
+(defn namespaces-at
+  "The namespaces of a commit, made as wiki.namespaces makes a checkout's
+  (wiki.namespace-set/compose): its own namespaces.json where it has one, else the
+  federated wikis its transaction files assert and the program's; and the kinds of
+  entity of its graph/types.json."
+  [rev]
+  (let [{:keys [out]} (sh/sh "git" "grep" "-l" "-F" "\"namespace:" rev "--" "graph/llm" :dir (str nss/*root*))
+        files (sort (for [l (str/split-lines out) :when (seq l)] (subs l (inc (count (str rev))))))]
+    (nset/compose {:legacy (shown rev "namespaces.json")
+                   :datas  (keep #(shown rev %) files)
+                   :types  (or (get (shown rev "graph/types.json") "types") {})})))
+
+(defn- names-namespaces?
+  "Does a commit's change to `path` bear on its namespaces?"
+  [commit path]
+  (or (= "namespaces.json" path) (= "graph/types.json" path)
+      (and (str/starts-with? path "graph/llm/")
+           (let [{:keys [out]} (sh/sh "git" "show" (str commit ":" path) :dir (str nss/*root*))]
+             (str/includes? out "\"namespace:")))))
+
 (defn- note! [conn commit more]
   (d/transact! conn [(merge {:db/id "datomic.tx" :tx/source "replay" :tx/commit commit} more)]))
 
@@ -343,8 +370,9 @@
         ;; difference is to write again as the new schema says)
         derive? (or origin? migrated? (some (complement code?) paths))
         ;; what the deriving code kept of a file is forgotten when the file changed (all of
-        ;; it where git had to quote a name, or where namespaces.json changed what a link is)
-        _       (if (or first? (some #(or (str/starts-with? % "\"") (= "namespaces.json" %)) paths))
+        ;; it where git had to quote a name, or where the namespaces changed what a link is:
+        ;; namespaces.json, the types, a transaction naming a namespace)
+        _       (if (or first? (some #(or (str/starts-with? % "\"") (names-namespaces? commit %)) paths))
                   (do (reset! kept {}) (nss/forget-registry! checkout))
                   ;; (and the listings of the folders it is in)
                   (swap! kept #(apply dissoc % (for [p paths
@@ -521,8 +549,12 @@
   and views were rewritten in (ticket 3ec6ecec).
   45: the framework has the capability :opens, which the component :links needs (a frame's
   links are those to what the reader can open: a share's to what it serves — ticket
-  a8609fad, facts#1bdba00a)."
-  45)
+  a8609fad, facts#1bdba00a).
+  46: the namespaces are made, not read from namespaces.json (wiki.namespace-set; tickets
+  44232780, edbf2f7f): each kind of entity of the types has one (`ticket:`, `shared-list:`
+  …), so a ref of that kind is of it and no longer the wiki's, and the UI in the graph has a
+  document more (`entity`: an entity at its own address, drawn by its first view)."
+  46)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
@@ -599,7 +631,7 @@
         line       (line-of to)
         from       (if from (commit-of from) (or (:commit (first line)) (fail "there is no graph on the line of " to)))
         schema     (read-json present "graph/schema.json")
-        namespaces (read-json present "namespaces.json")
+        namespaces (namespaces-at present)
         last-date  (ffirst (d/q '[:find (max ?when) :where [?t :tx/source] [?t :db/txInstant ?when]] @conn))
         ;; (dated as a replay of the whole line dates them: a store a replay brought along the
         ;; line before `from` goes on from its own last date)

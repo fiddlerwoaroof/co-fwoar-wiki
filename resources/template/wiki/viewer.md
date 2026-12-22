@@ -284,48 +284,97 @@ for a request whose capability allows `fetch`, and only the page asked for, neve
 merely mentions (`wiki.server/pull-through!`; the author's instruction). `GET /api/wiki/<wiki>/<slug>`
 (`/api/wp/<slug>` the wp alias) gives the same page as JSON. The graph and the search index are rebuilt in the background after a fetch: the new page is searchable when that ends. Internal links inside a rendered article stay inside the
 viewer, so browsing crawls more of each wiki into the local cache. All four are indexed and
-embedded like the rest of the corpus; a new federated wiki is registered in `namespaces.json`
-(the per-namespace data, shared verbatim by `wiki.namespaces` and `libs/wiki/resources/viewer/namespaces.js`
-— see *Namespace registry* below) and nowhere else. The LLM never auto-fetches these during
+embedded like the rest of the corpus; a new federated wiki is a `namespace` entity of the
+graph, asserted by an LLM-layer transaction (see *Namespace registry* below), and nothing
+else. The LLM never auto-fetches these during
 ingest (Wikipedia included) — only the operator's browsing, or an explicit request, expands the
 caches. osdev is behind a Cloudflare challenge, so its server-side fetch needs a solved-in-browser
 clearance cookie (`OSDEV_COOKIE`/`OSDEV_UA`; see `bin/wiki fetch-wiki`).
 
 ### Namespace registry
 
-Every `[[ref]]`/URL namespace (`wp:`, `rldev:`, `osdev:`, `lm:`, `source:`, `raw:`, `ann:`, plain
-wiki refs) resolves from one shared **data** file, `namespaces.json` at the repo root: name,
-prefix, directory, suffix, `annotatable`, `standoff`, `federated`, and (federated only) `api`/
-`page_url`/`expand`. Neither side hardcodes a second copy of these facts — each loads the JSON
-and attaches its own **behavior** on top, which can't be serialized since it calls into that
-side's own functions:
+Every `[[ref]]`/URL namespace (`wp:`, `rldev:`, `osdev:`, `lm:`, `source:`, `raw:`, `ann:`, the
+journals' months, each kind of entity's, plain wiki refs) is a record — name, prefix,
+directory, suffix, `annotatable`, `standoff`, `federated`, (federated only) `api`/`page_url`/
+`expand`, and `entities` for a kind's — and **the records are made, never kept in a file**
+(`wiki.namespace-set`; the author's instruction, the author's instruction). There was a `namespaces.json`
+at the root of the knowledge base, shared by the backend and the viewer; it is gone, and so is
+the template's. The records come from three places, in the order a ref is matched against
+them:
 
-- `wiki.refs` (portable) works out what a ref means — `split-ref` / `resolve-rel` /
-  `ref-for-path` — as pure functions of the list of namespaces, for the server and the browser
-  alike (the author's instruction).
-- `wiki.namespaces` (the backend) loads it into namespace records and asks `wiki.refs` over
-  them, plus `slugify-ref` and two small per-namespace decisions used by
-  the annotation machinery: `contiguous-quote-match?` (does a stand-off anchor's quote match
-  contiguously against the raw file, or only as a subsequence — source:/raw: `.txt` vs. `.md`/
-  wikitext) and `markdown-file?` (used by `bin/wiki bulk-highlight` to decide whether to strip
-  markdown link syntax before matching).
-- `wiki.views` (portable `.cljc`; ClojureScript callers bind `wiki.namespaces/*namespaces*` from the
-  knowledge base's `namespaces.json` — no hardcoded fallback list) defines `describe-ref` — returning
-  canonical `ref`, `kind`, `ns`, `rest`, `ui` (`shown-by`), `href`, `path`, `kicker`, `label`,
-  fallback `title`, and `annotatable` — called alike by `wiki.ui.shell` (`shown-as`,
-  `show-page`, `show-annotation`) and by `WikiKit` via `wiki-core.js` (`ticket:5b983ddd`).
-- `libs/wiki/resources/viewer/namespaces.js`'s `NS.init()` fetches the same JSON once during the viewer's boot
-  (awaited before anything else touches `NS.registry`) and merges in `href` / `filePath` /
-  `label` / `exists` per namespace (which `wiki.ui.shell` binds into `wiki.namespaces/*namespaces*`).
-  `NS` is a script's `const`: a global name but **not a property of `window`**, so the
-  ClojureScript reads it as `js/NS`. (It read `window.NS`, which is always undefined; while
-  there was a built-in list to fall back on that went unnoticed, and once there was none
-  (`ticket:a7fcad5f`) every ref described in the browser threw — a wiki link raised no
-  menu. Found by the browser test and put right with `ticket:910ba191`'s change.)
+- **The federated wikis are the graph's.** Each is a `namespace` entity (`namespace:wp`, of
+  the type `namespace`), its record its attributes (`:namespace/prefix`,
+  `:namespace/directory`, `:namespace/suffix`, `:namespace/annotatable`,
+  `:namespace/standoff`, `:namespace/federated`, `:namespace/api`, `:namespace/page-url`,
+  `:namespace/expand`; the LLM layer). This knowledge base's four were asserted by the
+  transaction `graph/llm/0520-federated-namespaces.json`, from facts recording each as the
+  file had declared it (the author's instruction, the author's instruction, the author's instruction,
+  the author's instruction). A new federated wiki is one more such transaction. Because what a ref
+  names must be known before the rest of the graph is derived, they are read from the
+  transactions themselves (`graph/llm/`, then the stage), in the order each was first
+  asserted, a later retraction taking an attribute away — each file read once.
+- **The program's own** (`wiki.namespace-set/program`): source, raw, ann, log, facts, and the
+  wiki itself, last, with no prefix.
+- **A namespace for each kind of entity** (the author's instruction): every type of
+  `graph/types.json` that no other namespace names — `ticket:`, `review:`, `shared-list:`,
+  `finding:`, `ingest:`, `frame:`, `wine:` … — with `entities` true: its refs are graph
+  entities, name no file, and are shown at their own address (below). A new kind is a new
+  type, and its addresses come with it.
 
-A new namespace (or federated wiki) is a `namespaces.json` entry plus, on the JS side only, its
-`href`/`filePath`/`label`/`exists`/`show` behavior (federated ones need none — they reuse the
-shared federated shape automatically).
+A knowledge base that still has a `namespaces.json` of its own (one older than this, and every
+commit of the history before it, which a store's replay reads: `wiki.graph.replay/namespaces-at`)
+is read from it, the kinds of entity added.
+
+Who has them:
+
+- **JVM commands make them** (`wiki.namespaces/all`, remade when the types, the transaction
+  files or the stage change), and `wiki.refs` (portable) works out what a ref means —
+  `split-ref` / `resolve-rel` / `ref-for-path` — as pure functions of the list, for the server
+  and the browser alike (the author's instruction). `wiki.namespaces` adds `slugify-ref`,
+  `contiguous-quote-match?` and `markdown-file?` for the annotation machinery.
+- **The server serves them** (`GET /namespaces.json`, under `read` as every GET; made on
+  request, as the present is read): less every kind of entity that asks an operation the
+  reader lacks (`wiki.restricted/needs`: without `share`, there are no shared lists to be told
+  of). A share serves them the same way, less every such kind, and its mirror is given them
+  with the share's other files ([[share-edge-mirror]]).
+- **The browser** asks for them once at boot (`NS.init()` in
+  `libs/wiki/resources/viewer/namespaces.js`, which merges in its per-namespace `href` /
+  `filePath` / `label` / `exists`; `wiki.ui.shell` binds the records into
+  `wiki.namespaces/*namespaces*`). `NS` is a script's `const`: a global name but **not a
+  property of `window`**, so the ClojureScript reads it as `js/NS`. **The native apps** ask for
+  them as for anything else and keep the set they were last given in their copy
+  ([[moldable-native]]).
+- `wiki.views` (portable) defines `describe-ref` — canonical `ref`, `kind`, `ns`, `rest`, `ui`
+  (`shown-by`), `href`, `path`, `kicker`, `label`, fallback `title`, `annotatable` — called
+  alike by `wiki.ui.shell` and by `WikiKit` via `wiki-core.js` (`ticket:5b983ddd`).
+
+### An entity at its own address
+
+A ref of a kind's namespace (`/ticket:c01fe636`, `/shared-list:<id>`, `/finding:…`) is shown
+by the document `entity` (`shown-by`: `"entity"`): an `:object-view` of it, which draws the
+first of the views found for its type — as the inspector orders them, by `:order`, then the
+more specific type, then the tag — so a new view of a kind is one new file and nothing names a
+type in code (the author's instruction). The "Open the page" command on a shared list went to
+`/shared-list%3A…` and said *No card found*; it now draws the list's card. The graph it is drawn
+from is the reader's (`reader-snapshot`: cut down by the reader's capability, less what
+`wiki.restricted` keeps from it), so an entity the reader may not read is not there to draw,
+and is answered as one that does not exist: the article is empty and the viewer says it is not
+found. The native apps open the same addresses: the core says which document shows a ref, and
+the framework's `object-view` is drawn natively.
+
+### A colon in an address
+
+**An address writes a ref's `:` as it is, never `%3A`** (the author's instruction):
+`/ticket:4c33258d`, `/source:notes/a:b.txt`, `?path=ticket:4c33258d`. One portable function
+writes an address's parts, `co.fwoar.moldable.routes/component` (encodeURIComponent, the
+colon put back; `co.fwoar.moldable.platform/encode-component` is the per-side primitive under
+it), and everything that builds an address from a ref goes through it: `wiki.views/href`
+(and `url-encode`), the route table's encoding, the command loop's queries and links
+(`co.fwoar.moldable.dom/enc`), the server's redirects, the edge Worker's requests to the
+server; `namespaces.js` keeps the colon the same way, and the Swift ports' addresses
+(`Session.exploreAddress`, the designer's) allow it. A colon is a character of a path's
+segment, a query and a fragment (RFC 3986), and every address built here begins with `/`, so
+none is read as a scheme. Reading one back still reads `%3A` as `:`, as old links have it.
 
 ## Annotations
 

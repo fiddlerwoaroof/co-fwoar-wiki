@@ -2,7 +2,7 @@
   "What a ref means, worked out from the namespaces alone: a [[ref]] or a viewer URL
   split into its namespace and what is named in it, the file it names, and a file's
   ref. One implementation for both sides: every function here is pure, and is given
-  the namespaces (`nss`: namespaces.json's records, in its order). Where those come
+  the namespaces (`nss`: the records wiki.namespace-set makes, in their order). Where those come
   from, and what is in the knowledge base's directories, is the platform's
   (wiki.namespaces: a .clj that reads the files, a .cljs that is given the list)."
   (:require [clojure.string :as str]))
@@ -74,7 +74,8 @@
                (= "raw" (:name ns)) (trimmed rest #(= \/ %))   ; file or directory
                :else                rest)
         tail (str rest (:suffix ns))]
-    (when-not (str/starts-with? tail "/")
+    ;; (a kind of entity's namespace has no directory: its refs name no file)
+    (when-not (or (str/starts-with? tail "/") (nil? (:directory ns)))
       (posix-join (:directory ns) tail))))
 
 (defn resolve-rel
@@ -97,10 +98,11 @@
   nil when no namespace holds it."
   [nss rel]
   (some (fn [ns]
+          (when (:directory ns)
           (let [prefix (str (:directory ns) "/")
                 suffix (or (:suffix ns) "")]
             (when (and (str/starts-with? rel prefix)
                        (or (= "" suffix) (str/ends-with? rel suffix)))
               (str (:prefix ns)
-                   (subs rel (count prefix) (- (count rel) (count suffix)))))))
+                   (subs rel (count prefix) (- (count rel) (count suffix))))))))
         (cons (wiki nss) (prefixed nss))))

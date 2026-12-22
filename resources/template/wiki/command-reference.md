@@ -606,7 +606,7 @@ the stereotype; a frame's version is the transaction that last changed it
     same words it has, else the fact recorded now, as any fact is (`append-fact`).
   - **Any command run in an empty directory makes it a knowledge base first** (saying so on
     stderr), then runs — empty meaning nothing in it but dot-files. `WIKI_INIT=auto` does the
-    same for any directory that has no `namespaces.json` (the container image sets it: its
+    same for any directory that has no `graph/schema.json` (the container image sets it: its
     volume may not be quite empty); `WIKI_INIT=never` turns it off.
   - **The template is part of the program** (`libs/wiki/resources/template/`, on the classpath),
     so the library alone can start a knowledge base, with the Meta pages, the schema, the
@@ -633,8 +633,8 @@ the stereotype; a frame's version is the transaction that last changed it
   The log and the facts were one file each, and each one page of the viewer, which grew with
   every entry (the log had 523 headings on one page). Now `log/2026-12.md` and
   `facts/2026-12.md` hold a month — a fact that of its timestamp, an entry that of its date —
-  and a month is a page: `/log:2026-12`, `/facts:2026-12` (the namespaces `log:` and `facts:`
-  of `namespaces.json`); `/log` and `/facts` alone are the newest month, with links to the
+  and a month is a page: `/log:2026-12`, `/facts:2026-12` (the program's namespaces `log:` and
+  `facts:`); `/log` and `/facts` alone are the newest month, with links to the
   others (the `:journal-pages` component, its months a query over `:log/date` and
   `:fact/time`). `[[facts#<id>]]` is unchanged: drawn over the graph, the link goes to the
   page of the month the fact's timestamp names, and an address from before the split
