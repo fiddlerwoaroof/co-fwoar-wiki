@@ -277,10 +277,14 @@
                                   (some examples subjects)
                                   (every? #(or (str/starts-with? % "frame:") (str/starts-with? % "task:")) subjects))]
                    {:file f :ents ents :meta meta :subjects subjects :pointed pointed})
-        all-subjects (set (mapcat :subjects cands))
+        ;; the stereotypes the program ships as data (resources/wiki/frame-verify-world.json),
+        ;; which every knowledge base has (filed before the example frames, which are of it): the frame harness verifies a world with it, and an
+        ;; example verification is of its type (frame-verification)
+        stereotypes ((requiring-resolve 'wiki.frame/stereotype-tx) ((requiring-resolve 'wiki.frame-verify/shipped)) nil)
+        all-subjects (into (set (mapcat :subjects cands)) (keep #(get % ":node/ref") stereotypes))
         chosen   (filter (fn [{:keys [pointed]}] (every? #(or (all-subjects %) (kept %)) pointed)) cands)
         frames   (when-let [{:keys [^File file meta]} (first chosen)]
-                   [[(str "graph/llm/0002-" (str/replace (.getName file) #"^\d+-" ""))
+                   [[(str "graph/llm/0003-" (str/replace (.getName file) #"^\d+-" ""))
                      (str "[\n"
                           (str/join (for [e (mapcat :ents chosen)]
                                       (str (json/write-str e :escape-unicode false :escape-slash false) ",\n")))
@@ -299,11 +303,19 @@
            frames
            ;; the proposal prototypes the program ships (resources/wiki/frame-proposals.json):
            ;; what each item a frame's slot proposes must hold (wiki.frame, ticket:58bf9027)
-           [["graph/llm/0003-proposal-prototypes.json"
+           [["graph/llm/0004-proposal-prototypes.json"
              (str "[\n"
                   (str/join (for [e ((requiring-resolve 'wiki.frame/proposal-tx))]
                               (str (json/write-str e :escape-unicode false :escape-slash false) ",\n")))
                   (json/write-str {":db/id" "datomic.tx" ":tx/label" "the frame harness's proposal prototypes"
+                                   ":tx/date" (:date fact) ":tx/cites" [(:id fact)] ":tx/basis" []}
+                                  :escape-slash false)
+                  "\n]\n")]
+            ["graph/llm/0002-verify-world.json"
+             (str "[\n"
+                  (str/join (for [e stereotypes]
+                              (str (json/write-str e :escape-unicode false :escape-slash false) ",\n")))
+                  (json/write-str {":db/id" "datomic.tx" ":tx/label" "the frame harness's verification stereotype"
                                    ":tx/date" (:date fact) ":tx/cites" [(:id fact)] ":tx/basis" []}
                                   :escape-slash false)
                   "\n]\n")]]

@@ -657,8 +657,9 @@ stays a theme; nothing of this knowledge base goes in the app.
    stays.
 6. **Writing back.** Add reply, annotate (selection in native Markdown → a stand-off anchor)
    and upload to the ingest queue from the share sheet, with the outbox for offline.
-7. **Later, if wanted:** the AppKit port; the rest of the native designer on macOS (its first slice is built:
-   [The designer on the Mac](#the-designer-on-the-mac));
+7. **Later, if wanted:** the AppKit port; the rest of the native designer (built on the Mac,
+   [The designer on the Mac](#the-designer-on-the-mac), and on iOS and iPadOS,
+   [The designer on iOS and iPadOS](#the-designer-on-ios-and-ipados));
    `:graph` and `:timeline` done natively. Syncing documents and pages by iroh-blobs instead
    of HTTP caching would need Rust of our own, because iroh-ffi leaves `iroh-blobs` and
    `iroh-docs` out (iroh-ffi-readme).
@@ -1246,7 +1247,8 @@ order:
     `:link` pane's `links`, one to a line. Of the document's two buttons, `design-ui`
     opens the designer on `/ui/<name>?design=1` (`MoldedView(document:)`, as molding a
     view does: on the Mac its own window, [The designer on the Mac](#the-designer-on-the-mac);
-    on iOS the server's in a sheet; offline it says the designer is the server's), and when
+    on iOS and iPadOS over what is shown, [The designer on iOS and iPadOS](#the-designer-on-ios-and-ipados);
+    offline it says the designer is the server's), and when
     it has saved the list of UIs is asked for again;
     `ask-for-ui` says only that it is done in the browser's designer — the name a new UI
     is given from the request's words is computed in the browser's client
@@ -2639,9 +2641,10 @@ order:
       `Session.molded()` gives the core the components as they now are (and keeps
       them, where there is a copy) and draws what is shown again — the view as it
       was just saved, in the place it was. Offline it is said that the designer is
-      the server's. **On the Mac the designer has since been native**
-      ([The designer on the Mac](#the-designer-on-the-mac)); this is what iOS does, and the
-      Mac over a server too old to draw a working copy as panes.
+      the server's. **The designer has since been native** — on the Mac
+      ([The designer on the Mac](#the-designer-on-the-mac)) and on iOS and iPadOS
+      ([The designer on iOS and iPadOS](#the-designer-on-ios-and-ipados)); the sheet is
+      what either does over a server too old to draw a working copy as panes.
     - *A new view of the kind of thing shown* (`ticket:27b7c3fc`, the author's instruction).
       The web's **+ view** is a plus button beside the pencil (the inspector pane's
       `"new-view"` gadget, command `new-view`; not drawn for a session whose token
@@ -2818,7 +2821,12 @@ the *UIs* page's button, open a UI or a view in **a window of its own, as a docu
   as EDN); and its **EDN**, the whole text, taken as the document by Apply — text that is
   no document is said under the canvas and changes nothing;
 - **Undo and Redo** are the Edit menu's (of what is being typed first, then of the copy),
-  **Save** is File ▸ Save (⌘S), and both are in the toolbar. The close button is marked while
+  **Save** is File ▸ Save (⌘S), and both are in the toolbar. **Show and Hide Properties**
+  are the View menu's (⌥⌘0), as an inspector's are: the core's command table puts them
+  there (`co.fwoar.moldable-native.designer/commands`, `"menu" "View"`; the browser's table
+  is not changed), and `DesignerCommands` draws what the designer in front's table holds in
+  that menu, the switch's state that applies, as a toolbar draws a toggle. Undo, Redo and
+  Save are in no menu of the table's: they are the platform's own items. The close button is marked while
   something is not saved, and closing the window, or quitting, asks Save, Cancel or Don't
   Save. Each save draws again what is shown in the window it was opened from.
 
@@ -2855,7 +2863,8 @@ portable* in [[moldable-ui]]). Three things carry it to a port:
 
 `Designer` (MoldableCore) asks the server what the core says to ask and holds what it says to
 draw, in a session of its own beside the one it was opened from. `DesignerWindow` is AppKit's
-split view, outline, toolbar and undo manager around it. An app takes `MoldableAppDelegate`
+split view, outline, toolbar and undo manager around it. Its bar is `Designer.barItems`
+(`DesignerBar.swift`), which iOS's draws too. An app takes `MoldableAppDelegate`
 (the wiki's, `WikiAppDelegate`), so that quitting asks about what is not saved.
 
 **What draws nothing is still on the canvas.** A view with no object yet, an empty stack, a
@@ -2885,16 +2894,16 @@ models, Ask; Return sends it), drawn from `shown`'s `"ask"` — the models `desi
 read from `/api/models` (none where the store will not say), whether the session may ask,
 whether a request is under way. The answer is said above the canvas, *Accept* or *Discard*
 (`shown`'s `"proposal"`). A disabled item's tooltip says what would enable it (the
-operation lacking, else the command's `"hint"`). iOS draws no designer, so `.ask` is a
-disabled item there. What is designed and how it stands are the window's title and
+operation lacking, else the command's `"hint"`). iOS asks in a sheet
+([The designer on iOS and iPadOS](#the-designer-on-ios-and-ipados)); the shell's own bar there
+never holds `design-ask`. What is designed and how it stands are the window's title and
 subtitle (`designer-about`, the browser's custom view `design-status`, is among the
 commands the port has another control for).
 
 **Not there yet**: trying the copy, running a source's query in the Sources pane (Run),
 digging, and dragging on the canvas itself; the web's designer has them,
 from a page's HTML version. A new view begins from the
-designer's starting layout, not from a prompt. Nothing in the window offers what is missing. iOS
-has the server's designer in a sheet, as before.
+designer's starting layout, not from a prompt. Nothing in the window offers what is missing.
 
 Tested: `co.fwoar.moldable-native.designer-test` (against the framework's own application),
 `a-mode-puts-a-tools-commands-in-force`, `a-working-copy-is-drawn-as-panes-for-a-native-designer`,
@@ -2906,6 +2915,62 @@ document), which draw the window — and the library, and each pane of the inspe
 image where `$MOLDABLE_SNAPSHOTS` names a directory. The operator has used the first slice in
 the Mac app; the placeholders, dragging, the library and the inspector's other panes have
 been drawn in tests only.
+
+## The designer on iOS and iPadOS
+
+(`ticket:6c6427bb`, its phone's layout; the author's instruction, the author's instruction.) The same
+designer — the same `Designer`, the same panes from the core, the same canvas and inspector
+views — drawn as an iPhone or iPad app is (`DesignerScreen`, MoldableSwiftUI). It covers what
+is shown (a full-screen cover, `Molding`), and what is shown is drawn again when it is left.
+
+- **The platform's own split view** (`NavigationSplitView`): the outline is its sidebar, the
+  copy drawn its detail, the properties its **inspector** (`.inspector`: a column on an iPad,
+  a sheet with a medium and a large detent on a phone). Whether the inspector is shown is the
+  designer's own state, so the bar's Hide and Show Properties and a sheet swiped away say the
+  same thing. **On a phone it opens on the canvas**, with the outline one step back and the
+  properties hidden until asked for; choosing a row in the outline goes to the canvas with it
+  selected. A tap on the canvas selects the innermost node, as a click does on the Mac.
+- **The outline is the platform's list** (`DesignerOutlineList`), the rows indented by depth
+  (`DesignerOutlineRow`, flattened from the outline gadget), at least 44 points high. A row
+  that says what it holds is **dragged** (the platform's drag and drop, on an iPad and an
+  iPhone): the core is told what is held and says where it may go. Let go near a row's top
+  edge, it goes before that row among its parent's children; elsewhere on a container, into
+  it. Each falls back to the other where the core says it is no place, and a row where
+  neither is takes nothing. A line or an outline shows where it would go. Letting go runs
+  the browser's command (`design-edit`), which Undo takes back. A component from the
+  library is dragged the same way.
+- **+ and −** place a component and take one away: under the outline on an iPad, in the
+  bottom toolbar on a phone. + shows the **library** of components by kind, each with what it
+  is for, in a popover (a sheet on a phone). A tap places one where a click on the browser's
+  palette would.
+- **The bar is the command table's** (`Designer.barItems`, the Mac's too): Done (asks first:
+  see below), Undo and Redo, Save, Hide or Show Properties, Ask. On a phone, Undo, Redo and
+  Ask are in the bottom toolbar; the rest are in the navigation bar. A disabled item says what
+  would enable it to a pointer (`.help`) and to VoiceOver (its hint). With a keyboard, ⌘Z,
+  ⇧⌘Z and ⌘S are Undo, Redo and Save.
+- **Asking a model is a sheet** (`DesignerAskSheet`). It shows **the models first, with the
+  default chosen** (the designer's `"ask"`, read from `/api/models`), then the request, then
+  Ask. Nothing is sent to a model the sheet did not show. Where the session may not ask, or
+  the server offers no model, the sheet says why and Ask stays disabled. While a request is
+  under way the bar shows that it is. The answer is offered above the canvas, *Accept* or
+  *Discard*, as on the Mac.
+- **Done asks about what is not saved**, as a document does: Save, Don't Save or Cancel
+  (where the session may not save, only whether to discard). The cover cannot be swiped away
+  while there is something to save.
+
+Over a server too old to draw a copy for a port, the cover gives way to the server's
+designer in a sheet, as before.
+
+**Not there yet on iOS**: the platform's undo manager itself. Undo and Redo are the bar's
+buttons and keys, not the scene's `UndoManager`, so shaking the phone or a three-finger swipe
+does nothing. The rest of the Mac's *Not there yet* is missing here too.
+
+Tested: `DesignerScreenTests` (in the Mac's test run, where the view is drawn too: its bar
+from the command table, a phone's placements, the request to a model showing the models and
+sending the one chosen, the outline's rows and where a drop on each goes, the screen drawn
+whole) and `DesignerWindowTests`' `testTheViewMenuHoldsTheCommandTables`; in Clojure
+`the-menu-bar-holds-what-a-platform-has-no-item-of-its-own-for`; the iOS apps' simulator
+builds. It has not yet been used on a device.
 
 ## What a device may do
 

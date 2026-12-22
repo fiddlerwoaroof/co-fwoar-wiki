@@ -209,6 +209,17 @@ is a letter or two (`?t`, `?w`) is headed by what the query says it is — the s
 for the browser and the ports, since the query alone decides; and an inspector's heading
 says an object's type once (`type-said?`: not again after a ref in the type's namespace).
 
+**A column may be one key of a JSON value** (the author's instruction). Some of what a graph
+holds is JSON text: a world's fill, an item of a list a world proposed. A `:find` element
+`(field ?v "verdict")` is the `verdict` of the JSON object `?v` holds — text, a number or a
+boolean as itself, an object or a list as its JSON text, nothing where `?v` is no such
+object. The column is headed by its key. So a table, a list or a list-detail lays such
+values out as the rows they are, and needs no component of its own. Datalog is not given a
+function for this: the browser's datascript calls only the functions it knows. Instead
+`co.fwoar.moldable.graph/execute` runs the query with `?v` in that place and reads the key
+of each row afterwards (`field-of`, portable). So every side reads the same columns, and a
+query written as a map may use it too.
+
 **Functionality is composed of reusable primitives, each with a semantic meaning**
 (the author's instruction). A new primitive says what something *is* — actions, figures, a choice —
 and is made of the primitives there are wherever it can be; how it is drawn is each
