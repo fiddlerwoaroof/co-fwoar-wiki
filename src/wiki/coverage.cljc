@@ -150,15 +150,18 @@
          "</svg>")))
 
 (defn- checklist
-  "The same pages as a list, by distance from the page."
-  [{:strs [root nodes]} state]
+  "The same pages as a list, by distance from the page; those beyond the depth are
+  the raw files the last pages cite, headed so (facts#4742a609)."
+  [{:strs [root nodes depth]} state]
   (let [max-depth (reduce max 0 (map #(get % "depth") nodes))]
     (apply str
            (for [d (range (inc max-depth))
                  :let [group (by-title (filter #(= d (get % "depth")) nodes))]
                  :when (seq group)]
              (str "<div class=\"share-list-head mono\">"
-                  (if (zero? d) "this page" (str d " step" (when (> d 1) "s") " away · " (count group)))
+                  (cond (zero? d)            "this page"
+                        (> d (or depth 0))   (str "cited · " (count group))
+                        :else                (str d " step" (when (> d 1) "s") " away · " (count group)))
                   "</div>"
                   (apply str (for [{:strs [ref title]} group
                                    :let [root? (= ref root)]]
