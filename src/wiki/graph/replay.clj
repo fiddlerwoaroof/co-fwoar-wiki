@@ -565,8 +565,11 @@
   `changed` the note is drawn in.
   50: a document's :moldable/address is the route of its own where it has one (`/m/ingest`,
   not `/ui/ingest`): the route table read from command to address takes the row that
-  fixes the most (co.fwoar.moldable.routes/path-for; ticket 9e89b0ef, facts#65006850)."
-  50)
+  fixes the most (co.fwoar.moldable.routes/path-for; ticket 9e89b0ef, facts#65006850).
+  51: an inspector's pane holding an object has its close gadget (clear-slot) whether or
+  not it is titled, which a native port runs when a pushed detail level is left
+  (ticket c13a31a4, facts#4759ddd1, facts#45b75575)."
+  51)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
