@@ -1016,6 +1016,9 @@
           (instance? Throwable conn) (respond-json 400 {"error" (ex-message conn)})
           :else
           (let [token (presented-token request)
+                ;; what the request says of itself in every check its token's narrowed
+                ;; worlds make (a paired device's token names its endpoint; ticket:51aba31c)
+                base  {:endpoint (request-endpoint request)}
                 out   (task-runs/start!
                        {:task (str "Retry " world " from " (:from p)) :source world :model model :world-model model :via "viewer"
                         :work (fn [emit]
@@ -1023,7 +1026,7 @@
                                 (let [{:keys [rounds settled?]}
                                       ((requiring-resolve 'wiki.frame-retry/retry-and-verify!)
                                        {:world world :from (:from p) :conn conn :model model :db db :token token
-                                        :on-event emit})]
+                                        :base base :on-event emit})]
                                   (doseq [{:keys [verification verdict] r :retry} rounds]
                                     (emit {"type" "verified" "text" (str "retry " (:n r) ": verified again by " verification ": " (or verdict "no verdict"))}))
                                   {:choice (if settled? "settled" "not settled") :ref world}))
@@ -1077,6 +1080,9 @@
             (respond-json 400 {"error" (ex-message conns)})
             (let [[conn wconn] conns
                   token (presented-token request)
+                  ;; what the request says of itself in every check its token's narrowed
+                  ;; worlds make (a paired device's token names its endpoint; ticket:51aba31c)
+                  base  {:endpoint (request-endpoint request)}
                   ;; (taken before the run begins: a run that ends at once gives it back after)
                   _     (when item (ingest/start! item))
                   out   (task-runs/start!
@@ -1089,11 +1095,11 @@
                                     (emit {"type" "begun" "text" (str "the orchestrator asks " model
                                                                       (when (not= wm model) (str ", the worlds " wm)))})
                                     (let [out (frame/orchestrate {:conn conn :model model :world-conn (or wconn conn) :world-model wm
-                                                                  :task task :docs docs :token token :on-event emit})]
+                                                                  :task task :docs docs :token token :base base :on-event emit})]
                                       ;; then up to the approval, and no further (facts#2615f5f4): the world
                                       ;; chosen verified and its plan checked, for the operator to approve
                                       (when-let [world (:ref out)]
-                                        (verify/up-to-approval! {:conn (or wconn conn) :model wm :world world :token token
+                                        (verify/up-to-approval! {:conn (or wconn conn) :model wm :world world :token token :base base
                                                                  :db (:db (web/load-snapshot)) :n0 n0 :emit emit}))
                                       out)))
                           ;; a finished run waits in the ingest queue for integration (facts#cfb3884a)

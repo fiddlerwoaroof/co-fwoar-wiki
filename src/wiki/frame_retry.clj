@@ -188,16 +188,17 @@
 (defn resume
   "The world `world` opened again from its log (wiki.frame/world-log: its record, its
   task and documents) in a reading of `db` under a token of its own (wiki.frame/world-token,
-  `token` narrowed where given), delegating to its prototype in `db` now -> [the world,
+  `token` narrowed where given, checked with `base`, as wiki.cap/authority takes it), delegating to its prototype in `db` now -> [the world,
   as wiki.frame/open-world makes one, the conversation its log keeps]. Its record's
   \"staged\" is begun empty: what it stages now is what the retry adds."
-  [db world token]
+  ([db world token] (resume db world token nil))
+  ([db world token base]
   (let [[id rec task] (frame/world-log world)
         e      (d/entity db [:node/ref world])
         proto  (or (some-> e :frame/prototype :node/ref) (fail world " names no stereotype"))
         st     (frame/stereotype db proto)
         docs   (mapv #(frame/doc-for % {:db db}) (or (get task "docs") (get task "data") []))
-        authority (cap/authority (frame/world-token token world id (mapv :ref docs)))
+        authority (cap/authority (frame/world-token token world id (mapv :ref docs)) base)
         rd     (frame/reading db (dissoc authority :id))
         stem   (second (re-matches #"frame:task-[^/]+/(.+)" world))
         dir    (io/file (frame/scratch) "tasks" id)]
@@ -210,7 +211,7 @@
                         (assoc "staged" [] "token_id" (:id authority))
                         (update "fills" #(vec (or % [])))
                         (update "open" #(vec (or % [])))))}
-     (vec (get rec "messages"))]))
+     (vec (get rec "messages"))])))
 
 ;; ------------------------------------------------------------------ a retry
 
@@ -255,12 +256,12 @@
   retry's entity, its log filed again with the retry in its record (\"retries\").
   -> {:world the record :instance :n :from :reopen :instructions :tx (all it staged)
   :dir :stem}."
-  [{:keys [world from conn model db max-steps token stage? on-event plan-of]
+  [{:keys [world from conn model db max-steps token base stage? on-event plan-of]
     :or {max-steps 12 stage? true on-event (fn [_])}}]
   (when-not conn (fail "a retry asks the world's model: give --model"))
   (let [world (strip-ref world)
         p     (or plan-of (plan db world from))
-        [w messages] (resume db world token)
+        [w messages] (resume db world token base)
         st    (frame/world-st w)
         slots (into {} (map (juxt #(get % "name") identity)) (get st "slots"))
         why   (str "reopened by retry " (:n p) (when (:from p) (str " from " (:from p))) ": what was found is on it")
@@ -318,7 +319,7 @@
       (let [r     (retry! (assoc opts :world world :from from :db (now) :stage? true))
             _     (swap! staged into (:tx r))
             n0    (count (stage/items))
-            v     (verify/verify! {:conn conn :model model :world world :db (now) :token (:token opts)
+            v     (verify/verify! {:conn conn :model model :world world :db (now) :token (:token opts) :base (:base opts)
                                    :max-steps (or (:max-steps opts) 12)})
             vref  (:instance v)
             ;; the verifying world's frame, as it was staged, laid over what follows

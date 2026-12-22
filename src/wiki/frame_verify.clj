@@ -348,7 +348,7 @@
   verifies, its fills checked, its frame staged). `conn` and `model` as run-task takes
   them (a scripted provider in tests); `db` the graph (the snapshot unless given).
   -> run-task's result, with :verified the world."
-  [{:keys [conn model world db max-steps token on-first-call stage?]
+  [{:keys [conn model world db max-steps token base on-first-call stage?]
     :or {max-steps 12 stage? true}}]
   (let [world-map  (requiring-resolve 'wiki.frame/world-map)
         stereotype (requiring-resolve 'wiki.frame/stereotype)
@@ -368,7 +368,7 @@
       (fail "verify-world does not apply: its gate "
             (str/join ", " (for [[g pass] gates :when (not pass)] (json/write-str g))) " fails"))
     (assoc (run-task (cond-> {:conn conn :model model :st st :task task :docs docs :db db
-                              :max-steps max-steps :token token :stage? stage?}
+                              :max-steps max-steps :token token :base base :stage? stage?}
                        on-first-call (assoc :on-first-call on-first-call)))
            :verified world)))
 
@@ -385,11 +385,11 @@
   is the plan, ready to approve. Each reading is `db` with what was staged since `n0`
   (the stage's size when the run began) laid over. `emit` is told each part as it ends.
   -> {:verification ref :check (check!'s)}."
-  [{:keys [conn model world db token n0 emit] :or {emit (fn [_])}}]
+  [{:keys [conn model world db token base n0 emit] :or {emit (fn [_])}}]
   (let [world  (strip-ref world)
         now    #(:db ((requiring-resolve 'wiki.frame/laid-over) db (vec (drop (or n0 0) (stage/items)))))
         _      (emit {"type" "verifying" "text" (str "verifying " world ": its claims read against the sources they cite")})
-        v      (verify! {:conn conn :model model :world world :db (now) :token token})
+        v      (verify! {:conn conn :model model :world world :db (now) :token token :base base})
         _      (emit {"type" "verified" "text" (str (:instance v) ": " (summary (:world v)))
                       "ref" (:instance v)})
         chk    ((requiring-resolve 'wiki.frame-write/check!) (now) world)]

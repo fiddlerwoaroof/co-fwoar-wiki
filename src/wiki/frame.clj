@@ -3505,7 +3505,10 @@
   frames on the same task are other runs (the operator's decision: a task is not
   committed to one frame too early), filed beside it. The world fills its frame in a
   reading of `db` (the snapshot unless given), under a capability of its own
-  (`world-token`: `token`, the runner's, narrowed — else one minted); when it ends the
+  (`world-token`: `token`, the runner's, narrowed — else one minted; `base`, what the
+  request the runner holds the token for says of itself in every check — its :endpoint,
+  where the token is a paired device's, which a narrowed token still names (ticket:51aba31c),
+  as wiki.cap/authority takes it); when it ends the
   task, the frame and its fills are staged (unless `stage?` is false). `carry`, another
   world of the task ({:instance :record :why}), has its fills carried over before the
   world is asked anything (`carry-over!`). With no `conn` no model is asked: the world
@@ -3513,12 +3516,12 @@
   (\"not_run\"). `on-event` is told the world has begun ({\"type\" \"world\"}) and each
   step it takes (run-world's). -> {:dir :id :stem :world :instance :st}, :st the
   stereotype its frame delegates to at its end (another than `st` where it switched)."
-  [{:keys [conn model st task docs max-steps on-first-call db stage? token carry on-event]
+  [{:keys [conn model st task docs max-steps on-first-call db stage? token base carry on-event]
     :or {max-steps 12 on-first-call (fn []) stage? true on-event (fn [_])}}]
   ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
   (plugin/ensure-loaded!)
   (let [w   (open-world {:st st :task task :docs docs :model model :db db
-                         :authorize (fn [instance id data] (cap/authority (world-token token instance id data)))})
+                         :authorize (fn [instance id data] (cap/authority (world-token token instance id data) base))})
         _   (on-event {"type" "world" "world" (:stem w) "instance" (:instance w) "stereotype" (get st "ref")
                        "text" (str "world " (:stem w) " begun, of " (get st "ref"))})
         _   (when carry (carry-over! w carry))
@@ -3563,7 +3566,7 @@
   given (`model` its name) and else only begun; staged unless `stage?` is false, with the
   mark on the world refined (:frame/refined-to). -> run-task's result with :link and
   :mark (that mark's tx-data)."
-  [{:keys [world to conn model max-steps db token stage?] :or {max-steps 12 stage? true}}]
+  [{:keys [world to conn model max-steps db token base stage?] :or {max-steps 12 stage? true}}]
   (let [db     (or db (snapshot))
         world  (str/trim (str world))
         e      (some->> (d/entid db [:node/ref world]) (d/entity db))
@@ -3585,7 +3588,7 @@
         _      (when-not (= id (task-id (render-task text docs)))
                  (fail "the task's documents read differently now than when " world " was run: its refinement would be another task"))
         r      (run-task {:conn conn :model (or model "none") :st st :task text :docs docs :db db
-                          :max-steps max-steps :token token :stage? stage?
+                          :max-steps max-steps :token token :base base :stage? stage?
                           :carry {:instance world :record rec
                                   :why (str "which this frame refines (" (get link "why") ")")}})
         mark   [(array-map ":node/ref" world ":frame/refined-to" (lookup (:instance r)))]]
@@ -3660,7 +3663,7 @@
   \"slots\"), the judge's choice (\"chosen\": \"choice\", \"ref\", \"why\"). Without one, the
   lines the command line prints (`printed-event`) are given to `log`. `token` is the
   capability the worlds' are narrowed from (run-task's). -> {:dir :id :choice stem :ref ... }."
-  [{:keys [conn model world-conn world-model task docs n max-steps log db start on-event token]
+  [{:keys [conn model world-conn world-model task docs n max-steps log db start on-event token base]
     :or {n 3 max-steps 12 log (fn [_])}}]
   (plugin/ensure-loaded!)
   (let [emit!      (or on-event (printed-event log))
@@ -3680,7 +3683,7 @@
         go         (fn [st on-first]
                      (future (let [r   (run-task {:conn world-conn :model world-model :st st :task task :docs docs
                                                   :max-steps max-steps :on-first-call on-first :db db
-                                                  :on-event emit! :token token})
+                                                  :on-event emit! :token token :base base})
                                    fin (or (:st r) st)
                                    filled (count (filter (set (slot-names fin)) (map #(get % "slot") (get-in r [:world "fills"]))))]
                                (emit! {"type" "world-done" "world" (:stem r) "instance" (:instance r) "stereotype" (get fin "ref")
