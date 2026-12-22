@@ -202,6 +202,7 @@
             [wiki.env :as env]
             [wiki.plugin :as plugin]
             [wiki.summaries :as summaries]
+            [wiki.sync :as graph-sync]
             [wiki.text :as text]
             [wiki.ui :as wiki-ui]
             [wiki.ui-store :as ui-store]
@@ -359,6 +360,13 @@
   facts#10c781c7; the shared lists and their peers `share`, facts#2273e2e8)."
   [request]
   (restricted/readable (web/load-snapshot) #(permitted? request % nil)))
+
+(defn- graph-cut
+  "What of the graph a reader of the whole of it may not read (`whole-graph`): the
+  operations of wiki.restricted its token does not allow, sorted. A copy's trees are made
+  and kept for each such cut (wiki.sync)."
+  [request]
+  (vec (sort (remove #(permitted? request % nil) (distinct (vals restricted/needs))))))
 
 (defn- reader-snapshot
   "The graph a request's pages are drawn from: the whole snapshot (`whole-graph`) for a reader
@@ -1683,6 +1691,22 @@
             {:status 200 :headers {"Content-Type" "application/json" "Cache-Control" "no-cache"}
              :body (json/write-str {"built" built "schema" schema "stats" stats "db" (d/serializable db)}
                                    :escape-unicode false :escape-slash false)}))))
+    ;; a native app's copy brought up to date by difference (wiki.sync): what /graph.json
+    ;; would serve this token, as the difference from the copy it holds, or a walk down
+    ;; the tree of it, or the whole
+    (= path "/api/sync")
+    (if-not (:may-graph? (read-authority request))
+      (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
+      (let [snapshot (whole-graph request)]
+        (rebuilding?)
+        (if-not snapshot
+          (respond-json 404 {"error" "no graph snapshot"})
+          (graph-sync/answer (graph-cut request) snapshot
+                             {:root     (not-empty (query-param request "root"))
+                              :meta     (not-empty (query-param request "meta"))
+                              :commit   (not-empty (query-param request "commit"))
+                              :chunking (not-empty (query-param request "chunking"))
+                              :whole    (= "1" (query-param request "whole"))}))))
     (= path "/api/graph")
     (let [{:keys [may-graph? may-read?]} (read-authority request)]
       ;; the graph can't be cut down per caller: it needs read over every namespace
@@ -2125,6 +2149,9 @@
     ("/api/ui-panes" "/api/ui-records" "/api/ui-view") ["read" nil]
     ;; pages' texts in bulk for a port's copy: each one read is asked of the reader's authority
     "/api/texts" ["read" nil]
+    ;; the nodes of the tree of a native app's copy, as GET /api/sync is read: under `read`,
+    ;; and only for a reader of the whole graph (wiki.sync)
+    "/api/sync-nodes" ["read" nil]
     ;; a reply is the operator's note on something shown, kept as a fact
     ("/api/annotate" "/api/edit-annotation" "/api/trash-annotation" "/api/reply" "/api/ticket") ["annotate" nil]
     "/api/save-page" ["edit" {:ns (:name (first (nss/split-ref (str (get req "ref" "")))))}]
@@ -2282,6 +2309,12 @@
         (= path "/api/ui-view") (ui-view request req)
         ;; pages' texts in bulk, for a port that draws from its copy (fetched ahead)
         (= path "/api/texts") (respond-json 200 (texts-asked (:may-read? (read-authority request)) req))
+        ;; the nodes of the tree of a copy's graph a walk asks for (wiki.sync): of the
+        ;; trees made for what this token reads, and no other
+        (= path "/api/sync-nodes")
+        (if-not (:may-graph? (read-authority request))
+          (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
+          (graph-sync/nodes (graph-cut request) req))
         ;; which of a UI's tested translators apply to the objects on the page: a
         ;; read (queries over the whole graph), posted because the list is long
         (= path "/api/ui-applicable")

@@ -574,8 +574,11 @@
   keys that page through what is read; the log's and the facts' documents have three
   commands each (newer-month, older-month, go-to-month) and the UI two components more
   (log-month-chooser, facts-month-chooser), with the effect :journal-step (ticket
-  8dee3d42, facts#cfa487f0)."
-  52)
+  8dee3d42, facts#cfa487f0).
+  53: the UI one view more, frame-verification, and a column read as one key of a JSON
+  value (ticket 4fd2ffc8, facts#4956b6f9; raised in the merge of ticket 6a22da5d, whose
+  own changes derive nothing new)."
+  53)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

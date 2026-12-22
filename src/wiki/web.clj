@@ -112,7 +112,8 @@
   api/->json)
 
 (defn load-snapshot
-  "graph/db.json -> {:db :built :stats :schema}, once per version of the file."
+  "graph/db.json -> {:db :built :stats :schema :present}, once per version of the file
+  (:present, what the snapshot is of: its \"head\" the commit)."
   []
   (let [f (nss/file "graph" "db.json")]
     (when (.exists f)
@@ -122,7 +123,8 @@
                       {:db     (d/from-serializable (get snap "db"))
                        :built  (get snap "built")
                        :stats  (get snap "stats")
-                       :schema (get snap "schema")}))))))
+                       :schema (get snap "schema")
+                       :present (get snap "present")}))))))
 
 (defn graph-call
   "Run one of the viewer's graph functions over `snapshot` -> a JSON-ready result
