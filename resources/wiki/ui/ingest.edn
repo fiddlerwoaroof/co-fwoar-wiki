@@ -4,7 +4,9 @@
 ;; token with the `ingest` operation. A request of the queue is an object of the graph
 ;; (type `ingest`): click one to see its files and what has been made of them. The
 ;; queue is followed (:follow): a request moves from waiting to ingested as it is done,
-;; while the UI is shown (facts#5e599724, facts#7ac442e1).
+;; while the UI is shown (facts#5e599724, facts#7ac442e1). Where each stands is its
+;; run's (wiki.ingest/state, facts#605e8b97): its worlds, its plan waiting for your
+;; approval, its cleanup — and why, where it stopped.
 {:ui/title "Ingest"
  :ui/doc   "Drop source files here. They are filed in raw/ under the name you give, committed, and queued for the LLM to ingest. Below, the queue: what waits, what has been ingested, and what was made of each upload's files."
  :ui/exemplifies [:upload :ingest-card :ingest-brief]
@@ -13,8 +15,9 @@
  :ui/slots {:request {:type :ingest}}
  :ui/sources
  {:waiting
-  {:query [:find ?r ?status ?at
-           :where [?r :entity/isa "open-ingest"] [?r :ingest/status ?status] [?r :ingest/at ?at]]
+  {:query [:find ?r ?status ?why ?at
+           :where [?r :entity/isa "open-ingest"] [?r :ingest/status ?status] [?r :ingest/at ?at]
+           [(get-else $ ?r :ingest/why "") ?why]]
    :follow true}
   :ingested
   {:query [:find ?r ?done :where [?r :ingest/status "done"] [?r :ingest/done ?done]] :follow true}}
@@ -27,6 +30,6 @@
   [:upload {}]
   [:list-detail
    [:stack
-    [:table {:source :waiting, :title "Waiting to be ingested"}]
+    [:table {:source :waiting, :title "Not done yet: where each stands"}]
     [:table {:source :ingested, :title "Ingested"}]]
    [:inspector {:slot :request, :empty "Click an upload to see its files and what has been made of them."}]]]}

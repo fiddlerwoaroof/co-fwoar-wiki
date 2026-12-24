@@ -7,6 +7,11 @@
 ;; recorded it says what is still being done, where a plan's own figures could only say
 ;; "—". Useful on its own (a tab of the inspector), and the head of the Run and Plan
 ;; views.
+;;
+;; Approving the plan is the operator's one click (facts#605e8b97): its cleanup begins
+;; by itself, and what that came to is recorded (wiki.cleanups, read as the run's
+;; :task-run/cleanup) — so a cleanup that stopped, or could not begin, says so here and
+;; why, beside Clean up again, which begins it by hand (it commits: it needs edit).
 {:doc      "where a world's run stands: its worlds, the judge, the verification, the plan checked, approved and applied, the cleanup — followed as it goes"
  :presents :frame
  :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
@@ -30,6 +35,28 @@
                                              (and [?d :step/of ?f] [(ground "verifying") ?step] [(ground "done") ?state])
                                              (and [?d :step/of ?f] [(ground "checked") ?step] [(ground "done") ?state])
                                              (and [?d :step/of ?f] [?d :step/outcome "done"] [(ground "apply") ?step] [(ground "done") ?state])
-                                             (and [?f :frame/applied _] [(ground "cleanup") ?step] [(ground "done") ?state]))]
-                     :inputs [[:prop :object]] :follow true}}
- :layout   [:workflow {:of "frame-run" :source :phases :title "The run, step by step"}]}
+                                             (and [?f :frame/applied _] [(ground "cleanup") ?step] [(ground "done") ?state])
+                                             ;; what its cleanup came to, as recorded: one begun means the plan was applied
+                                             (and [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/cleanup _]
+                                                  [(ground "apply") ?step] [(ground "done") ?state])
+                                             (and [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/cleanup "running"]
+                                                  [(ground "cleanup") ?step] [(ground "running") ?state])
+                                             (and [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/cleanup "done"]
+                                                  [(ground "cleanup") ?step] [(ground "done") ?state])
+                                             (and [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/cleanup ?c]
+                                                  [(contains? #{"stopped" "refused"} ?c)]
+                                                  [(ground "cleanup") ?step] [(ground "failed") ?state]))]
+                     :inputs [[:prop :object]] :follow true}
+            :stopped {:query [:find ?why :in $ ?f
+                              :where [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/cleanup ?c]
+                              [(contains? #{"stopped" "refused"} ?c)] [?r :task-run/cleanup-why ?why]]
+                      :inputs [[:prop :object]] :follow true}}
+ :commands {:cleanup {:doc "Clean up after the run again: approving the plan begins cleanup by itself; this begins it by hand where one stopped"
+                      :args [[:world :frame]] :do [[:frame-cleanup :world]] :ops ["edit"]
+                      :when {:enabled-by "Apply the plan first: there is something to clean up after once a step is done."
+                             :query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}}
+ :layout   [:stack
+            [:workflow {:of "frame-run" :source :phases :title "The run, step by step"}]
+            [:text {:source :stopped}]
+            [:actions
+             [:button {:command [:cleanup [:prop :object]] :label "Clean up again"}]]]}

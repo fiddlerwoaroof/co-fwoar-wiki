@@ -41,6 +41,7 @@
             [wiki.graph.pipeline :as pipeline]
             [wiki.ask-runs :as ask-runs]
             [wiki.task-runs :as task-runs]
+            [wiki.cleanups :as cleanups]
             [wiki.peers :as peers]
             [wiki.ingest :as ingest]
             [wiki.namespaces :as nss])
@@ -119,18 +120,21 @@
 (defn local-state
   "A hash of what the graph is derived from that git does not hold: the ingest queue
   (wiki.ingest, gitignored local state the pipeline loads), the Ask runs
-  (wiki.ask-runs, local state beside it), the task runs (wiki.task-runs), the shared lists
+  (wiki.ask-runs, local state beside it), the task runs (wiki.task-runs) and what their
+  worlds' cleanups came to (wiki.cleanups), the shared lists
   (wiki.peers) and the stage
   (wiki.graph.stage, laid over every reading)."
   []
   (let [d (nss/file ingest/state-dir "queue")
         a (nss/file ask-runs/dir)
         t (nss/file task-runs/dir)
+        c (nss/file cleanups/dir)
         s (nss/file overlay/stage)]
     (sha1 (str (stamp d d) "\n" (if (.isFile s) (str (.length s) " " (.lastModified s)) "")
                ;; (said only where there are runs: a key made before them is the same)
                (let [runs (stamp a a)] (when (seq runs) (str "\nasks\n" runs)))
                (let [runs (stamp t t)] (when (seq runs) (str "\ntask runs\n" runs)))
+               (let [cs (stamp c c)] (when (seq cs) (str "\ncleanups\n" cs)))
                (let [lists (str/join "\n" (for [^File f (peers/files)] (str (.getName f) " " (.length f) " " (.lastModified f))))]
                  (when (seq lists) (str "\nlists\n" lists)))))))
 

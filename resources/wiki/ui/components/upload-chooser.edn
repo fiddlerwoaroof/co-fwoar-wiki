@@ -1,18 +1,19 @@
-;; An upload of the ingest queue to give a task: one still pending, chosen among them by
+;; An upload of the ingest queue to give a task: one filed that nothing has taken, or one
+;; whose run failed (wiki.ingest/state, facts#605e8b97), chosen among them by
 ;; its name and its files (a row for each file the upload was filed as). It :edits the
 ;; kind of value "upload" — what the command run-task's item is (`[:item :any "upload"]`)
 ;; — so wherever a task's upload is asked for, it is asked for here: a field that
 ;; completes among the pending uploads and accepts nothing else, or nothing. What it gives
 ;; is the upload's ref (ingest:<id>); the run takes it (it needs `ingest` too), its first
-;; file the document where none is named, and marks it ready when it has finished.
-{:doc     "an upload of the ingest queue still pending, to give a task: chosen by its name and files"
+;; file the document where none is named, and the upload's state is the run's from then on.
+{:doc     "an upload of the ingest queue that nothing has taken, or whose run failed, to give a task: chosen by its name and files"
  :edits   "upload"
  :title   "Upload"
  :props   {:value {:type :string :doc "the upload as it stands: its ref, ingest:<id>"}}
  :value   :chosen
  :sources {:pending {:query [:find ?r ?shown
-                             :where [?r :ingest/status "pending"] [?r :node/title ?n]
+                             :where [?r :ingest/status ?s] [(contains? #{"filed" "failed"} ?s)] [?r :node/title ?n]
                              [?r :ingest/path ?f] [?f :node/ref ?p] [(str ?n " — " ?p) ?shown]]}
            :chosen  {:from :upload :relation :value}}
  :layout  [:field {:as :upload :label "upload" :source :pending :strict true :code true :value [:prop :value]
-                   :placeholder "optional: a pending upload of the ingest queue"}]}
+                   :placeholder "optional: an upload of the ingest queue nothing has taken"}]}

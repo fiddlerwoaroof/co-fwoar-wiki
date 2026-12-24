@@ -1066,7 +1066,15 @@
   },
   ":ingest/status": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "Where a request to ingest what the operator uploaded stands: pending, ingesting (an agent has taken it), ready (a task run through the frame harness finished: its chosen world waits to be applied, verified and cleaned up after — facts#cfb3884a) or done. A request is a file of the ingest queue (.wiki-ingest/queue/<id>.json, written by wiki.ingest — local state, not committed); it has no page, its ref is ingest:<id>, its :node/ns its type, ingest, and its :node/title the name the upload was given."
+    ":graph/doc": "Where an upload stands, read from the task run that took it and its world's cleanup (wiki.ingest/state; facts#605e8b97), never stored beside them: filed (no run or session has it), starting (filed with a model, its run about to begin), taken (a session ingests it by hand), running, waiting (its run stopped at its checked plan, for the operator's approval), cleaning (approved, applied, being cleaned up after), stopped (its cleanup stopped or could not begin), failed (its run failed or was interrupted) or done. A request is a file of the ingest queue (.wiki-ingest/queue/<id>.json, written by wiki.ingest — local state, not committed); it has no page, its ref is ingest:<id>, its :node/ns its type, ingest, and its :node/title the name the upload was given."
+  },
+  ":ingest/stage": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where the task run that took an upload has come to (its :task-run/stage: starting, worlds, judging, verifying, checked), said on the upload so that its views need not choose among its runs: the newest is its."
+  },
+  ":ingest/why": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Why an upload stands where it does, in a line (wiki.ingest/state): what its run is doing, the world whose plan waits for approval, where its cleanup stopped and what that step said, what ended its run."
   },
   ":ingest/at": {
     ":graph/layer": "pipeline",
@@ -1074,7 +1082,7 @@
   },
   ":ingest/done": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "When a request to ingest was marked ingested."
+    ":graph/doc": "When an upload was done: its world cleaned up after (the cleanup's end, wiki.cleanups), or marked done by hand."
   },
   ":ingest/note": {
     ":graph/layer": "pipeline",
@@ -1086,7 +1094,7 @@
   },
   ":ingest/world": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "The world the judge chose of the task run that made a request ready (frame:task-<id>/<stem>, as a ref's text): what is integrated next (facts#cfb3884a)."
+    ":graph/doc": "The world the judge chose of the task run that took an upload (frame:task-<id>/<stem>, as a ref's text): the one whose plan waits for approval, or was applied."
   },
   ":ingest/path": {
     ":db/valueType": ":db.type/ref",
@@ -1204,6 +1212,14 @@
   ":task-run/world": {
     ":graph/layer": "pipeline",
     ":graph/doc": "The frame of the world the judge chose (frame:task-<id>/<stem>), as a ref's text: the world is staged, laid over the reading after the runs."
+  },
+  ":task-run/cleanup": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "What the cleanup of a task run's world came to, as recorded (.wiki-ingest/cleanups/, wiki.cleanups — local state): running, done, stopped (a step failed; one whose process has gone was interrupted) or refused (it could not begin)."
+  },
+  ":task-run/cleanup-why": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where the cleanup of a task run's world stopped and what that step said, or why it could not begin (wiki.cleanups/why): what the operator is shown of what approving its plan led to."
   },
   ":task-run/log": {
     ":graph/layer": "pipeline",

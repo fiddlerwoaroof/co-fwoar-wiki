@@ -12,7 +12,8 @@
 ;; its cleanup begins by itself (ticket:99c6f1c2; wiki.frame-cleanup/after-apply!), which
 ;; runs the post-apply validators among its steps. Clean up again begins it by hand, where
 ;; one stopped (POST /api/frame-cleanup: it commits, so it needs edit); its steps are
-;; idempotent.
+;; idempotent. It is the Progress view's, at the head of this one, beside what the
+;; cleanup came to (facts#605e8b97).
 ;; Beside Apply, Retry: a world whose verification found a fault not yet acted on is
 ;; restarted in place from it (POST /api/frame-retry, wiki.frame-retry; ticket:aa09dd2d),
 ;; asking the model the reader chooses in the sheet the command's signature makes.
@@ -72,10 +73,6 @@
             :applied {:doc "Check what was applied: the post-apply validators over the knowledge base as it now is"
                       :args [[:world :frame]] :do [[:frame-check :world]] :ops ["apply"]
                       :when {:enabled-by "Apply the plan first: what was applied can be checked once a step is done."
-                             :query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}
-            :cleanup {:doc "Clean up after the run again: applying begins cleanup by itself; this begins it by hand where one stopped"
-                      :args [[:world :frame]] :do [[:frame-cleanup :world]] :ops ["edit"]
-                      :when {:enabled-by "Apply the plan first: there is something to clean up after once a step is done."
                              :query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}}
  :layout   [:stack
             [:frame-run-progress {:object [:prop :object]}]
@@ -86,8 +83,7 @@
             [:list {:source :steps :view "plan-step-brief" :title "The plan: each step is done unless you skip it"}]
             [:actions
              [:button {:command [:apply [:prop :object]] :label "Approve the plan" :primary true}]
-             [:button {:command [:retry [:prop :object]] :label "Retry from its verification"}]
-             [:button {:command [:cleanup [:prop :object]] :label "Clean up again"}]]
+             [:button {:command [:retry [:prop :object]] :label "Retry from its verification"}]]
             [:table {:source :problems :title "Not to be done: what keeps a step from it"}]
             [:table {:source :warnings :title "To look at before applying"}]
             [:list {:source :acts :title "The capability Apply is done under: these acts, and nothing else"}]

@@ -5,13 +5,20 @@
 ;; What has been made of it is followed (:follow), as where it stands is: the pages
 ;; that cite it appear as the upload is ingested (facts#5e599724, facts#7ac442e1).
 ;;
+;; Under the brief, the world its run chose, by its Progress view (frame-run-progress):
+;; the run step by step, what its cleanup came to and why it stopped, and Clean up
+;; again — so what approving the plan led to is shown where the upload is
+;; (facts#605e8b97).
+;;
 ;; It has no :example, as ingest-brief has none: the queue is local state.
-{:doc      "an upload in full: its request, then what has been made of its files — their extractions, the pages that cite them, and the files no page reaches yet"
+{:doc      "an upload in full: its request, the world its run chose and where that stands, then what has been made of its files — their extractions, the pages that cite them, and the files no page reaches yet"
  :presents :ingest
  :title    "Upload in full"
  :order    1
  :props    {:object {:type :object :required true :doc "the request to ingest an upload"}}
- :sources  {:extracted {:query [:find ?s ?f :in $ ?r
+ :sources  {:world     {:query [:find ?f :in $ ?r :where [?r :ingest/world ?w] [?f :node/ref ?w]]
+                        :inputs [[:prop :object]] :follow true}
+            :extracted {:query [:find ?s ?f :in $ ?r
                                 :where [?r :ingest/path ?f] [?s :source/extracted-from ?f]]
                         :inputs [[:prop :object]] :follow true}
             :cited     {:query [:find ?p :in $ ?r
@@ -42,6 +49,7 @@
                         :inputs [[:prop :object]]}}
  :layout   [:stack
             [:ingest-brief {:object [:prop :object]}]
+            [:list {:source :world :view "frame-run-progress" :title "The world its run chose"}]
             [:table {:source :extracted :title "Extracted to"}]
             [:list {:source :cited :title "Pages that cite it"}]
             [:table {:source :unreached :title "Files no page reaches yet"}]]}

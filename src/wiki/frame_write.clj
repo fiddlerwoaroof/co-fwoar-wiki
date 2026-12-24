@@ -135,6 +135,15 @@
                                            (.exists file) (str ref " is a page already: propose an edit to it instead")))
          :warnings warnings}))))
 
+(defn edited
+  "A page's text `t` with one edit made as `frame write` makes it: `old` replaced by `new`,
+  literally, where it occurs exactly once -> the new text, or nil where it does not (the
+  edit is refused). What applied an edit and what replays it (wiki.frame-cleanup) both
+  make it so."
+  [t old new]
+  (when (= 1 (proposals/occurrences (str t) (str old)))
+    (str/replace-first (str t) (str old) (str new))))
+
 (defn- edit-steps
   "The edits, in order (a string replacement is literal: no $ or \\ is read in `new`);
   those of one page applied to what the earlier ones made of it, so each is checked
@@ -155,7 +164,7 @@
                                  (or (str/blank? (str old)) (= old new)) (str "the edit of " ref " changes nothing")
                                  (not= 1 (proposals/occurrences (text-of f) (str old)))
                                  (str "\"old\" occurs " (proposals/occurrences (text-of f) (str old)) " times in " ref ", not once")))]
-         (when (empty? prob) (swap! texts assoc f (str/replace-first (text-of f) (str old) (str new))))
+         (when (empty? prob) (swap! texts assoc f (edited (text-of f) old new)))
          {:kind "edit" :id (str (get slot "name") "#" n) :ref ref :slot (get slot "name") :file (when f (io/file f)) :old (str old) :new (str new) :why why
           :problems prob :warnings warnings})))))
 
@@ -362,7 +371,7 @@
                    n (proposals/occurrences t old)]
                (if (not= 1 n)
                  (str "\"old\" occurs " n " times in " (rel file) " now, not once")
-                 (do (swap! texts assoc file (str/replace-first t old new)) nil)))
+                 (do (swap! texts assoc file (edited t old new)) nil)))
     "graph"  (do (when item (stage/add! [item])) nil)
     "review" (do (review/add! {:question question :kind kind-of :about about :detail detail}) nil)
     "promotion" (do (promote/file! step) nil)
@@ -526,6 +535,17 @@
   several; nil where there is none."
   [db world]
   (some-> (filter #(get % "verdict") (verify/verifications db world)) last (get "ref")))
+
+(defn as-planned
+  "The world's frame as its plan takes it (`plan`): its proposals with the corrections of
+  the verification it is corrected by taken in their text (`verified-by`), else as it was
+  filled -> the frame map, or nil where there is no such world. What was applied is this,
+  not the world as it was filled: cleanup reads it so (wiki.frame-cleanup/the-run)."
+  [db world]
+  (when-let [fr (frame/world-map db world)]
+    (if-let [vref (some-> (verified-by db world) strip-ref)]
+      (:frame (verify/corrected db fr vref))
+      fr)))
 
 (defn check!
   "The apply view's Check (POST /api/frame-check): before the world is applied, its plan

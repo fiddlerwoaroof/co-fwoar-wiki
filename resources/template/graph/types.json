@@ -467,8 +467,8 @@
       "isa": [
         "ingest"
       ],
-      "doc": "An upload not yet ingested: pending, or being ingested.",
-      "when": "[:find ?r :where [?r :ingest/status ?s] [(contains? #{\"pending\" \"ingesting\"} ?s)]]"
+      "doc": "An upload not yet done: filed, taken, its run going or waiting for approval, being cleaned up after, stopped or failed.",
+      "when": "[:find ?r :where [?r :ingest/status ?s] [(not= ?s \"done\")]]"
     },
     "shared-list": {
       "isa": [

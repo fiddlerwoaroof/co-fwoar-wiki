@@ -28,9 +28,14 @@
                     ([[facts#051fbeed]])
     11 shared       facts/, log/, index.md, embeddings/, graph/summaries/ whole, in a
                     commit of their own
-    12 queue        the ingest queue's item done: the finished run's own (its field
-                    `queue-world-field` naming the world, awaiting integration —
-                    [[facts#cfb3884a]]), or an upload the run ingested; none is fine
+    12 queue        an item of the ingest queue a session took by hand for the run's
+                    data, or one of the old queue naming the world, done; an upload a
+                    task run took is done by this cleanup's own record (its state is
+                    its run's, [[facts#605e8b97]]); none is fine
+
+  What it comes to is recorded as it goes (wiki.cleanups): where a view of the world, or
+  of the upload its run took, reads it after this process has gone — done, or stopped
+  and why.
 
   Each step looks first at whether it is done, so a step is safe to run again and a
   second cleanup of the same world does nothing. A step that fails stops cleanup; what
@@ -47,6 +52,7 @@
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
             [wiki.catalog :as catalog]
+            [wiki.cleanups :as cleanups]
             [wiki.edit :as edit]
             [wiki.embed :as e]
             [wiki.embeddings :as embeddings]
@@ -145,10 +151,10 @@
                              (or (not (str/includes? disk old)) (str/includes? new old)))))]
     (loop [todo (reverse edits) later [] out ()]
       (if-let [e (first todo)]
-        (let [ok (or (held e)
+        (let [ok (or (:done? e) (held e)
                      (boolean (some #(and (= (:rel %) (:rel e)) (:ok %) (seq (:new e)) (str/includes? (:new e) (:old %))) later)))]
           (recur (rest todo) (conj later (assoc e :ok ok))
-                 (conj out (-> e (assoc :state (if ok :applied :not-applied)) (dissoc :disk)))))
+                 (conj out (-> e (assoc :state (if ok :applied :not-applied)) (dissoc :disk :done?)))))
         (vec out)))))
 
 (defn the-run
@@ -159,7 +165,10 @@
   (its page holds the new text) or :not-applied. A page or an edit corrected by the
   session after it was written is the run's still."
   [db world]
-  (let [fr   (or (frame/world-map db world) (fail "no world's frame '" world "' in the graph"))
+  ;; (the world as its plan took it — its verification's corrections in its text — for
+  ;; that is what applying wrote; and an edit the recorded plan says was done is applied)
+  (let [fr   (or (frame-write/as-planned db world) (fail "no world's frame '" world "' in the graph"))
+        done (set (keep #(when (= "done" (:outcome %)) (:id %)) (frame-write/recorded db world)))
         _    (when-not (= "instance" (get fr "kind")) (fail world " is a stereotype, not a world's frame"))
         [task text] (or (first (d/q '[:find ?t ?x :in $ ?w :where [?e :node/ref ?w] [?e :frame/task ?te] [?te :node/ref ?t]
                                       [(get-else $ ?te :task/text "") ?x]] db world))
@@ -179,10 +188,14 @@
                                    (or (nil? head) (not= head disk) (= disk want) said) :written
                                    :else :not-written)
                       :as-proposed? (= disk want)}))
-        edits (edits-state (vec (for [{:strs [ref old new]} (its "edit") :when (seq (str ref))
+        edits (edits-state (vec (for [s (get by "edit")
+                                      [i {:strs [ref old new]}] (map-indexed vector (items-of (get s "value")))
+                                      :when (seq (str ref))
                                       :let [ref (proposals/strip-ref ref) f (proposals/page-file ref)
-                                            disk (proposals/on-disk f) old (str old) new (str new)]]
-                                  {:ref ref :rel (when f (rel-of f)) :old old :new new :disk disk})))
+                                            disk (proposals/on-disk f) old (str old) new (str new)
+                                            id (str (get s "name") "#" (inc i))]]
+                                  {:ref ref :rel (when f (rel-of f)) :old old :new new :disk disk :id id
+                                   :done? (contains? done id)})))
         graph (vec (distinct (for [it (its "graph") :when (map? it) :let [r (proposals/strip-ref (get it "ref"))] :when (seq r)] r)))
         reviews (vec (for [{:strs [question]} (its "review") :when (not (str/blank? (str question)))
                            :let [id (review/item-id (one-line question)) rel (str "graph/review/" id ".json")]]
@@ -246,15 +259,41 @@
   "What every session writes, committed whole in a commit of its own (AGENTS.md)."
   ["facts" "log" "index.md" "embeddings" "graph/summaries"])
 
-(defn- foreign-edits
-  "The pages the run edited that hold changes besides its edits: [rel]. Compared with HEAD's
-  text with the run's edits made: a page not changed from HEAD has nothing to say."
+(defn replayed
+  "A page's text `head` with the run's applied edits of it (`edits`, in the plan's order)
+  made again as `frame write` made them (wiki.frame-write/edited: each to what the ones
+  before made, its old text there exactly once); an edit that would be refused leaves the
+  text as it is."
+  [head edits]
+  (reduce (fn [t {:keys [old new]}] (or (frame-write/edited t old new) t)) head edits))
+
+(defn unaccounted
+  "The first change of `disk` from `expected` (a page's text as the run's edits would make
+  it), as a line each side -> {:line n :expected text :found text}, or nil where they are
+  the same."
+  [expected disk]
+  (let [as (str/split-lines (str expected)) bs (str/split-lines (str disk))
+        n  (or (first (keep-indexed (fn [i [a b]] (when (not= a b) i)) (map vector as bs)))
+               (when (not= (count as) (count bs)) (min (count as) (count bs))))]
+    (when (and n (not= expected disk))
+      {:line (inc n) :expected (get as n "") :found (get bs n "")})))
+
+(defn foreign-changes
+  "The pages the run edited that hold changes besides its edits, each with the first such
+  change (`unaccounted`): [[rel change]]. Compared with HEAD's text with the run's edits
+  made again (`replayed`): a page not changed from HEAD has nothing to say."
   [{:keys [edits]}]
   (vec (for [[rel es] (group-by :rel (filter #(and (:rel %) (= :applied (:state %))) edits))
              :let [disk (proposals/on-disk (nss/file rel)) head (at-head rel)]
-             :when (and disk head (not= disk head)
-                        (not= disk (reduce (fn [t {:keys [old new]}] (if (str/includes? t old) (str/replace-first t old new) t)) head es)))]
-         rel)))
+             :when (and disk head (not= disk head))
+             :let [want (replayed head es)]
+             :when (not= disk want)]
+         [rel (unaccounted want disk)])))
+
+(defn foreign-edits
+  "The pages the run edited that hold changes besides its edits: [rel] (`foreign-changes`)."
+  [run]
+  (mapv first (foreign-changes run)))
 
 ;; ------------------------------------------------------------------ the fact
 
@@ -464,8 +503,9 @@
                   :else {:status :fail :said detail}))))
 
 (def queue-world-field
-  "The field of an ingest queue request that names the chosen world of a finished run, put
-  in the queue to await integration ([[facts#cfb3884a]]): the one place it is named here."
+  "The field of an ingest queue request of the old queue that names the chosen world of a
+  finished run, put there to await integration ([[facts#cfb3884a]]; no longer written: an
+  upload's state is its run's, facts#605e8b97): the one place it is named here."
   "world")
 
 (def steps
@@ -606,13 +646,22 @@
         (commit-step fs (str "Facts, log, index, embeddings after " (:task run) " (frame cleanup)") dry?))
 
       "queue"
-      (let [data (set (:data run))
-            rs   (filter #(and (not= "done" (get % "status"))
-                               (or (= world (some-> (get % queue-world-field) str proposals/strip-ref))
-                                   (and (#{"pending" "ingesting"} (get % "status"))
-                                        (some (fn [p] (data (nss/ref-for-path p))) (get % "paths")))))
-                         (ingest/requests))]
-        (cond (empty? rs) {:status :skipped :said "no open item of the ingest queue is the run's"}
+      ;; (an upload a task run took is done by this cleanup's own record — its state is its
+      ;; run's, facts#605e8b97 — so nothing is written on it; one a session took by hand,
+      ;; or an item of the old queue naming the world, is marked done)
+      (let [data  (set (:data run))
+            sts   (ingest/states)
+            ran   (keep (fn [[r s]] (when (= world (some-> (:world s) proposals/strip-ref)) (get r "id"))) sts)
+            rs    (for [[r s] sts
+                        :when (and (not= "done" (:state s)) (nil? (:world s))
+                                   (or (= world (some-> (get r queue-world-field) str proposals/strip-ref))
+                                       (and (#{"filed" "taken"} (:state s))
+                                            (some (fn [p] (data (nss/ref-for-path p))) (get r "paths")))))]
+                    r)]
+        (cond (and (empty? rs) (seq ran))
+              {:status :skipped :said (str "the upload " (str/join ", " (map #(str "ingest:" %) ran))
+                                           " is its run's: done when this cleanup is")}
+              (empty? rs) {:status :skipped :said "no open item of the ingest queue is the run's"}
               dry? {:status :would :said (str "mark done: " (str/join ", " (map #(get % "id") rs)))}
               :else (do (doseq [r rs] (ingest/done! (get r "id")))
                         {:status :done :said (str "done: " (str/join ", " (map #(get % "id") rs)))}))))))
@@ -627,8 +676,11 @@
                 (some (set (map subject-of (stage/items))) (:graph run)) (applied-text-of db world))]
     (cond
       (not any) (str "nothing of " world " is applied: frame write " world " --apply first")
-      (seq (foreign-edits run))
-      (str "a page the run edited has other changes too: " (str/join ", " (foreign-edits run))
+      (seq (foreign-changes run))
+      (str "a page the run edited has other changes too: "
+           (str/join "; " (for [[rel {:keys [line expected found]}] (foreign-changes run)]
+                            (str rel (when line (str " (line " line ": the run's edits make it \"" (one-line expected)
+                                                     "\", the page has \"" (one-line found) "\")")))))
            " — commit them yourself first, and cleanup takes up the rest"))))
 
 (defn cleanup!
@@ -641,20 +693,37 @@
   (let [world (proposals/strip-ref world)
         world (if (str/starts-with? world "frame:") world (str "frame:" world))
         ctx   (atom {})
-        say   (fn [r] (on-step r) r)]
-    (reading (and apply? (not dry-run?)))
-    (if-let [why (preconditions (store/load-db) world)]
-      {:ok? false :steps [(say {:n 0 :name "preconditions" :status :fail :said why})]}
-      (loop [[[name] & more] steps n 1 out []]
-        (if-not name
-          {:ok? true :steps out}
-          (let [r (try (step! name {:world world :dry? dry-run? :apply? apply? :ctx ctx :fact fact})
-                       (catch clojure.lang.ExceptionInfo ex {:status :fail :said (ex-message ex)})
-                       (catch Exception ex {:status :fail :said (str ex)}))
-                r (say (assoc (select-keys r [:status :said]) :n n :name name))]
-            (if (= :fail (:status r))
-              {:ok? false :steps (conj out r)}
-              (recur more (inc n) (conj out r)))))))))
+        ;; (what it comes to is recorded as it goes, where a view reads it after this
+        ;; process has gone — wiki.cleanups; a dry run records nothing)
+        rec   (atom {"status" "running" "steps" [] "started" (str (java.time.Instant/now))})
+        note! (fn [m] (when-not dry-run?
+                        (let [r (swap! rec merge m)]
+                          (try (cleanups/write! world r)
+                               (catch Exception e
+                                 (binding [*out* *err*] (println (str "cleanup of " world ": not recorded — " (ex-message e)))))))))
+        say   (fn [r] (on-step r)
+                (note! {"steps" (conj (get @rec "steps")
+                                      (array-map "n" (:n r) "name" (:name r) "status" (name (:status r)) "said" (:said r)))})
+                r)
+        end   (fn [out] (note! {"status" (if (:ok? out) "done" "stopped") "ended" (str (java.time.Instant/now))}) out)]
+    (note! {})
+    (end
+     (try
+       (reading (and apply? (not dry-run?)))
+       (if-let [why (preconditions (store/load-db) world)]
+         {:ok? false :steps [(say {:n 0 :name "preconditions" :status :fail :said why})]}
+         (loop [[[name] & more] steps n 1 out []]
+           (if-not name
+             {:ok? true :steps out}
+             (let [r (try (step! name {:world world :dry? dry-run? :apply? apply? :ctx ctx :fact fact})
+                          (catch clojure.lang.ExceptionInfo ex {:status :fail :said (ex-message ex)})
+                          (catch Exception ex {:status :fail :said (str ex)}))
+                   r (say (assoc (select-keys r [:status :said]) :n n :name name))]
+               (if (= :fail (:status r))
+                 {:ok? false :steps (conj out r)}
+                 (recur more (inc n) (conj out r)))))))
+       (catch Exception ex
+         {:ok? false :steps [(say {:n 0 :name "error" :status :fail :said (or (ex-message ex) (str ex))})]})))))
 
 (defn render
   "A step's line, as `frame cleanup` prints it."
@@ -687,7 +756,7 @@
 
 (defonce ^:private jobs (atom {}))
 
-(declare start!)
+(declare start! job)
 
 (defn after-apply!
   "What an apply wakes (ticket:99c6f1c2, facts#59149650): approving the plan is the only
@@ -701,13 +770,22 @@
   (when (seq (get out "done"))
     (try (start! world {})
          (catch clojure.lang.ExceptionInfo e
+           ;; (recorded, so that what Approve led to is shown where the world and its upload
+           ;; are: it could not begin, and why — unless it is this world's own, going)
+           (when-not (= "running" (get (job world) "status"))
+             (let [now (str (java.time.Instant/now))]
+               (cleanups/write! world {"status" "refused" "started" now "ended" now
+                                       "steps" [(array-map "n" 0 "name" "begin" "status" "fail" "said" (ex-message e))]})))
            {"refused" (ex-message e)}))))
 
 (defn job
-  "The cleanup of `world` running or last run in this process: {\"world\" \"status\"
-  running|done|stopped \"steps\" [{n name status said}] \"started\" \"ended\"}, or nil."
+  "The cleanup of `world` running or last run in this process — else as last recorded
+  (wiki.cleanups: one run before this process began, or by another) — {\"world\"
+  \"status\" running|done|stopped|refused \"steps\" [{n name status said}] \"started\"
+  \"ended\"}, or nil."
   [world]
-  (get @jobs (proposals/strip-ref world)))
+  (or (get @jobs (proposals/strip-ref world))
+      (some-> (cleanups/read-record world) (update "world" proposals/strip-ref) (dissoc "pid"))))
 
 (defonce ^:private changed (Object.))
 ;; whoever follows a cleanup waits on `changed`, woken by each change to the jobs (added
@@ -718,8 +796,8 @@
   "Follow the cleanup of `world` (ticket:691155aa: a page follows it as Server-Sent
   Events, never asking again): `send!` is given each step it has done so far (after the
   `after`th), as {\"type\" \"step\" n name status said}, then each as it comes, and last
-  {\"type\" \"end\" \"status\" done|stopped}. -> nil, or false where no cleanup of it ran
-  in this process."
+  {\"type\" \"end\" \"status\" done|stopped|refused}. -> nil, or false where no cleanup of it
+  ran, in this process or as recorded (`job`)."
   [world after send!]
   (let [world (proposals/strip-ref world)]
     (if-not (job world)

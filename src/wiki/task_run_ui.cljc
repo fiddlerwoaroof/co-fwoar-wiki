@@ -33,10 +33,14 @@
 
 (progress/workflow!
  :ingest
- {:doc   "an upload, from filed to ingested (wiki.ingest; facts#cfb3884a)"
-  :steps [{:step "filed" :label "Filed in raw/ and queued"}
-          {:step "drafted" :label "Taken, and a world drafts what it warrants" :awaits "an agent, or a task run, to take it"}
-          {:step "applied" :label "The chosen world applied, verified and cleaned up after" :awaits "the session that applies it"}]})
+ {:doc   "an upload, from filed to done: filed, then its run's stages — an upload's state is its run's (wiki.ingest/state; facts#605e8b97)"
+  :steps [{:step "filed" :label "Filed in raw/"}
+          {:step "worlds" :label "Worlds fill their frames" :awaits "a run to take it: a model chosen as it is uploaded, or the run-task page"}
+          {:step "judging" :label "The judge chooses one"}
+          {:step "verifying" :label "The world chosen is read against the sources it cites"}
+          {:step "checked" :label "Its plan is checked, step by step"}
+          {:step "apply" :label "The plan is approved and applied" :awaits "your approval of its plan"}
+          {:step "cleanup" :label "Cleaned up after: the fact, the transaction, the index, the checks, the embeddings, the log, the commit"}]})
 
 (m/extend-table!
  {:effects

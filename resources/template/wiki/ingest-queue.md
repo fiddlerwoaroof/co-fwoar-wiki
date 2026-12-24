@@ -5,7 +5,9 @@ the LLM to ingest (the author's instruction, the author's instruction).
 
 Adding a source used to take three steps by hand — copy the file into `raw/`, commit it,
 ask for an ingest. The ingest page does the first two and queues the third: drop the
-files, give them a name, and a running agent session is woken to ingest them.
+files, give them a name and a model, and a run of the frame harness drafts the ingest and
+waits for the operator to approve its plan; without a model, a running agent session is
+woken to ingest them.
 
 ## The page
 
@@ -67,11 +69,43 @@ edits of a raw page in the [[viewer]].
 
 ## The queue
 
-A request is a small file, `.wiki-ingest/queue/<id>.json`: `{id, name, paths, note, at,
-commit, status}`, `status` being `pending`, `ingesting` (an agent has taken it), `ready`
-(below) or `done`. The directory is local state and
-gitignored: the durable record of an upload is its commit, and the graph's
-`uningested-raw` health check ([[graph-store]]) still names any raw file no page cites.
+A request is a small file, `.wiki-ingest/queue/<id>.json`: `{id, name, paths, model, note,
+at, commit, status}`. The directory is local state and gitignored: the durable record of
+an upload is its commit, and the graph's `uningested-raw` health check ([[graph-store]])
+still names any raw file no page cites.
+
+**An upload's state is its run's** (the author's instruction). An ingest stops before apply,
+and is applied only when the operator approves its plan; so where an upload stands is
+where the task run that took it stands, and then what its cleanup came to — read from the
+run's record and the cleanup's, never written on the upload beside them
+(`wiki.ingest/state`). The request's own `status` says only what was done to it by hand:
+`pending` (filed), `ingesting` (a session took it) or `done`. What it is read as:
+
+| State | When | What acts next |
+|---|---|---|
+| `filed` | no run and no session has it | a session (`ingest-queue wait` wakes for it), or a run from `/ui/run-task` |
+| `starting` | filed with a model: its run is about to begin | the server |
+| `taken` | a session took it to ingest by hand (`start`) | that session, then `done` |
+| `running` | its run is going: its worlds, the judge, the verification (`:ingest/stage`) | the run |
+| `waiting` | its run stopped at its checked plan | **the operator: Approve the plan** |
+| `cleaning` | approved and applied: its cleanup is going | the cleanup, by itself |
+| `stopped` | its cleanup stopped, or could not begin — where, and what that step said | the operator: Clean up again |
+| `failed` | its run failed, or was interrupted (the process running it stopped) — and why | the operator: run it again |
+| `done` | its world cleaned up after, or marked done by hand | — |
+
+A run that took no upload puts nothing in the queue: the run itself (`task-run:<id>`) and
+its world say where it stands. Requests written by the queue as it was — with the statuses
+`ingesting` and `ready` (a finished run's world "ready for integration",
+the author's instruction) — are still read: `pending` is filed, `ingesting` taken, `ready` its
+run's.
+
+**What a cleanup came to is recorded** (`wiki.cleanups`, `.wiki-ingest/cleanups/`, local
+state like the runs): it is written as cleanup begins, as each step ends, and when it ends
+done or stopped — or, where approving could not begin it (another cleanup was running), as
+refused, with why. A record whose process has gone says the cleanup was interrupted. Before
+this, the cleanup's progress was kept only in the server's memory, and a cleanup that
+stopped after Approve was nowhere to be seen once the page was left: an upload went
+on saying "ready for integration" after its plan was approved and its cleanup had stopped.
 
 **A request is a graph entity.** The pipeline loads the queue's files (its "ingest queue"
 transaction, built by the same code as the review queue's and the tickets'), so the queue
@@ -81,71 +115,79 @@ is a query and a request an object:
 |---|---|
 | `:node/ref` | `ingest:<id>` — a request has no page; its namespace is its type, `ingest` (a `record`) |
 | `:node/title` | the name the upload was given |
-| `:ingest/status` | `pending` → `ingesting` → `done`, or `pending` → `ingesting` → `ready` → `done` for an upload a task run took |
-| `:ingest/at`, `:ingest/done` | when it was filed, and when it was marked ingested |
+| `:ingest/status` | where it stands, from the table above (derived as the graph is read) |
+| `:ingest/stage` | its run's stage (starting, worlds, judging, verifying, checked) |
+| `:ingest/why` | why it stands there, in a line: what its run is doing, the world waiting for approval, where its cleanup stopped |
+| `:ingest/world` | the world its run chose (a frame's ref, as text) |
+| `:ingest/at`, `:ingest/done` | when it was filed, and when it was done (its cleanup's end, or by hand) |
 | `:ingest/note` | the operator's note |
 | `:ingest/commit` | the commit that filed it in `raw/` |
 | `:ingest/path` | the raw files it was filed as (references, kept where the file is there) |
-| `:ingest/world` | the world a finished task run chose, where the item is `ready` (a frame's ref, as text) |
 
-`[?r :entity/isa "open-ingest"]` finds what is not yet ingested, a computed type declared
-in `graph/types.json`. The files are still local state: a request is in the graph of the
+The run says what its world's cleanup came to as well, `:task-run/cleanup` and
+`:task-run/cleanup-why`, which the world's views read.
+
+`[?r :entity/isa "open-ingest"]` finds what is not done, a computed type declared in
+`graph/types.json`. The files are still local state: a request is in the graph of the
 checkout that has its file, and in no share. A running server notices `ingest-queue start`
 and `done` from the command line as it notices a ticket's ([[tickets]]): the queue's
-directory is one of those whose time it compares with the graph's.
+directory, the runs' and the cleanups' are among those whose time it compares with the
+graph's.
 
 The same local state holds the Ask runs, `.wiki-ingest/asks/` (the author's instruction): each question put
 to the Query, recorded and laid over the graph the same way, and read only under `ask`
 ([[viewer]], "Every run is recorded").
 
-**A finished task run waits here for integration** (the author's instruction). A task run started
-from the viewer (frame-store-harness-for-llm-agents, "Running a task from the viewer")
-ends with the world the judge chose. That is the entry phase only: the world still has to
-be applied, verified and cleaned up after. So a run that ends `done` puts an item in the
-queue with the status **`ready`**, between `ingesting` and `done`:
+### What the views show
 
-- if the run was started from an upload (`POST /api/run-task` with `item`, which needs
-  `ingest` too), that upload is the item. The run takes it as it begins (`ingesting`), and
-  its first file is the run's document where none is named. A run that fails gives the
-  upload back (`pending`). The page `/ui/run-task` gives one in either of two ways
-  (ticket:53cca009, the author's instruction). A pending upload can be picked by its name and files (the view
-  `upload-chooser`, of the kind `upload`). Or files can be attached in place, and these
-  are filed here first, as this page files them (`wiki.ui.upload`), with the task as
-  their note;
-- otherwise a new item of the run's own (`run-ready!`): `{id, name, task, model,
-  world_model, data, run, world, at, status}`, with no paths.
+The upload's views follow it (`:follow`) as its run goes on: `ingest-brief` says where it
+stands and why, and draws the workflow `ingest` — filed, then the run's stages: worlds,
+the judge, the verification, the plan checked, approved and applied (awaiting your
+approval), cleaned up after. `ingest-card` shows, under it, the world its run chose by that
+world's Progress view (`frame-run-progress`): the run step by step, what the cleanup came to
+— where it stopped, and what that step said — and **Clean up again**, which begins it again
+by hand (it commits, so it needs `edit`). The same view heads the world's Run and Plan
+views, so what Approve led to is shown where the operator approved it.
 
-The item names the world in **`world`** (the frame's ref, `frame:task-<id>/<stem>`) and
-the run in `run` (its id; the run is `task-run:<run>`). A ready item wakes `ingest-queue
-wait` as a pending one does, so a session watching the queue integrates it. `start` takes
-it: it stays `ready`, marked `integrating`, and wakes no watcher. When cleanup has
-finished, `done` closes it. `ingest-queue list --ready` lists only the ready items, each
-with its world.
+### Running an upload
+
+An upload is given to a run in either of two ways. Filed with a model (the upload box's
+picker), a run takes it at once (`POST /api/ingest` with `model`; the author's instruction,
+the author's instruction, ticket:251c2ca3): the request names its model, and is `starting` until
+the run begins; a run that could not begin says why on the request (`not_begun`), and it is
+filed again. Or the page `/ui/run-task` gives one to a task (ticket:53cca009,
+the author's instruction): a filed upload — or one whose run failed — picked by its name and files
+(the view `upload-chooser`, of the kind `upload`), or files attached in place, which are
+filed here first, as this page files them (`wiki.ui.upload`), with the task as their note.
+`POST /api/run-task` with `item` needs `ingest` too; it refuses an upload whose run is going,
+waits for approval or was applied. The run's record names the upload (`item`), and its first
+file is the run's document where none is named (frame-store-harness-for-llm-agents,
+"Running a task from the viewer"). The run goes up to its plan's approval and no further.
 
 ```
-bin/wiki ingest-queue                  # what is pending, being ingested, or ready for integration
-bin/wiki ingest-queue list --ready     # only the finished task runs waiting for integration
-bin/wiki ingest-queue list --all       # every request
-bin/wiki ingest-queue wait [--timeout SECONDS]   # block until one is pending or ready, print it, exit
-bin/wiki ingest-queue start ID         # take one: it no longer wakes a watcher (a ready one stays ready)
-bin/wiki ingest-queue done ID          # mark one ingested
+bin/wiki ingest-queue                    # what is not done, each with where it stands and why
+bin/wiki ingest-queue list --waiting     # only what waits for the operator's approval of its plan
+bin/wiki ingest-queue list --all         # every upload
+bin/wiki ingest-queue wait [--timeout SECONDS]   # block until one is filed that nothing has taken, print it, exit
+bin/wiki ingest-queue start ID           # take a filed upload (or one whose run failed) to ingest by hand
+bin/wiki ingest-queue done ID            # mark one done by hand (not one whose run is going, waiting or cleaning)
 ```
 
 ## How the session is woken
 
-**An upload with a model needs no session** (the author's instruction, the author's instruction;
-ticket:251c2ca3): the upload box asks for a model, and an upload filed with one begins its
-ingest at once, a run of the frame harness that takes it and goes up to its plan's approval
-(frame-store-harness-for-llm-agents, "Running a task from the viewer"). It waits, ready,
-for the operator to approve the plan; its cleanup marks it done. What follows is for an
-upload filed without a model.
-
-`ingest-queue wait` is the notification. An agent session runs it in the background; the
-command blocks, costing nothing, until a request is pending, then prints it and exits —
+`ingest-queue wait` is the notification, for an upload **no run took** — one filed without
+a model, or whose run could not begin. An agent session runs it in the background; the
+command blocks, costing nothing, until such an upload is filed, then prints it and exits —
 and a background command's exit wakes the session. The LLM takes the request (`start`) and
 starts the watcher again at once, so a further upload still wakes it; it ingests the paths
-by the usual workflow and marks the request `done`. A request made while no
-session is watching simply waits: the next session sees it with `bin/wiki ingest-queue`.
+by the usual workflow and marks the request `done`. A request made while no session is
+watching simply waits: the next session sees it with `bin/wiki ingest-queue`.
+
+**What waits for the operator wakes no one** (the author's instruction): a plan waiting for
+approval, a cleanup that stopped, a run that failed. The watcher used to wake for a
+finished run's item too, and exited at once while one was there, so a session waiting for
+uploads could not wait; and a session that worked every queued item at its start would
+have applied what the operator had not approved.
 
 This was chosen over a Claude Code *channel* (an MCP server pushing a notification into
 the session): a custom channel needs the session started with a development flag, where
@@ -158,9 +200,14 @@ an instruction.**
 
 ## Where the code is
 
-- `wiki.ingest` (`libs/wiki/src/wiki/ingest.clj`): staging, filing, the queue, the command, and the
-  requests as the graph's entities (`graph-items`), which `wiki.graph.pipeline` loads.
-- The documents `ingest`, `ingest-brief` and `ingest-card` in `libs/wiki/resources/wiki/ui/`.
+- `wiki.ingest` (`libs/wiki/src/wiki/ingest.clj`): staging, filing, the queue, where an upload
+  stands (`state`), the command, and the requests as the graph's entities (`graph-items`),
+  which `wiki.graph.pipeline` loads.
+- `wiki.cleanups`: the record of what a world's cleanup came to (`wiki.frame-cleanup`
+  writes it), read by `wiki.task-runs` and `wiki.ingest`.
+- The documents `ingest`, `ingest-brief` and `ingest-card` in `libs/wiki/resources/wiki/ui/`, and
+  `frame-run-progress` (the world's Progress, with Clean up again); the workflow `ingest` is
+  `wiki.task-run-ui`'s.
 - `wiki.server`: the two routes and their operation; `wiki.cap`: the `ingest` operation.
 - `components/upload.edn` (the upload box) and `upload-files-values.edn`; `wiki.ui` (the
   `upload-files` command) and `wiki.ui.shell` (its effect in the browser), which files the

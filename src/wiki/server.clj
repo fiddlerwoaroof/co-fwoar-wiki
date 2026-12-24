@@ -174,6 +174,7 @@
             [wiki.cap :as cap]
             [wiki.change :as wiki-change]
             [wiki.cli :as cli]
+            [wiki.cleanups :as cleanups]
             [wiki.devices :as devices]
             [wiki.catalog :as catalog]
             [wiki.edge :as edge]
@@ -820,7 +821,7 @@
   `wiki review`, `wiki ingest-queue`, `wiki list`, `wiki ask` and the runs it records: each a file
   moved into place, so the directory's
   own time says when)."
-  [tickets/dir review/dir (str ingest/state-dir "/queue") ask-runs/dir task-runs/dir peers/dir])
+  [tickets/dir review/dir (str ingest/state-dir "/queue") ask-runs/dir task-runs/dir cleanups/dir peers/dir])
 
 (defn- notice-journals!
   "Rebuild when a ticket or a review item was written after the graph was last built
@@ -1077,15 +1078,16 @@
   worlds' capabilities are narrowed from the request's token (wiki.frame/run-task). A
   run of the same task and source still going is not begun again: 409, naming it.
 
-  `item`, an upload of the ingest queue (ingest:<id>, pending; it needs `ingest` too), is
-  taken by the run (wiki.ingest/start!) and its first file is the source where none is
-  given. A run that ends done waits in the ingest queue for integration (facts#cfb3884a):
-  that item, else a new one of the run's, made ready with the world chosen
-  (wiki.ingest/ready!, run-ready!); a run that fails gives its item back (pending)."
+  `item`, an upload of the ingest queue (ingest:<id>, filed or one whose run failed; it
+  needs `ingest` too), is the run's item (its record's `item`), and its first file is the
+  source where none is given. Where the upload stands is its run's from then on
+  (wiki.ingest/state, facts#605e8b97): nothing is written on the upload — the run stops
+  at its checked plan and waits for the operator's approval."
   [request req]
   (let [task   (text/strip (str (get req "task" "")))
         item   (not-empty (str/replace (text/strip (str (get req "item" ""))) #"^ingest:" ""))
         upload (when item (first (filter #(= item (get % "id")) (ingest/requests))))
+        at     (when upload (ingest/state-of item))
         source (or (not-empty (text/strip (str (get req "source" ""))))
                    (some-> upload (get "paths") first nss/ref-for-path)
                    "")
@@ -1094,8 +1096,9 @@
     (cond
       (= "" task) (respond-json 400 {"error" "say what the task is"})
       (and item (nil? upload)) (respond-json 404 {"error" (str "no upload ingest:" item " in the ingest queue")})
-      (and upload (not= "pending" (get upload "status")))
-      (respond-json 409 {"error" (str "ingest:" item " is " (get upload "status") ", not pending: it is not taken again")})
+      (and upload (not (#{"filed" "starting" "failed"} (:state at))))
+      (respond-json 409 {"error" (str "ingest:" item " is " (:state at) (when (:why at) (str " (" (:why at) ")"))
+                                      ": only a filed upload, or one whose run failed, is run")})
       (= "" model) (respond-json 400 {"error" "choose the model to ask: none is chosen for you"})
       (and (seq source) (not (or (str/starts-with? source "raw:") (str/starts-with? source "source:"))))
       (respond-json 400 {"error" (str "a task's source is a raw: or source: ref, not " source)})
@@ -1114,8 +1117,6 @@
                   ;; what the request says of itself in every check its token's narrowed
                   ;; worlds make (a paired device's token names its endpoint; ticket:51aba31c)
                   base  {:endpoint (request-endpoint request)}
-                  ;; (taken before the run begins: a run that ends at once gives it back after)
-                  _     (when item (ingest/start! item))
                   out   (task-runs/start!
                          {:task task :source source :item (when item (str "ingest:" item)) :model model :world-model wm :via "viewer"
                           :work (fn [emit]
@@ -1133,18 +1134,11 @@
                                         (verify/up-to-approval! {:conn (or wconn conn) :model wm :world world :token token :base base
                                                                  :db (:db (web/load-snapshot)) :n0 n0 :emit emit}))
                                       out)))
-                          ;; a finished run waits in the ingest queue for integration (facts#cfb3884a)
-                          :on-end (fn [run]
-                                    (cond
-                                      (not= "done" (get run "status")) (when item (ingest/release! item))
-                                      item (ingest/ready! item {:world (get run "world") :run (get run "id")})
-                                      :else (ingest/run-ready! {:task task :model model :world-model wm
-                                                                :data (when (seq source) [source])
-                                                                :run (get run "id") :world (get run "world")}))
-                                    (reindex!))})]
+                          ;; (its upload's state is the run's, read from its record: a view
+                          ;; of either is drawn again as it ends)
+                          :on-end (fn [_] (reindex!))})]
               (if-let [other (:running out)]
-                (do (when item (ingest/release! item))
-                    (respond-json 409 {"error" (str "this task is being run already: task-run:" other) "id" other}))
+                (respond-json 409 {"error" (str "this task is being run already: task-run:" other) "id" other})
                 (do (reindex!) ; the run's file is local state the graph lays over
                     (respond-json 200 {"id" (:id out) "ref" (str "task-run:" (:id out))}))))))))))
 
@@ -2278,17 +2272,23 @@
         ;; frame harness takes the upload and goes up to the plan's approval, no further
         ;; (facts#2615f5f4); without one it waits in the queue as before
         (= path "/api/ingest")
-        (let [out   (ingest/file! {:batch (str (get req "batch" "")) :name (get req "name")
-                                   :note (get req "note")})
-              model (text/strip (str (get req "model" "")))]
+        (let [model (text/strip (str (get req "model" "")))
+              ;; (filed naming its model: until the run begins it is starting, and wakes
+              ;; no watcher — a session is never woken for what a run is about to take)
+              out   (ingest/file! {:batch (str (get req "batch" "")) :name (get req "name")
+                                   :note (get req "note") :model model})]
           (reindex!)
           (if (= "" model)
             (respond-json 200 out)
-            ;; (the upload stands whatever: a run that may not begin says why, and it waits)
+            ;; (the upload stands whatever: a run that may not begin says why, on the upload,
+            ;; and it is filed again)
             (let [run (try (authorize! request "ask" {:model model})
                            (json/read-str (:body (run-task! request {"task" (str "Ingest " (get out "name"))
                                                                     "item" (get out "id") "model" model})))
                            (catch clojure.lang.ExceptionInfo e {"error" (ex-message e)}))]
+              (when-let [why (get run "error")]
+                (ingest/not-begun! (get out "id") why)
+                (reindex!))
               (respond-json 200 (assoc out "run" run)))))
         ;; a device pairs: the pairing token (allowed above) is spent, and the device's
         ;; own token, bound to its endpoint, goes into the registry — never to it

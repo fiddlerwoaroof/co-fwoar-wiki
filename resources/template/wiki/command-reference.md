@@ -538,15 +538,16 @@ the stereotype; a frame's version is the transaction that last changed it
 
 **Ingest queue**
 
-- `bin/wiki ingest-queue [list [--all | --ready]] | wait [--timeout SECONDS] | start ID | done ID` — the
+- `bin/wiki ingest-queue [list [--all | --waiting]] | wait [--timeout SECONDS] | start ID | done ID` — the
   [[ingest-queue]]: sources the operator uploaded at `/ui/ingest`, which the server filed
-  in `raw/` and committed, and finished task runs waiting for integration (`ready`, the
-  world chosen named on the item; the author's instruction). `wait` blocks until a request is
-  pending, or ready and not taken, prints it and exits — run in the background by an
-  agent session, its exit is what wakes the session; `start` takes a request (it no
-  longer wakes a watcher; a ready one stays ready, marked integrating) and `done` marks it
-  done. With no arguments it lists what is pending, being ingested or ready; `--ready`
-  only the ready items, each with its world.
+  in `raw/` and committed, each where it stands — its run's state (the author's instruction):
+  filed, starting, taken, running, waiting (for the operator's approval of its plan),
+  cleaning, stopped, failed or done, and why. `wait` blocks until an upload is filed that
+  no run or session has taken, prints it and exits — run in the background by an agent
+  session, its exit is what wakes the session; what waits for the operator wakes no one.
+  `start` takes a filed upload (or one whose run failed) to ingest by hand, and `done`
+  marks one done by hand (refused while its run goes, waits or is cleaned up after). With
+  no arguments it lists what is not done; `--waiting` only what waits for approval.
 
 **Journal**
 

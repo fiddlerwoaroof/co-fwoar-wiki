@@ -588,8 +588,12 @@
   views of an item by the kind its slot makes, frame-run-progress), the views of a world's
   run and an upload with a workflow, the :workflow and :list :shown/:limit of
   co.fwoar.moldable.progress and ui, sources that say :follow, and a task run's
-  :task-run/stage and :task-run/item (ticket 4fd2ffc8, facts#4956b6f9, facts#7ac442e1)."
-  56)
+  :task-run/stage and :task-run/item (ticket 4fd2ffc8, facts#4956b6f9, facts#7ac442e1).
+  57: an upload's state is its run's — :ingest/stage, :ingest/why, :task-run/cleanup and
+  :task-run/cleanup-why in the schema, the views of an upload and of a world's Progress
+  (Clean up again moved there from the plan view), the workflow ingest made of the run's
+  stages (ticket d60ca528, facts#605e8b97)."
+  57)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

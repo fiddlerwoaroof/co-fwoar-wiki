@@ -29,6 +29,7 @@
   leave out an Ask run."
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
+            [wiki.cleanups :as cleanups]
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson]
             [wiki.text :as text])
@@ -59,7 +60,7 @@
   [run]
   (apply array-map
          (mapcat identity
-                 (for [k ["id" "task" "source" "item" "model" "world_model" "via" "at" "ms" "status" "stage" "error" "choice" "world" "events"]
+                 (for [k ["id" "task" "source" "item" "model" "world_model" "via" "at" "ms" "status" "stage" "error" "choice" "world" "pid" "events"]
                        :let [v (get run k)]
                        :when (not (or (nil? v) (= "" v) (= [] v)))]
                    [k v]))))
@@ -141,7 +142,8 @@
             t0  (System/nanoTime)
             job {:run (atom {"id" id "task" (str task) "source" (not-empty (str source))
                              "item" (not-empty (str item)) "model" model
-                             "world_model" world-model "via" via "at" (now) "status" "running" "stage" "starting" "events" []})
+                             "world_model" world-model "via" via "at" (now) "status" "running" "stage" "starting"
+                             "pid" (cleanups/pid) "events" []})
                  :lock (Object.) :write-lock (Object.) :key (job-key task source)}
             ;; (the file written before the run says it has ended: whoever followed it to
             ;; its end finds it recorded)
@@ -171,6 +173,15 @@
                 (event! job {"type" "error" "message" msg "text" (str "error: " msg)})
                 (end! "failed" {"error" msg})))))
         {:id id}))))
+
+(defn interrupted?
+  "Does a run's record say it is running where the process that ran it (its `pid`) has
+  gone — a server stopped in the middle of it? A record with no pid (one made before
+  runs named their process) is running only where this process runs it."
+  [run]
+  (and (= "running" (get run "status"))
+       (not (contains? @jobs (get run "id")))
+       (not (cleanups/alive? (get run "pid")))))
 
 (defn read-run
   "A run by its id: the one going in this process as it stands, else its file; nil if
@@ -224,7 +235,8 @@
 (def graph-attrs
   "The attributes a run has in the graph, in order."
   [":node/title" ":task-run/task" ":task-run/source" ":task-run/item" ":task-run/model" ":task-run/world-model" ":task-run/at"
-   ":task-run/ms" ":task-run/status" ":task-run/stage" ":task-run/error" ":task-run/choice" ":task-run/world" ":task-run/log"])
+   ":task-run/ms" ":task-run/status" ":task-run/stage" ":task-run/error" ":task-run/choice" ":task-run/world"
+   ":task-run/cleanup" ":task-run/cleanup-why" ":task-run/log"])
 
 (defn- one-line [s] (str/join " " (re-seq #"(?U)\S+" (str s))))
 
@@ -237,7 +249,13 @@
   ([] (graph-items true))
   ([local?]
    (vec (for [r (when local? (runs))
-              :let [id (get r "id")]]
+              :let [id (get r "id")
+                    ;; (what the cleanup of its world came to, as recorded: wiki.cleanups)
+                    c  (some-> (get r "world") not-empty cleanups/read-record)
+                    ;; (a run whose process has gone was interrupted: it says so)
+                    r  (if (interrupted? r)
+                         (assoc r "status" "failed" "error" "interrupted: the process running it stopped before it ended")
+                         r)]]
           (into (array-map ":node/ref" (str "task-run:" id))
                 (remove (fn [[_ v]] (or (nil? v) (= "" v))))
                 [[":node/title"           (text/truncate (one-line (get r "task")) 120)]
@@ -253,4 +271,6 @@
                  [":task-run/error"       (get r "error")]
                  [":task-run/choice"      (get r "choice")]
                  [":task-run/world"       (get r "world")]
+                 [":task-run/cleanup"     (get c "status")]
+                 [":task-run/cleanup-why" (cleanups/why c)]
                  [":task-run/log"         (not-empty (str/join "\n" (keep #(get % "text") (get r "events"))))]])))))

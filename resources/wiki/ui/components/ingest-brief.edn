@@ -1,31 +1,49 @@
-;; An upload in brief: where its request to be ingested stands, when it was made, the
+;; An upload in brief: where it stands (its run's state, and why), when it was made, the
 ;; operator's note, and the raw files it was filed as. Useful on its own (a tab of the
 ;; inspector) and as the head of ingest-card.
 ;;
-;; Where it stands is followed (:follow): it changes as the upload is taken, drafted,
-;; applied and done, while the view is shown (facts#5e599724, facts#7ac442e1: a view of
-;; work going on in the background is watched, not read) — the status, when it was
-;; ingested, where the task run taken for it has come to (wiki.task-runs/stage: its
-;; worlds, the judge, the verification, the plan checked), and the upload's ingest as a
-;; workflow (wiki.task-run-ui, :ingest).
+;; Where it stands is its run's (facts#605e8b97; wiki.ingest/state, read into the
+;; graph as :ingest/status, :ingest/stage and :ingest/why — never stored beside the run):
+;; filed, its run's worlds, the judge, the verification, its plan checked and waiting for
+;; your approval, applied and cleaned up after — or where it stopped, and why. It is
+;; followed (:follow): it changes while the view is shown (facts#5e599724,
+;; facts#7ac442e1), as the workflow `ingest` (wiki.task-run-ui) draws it.
 ;;
 ;; It has no :example: the queue is local state (.wiki-ingest/queue/, not committed),
 ;; so no request can come with the program for a new knowledge base to show.
-{:doc      "an upload in brief: where its request to be ingested stands, when it was made, the operator's note, and the raw files it was filed as"
+{:doc      "an upload in brief: where it stands — its run's state, and why — when it was made, the operator's note, and the raw files it was filed as"
  :presents :ingest
  :title    "Upload"
  :order    20
  :props    {:object {:type :object :required true :doc "the request to ingest an upload"}}
  :sources  {:status {:query [:find ?s . :in $ ?r :where [?r :ingest/status ?s]] :inputs [[:prop :object]] :follow true}
+            :why    {:query [:find ?w :in $ ?r :where [?r :ingest/why ?w]] :inputs [[:prop :object]] :follow true}
             :stages {:query [:find ?step ?state :in $ ?r
                              :where (or-join [?r ?step ?state]
                                              (and [?r :ingest/at _] [(ground "filed") ?step] [(ground "done") ?state])
-                                             (and [?r :ingest/status "ingesting"] [(ground "drafted") ?step] [(ground "running") ?state])
-                                             (and [?r :ingest/status "ready"] [(ground "drafted") ?step] [(ground "done") ?state])
-                                             (and [?r :ingest/status "done"] [(ground "drafted") ?step] [(ground "done") ?state])
-                                             (and [?r :ingest/status "done"] [(ground "applied") ?step] [(ground "done") ?state]))]
+                                             ;; its run, as far as it has come (its stage), going or failed there
+                                             (and [?r :ingest/stage ?g] [(contains? #{"judging" "verifying" "checked"} ?g)]
+                                                  [(ground "worlds") ?step] [(ground "done") ?state])
+                                             (and [?r :ingest/stage ?g] [(contains? #{"verifying" "checked"} ?g)]
+                                                  [(ground "judging") ?step] [(ground "done") ?state])
+                                             (and [?r :ingest/stage "checked"] [(ground "verifying") ?step] [(ground "done") ?state])
+                                             (and [?r :ingest/stage "checked"] [(ground "checked") ?step] [(ground "done") ?state])
+                                             (and [?r :ingest/status "running"] [?r :ingest/stage ?g] [(contains? #{"starting" "worlds"} ?g)]
+                                                  [(ground "worlds") ?step] [(ground "running") ?state])
+                                             (and [?r :ingest/status "failed"] [?r :ingest/stage ?g] [(contains? #{"starting" "worlds"} ?g)]
+                                                  [(ground "worlds") ?step] [(ground "failed") ?state])
+                                             (and [?r :ingest/status "running"] [?r :ingest/stage ?step] [(contains? #{"judging" "verifying"} ?step)]
+                                                  [(ground "running") ?state])
+                                             (and [?r :ingest/status "failed"] [?r :ingest/stage ?step] [(contains? #{"judging" "verifying"} ?step)]
+                                                  [(ground "failed") ?state])
+                                             ;; approved: applied, and its cleanup going, stopped or done
+                                             (and [?r :ingest/world _] [?r :ingest/status ?s] [(contains? #{"cleaning" "stopped" "done"} ?s)]
+                                                  [(ground "apply") ?step] [(ground "done") ?state])
+                                             (and [?r :ingest/status "cleaning"] [(ground "cleanup") ?step] [(ground "running") ?state])
+                                             (and [?r :ingest/status "stopped"] [(ground "cleanup") ?step] [(ground "failed") ?state])
+                                             (and [?r :ingest/world _] [?r :ingest/status "done"] [(ground "cleanup") ?step] [(ground "done") ?state]))]
                      :inputs [[:prop :object]] :follow true}
-            :run    {:query [:find ?s . :in $ ?r :where [?t :task-run/item ?r] [?t :task-run/status "running"] [?t :task-run/stage ?s]]
+            :run    {:query [:find ?s . :in $ ?r :where [?r :ingest/status "running"] [?r :ingest/stage ?s]]
                      :inputs [[:prop :object]] :follow true}
             :at     {:query [:find ?t . :in $ ?r :where [?r :ingest/at ?t]] :inputs [[:prop :object]]}
             :done   {:query [:find ?t . :in $ ?r :where [?r :ingest/done ?t]] :inputs [[:prop :object]] :follow true}
@@ -37,6 +55,7 @@
              [:stat {:source :run :label "its run"}]
              [:stat {:source :at :label "uploaded"}]
              [:stat {:source :done :label "ingested"}]]
+            [:text {:source :why}]
             [:workflow {:of "ingest" :source :stages :title "Its ingest, step by step"}]
             [:section {:title "The operator's note"}
              [:markdown {:source :note}]]
