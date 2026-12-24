@@ -2933,6 +2933,29 @@ cleanup's steps stay streams of their own (`wiki.ui.task-run`): they are a job's
 what the graph holds, and are a live relation followed by their lists as before; the runs'
 table is a followed source.
 
+**A page follows every source it shows on one stream, and the stream ends with the drawing
+that opened it** (ticket:33e6c7ef; ticket:3534d2fb, the author's instruction: "Somehow routing
+keeps on desynchronizing from what's actually displayed"). A browser holds at most six
+connections to a server over HTTP/1.1, and a stream holds one for as long as it is
+followed. With a stream for each source, choosing an upload on the ingest page (its
+inspector's views follow theirs) opened seven or more. That left no connection for anything
+else, so the page a link led to next was asked for and never came. The address had moved,
+and the Ingest UI stayed drawn under it, its title and the sidebar's mark with it. So the
+browser asks for the sources a drawing follows together (`POST <api>/follow {sources [{key
+…}]}`, each event saying its source's `key`; a body alone is still one source, as a native
+port asks), and asks again only where the set of them changes. Each stream has a token of
+its own, so an event that comes late on a stream let go of is not drawn. What a drawing
+followed is let go of as another address is about to be shown (`follow/leave!`, a hook of
+`dom/leaving!`): a page shown next follows nothing, and the next UI follows what it shows.
+
+**An address on its way says so** (`co.fwoar.moldable.route/navigating!`, ticket:3534d2fb).
+The address changes at once, and what it names comes when its drawing does. Meanwhile what
+is drawn belongs to the last address and must not pass for the new one's. So if the drawing
+has not come within a quarter of a second, the place it will fill is marked busy
+(`aria-busy`, `data-navigating`, dimmed by the stylesheet), and a line before it says
+“Opening” and the address. The marks go when what the address asked for has been drawn
+(`client/when-drawn`) or when another address is asked for.
+
 **Any application serves the stream, the library's own included** (ticket:3384d2a3, the
 operator: "the library's own app has no endpoint for following, so a followed view fails
 there", the author's instruction). How a source is read again and its rows sent when they change
