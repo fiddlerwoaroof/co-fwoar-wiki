@@ -2375,6 +2375,44 @@ order:
       --predicate 'category == "views"'` shows it. What is still not done: the copy's view
       drawn first is not replaced on screen by the server's that comes after (the next
       choice of the tab shows it).
+    - *A view whose source is followed is kept current while it is shown*
+      (`ticket:2144b401`; the author's instruction, the author's instruction). A source that says
+      `:follow true` shows work going on in the background (the ingest queue, a task's
+      runs, a world's run, an upload's workflow): the browser keeps its figure current over
+      `POST /api/follow` ([[moldable-ui]], "A source followed"), and now the Mac and iOS
+      apps do too. Every view's pane says what it follows as the HTML's `data-follow` does
+      (`"follow"`: the query, its inputs as refs; `co.fwoar.moldable.ui/view-pane`), and
+      **what to ask and what each answer makes of the pane are the core's**:
+      `Core.followAsked` (`loop/follow-asked` over `co.fwoar.moldable.progress/follow-request`)
+      gives the request — or none, for a pane that follows nothing, a view drawn by views
+      of its objects, and a page, which never says it follows (a page being read is never
+      drawn again by itself, the author's instruction) — and `Core.followAnswered`
+      (`loop/follow-answered` over `progress/followed-pane`) makes the pane again from each
+      event, as the server would make it over the graph the rows were read from (a table's
+      rows and what is chosen of them, a list's items and its "more", a stat's value, a
+      workflow's steps), and asks `interact/underneath` with `follows`: drawn, or kept where
+      it is the same; a keep-alive or an error the server said is no drawing. Swift does the
+      rest only: `FollowedPane` (MoldableSwiftUI, `Follow.swift`) wraps every pane that says
+      `"follow"` where the frame manager draws it, and while it is on screen iterates
+      `Session.following` (MoldableCore, `Session+Follow.swift`), which opens the stream
+      through the session's transport (`Transport.stream`: Server-Sent Events — over Iroh
+      too, each event read as it comes on the request's bidirectional stream, as Ask's
+      answers are; no polling), hands each event to the core, readies what is new in the
+      pane (`Session.ready`) and gives the port the pane to draw; SwiftUI draws it by its
+      difference, and nothing else of the UI is asked for or drawn again. When the view goes
+      (`.task` ended) the stream is let go. A stream that ends after a while (the server ends
+      one after an hour) is asked for again at once; one that fails, or ends at once, after a
+      wait doubling from `Session.followRetry` (1 s) to `followRetryMost` (30 s); one the
+      server refuses (400, 401, 403, 404), or a transport with no server to stream from, is
+      let go. A tree drawn again gives the pane afresh, and it is followed from there. Each
+      step is logged (subsystem `co.fwoar.moldable`, category `follow`: following, drawn
+      again, kept and why, ended, failed and when again, refused, let go) — `log stream
+      --predicate 'category == "follow"'`. Tested: `a-followed-pane-is-made-again-from-its-rows`
+      (Clojure: each event makes the pane the server makes over the graph as it then is);
+      MoldableKit's `FollowTests` (rows changed and the pane with them, the UI not asked for
+      again; a stat; a stream that fails asked for again; on the screen, drawn taller and
+      the stream let go when the window goes; what follows nothing is not followed);
+      WikiKit's `FollowTests` (a page is not followed; the ingest queue's two tables are).
     - *The framework's own effects are done.* `describe` draws the UI `describe` for the
       object (the server's, else from the copy) and keeps it as `Session.described`; the
       port shows it in a sheet over what is shown (`.inputContext` attaches it), and the

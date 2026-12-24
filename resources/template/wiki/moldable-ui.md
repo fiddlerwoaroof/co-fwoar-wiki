@@ -2955,8 +2955,10 @@ never by its name: such a UI is watched rather than read, and is drawn again as 
 goes on (the operator: "UIs representing ongoing background actions obviously are excluded
 from the 'pages don't refresh' rule, which primarily is about actual wiki pages",
 the author's instruction). What is read keeps its place, and is only said to have changed (below).
-A native port draws a followed source's views as they were drawn; following it there is
-still to come.
+A native port follows them too: a view's pane says what it follows (`"follow"`), the core
+says what to ask and makes the pane again from each event, and the Mac and iOS apps open
+the stream while the view is on screen and draw what the core made ([[moldable-native]],
+"A view whose source is followed"; the author's instruction).
 
 **A view that failed to come says so and offers to ask again**: where an inspector's view
 asked of the store does not arrive (a network error — Safari says only "Load failed"), its
