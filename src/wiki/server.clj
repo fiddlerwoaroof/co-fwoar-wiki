@@ -94,11 +94,14 @@
                                store laid over, never applied; 409 while one runs; `edit`
     POST /api/frame-cleanup-events {world, after?}: its steps as Server-Sent Events, each as
                                it comes, then {type end, status}; `apply`
-    POST /api/follow           {query, inputs, view}: a source a view follows (:follow) as
-                               Server-Sent Events — its rows now, then again each time they
-                               change — over the graph the request may read; or
-                               {sources [{key …} …]}: all a page follows, on one stream,
-                               each payload with its key; `read`
+    POST /api/follow           {sources?}: the client's one stream of the sources its views
+                               follow (:follow), as Server-Sent Events — {type open, stream},
+                               then each source's rows with its key, now and again each time
+                               they change — over the graph the opening request may read; `read`
+    POST /api/follow/subscribe {stream, sources [{key, query, inputs, view, …}]}: more sources
+                               on that stream -> {stream, keys}; only the token that opened it
+                               (403), and 410 for a stream that has ended; `read`
+    POST /api/follow/unsubscribe {stream, keys}: sources let go of -> {stream, keys}; `read`
     POST /api/rebuild-events   one Server-Sent Event when no rebuild is under way
                                ({type end, rebuilt}); `read`
     POST /api/frame-cleanup-status {world}: that cleanup's steps so far, and whether it
@@ -994,21 +997,31 @@
                    (catch Exception exc (failed frame! exc))
                    (finally (http/close ch))))))}))))
 
-(defn- follow-sse
-  "POST /api/follow {query, inputs, view, types?, headings?} — or {sources [{key, query, …} …]},
-  every source a page follows on one stream, each payload with its key: a source a view follows
-  (co.fwoar.moldable.progress: a UI showing work that goes on in the background) as
-  Server-Sent Events — the library's co.fwoar.moldable.follow/follow!: what it holds
-  now, then again each time that changes, over the graph this request may read, asked
-  again every second, with a keep-alive. What is the wiki's own is what it notices
+(defn- follow-owner
+  "Who a request is to the follow routes (co.fwoar.moldable.follow/owner): its token, or
+  for a request with none, the anonymous authority and the endpoint it came from."
+  [request]
+  (follow/owner (or (presented-token request) [:anonymous (request-endpoint request) (sort (anonymous-ops request))])))
+
+(defn- follow-route
+  "POST /api/follow, /api/follow/subscribe, /api/follow/unsubscribe (co.fwoar.moldable.follow):
+  the client's one stream of the sources its views follow (co.fwoar.moldable.progress: a UI
+  showing work that goes on in the background) as Server-Sent Events, and the sources it
+  carries changed against it — what each holds now, then again each time that changes,
+  over the graph the opening request may read, asked again every second, with a
+  keep-alive. A subscription is taken only from the token that opened the stream, so
+  nothing in one widens what the stream reads. What is the wiki's own is what it notices
   before each reading: nothing is rebuilt for it but what any request begins — asking
   whether a rebuild is under way notices what the command line wrote to the journals
   (`wiki ingest-queue start`, `done`: notice-journals!) and begins one, and the rebuild
   brings the new rows."
-  [request req]
-  (sse request
-       (fn [frame!]
-         (follow/follow! #(reader-snapshot request) req frame! {:notice rebuilding?}))))
+  [request path req]
+  (let [owner (follow-owner request)]
+    (if (= path "/api/follow")
+      (let [id (follow/open! owner req)]
+        (sse request (fn [frame!] (follow/stream! #(reader-snapshot request) id frame! {:notice rebuilding?}))))
+      (let [{:keys [status body]} (follow/route (subs path (count "/api/follow")) nil owner req nil)]
+        (respond-json status body)))))
 
 (defn- rebuild-sse
   "POST /api/rebuild-events: one Server-Sent Event when no rebuild of the graph is under
@@ -2183,8 +2196,9 @@
     ("/api/frame-cleanup-status" "/api/frame-cleanup-events") ["apply" nil]
     ;; when a rebuild of the graph ends, as a stream: what /api/rebuild says, followed
     "/api/rebuild-events" ["read" nil]
-    ;; a source a view follows, as it changes: read over what the token may read
-    "/api/follow" ["read" nil]
+    ;; the client's stream of what its views follow, and what it carries changed: read
+    ;; over what the token may read (the stream's own: co.fwoar.moldable.follow)
+    ("/api/follow" "/api/follow/subscribe" "/api/follow/unsubscribe") ["read" nil]
     ;; the operator's uploads: the only way anything but the operator writes raw/
     ("/api/ingest" "/api/ingest-file") ["ingest" nil]
     ("/api/share" "/api/share-preview") ["share" nil]
@@ -2265,8 +2279,9 @@
             (respond-json 404 {"error" (str "no cleanup of " world " has run here")})
             (sse request (fn [frame!] ((requiring-resolve 'wiki.frame-cleanup/follow) world after frame!)))))
         (= path "/api/rebuild-events") (rebuild-sse request)
-        ;; a source a view follows, as it changes (co.fwoar.moldable.progress)
-        (= path "/api/follow") (follow-sse request req)
+        ;; the client's one stream of the sources its views follow (co.fwoar.moldable.progress)
+        (contains? #{"/api/follow" "/api/follow/subscribe" "/api/follow/unsubscribe"} path)
+        (follow-route request path req)
         (= path "/api/frame-cleanup-status")
         (respond-json 200 (or ((requiring-resolve 'wiki.frame-cleanup/job) (str (get req "world" "")))
                               {"world" (str (get req "world" "")) "status" "none" "steps" []}))

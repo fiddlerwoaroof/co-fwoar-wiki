@@ -2918,13 +2918,13 @@ with its being chosen.
 **A source followed changes while it is shown** (`:follow true` beside its `:query`): the
 view that draws it says so (`data-follow`: the query, its inputs as refs, a rule set by its
 name), and the browser's `co.fwoar.moldable.follow` asks the application's stream of it —
-`POST <api>/follow`, Server-Sent Events, the library's `co.fwoar.moldable.follow/follow!`: its
-rows now, then again whenever they change over the graph the request may read, asked every
+`POST <api>/follow`, the page's one stream of Server-Sent Events (below), the library's
+`co.fwoar.moldable.follow`: its rows now, then again whenever they change over the graph the request may read, asked every
 second, with a keep-alive — and draws that view's body again from each payload
 (`progress/payload`: the rows as data, the cells as HTML, a table's body as the server draws
 it) by the drawer of its kind (`follow/drawer!`: stat, list, table, workflow), by its
 difference from the last drawing; nothing else of the UI is drawn again, and a source no
-drawing follows any longer is let go. So an ingest request moves from waiting to ingested,
+drawing follows any longer is let go of. So an ingest request moves from waiting to ingested,
 its status, its stages and the pages that cite it change as it is taken, drafted and applied
 (the operator: "The ingest view also needs to update automatically when the item is actually
 ingested", the author's instruction), and a world's run shows its steps done as they are, wherever
@@ -2933,20 +2933,49 @@ cleanup's steps stay streams of their own (`wiki.ui.task-run`): they are a job's
 what the graph holds, and are a live relation followed by their lists as before; the runs'
 table is a followed source.
 
-**A page follows every source it shows on one stream, and the stream ends with the drawing
-that opened it** (ticket:33e6c7ef; ticket:3534d2fb, the author's instruction: "Somehow routing
-keeps on desynchronizing from what's actually displayed"). A browser holds at most six
-connections to a server over HTTP/1.1, and a stream holds one for as long as it is
-followed. With a stream for each source, choosing an upload on the ingest page (its
-inspector's views follow theirs) opened seven or more. That left no connection for anything
-else, so the page a link led to next was asked for and never came. The address had moved,
-and the Ingest UI stayed drawn under it, its title and the sidebar's mark with it. So the
-browser asks for the sources a drawing follows together (`POST <api>/follow {sources [{key
-…}]}`, each event saying its source's `key`; a body alone is still one source, as a native
-port asks), and asks again only where the set of them changes. Each stream has a token of
-its own, so an event that comes late on a stream let go of is not drawn. What a drawing
-followed is let go of as another address is about to be shown (`follow/leave!`, a hook of
-`dom/leaving!`): a page shown next follows nothing, and the next UI follows what it shows.
+**A client follows every source it shows on one stream, opened once and kept**
+(ticket:acf33e88; the operator: "there should be a single websocket or SSE stream that feeds
+live updates from the backend that are then routed by the frontend", the author's instruction).
+A browser holds at most six connections to a server over HTTP/1.1, and a stream holds one
+for as long as it is open. With a stream for each source, choosing an upload on the ingest
+page (its inspector's views follow theirs) opened seven or more, which left no connection
+for anything else, so the page a link led to next was asked for and never came
+(ticket:33e6c7ef; ticket:3534d2fb, the author's instruction). A stream for each page, opened again
+whenever its set of sources changed, still opened and closed one on every navigation, and
+the native apps opened one for each followed pane. So now there is one stream per client:
+
+- `POST <api>/follow {sources?}` opens it: Server-Sent Events, first `{type open, stream
+  <id>}`, then each source's payload with its `key`, now and again whenever it changes, and
+  `{type alive}` now and then. The sources followed when it is opened come in its body.
+- `POST <api>/follow/subscribe {stream, sources [{key, query, inputs, view, …}]}` and
+  `POST <api>/follow/unsubscribe {stream, keys}` change what it carries: small requests
+  that answer at once (`{stream, keys}`). The stream is never opened again for them.
+- It is SSE, not a websocket: updates go one way, and SSE already runs everywhere a source
+  is followed — the browser, the library's own app, the native apps over Iroh, which would
+  need an upgrade path for a websocket.
+
+The server reads the graph once a turn for each stream (every second, or at once when a
+subscription comes), over the graph the request that *opened* the stream may read, and
+sends only the sources whose payload changed. A subscription is taken only from the token
+that opened the stream (403 from any other, whatever it may read): so nothing asked against
+a stream widens what it reads, and no token reads through another's. A stream the server no
+longer has (it ended, its reader gone) is answered 410, and the client opens another with
+all it follows; a stream ends when a frame cannot be written (a keep-alive makes sure a
+reader gone is noticed) or after an hour, and its subscriptions are forgotten with it.
+
+What to ask is said once for every port, in portable code (`progress/stream-requests`: from
+what is followed, what the server carries and the stream's id, the requests to send;
+`progress/stream-event`: whose an event is; `progress/stream-refused`: what a refusal
+means). The browser's `co.fwoar.moldable.follow` keeps one stream for the page's whole life:
+`sync!` subscribes what a drawing follows and lets go of what it no longer shows; as another
+address is about to be shown (`follow/leave!`, a hook of `dom/leaving!`) what the drawing
+being left followed is let go of, and the stream stays. Each event is handed by its key to
+the views that follow it. A stream that the server ends is opened again at once; one that
+drops once it is open, after a wait that doubles from a second to thirty; one refused as it
+is opened, or a subscription refused (404, 403), leaves its views saying they are not
+followed. Each opening has a token of its own, so an event that comes late on a stream let
+go of is not drawn. A share link has no stream: its `/api/` answers 403, and its views say
+so. The native apps do the same through the core ([[moldable-native]]).
 
 **An address on its way says so** (`co.fwoar.moldable.route/navigating!`, ticket:3534d2fb).
 The address changes at once, and what it names comes when its drawing does. Meanwhile what
@@ -2962,14 +2991,15 @@ there", the author's instruction). How a source is read again and its rows sent 
 is the library's (`co.fwoar.moldable.follow`, the server's side beside the browser's
 `follow.cljs`; the stream itself `co.fwoar.moldable.sse/response`, a response whose body is
 `:co.fwoar.moldable/stream`, so a handler stays a function of a request). The framework's
-own app (`co.fwoar.moldable.app`) answers `POST /api/follow` under `read` over its project's
+own app (`co.fwoar.moldable.app`) answers `POST /api/follow` (and its `subscribe` and
+`unsubscribe`) under `read` over its project's
 snapshot, which is built again when a file of the project changes — a fact asserted while a
 view is shown is drawn in it — and `co.fwoar.moldable.run` writes such a stream to http-kit's
 channel as it is made (`sse/http-kit`). The wiki's server calls the same function and keeps
 only what is its own: it reads over the graph the request's token may read, and before each
 reading it notices what the command line wrote to the journals (an upload taken or done),
 beginning the rebuild that brings the new rows. **A host with no such stream is said, not
-hidden**: where `/api/follow` is refused (404) or fails, the view stays as it was drawn and
+hidden**: where `/api/follow` or a subscription to it is refused (404) or fails, the view stays as it was drawn and
 says beneath its body that it is not followed (`.ui-follow-off`, the figure marked
 `data-follow-off`), rather than looking current.
 
