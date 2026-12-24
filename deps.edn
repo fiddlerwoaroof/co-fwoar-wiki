@@ -14,11 +14,11 @@
         ;; the libraries it is built on. (A repository that keeps them beside this one
         ;; names them itself, by path: a dependency it names takes these ones' place.)
         co.fwoar/peg {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-peg"
-                      :git/sha "79650f832e7256ab78285d5271534ce7c3fc9f8d"}
+                      :git/sha "7e7cabbfaf83138c4d13042cc63bfab2454ce683"}
         co.fwoar/markdown {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-markdown"
-                           :git/sha "e2572dd1d58a6809d4d76d162dcb511ddebb53f5"}
+                           :git/sha "d6f30e9708daac32b3d9a9853d8d607556250dba"}
         co.fwoar/moldable {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-moldable"
-                           :git/sha "c1c75ffb0deab8247cf65b7d96dd5c56ed67738b"}
+                           :git/sha "145dbb7a067d442c56db713d9aae0ea90c3ba730"}
         datascript/datascript {:mvn/version "1.8.1"}
         ;; (the program's logging: wiki.log. Datahike's trove, and the timbre the store's
         ;; namespaces log with, are sent to Telemere)
