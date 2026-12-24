@@ -282,8 +282,11 @@
                "llm_txs"      (n '[:find (count ?t) . :where [?t :tx/source "llm"] [?t :tx/file]])
                "warnings"     (count warnings)}
         f     (snapshot-file)
-        tmp   (io/file (.getParentFile f) (str ".db.json." (.pid (java.lang.ProcessHandle/current)) ".tmp"))]
-    (io/make-parents f)
+        _     (io/make-parents f)
+        ;; (a file of this write's own: two writers of one process — the server's cleanup
+        ;; and a request refreshing the snapshot — must not share one, or the second's move
+        ;; finds it gone)
+        tmp   (java.io.File/createTempFile (str ".db.json." (.pid (java.lang.ProcessHandle/current)) ".") ".tmp" (.getParentFile f))]
     (with-open [w (io/writer tmp :encoding "UTF-8")]
       (json/write {"present" present
                    "built"   (str (.truncatedTo (Instant/now) ChronoUnit/MILLIS))
