@@ -9,6 +9,10 @@
 ;; followed (:follow): it changes while the view is shown (facts#5e599724,
 ;; facts#7ac442e1), as the workflow `ingest` (wiki.task-run-ui) draws it.
 ;;
+;; What it leads to are objects to click through to (facts#4ae4116a): the task run that
+;; took it (:task-run/item) and the world that run chose (:ingest/world), whose Plan has
+;; Approve.
+;;
 ;; It has no :example: the queue is local state (.wiki-ingest/queue/, not committed),
 ;; so no request can come with the program for a new knowledge base to show.
 {:doc      "an upload in brief: where it stands — its run's state, and why — when it was made, the operator's note, and the raw files it was filed as"
@@ -45,6 +49,8 @@
                      :inputs [[:prop :object]] :follow true}
             :run    {:query [:find ?s . :in $ ?r :where [?r :ingest/status "running"] [?r :ingest/stage ?s]]
                      :inputs [[:prop :object]] :follow true}
+            :runs   {:query [:find ?run :in $ ?r :where [?run :task-run/item ?r]] :inputs [[:prop :object]] :follow true}
+            :chosen {:query [:find ?f :in $ ?r :where [?r :ingest/world ?w] [?f :node/ref ?w]] :inputs [[:prop :object]] :follow true}
             :at     {:query [:find ?t . :in $ ?r :where [?r :ingest/at ?t]] :inputs [[:prop :object]]}
             :done   {:query [:find ?t . :in $ ?r :where [?r :ingest/done ?t]] :inputs [[:prop :object]] :follow true}
             :note   {:query [:find ?n :in $ ?r :where [?r :ingest/note ?n]] :inputs [[:prop :object]]}
@@ -57,6 +63,8 @@
              [:stat {:source :done :label "ingested"}]]
             [:text {:source :why}]
             [:workflow {:of "ingest" :source :stages :title "Its ingest, step by step"}]
+            [:list {:source :chosen :title "The world its run chose: its plan, to approve"}]
+            [:list {:source :runs :title "Its task run"}]
             [:section {:title "The operator's note"}
              [:markdown {:source :note}]]
             [:list {:source :files :title "Filed as"}]]}

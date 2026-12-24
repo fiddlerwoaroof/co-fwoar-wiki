@@ -10,6 +10,9 @@
 ;; again — so what approving the plan led to is shown where the upload is
 ;; (facts#605e8b97).
 ;;
+;; Then every world its run tried, with the judge's verdict, and the verifications of the
+;; one it chose — each an object to click through to (facts#4ae4116a).
+;;
 ;; It has no :example, as ingest-brief has none: the queue is local state.
 {:doc      "an upload in full: its request, the world its run chose and where that stands, then what has been made of its files — their extractions, the pages that cite them, and the files no page reaches yet"
  :presents :ingest
@@ -17,6 +20,14 @@
  :order    1
  :props    {:object {:type :object :required true :doc "the request to ingest an upload"}}
  :sources  {:world     {:query [:find ?f :in $ ?r :where [?r :ingest/world ?w] [?f :node/ref ?w]]
+                        :inputs [[:prop :object]] :follow true}
+            :worlds    {:query [:find ?o ?verdict :in $ ?r
+                                :where [?r :ingest/world ?w] [?c :node/ref ?w] [?c :frame/task ?t] [?o :frame/task ?t]
+                                (not [?o :frame/retired true]) [(get-else $ ?o :frame/verdict "not judged") ?verdict]]
+                        :inputs [[:prop :object]] :follow true}
+            :verifiers {:query [:find ?v :in $ ?r
+                                :where [?r :ingest/world ?w] [?c :node/ref ?w] [?vt :task/data ?c] [?v :frame/task ?vt]
+                                [?v :frame/kind "instance"] (not [?v :frame/retired true])]
                         :inputs [[:prop :object]] :follow true}
             :extracted {:query [:find ?s ?f :in $ ?r
                                 :where [?r :ingest/path ?f] [?s :source/extracted-from ?f]]
@@ -49,7 +60,9 @@
                         :inputs [[:prop :object]]}}
  :layout   [:stack
             [:ingest-brief {:object [:prop :object]}]
-            [:list {:source :world :view "frame-run-progress" :title "The world its run chose"}]
+            [:list {:source :world :view "frame-run-progress" :title "Where the world its run chose stands"}]
+            [:table {:source :worlds :title "Every world its run tried, and the judge's verdict"}]
+            [:list {:source :verifiers :title "The chosen world's verifications"}]
             [:table {:source :extracted :title "Extracted to"}]
             [:list {:source :cited :title "Pages that cite it"}]
             [:table {:source :unreached :title "Files no page reaches yet"}]]}

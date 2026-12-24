@@ -5,8 +5,12 @@
 ;; says as it goes (:task-run/stage, wiki.task-runs/stage) and what the world itself
 ;; comes to hold (its verdict, its plan, what applying came to). Before a plan is
 ;; recorded it says what is still being done, where a plan's own figures could only say
-;; "—". Useful on its own (a tab of the inspector), and the head of the Run and Plan
-;; views.
+;; "—". It is read from what is known, never from the stage alone: a run recorded before
+;; the stage was kept (or with an older one) whose world has a plan recorded reads as
+;; checked and awaiting approval (ticket:33e6c7ef). Useful on its own (a tab of the
+;; inspector), and the head of the Run and Plan views. Like them it is a view of a world
+;; a run applies (its :when): an entry-phase world that makes something — not a
+;; verification, which has views of its own (frame-verification).
 ;;
 ;; Approving the plan is the operator's one click (facts#605e8b97): its cleanup begins
 ;; by itself, and what that came to is recorded (wiki.cleanups, read as the run's
@@ -14,16 +18,29 @@
 ;; why, beside Clean up again, which begins it by hand (it commits: it needs edit).
 {:doc      "where a world's run stands: its worlds, the judge, the verification, the plan checked, approved and applied, the cleanup — followed as it goes"
  :presents :frame
- :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
+ :when     {:query [:find ?f . :in $ % ?f :where [?f :frame/kind "instance"]
+                    ;; a world a run applies: of the entry phase (frame-attr: its stereotype's, up the chain;
+                    ;; none at the top is entry), and making something (a slot's :slot/makes, as frame-proposals
+                    ;; reads it) or with a plan recorded — never a verification (ticket:33e6c7ef)
+                    (not-join [?f] (frame-attr ?f :frame/phase ?phase ?from) [(not= ?phase "entry")])
+                    (or-join [?f] (slot-attr ?f ?slot :slot/makes ?kind ?of) [?step :step/of ?f])]
+           :rules :frame}
  :title    "Progress"
  :order    13
  :props    {:object {:type :object :required true :doc "a world's frame (an instance)"}}
  :example  {:object "frame:task-example/example-ingest-work"}
  :sources  {:phases {:query [:find ?step ?state :in $ ?f
                              :where (or-join [?f ?step ?state]
-                                             ;; chosen by a judge: its worlds were done and judged
+                                             ;; chosen by a judge: its worlds were done and judged — said by its verdict,
+                                             ;; by a run that names it its world and is done, or by a plan recorded for it
                                              (and [?f :frame/verdict "chosen"] [(ground "worlds") ?step] [(ground "done") ?state])
                                              (and [?f :frame/verdict "chosen"] [(ground "judging") ?step] [(ground "done") ?state])
+                                             (and [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/status "done"]
+                                                  [(ground "worlds") ?step] [(ground "done") ?state])
+                                             (and [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/status "done"]
+                                                  [(ground "judging") ?step] [(ground "done") ?state])
+                                             (and [?d :step/of ?f] [(ground "worlds") ?step] [(ground "done") ?state])
+                                             (and [?d :step/of ?f] [(ground "judging") ?step] [(ground "done") ?state])
                                              ;; the run that chose it, as it goes and where it failed
                                              (and [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/status "running"]
                                                   [?r :task-run/stage ?step] [(ground "running") ?state])
@@ -31,7 +48,8 @@
                                                   [?r :task-run/stage ?step] [(ground "failed") ?state])
                                              (and [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/stage "checked"]
                                                   [(ground "verifying") ?step] [(ground "done") ?state])
-                                             ;; a plan recorded: the world verified and its plan checked
+                                             ;; a plan recorded: the world verified and its plan checked — whatever stage
+                                             ;; the run's record says, or none (one recorded before :task-run/stage was kept)
                                              (and [?d :step/of ?f] [(ground "verifying") ?step] [(ground "done") ?state])
                                              (and [?d :step/of ?f] [(ground "checked") ?step] [(ground "done") ?state])
                                              (and [?d :step/of ?f] [?d :step/outcome "done"] [(ground "apply") ?step] [(ground "done") ?state])

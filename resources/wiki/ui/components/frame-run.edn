@@ -9,7 +9,13 @@
 ;; among the world's other views.
 {:doc      "a task run's chosen world as one page: why it was chosen, its plan to approve (each step done unless skipped), the cleanup that follows as it goes, and what applying came to"
  :presents :frame
- :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
+ :when     {:query [:find ?f . :in $ % ?f :where [?f :frame/kind "instance"]
+                    ;; a world a run applies: of the entry phase (frame-attr: its stereotype's, up the chain;
+                    ;; none at the top is entry), and making something (a slot's :slot/makes, as frame-proposals
+                    ;; reads it) or with a plan recorded — never a verification (ticket:33e6c7ef)
+                    (not-join [?f] (frame-attr ?f :frame/phase ?phase ?from) [(not= ?phase "entry")])
+                    (or-join [?f] (slot-attr ?f ?slot :slot/makes ?kind ?of) [?step :step/of ?f])]
+           :rules :frame}
  :title    "Run"
  :order    4
  :props    {:object {:type :object :required true :doc "a world's frame (an instance): the one a run chose"}}

@@ -4,7 +4,13 @@
 ;; the plan is made into, then what was done and the post-apply checks).
 {:doc      "applying a world: its filled frame, then its plan — checked, each step accepted or skipped, applied under the capability made of it, and what came of it"
  :presents :frame
- :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
+ :when     {:query [:find ?f . :in $ % ?f :where [?f :frame/kind "instance"]
+                    ;; a world a run applies: of the entry phase (frame-attr: its stereotype's, up the chain;
+                    ;; none at the top is entry), and making something (a slot's :slot/makes, as frame-proposals
+                    ;; reads it) or with a plan recorded — never a verification (ticket:33e6c7ef)
+                    (not-join [?f] (frame-attr ?f :frame/phase ?phase ?from) [(not= ?phase "entry")])
+                    (or-join [?f] (slot-attr ?f ?slot :slot/makes ?kind ?of) [?step :step/of ?f])]
+           :rules :frame}
  :title    "Apply"
  :order    5
  :props    {:object {:type :object :required true :doc "a world's frame (an instance)"}}

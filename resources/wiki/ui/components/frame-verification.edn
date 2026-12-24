@@ -4,6 +4,10 @@
 ;; corrections are items whose values are JSON; each is read here field by field
 ;; (`(field ?v "verdict")`, co.fwoar.moldable.graph/execute), so every port lays them
 ;; out as the tables they are (ticket:4fd2ffc8, frame-store-harness-for-llm-agents).
+;; A verification is not applied itself (its review items are filed with the world it
+;; verified, wiki.frame-write/plan): the views of applying a world are not its, and it
+;; says instead which world it verified, the run that world was chosen by and the upload
+;; the run was for, each an object to click through to (ticket:33e6c7ef).
 {:doc      "a verification: its verdict and why, the world it verified, each claim checked against its source, what it found wrong, its corrections and the questions it leaves the operator"
  :presents :frame:verify-world
  :title    "Verification"
@@ -17,6 +21,11 @@
                                   :where [?s :slot/of ?f] [?s :slot/name "verdict"] [?s :slot/value ?v]]
                           :inputs [[:prop :object]]}
             :verified    {:query [:find ?w :in $ ?f :where [?f :frame/task ?t] [?t :task/data ?w]]
+                          :inputs [[:prop :object]]}
+            :run         {:query [:find ?run :in $ ?f :where [?f :frame/task ?t] [?t :task/data ?x] [?x :node/ref ?w] [?run :task-run/world ?w]]
+                          :inputs [[:prop :object]]}
+            :upload      {:query [:find ?u :in $ ?f :where [?f :frame/task ?t] [?t :task/data ?x] [?x :node/ref ?w] [?run :task-run/world ?w]
+                                  [?run :task-run/item ?u]]
                           :inputs [[:prop :object]]}
             :n-claims    {:query [:find (count ?i) . :in $ ?f
                                   :where [?s :slot/of ?f] [?s :slot/name "claims"] [?i :item/of ?s]]
@@ -54,7 +63,9 @@
              [:stat {:source :n-faults :label "faults"}]
              [:stat {:source :n-corrected :label "corrections"}]]
             [:list {:source :why :title "Why"}]
-            [:list {:source :verified :title "The world it verified"}]
+            [:list {:source :verified :title "The world it verified: its plan, to approve"}]
+            [:list {:source :run :title "The run that world was chosen by"}]
+            [:list {:source :upload :title "The upload the run was for"}]
             [:table {:source :claims :title "Each claim, against its source"}]
             [:table {:source :faults :title "What it found wrong"}]
             [:table {:source :corrections :title "Its corrections to the world's text"}]

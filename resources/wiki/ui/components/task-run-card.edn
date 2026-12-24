@@ -1,0 +1,42 @@
+;; A task run through the frame harness (wiki.task-runs): the task, where it stands, the
+;; model its orchestrator asked, and what it leads to — each an object to click through
+;; to (facts#4ae4116a): the upload it was begun for (:task-run/item), the world its judge
+;; chose (:task-run/world, whose Plan has Approve) and where that stands, every world it
+;; tried with its verdict, and the verifications of the one chosen.
+;;
+;; It has no :example: the runs are local state (.wiki-ingest/task-runs/, never
+;; committed), read only under the `ask` operation.
+{:doc      "a task run: its task, where it stands, the model asked, the upload it was for, the world it chose and where that stands, every world it tried and the verifications of the one chosen"
+ :presents :task-run
+ :title    "Task run"
+ :order    5
+ :props    {:object {:type :object :required true :doc "the task run"}}
+ :sources  {:task      {:query [:find ?t :in $ ?r :where [?r :task-run/task ?t]] :inputs [[:prop :object]]}
+            :status    {:query [:find ?s . :in $ ?r :where [?r :task-run/status ?s]] :inputs [[:prop :object]] :follow true}
+            :stage     {:query [:find ?s . :in $ ?r :where [?r :task-run/stage ?s]] :inputs [[:prop :object]] :follow true}
+            :model     {:query [:find ?m . :in $ ?r :where [?r :task-run/model ?m]] :inputs [[:prop :object]]}
+            :at        {:query [:find ?t . :in $ ?r :where [?r :task-run/at ?t]] :inputs [[:prop :object]]}
+            :error     {:query [:find ?e :in $ ?r :where [?r :task-run/error ?e]] :inputs [[:prop :object]] :follow true}
+            :upload    {:query [:find ?u :in $ ?r :where [?r :task-run/item ?u]] :inputs [[:prop :object]]}
+            :chosen    {:query [:find ?f :in $ ?r :where [?r :task-run/world ?w] [?f :node/ref ?w]] :inputs [[:prop :object]] :follow true}
+            :worlds    {:query [:find ?o ?verdict :in $ ?r
+                                :where [?r :task-run/world ?w] [?c :node/ref ?w] [?c :frame/task ?t] [?o :frame/task ?t]
+                                (not [?o :frame/retired true]) [(get-else $ ?o :frame/verdict "not judged") ?verdict]]
+                        :inputs [[:prop :object]] :follow true}
+            :verifiers {:query [:find ?v :in $ ?r
+                                :where [?r :task-run/world ?w] [?c :node/ref ?w] [?vt :task/data ?c] [?v :frame/task ?vt]
+                                [?v :frame/kind "instance"] (not [?v :frame/retired true])]
+                        :inputs [[:prop :object]] :follow true}}
+ :layout   [:stack
+            [:summary
+             [:stat {:source :status :label "status"}]
+             [:stat {:source :stage :label "stage"}]
+             [:stat {:source :model :label "model"}]
+             [:stat {:source :at :label "begun"}]]
+            [:list {:source :task :title "The task"}]
+            [:text {:source :error}]
+            [:list {:source :chosen :title "The world it chose: its plan, to approve"}]
+            [:list {:source :chosen :view "frame-run-progress" :title "Where that world stands"}]
+            [:list {:source :upload :title "The upload it was begun for"}]
+            [:table {:source :worlds :title "Every world it tried, and the judge's verdict"}]
+            [:list {:source :verifiers :title "The chosen world's verifications"}]]}

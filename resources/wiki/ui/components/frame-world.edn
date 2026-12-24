@@ -5,7 +5,8 @@
 ;; :superseded/*, with why), the violations it excused (an excuse: the misfit's kind and the world's
 ;; words, :validation/excuse) and the other worlds of the same task, a retired one left out
 ;; (frame-store-harness-for-llm-agents; ticket:4fd2ffc8). What it proposes is its own view,
-;; frame-proposals, each item drawn by the view of its kind.
+;; frame-proposals, each item drawn by the view of its kind. The run its task was run by
+;; and the upload that run was for are objects to click through to (ticket:33e6c7ef).
 {:doc      "a world's frame: its task and data, the model, the verdict, what applying it came to, each fill with its status and basis, its switches, the fills it patched, the violations it excused, and the task's other worlds"
  :presents :frame
  :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
@@ -51,6 +52,11 @@
                                     [(get-else $ ?c :validation/excuse "") ?excuse]
                                     [(get-else $ ?c :validation/why "") ?why]]
                             :inputs [[:prop :object]]}
+            :run     {:query [:find ?run :in $ ?f :where [?f :frame/task ?t] [?c :frame/task ?t] [?c :node/ref ?w] [?run :task-run/world ?w]]
+                      :inputs [[:prop :object]]}
+            :upload  {:query [:find ?u :in $ ?f :where [?f :frame/task ?t] [?c :frame/task ?t] [?c :node/ref ?w] [?run :task-run/world ?w]
+                              [?run :task-run/item ?u]]
+                      :inputs [[:prop :object]]}
             :others  {:query [:find ?w ?verdict :in $ ?f
                               :where [?f :frame/task ?t] [?w :frame/task ?t] [(not= ?w ?f)]
                               (not [?w :frame/retired true])
@@ -63,6 +69,8 @@
             [:list {:source :why :title "Why"}]
             [:list {:source :applied :title "Applied"}]
             [:table {:source :task :title "The task"}]
+            [:list {:source :run :title "The run it was tried in"}]
+            [:list {:source :upload :title "The upload the run was for"}]
             [:list {:source :data :title "Its data"}]
             [:table {:source :fills :title "Its fills: status and value"}]
             [:table {:source :basis :title "What each fill rests on"}]

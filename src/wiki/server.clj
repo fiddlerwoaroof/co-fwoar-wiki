@@ -96,7 +96,9 @@
                                it comes, then {type end, status}; `apply`
     POST /api/follow           {query, inputs, view}: a source a view follows (:follow) as
                                Server-Sent Events — its rows now, then again each time they
-                               change — over the graph the request may read; `read`
+                               change — over the graph the request may read; or
+                               {sources [{key …} …]}: all a page follows, on one stream,
+                               each payload with its key; `read`
     POST /api/rebuild-events   one Server-Sent Event when no rebuild is under way
                                ({type end, rebuilt}); `read`
     POST /api/frame-cleanup-status {world}: that cleanup's steps so far, and whether it
@@ -993,7 +995,8 @@
                    (finally (http/close ch))))))}))))
 
 (defn- follow-sse
-  "POST /api/follow {query, inputs, view, types?, headings?}: a source a view follows
+  "POST /api/follow {query, inputs, view, types?, headings?} — or {sources [{key, query, …} …]},
+  every source a page follows on one stream, each payload with its key: a source a view follows
   (co.fwoar.moldable.progress: a UI showing work that goes on in the background) as
   Server-Sent Events — the library's co.fwoar.moldable.follow/follow!: what it holds
   now, then again each time that changes, over the graph this request may read, asked

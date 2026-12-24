@@ -592,8 +592,12 @@
   57: an upload's state is its run's — :ingest/stage, :ingest/why, :task-run/cleanup and
   :task-run/cleanup-why in the schema, the views of an upload and of a world's Progress
   (Clean up again moved there from the plan view), the workflow ingest made of the run's
-  stages (ticket d60ca528, facts#605e8b97)."
-  57)
+  stages (ticket d60ca528, facts#605e8b97).
+  58: the views of applying a world say :when they apply (an entry-phase world that makes
+  something or has a plan: never a verification), the UI one view more (task-run-card),
+  and the views of an upload, a world and a verification lead to its run, the world it
+  chose and the upload (ticket 33e6c7ef, facts#a1088b5b, facts#4ae4116a)."
+  58)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
