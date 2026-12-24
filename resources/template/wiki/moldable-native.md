@@ -2354,6 +2354,27 @@ order:
       without the texts only it reads. A sheet's tree has no name to ask by, so its
       inspectors carry every view. An app older than this, against a server that has it,
       shows nothing under the tabs left pending: the server and the app go together.
+    - *A view left pending always ends* (`ticket:8b8ad441`; the author's instruction,
+      the author's instruction). Over Iroh the Mac app's inspector of an upload (`ingest:…`,
+      reached from a raw file's "Pointed at by") showed the sign of waiting for ever on
+      its "Upload" tab: `Session.view` waited on the server with no bound — a request over
+      Iroh has none of its own once its connection is made — and where the server missed
+      `patience` it took the copy's drawing, which for an upload is "no such view": the
+      server lays the ingest queue over its graph, and the copy never holds it. Now the
+      server is still waited on `patience` at most where the copy can make the view, and
+      the copy's is drawn first where it makes one; where it has none (or is slow to be
+      loaded) the server's answer is taken when it comes, whichever of the two is first.
+      The server's answer, whenever it comes — after the copy drew first, or after the
+      asker went (its tab left, the UI drawn again) — is made into the view and kept, so
+      the view asked for again is at hand without asking. All of it is bounded by
+      `Session.viewWait` (20 s): then `Session.ViewNotAnswered` is thrown, and
+      `PendingView` says so with "Try Again". The server out of reach and the copy without
+      the view, the server's error is said, not "no such view". Each step is logged
+      (subsystem `co.fwoar.moldable`, category `views`: asked, kept, answered in how long,
+      drawn first from the copy, not in the copy, not answered, given up) — `log stream
+      --predicate 'category == "views"'` shows it. What is still not done: the copy's view
+      drawn first is not replaced on screen by the server's that comes after (the next
+      choice of the tab shows it).
     - *The framework's own effects are done.* `describe` draws the UI `describe` for the
       object (the server's, else from the copy) and keeps it as `Session.described`; the
       port shows it in a sheet over what is shown (`.inputContext` attaches it), and the

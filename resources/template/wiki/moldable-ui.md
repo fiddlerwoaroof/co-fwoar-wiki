@@ -2918,9 +2918,9 @@ with its being chosen.
 **A source followed changes while it is shown** (`:follow true` beside its `:query`): the
 view that draws it says so (`data-follow`: the query, its inputs as refs, a rule set by its
 name), and the browser's `co.fwoar.moldable.follow` asks the application's stream of it —
-`POST <api>/follow`, Server-Sent Events, the wiki's `wiki.server/follow-sse`: its rows now,
-then again whenever they change over the graph the request may read, asked every second,
-with a keep-alive — and draws that view's body again from each payload
+`POST <api>/follow`, Server-Sent Events, the library's `co.fwoar.moldable.follow/follow!`: its
+rows now, then again whenever they change over the graph the request may read, asked every
+second, with a keep-alive — and draws that view's body again from each payload
 (`progress/payload`: the rows as data, the cells as HTML, a table's body as the server draws
 it) by the drawer of its kind (`follow/drawer!`: stat, list, table, workflow), by its
 difference from the last drawing; nothing else of the UI is drawn again, and a source no
@@ -2932,6 +2932,23 @@ the UI is shown — a UI is not a page (the author's instruction). The task run'
 cleanup's steps stay streams of their own (`wiki.ui.task-run`): they are a job's log, not
 what the graph holds, and are a live relation followed by their lists as before; the runs'
 table is a followed source.
+
+**Any application serves the stream, the library's own included** (ticket:3384d2a3, the
+operator: "the library's own app has no endpoint for following, so a followed view fails
+there", the author's instruction). How a source is read again and its rows sent when they change
+is the library's (`co.fwoar.moldable.follow`, the server's side beside the browser's
+`follow.cljs`; the stream itself `co.fwoar.moldable.sse/response`, a response whose body is
+`:co.fwoar.moldable/stream`, so a handler stays a function of a request). The framework's
+own app (`co.fwoar.moldable.app`) answers `POST /api/follow` under `read` over its project's
+snapshot, which is built again when a file of the project changes — a fact asserted while a
+view is shown is drawn in it — and `co.fwoar.moldable.run` writes such a stream to http-kit's
+channel as it is made (`sse/http-kit`). The wiki's server calls the same function and keeps
+only what is its own: it reads over the graph the request's token may read, and before each
+reading it notices what the command line wrote to the journals (an upload taken or done),
+beginning the rebuild that brings the new rows. **A host with no such stream is said, not
+hidden**: where `/api/follow` is refused (404) or fails, the view stays as it was drawn and
+says beneath its body that it is not followed (`.ui-follow-off`, the figure marked
+`data-follow-off`), rather than looking current.
 
 **A UI is known to show a background action by a source it follows**, declared in its data,
 never by its name: such a UI is watched rather than read, and is drawn again as the action
