@@ -190,11 +190,11 @@ combinators (`co.fwoar.moldable.layout`) say it instead, and take no length:
 
 | Combinator | Says | Browser | SwiftUI |
 |---|---|---|---|
-| `:actions` | what can be done here; the one the group is for says `:primary` on its button | buttons as wide as their labels, wrapping; the principal one filled | a wrapping row of buttons; the principal one `.borderedProminent` (an object's `:moves` too) |
+| `:actions` | what can be done here; the one the group is for says `:primary` on its button | buttons as wide as their labels, wrapping; the principal one filled | bordered buttons, the principal one `.borderedProminent` (an object's `:moves` too); on the Mac a row that wraps, on iOS a row that keeps what fits and puts the rest of its buttons in a More menu, the principal one always shown ([[moldable-native]]) |
 | `:summary` | figures about one object (stats, values) | a grid of figures, as many to a line as fit, without a view's heading or query line | an adaptive grid of figures, a stat without its panel |
 | `:together` | related parts read together | side by side where there is room, wrapping; a table, a tree or an inspector given twice a list's or a figure's room | `RatioRow`, its weights from what each part is |
-| `:list-detail` | a collection, then what is chosen from it | the collection beside, and narrower than, what is chosen; one above the other where narrow | columns where there is room (the Mac, an iPad); on an iPhone the collection alone, what is chosen pushed as the next screen and put away on Back ([[moldable-native]]) |
-| `:form` | values asked for together, and what is done with them | one under another, at a form's width | a column at a form's width |
+| `:list-detail` | a collection, then what is chosen from it | the collection beside, and narrower than, what is chosen; one above the other where narrow | columns where there is room — on the Mac split by a divider the reader drags, one under another where too narrow for each its least; on an iPad side by side — and on an iPhone the collection alone, what is chosen pushed as the next screen and put away on Back ([[moldable-native]]) |
+| `:form` | values asked for together, and what is done with them | one under another, at a form's width | a grouped section at a form's width, a row for each value, its actions at the foot ([[moldable-native]]) |
 
 How wide a part is is decided by the port from what the part is, never by the document. A
 row stays for what none of them says (a toolbar of fields, a row that fills the window,
@@ -225,7 +225,10 @@ query written as a map may use it too.
 and is made of the primitives there are wherever it can be; how it is drawn is each
 port's. A choice of a few values, say, is `:choose` over a source of them, which a port
 may draw as a segmented control where there are few — not a row of buttons, each setting
-the same slot to another value, which says how it looks and not what it is. **A tab chosen in an inspector stays under the pointer**: a view shorter than the one it
+the same slot to another value, which says how it looks and not what it is. The search
+page's three mode buttons (hybrid, semantic, lexical) are the exception, by the operator's
+decision: they stay three buttons in an `:actions` and do not become a `:choose`
+(the author's instruction). **A tab chosen in an inspector stays under the pointer**: a view shorter than the one it
 replaces shortens the page, and the browser then moved everything — the tabs with it —
 down the screen; the inspector now keeps, until its next tab is shown, the height that
 leaves what scrolls where it stood (`client/show-tab!`: held at its old height while the

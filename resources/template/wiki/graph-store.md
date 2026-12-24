@@ -1044,11 +1044,9 @@ and asking whether it is current must be one small question.
   that is behind is sent, are the server's to add when it reads the store.
 - **What two stores agree on is the fact by name**, not the number: `wiki.graph.layer/facts`
   gives a store's facts as identity, attribute and value, a reference by the identity of
-  what it refers to — the form the page-derived layer is compared in. A commit is the fast
-  way to say "nothing changed"; where the commit says nothing (another store, a rewound
-  branch), a summary over the named facts could find what differs without fetching
-  everything (the author's instruction, `ticket:6a22da5d`). That is not built; the form it would
-  be built on is public for it.
+  what it refers to — the form the page-derived layer is compared in. A copy on a device is
+  brought up to date by those named facts (the author's instruction, the author's instruction,
+  `ticket:6a22da5d`): see "A copy brought up to date by difference", below.
 - **The protocol is specified before it is built** ([[sync-spec]], `ticket:27c9ef87`,
   the author's instruction): a TLA+ model of this section — the marks, the generation,
   `copy-standing`, rewinds, retention, a store made again — and of the sync to come, checked
@@ -1083,6 +1081,79 @@ reader that is asked often (the server) keeps the value it laid over until the w
 changes. A mark doubles the transactions of a commit that changes one thing; the replay may
 mark only the commits that changed the graph, since a commit is looked for along the line
 and the newest marked one before it serves.
+
+### A copy brought up to date by difference
+
+The native apps keep a copy of the graph and draw from it first (the author's instruction); when
+the server is there they bring it up to date without fetching it whole (the author's instruction,
+the author's instruction, `ticket:6a22da5d`). The copy is named by what it holds, not by where
+it came from:
+
+- **The facts by name, in a Merkle Search Tree** (`co.fwoar.moldable.merkle`, portable: the
+  server and the native core run the same code). Each entity is named by its identity
+  attribute (the host's, `:node/ref`, first; else any unique identity, by name), and each
+  fact is written as canonical JSON, `[[identity,value],attribute,value]`, a reference by the
+  identity of what it refers to and a keyword as `{"k":…}` — printed by
+  `co.fwoar.moldable.json`, the same bytes on the JVM and in JavaScript, never `pr-str`.
+  An entity with no identity has no name and is left out. The entities are sorted by
+  name, and a leaf is a run of whole entities, cut after one whose hash begins with a zero
+  hex digit (one in sixteen; a node of depth *d* is cut after a child whose last entity
+  has more than *d* such digits). So the tree is a function of the facts alone: two stores
+  that hold the same facts have the same root whatever their entity numbers, the order
+  they were transacted in or the history they came by, and a change moves only the leaves
+  and nodes above it. A hash is the first 32 hex digits of SHA-256 (the cljs side's is
+  written in the library, `platform/sha256-hex`). This is why the graph needs no walk in a
+  deterministic order (the author's instruction): what decides a fact's place is the name of its
+  entity, and a reference is a value like any other.
+- **A copy's mark** is its root, the hash of its schema (`meta`), and the commit it was
+  of; the commit is said only to be shown — the root and the meta decide.
+- **The server keeps the trees of the last eight states it served of each cut**
+  (`wiki.sync`, in memory: lost when it restarts; built from the present it serves in
+  0.7 s for this graph, sharing the leaves that did not change). `GET /api/sync` with the
+  copy's mark answers (`Graph-Sync` header) *same* where the root and the meta are the
+  present's; *difference* where the root is one of a tree it keeps — the named facts to
+  retract and to assert, the schema where it changed, and the root it is from; *walk*,
+  else — the present's root node; and *whole*, the snapshot, where there is no mark or
+  the difference would be more than half the facts. A walk asks for the nodes that differ,
+  `POST /api/sync-nodes` with the root and their hashes (at most 4,096 a request), and is
+  answered only from that root's tree: a tree no longer kept is `409`, and the client
+  fetches the whole.
+- **The client checks everything it is sent** (`co.fwoar.moldable.sync/take-answer`): a
+  difference is laid only over the copy whose root it names, a node is kept only if it
+  hashes to the hash its parent gave, and what was brought must hash to the root walked to.
+  Whatever fails is fetched whole. The copy is rebuilt with the facts patched in
+  (`merkle/patch`) under the schema it was sent.
+- **A capability's cut has its own trees** (`wiki.server/graph-cut`): the facts hashed are
+  those of the graph the token may read, cut as the snapshot is, so a hash is never made
+  over a fact the reader may not read, and a root of another cut's tree is not answered
+  from (`409`). Both routes need what a whole snapshot needs (`read` and the whole graph,
+  `/api/sync-nodes` named in `wiki.server/operation`); `wiki.peers-test` holds that a
+  reader's answers name nothing it may not read.
+- **What is lost on the copy**: a fact brought by a difference is transacted by the copy,
+  so its transaction is the copy's, not the server's; what a copy reads of a fact's history
+  (who said it when) it asks the server for. The copy's entity numbers are its own, as
+  the copy held by name was meant to have them (`review:6cace760`, design (a)).
+
+The protocol is specified in `spec/sync/CatchUp.tla` ([[sync-spec]]).
+
+#### Measured: catching up
+
+On 2026-12-22, over this knowledge base's graph (about 223,000 named facts of 14,080
+entities; the tree 981 nodes, 918 leaves), folded at each of twelve successive commits of
+main that changed the graph, and the bytes a copy one commit behind and five commits
+behind is sent (`dev/sync_measure.clj`; gzipped, as an answer over Iroh is where the
+device asks, in brackets):
+
+| | one commit behind | five commits behind |
+|---|---|---|
+| the whole snapshot | 13.3 MB (3.8 MB) | the same |
+| the difference (the server keeps the copy's tree) | median 11.7 KB (2.0 KB); 0.5–25 KB, one commit 529 KB (56 KB) | 15–43 KB (2.4–8.2 KB); up to 569 KB (66 KB) |
+| the walk (it does not) | median 425 KB (78 KB); 128 KB–2.1 MB (323 KB) | 576–793 KB (114–152 KB); up to 3.0 MB (496 KB) |
+
+A walk takes three requests (the mark, then the nodes of two levels), each under 2 KB.
+The large commit rewrote many pages' facts at once. A walk costs the leaves that differ,
+whole: a leaf is about 26 KB of fact text on average, so a change touching many entities
+scattered through the names touches many leaves.
 
 ### The stage: facts staged before a commit
 

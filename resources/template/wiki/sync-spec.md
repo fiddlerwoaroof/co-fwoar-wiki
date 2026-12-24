@@ -1,7 +1,7 @@
 # The sync specification
 
 A TLA+ specification of how a native app's offline copy of the graph is brought along from a
-server that is often away, checked with TLC before the sync is built (`ticket:27c9ef87`,
+server that is often away, checked with TLC before the sync was built (`ticket:27c9ef87`,
 part of `ticket:f3544c7d`). The operator asked whether TLA+ or Alloy suited the protocol and
 chose a small TLA+ specification written first (the author's instruction). The goal behind it is
 the email-like model: a local copy first, synchronized when the server is there
@@ -14,6 +14,7 @@ at once — the store in `libs/wiki` and the apps in `libs/wiki-apple` and
 | File | What it is |
 |---|---|
 | `spec/sync/Sync.tla` | the copy, the server's store, and catching up: the fast path and the repair |
+| `spec/sync/CatchUp.tla` | catching a copy up as it was built (`ticket:6a22da5d`): a copy named by its root, the server's recent trees, the walk |
 | `spec/sync/SyncWrites.tla` | writes queued on a device while offline — a design not yet chosen |
 | `spec/sync/*.cfg` | the models TLC checks: the design, and variants broken on purpose |
 | `spec/lists/Grants.tla` | a shared list's grants, their ending, and claims ([[share-edge-mirror]], "Shared lists"): a separate model, with eleven `.cfg` of its own |
@@ -230,6 +231,57 @@ holds vacuously. The length is that of TLC's shortest trace.
 - *Behind* is only as true as `derivation-version` is kept: of what the generation hashes,
   it is the one part raised by hand. One test holds the rule ([[graph-store]], "What a
   client holds").
+
+## The sync as built: `CatchUp.tla`
+
+`Sync.tla` was written before the sync was built. The sync built (`ticket:6a22da5d`,
+the author's instruction; [[graph-store]], "A copy brought up to date by difference") took its
+findings: the copy is held by name (design (a) of review item `6cace760`), an answer is
+judged by what it says, a difference names the copy it is from and the client checks it,
+and what a walk brings is checked against the root. It names a copy otherwise, though: by
+the root of a Merkle Search Tree over its named facts and the hash of its schema, not by
+(commit, transaction, generation) — the commit is said only to be shown. So the fast path
+needs no history at all: the server keeps the trees of the last few states it served (in
+memory, per cut), and a copy whose root is one of them is sent the difference from it.
+`CatchUp.tla` models that protocol, as `co.fwoar.moldable.sync` and `wiki.sync` have it:
+
+- the server's present is a state (the chunks, the schema) that commits, changes of schema,
+  rewinds to any state it had and remakes under another derivation change; it keeps up to
+  `Keep` trees, may lose them all (a restart), and may always answer with the whole;
+- a client asks with its root and schema; it is told *same* (root and schema are the
+  present's), sent a *difference* from a tree kept, the present's root to *walk* to, or the
+  *whole*; a walk asks for the chunks that differ under the root it walks to and is answered
+  from that tree, or told it is *gone* (the client then asks for the whole);
+- messages are lost, delayed and reordered; the client gives up on a request at any moment,
+  and takes any answer by what it says. Its timeout is fair (a request that fails is given
+  up), which `Converges` needs: a lost question otherwise waits for ever.
+
+Its properties: **`NoMix`** — a copy is exactly a state the server had, schema and all,
+and is named by its root; **`NodesOfRoot`** — nodes sent under a root are that root's;
+**`Converges`** — a client the server stays reachable to comes to hold its present, schema
+and all. A rewind needs no reason or retention here: a copy is named by what it holds, so
+a copy of a state rewound away is sent the difference from it where its tree is kept, and
+walks where not.
+
+| Model | Bounds | Result | Distinct states | Time |
+|---|---|---|---|---|
+| `CatchUp.cfg` — the design, safety | 1 client, 3 commits, 2 trees kept, 2 in flight, a change of schema, a rewind, a remake, a restart | holds | 13,213,351 | 44 s |
+| `CatchUp.serves-head.verified.cfg` — a server that sends nodes from its present, the client checking | the same | `NoMix` holds | 14,685,412 | 51 s |
+| `CatchUp.live.cfg` — `Converges` | 1 client, 2 commits, 1 tree kept, 2 in flight | holds | 4,944,528 | 321 s |
+
+| Property | Model | What is broken | Trace |
+|---|---|---|---|
+| `NoMix` | `CatchUp.no-base-check.cfg` | a difference is laid over the copy without checking the base it names | 13 states: two questions cross a commit; the later difference is laid over the copy, then the earlier one over that. |
+| `NoMix` | `CatchUp.no-node-check.cfg` | what a walk brought is kept without hashing it against the root walked to | 16 states: the nodes of an earlier walk arrive during a later one and are kept. |
+| `NodesOfRoot` | `CatchUp.serves-head.cfg` | the server sends the nodes asked for from its present, not the tree named | 11 states: a rewind between the root sent and the nodes asked for. |
+| `Converges` | `CatchUp.same-ignores-meta.cfg` | *same* is said of a copy whose root is the present's whatever its schema | a loop: after a change of schema alone the copy is told, for ever, that it is the present. |
+
+What it says of the code: the client's two checks are what keep a copy whole — the server
+is trusted for nothing (`CatchUp.serves-head.verified.cfg`: a server answering from the
+wrong tree costs a fetch, never a mixture) — and the schema is part of what *same* compares.
+Not modelled: a walk's levels (one step, as in `Sync.tla`), the threshold past which the
+whole is sent (the server may always send it), and the capability's cut (each cut is a
+server of its own, with trees of its own).
 
 ## Offline writes: `SyncWrites.tla`
 

@@ -2112,6 +2112,26 @@ order:
       again — the copy is only marked current. It is asked with `Cache-Control:
       no-store`, which `RevalidatingExchange` leaves alone, as it does any request that
       names its own version.
+    - **The copy is brought up to date by difference** (`ticket:6a22da5d`,
+      the author's instruction, the author's instruction, the author's instruction, the author's instruction;
+      [[graph-store]], "A copy brought up to date by difference"). `Session.sync` asks
+      `GET /api/sync` with the copy's mark (`Core.syncAsk`: the root of the tree of its
+      facts by name, its schema's hash, its commit); *same* sends nothing, *whole* the
+      snapshot, kept with the mark its `Graph-Mark` header gives. A *difference* or a
+      *walk* is taken by a core loaded with the copy beside the one in use
+      (`Core.syncTake`, given the copy's version: a difference from another copy is not
+      laid over it), which says what to ask next (`POST /api/sync-nodes`) until it is done;
+      the copy it holds then is kept (`Core.syncSnapshot`) and the core takes the place of
+      the one in use, as a renewed copy does, so what is shown is not drawn again by itself.
+      Whatever does not check (a node whose hash is not its parent's word for it, a tree the
+      server no longer keeps) is fetched whole; a server that has no such route (404) is
+      copied by its version as before. One sync at a time (`Session.catchingUp`). What the
+      session does is carried in Swift; what an answer comes to is the core's
+      (`co.fwoar.moldable.sync`, the same code the server answers with). The core makes its
+      own tree only for a walk: over this knowledge base's graph that takes 1.3 s in node
+      with its JIT and 19 s without one, as JavaScriptCore runs in an app on iOS.
+      Tested in Swift (`SyncTests`) over answers the server's half made
+      (`Fixtures/sync.json`, written by `co.fwoar.moldable-native.fixtures`).
 - **Raw PDFs via Quartz (`PDFKit`)** (`ticket:0d74ef4f`; the author's instruction): `:raw-frame`
   is now a `:prepare` component, no longer an island: the browser's frame is drawn as before,
   and a port is given the path back (`crumbs`, `leaf`, `title`), the file's address on the
@@ -2713,8 +2733,21 @@ order:
   screen, so a tap changed something nobody could see. The port now lays a list-detail out
   as iOS and the Mac lay out a list and its detail (`ListDetailPane`, `Semantic.swift`):
   - **Where there is room** — the Mac, an iPad in regular width — they are columns, the
-    collection first and the narrower (`RatioRow`, as before). A list-detail nested in a
-    detail is one more column; on the Mac one too narrow for two wraps as a row does.
+    collection first and the narrower (on an iPad `RatioRow`, as before). A list-detail
+    nested in a detail is one more column.
+  - **On the Mac the columns are split** (`SplitColumns`; `ticket:3ec6ecec`,
+    the author's instruction): a divider between each column that the reader drags, as a Mac app
+    divides a list from its detail inside a window's content — the column-resize cursor over
+    it, adjustable by VoiceOver, neither column dragged below its least (16 em). The
+    collection starts with two parts of the width in five, as the row it replaced gave it,
+    and the shares are the pane's own state (`SplitShares`, portable and tested). Where the
+    box is too narrow for each column its least, the parts stand one under another
+    (`ListDetailLayout.arrangement`, `.stacked`). Not `HSplitView`: inside a page that
+    scrolls its `NSSplitView` was not placed where SwiftUI laid it out — it covered the
+    title and the form above it — and it took the page's whole height. Not a
+    `NavigationSplitView`, which is a window's own columns (its sidebar and toolbar), not a
+    pane's. Which part is the collection and which the detail is the layout's (its first
+    child, then the rest), read by `ListDetailLayout` and not decided again.
   - **Where there is not** — an iPhone (compact width), or an iPad's column narrower than
     two of the least a part is given — the collection alone fills the screen, and nothing
     is drawn below it. What is chosen is **the next level of the navigation**: pushed onto
@@ -2741,6 +2774,27 @@ order:
     UIKit push itself is built for the simulator, not driven by a test.
   - **Not done**: a detail of two inspectors (the shared lists': the list, then a thing on
     it) is one level, and Back empties both; the browser still stacks the two where narrow.
+
+- **A group of actions as each platform draws one** (`:actions`, `ActionsPane`;
+  `ticket:3ec6ecec`, the author's instruction, the author's instruction). Its buttons are bordered and
+  in the document's order; the one the group is for is `.borderedProminent` — the button's
+  own `primary`, which the layout puts in its gadget, never its place in the row. On the Mac
+  the row wraps where the box is narrow, as a sheet's or a form's push buttons stand; it is
+  not a `ControlGroup`, which joins peer commands into one control and has no principal one,
+  and the principal button is not made the default (Return) button, since Return in a
+  form's field already gives the field. On iOS the row keeps as many of its buttons as fit
+  and puts the rest, from the end, in a More menu (`ViewThatFits`; `ActionsLayout`,
+  portable and tested): the principal one, and anything that is not a button, always stay
+  in the row.
+- **A form is a grouped section** (`:form`, `FormPane`): one box, a row for each value
+  asked for with a separator between, and its groups of actions at its foot below the box
+  (`FormLayout`), at a form's width. Not SwiftUI's `Form`, which scrolls of itself inside a
+  page that already scrolls.
+- **Seen in a window, not only in tests of their parts**: `SemanticSnapshotTests` draws a
+  document of a form, its actions and a list-detail in an `NSWindow` (captured by the
+  window server, so what AppKit draws is in it) and writes PNGs where `MOLDABLE_SNAPSHOTS`
+  names a directory. Its iOS branch was run from a package outside the repository, since
+  MoldableKit's test target does not build for iOS (several of its tests import AppKit).
 
 ### Forms, lists and choices drawn as the browser draws them
 

@@ -880,7 +880,10 @@ cloning the branches side by side and, in the clones, running each library's tes
   since its `deps.edn` is among what its built script is stamped with), and only then is that
   one split: a commit is never named before it is on the remote. Each such commit holds
   only the files it names (`git commit -- PATHS`), so anything else already staged stays
-  staged and out of it (the author's instruction). It refuses to run with
+  staged and out of it (the author's instruction). Each one published is rejoined
+  — a merge commit that changes nothing, recording the commit it was split from and
+  sparing the next split a walk of the whole history (the author's instruction;
+  [[command-reference]]). It refuses to run with
   uncommitted changes under `libs/`; `--dry-run` says what would be pushed and changed
   without pushing or committing. The remotes are `$LIBS_PUSH_BASE<name>`
   (`git@github.com:fiddlerwoaroof/co-fwoar-` by default), branch `main`.

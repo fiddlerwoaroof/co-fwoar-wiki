@@ -769,7 +769,7 @@ the stereotype; a frame's version is the transaction that last changed it
   `openrouter`) and this knowledge base's (`plugins/*.clj`, `*.cljs`, `*.cljc`) with the commands and
   model providers each adds, then every model provider ([[plugins]]). A plugin's commands appear
   in `bin/wiki`'s list marked `[plugin: <name>]`.
-- `scripts/publish-libs.sh [--dry-run]` (host) — split `libs/peg`, `libs/markdown`,
+- `scripts/publish-libs.sh [--dry-run] [--no-rejoin]` (host) — split `libs/peg`, `libs/markdown`,
   `libs/moldable`, `libs/wiki`, `libs/moldable-native` and `libs/wiki-remote`, in that order, and
   push each to its repository (`libs/wiki-remote`, a Rust program, names none of the others:
   nothing is pinned for it). Before each split, it brings the commits they name one another by up to date
@@ -781,6 +781,15 @@ the stereotype; a frame's version is the transaction that last changed it
   left out until there is one — and a commit message that says one is cut to its subject
   line (the author's instruction). The check of a library's history reads what its commits added
   and every line of their messages (`ticket:ba5add4e`).
+  Each library published is then rejoined (the author's instruction): a merge commit on the
+  current branch, its tree the branch's own and its second parent the commit published,
+  with git subtree's trailers (`git-subtree-dir`, `-mainline`, `-split`). It records when,
+  and from which commit here, the library was split off, and `git subtree split` walks
+  only the commits after it (`libs/peg`: 38 s before, a quarter of a second after). It is
+  made by `commit-tree` and `update-ref` against the old head, so it needs no clean
+  checkout and leaves what is staged or changed alone; none is made twice for one
+  published commit, nor where what is published is not the library as it is here.
+  `--no-rejoin` leaves it out.
 - `scripts/build-plugins.sh [--all] [--watch]` (host) — compile the plugins that run in the
   browser, each to `plugins/<name>.js` ([[plugins]]).
 - commands a knowledge base's plugins add (`plugins/<name>.clj`): `bin/wiki plugins` lists
