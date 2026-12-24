@@ -596,8 +596,10 @@
   58: the views of applying a world say :when they apply (an entry-phase world that makes
   something or has a plan: never a verification), the UI one view more (task-run-card),
   and the views of an upload, a world and a verification lead to its run, the world it
-  chose and the upload (ticket 33e6c7ef, facts#a1088b5b, facts#4ae4116a)."
-  58)
+  chose and the upload (ticket 33e6c7ef, facts#a1088b5b, facts#4ae4116a).
+  59: an upload's brief finds its run by the world they share where the run was recorded
+  before it named its upload (facts#4ae4116a)."
+  59)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

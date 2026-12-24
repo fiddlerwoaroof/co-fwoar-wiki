@@ -49,7 +49,10 @@
                      :inputs [[:prop :object]] :follow true}
             :run    {:query [:find ?s . :in $ ?r :where [?r :ingest/status "running"] [?r :ingest/stage ?s]]
                      :inputs [[:prop :object]] :follow true}
-            :runs   {:query [:find ?run :in $ ?r :where [?run :task-run/item ?r]] :inputs [[:prop :object]] :follow true}
+            :runs   {:query [:find ?run :in $ ?r :where (or-join [?run ?r] [?run :task-run/item ?r]
+                                                      ;; (a run recorded before it named its upload: the one whose world the upload has)
+                                                      (and [?r :ingest/world ?w] [?run :task-run/world ?w]))]
+                     :inputs [[:prop :object]] :follow true}
             :chosen {:query [:find ?f :in $ ?r :where [?r :ingest/world ?w] [?f :node/ref ?w]] :inputs [[:prop :object]] :follow true}
             :at     {:query [:find ?t . :in $ ?r :where [?r :ingest/at ?t]] :inputs [[:prop :object]]}
             :done   {:query [:find ?t . :in $ ?r :where [?r :ingest/done ?t]] :inputs [[:prop :object]] :follow true}
