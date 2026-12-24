@@ -282,7 +282,10 @@ naming the global table's `reload`, whose effect the shell gives (`reload!`): th
 kept aside is drawn where it stands, by its difference — nothing scrolled or revealed anew —
 or, with none waiting, the page is asked for again and drawn so. A UI document is not asked
 for again: it is said to have changed, and its reload draws it again by its difference
-(`client/redraw!`). Until the reader reloads, nothing of what is shown changes, so what is
+(`client/redraw!`) — unless it follows a source (`:follow`), which says it shows work going
+on in the background: watched, not read, it is drawn again at once, and its followed views
+are kept current meanwhile by their stream (the author's instruction, the author's instruction;
+[[moldable-ui]], "Work going on: workflows and followed sources"). Until the reader reloads, nothing of what is shown changes, so what is
 being typed or has been selected stays; a page whose source is being edited is left alone and
 nothing is said. Going to another page or UI drops what was kept aside, and the note with it.
 

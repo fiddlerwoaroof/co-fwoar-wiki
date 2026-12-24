@@ -3,7 +3,9 @@
 ;; run ended, each step to be done unless skipped there — the one click that approves it,
 ;; and the cleanup that follows by itself, its steps as they come (a live relation:
 ;; :frame-cleanup-stream, followed once the world is applied), and what applying came
-;; to. The run-task page shows the world the run chose by it; the inspector offers it
+;; to — and above it all, where the run stands (frame-run-progress: the workflow
+;; frame-run, its source followed so that its steps change as the run goes on;
+;; facts#7ac442e1). The run-task page shows the world the run chose by it; the inspector offers it
 ;; among the world's other views.
 {:doc      "a task run's chosen world as one page: why it was chosen, its plan to approve (each step done unless skipped), the cleanup that follows as it goes, and what applying came to"
  :presents :frame
@@ -19,6 +21,7 @@
             :applied {:query [:find ?a :in $ ?f :where [?f :frame/applied ?a]] :inputs [[:prop :object]]}
             :steps   {:from :cleanup :relation :steps}}
  :layout   [:stack
+            [:frame-run-progress {:object [:prop :object]}]
             [:summary
              [:stat {:source :verdict :label "verdict"}]
              [:stat {:source :model :label "model"}]]

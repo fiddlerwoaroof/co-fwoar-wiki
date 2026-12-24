@@ -1,0 +1,18 @@
+;; A judgment a world proposes for the graph (ticket:4fd2ffc8, facts#4956b6f9): an item
+;; of a slot that makes graph — the object it is of, and each attribute it asserts with
+;; its value, read as rows of the JSON's keys (`(entries ?v "ref")`,
+;; co.fwoar.moldable.graph/execute), the ref left out: it is the object.
+{:doc      "a judgment a world proposes for the graph: what it is of, and each attribute it asserts with its value"
+ :presents :item
+ :when     {:query [:find ?i . :in $ % ?i
+                    :where [?i :item/of ?s] [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "graph" ?from)]
+            :rules :frame}
+ :title    "Proposed judgment"
+ :order    5
+ :props    {:object {:type :object :required true :doc "an item of a world's fill that makes judgments"}}
+ :example  {:object "frame:task-example-propose/example-propose-world/judgments#1"}
+ :sources  {:of      {:query [:find ?p . :in $ ?i :where [?i :item/names ?p]] :inputs [[:prop :object]]}
+            :asserts {:query [:find (entries ?v "ref") :in $ ?i :where [?i :item/value ?v]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:summary [:stat {:source :of :label "of"}]]
+            [:table {:source :asserts :title "What it asserts" :columns ["attribute" "value"]}]]}

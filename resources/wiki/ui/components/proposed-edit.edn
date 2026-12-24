@@ -1,0 +1,20 @@
+;; An edit a world proposes (ticket:4fd2ffc8, facts#4956b6f9): an item of a slot that
+;; makes edits — the page it would change, the text it replaces exactly (:item/old) and
+;; what it puts in its place (:item/new), each drawn as the Markdown it is.
+{:doc      "an edit a world proposes: the page it changes, the old text and the new"
+ :presents :item
+ :when     {:query [:find ?i . :in $ % ?i
+                    :where [?i :item/of ?s] [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "edit" ?from)]
+            :rules :frame}
+ :title    "Proposed edit"
+ :order    5
+ :props    {:object {:type :object :required true :doc "an item of a world's fill that makes an edit"}}
+ :example  {:object "frame:task-example-propose/example-propose-world/edits#1"}
+ :sources  {:page {:query [:find ?p . :in $ ?i :where [?i :item/names ?p]] :inputs [[:prop :object]]}
+            :old  {:query [:find ?o . :in $ ?i :where [?i :item/old ?o]] :inputs [[:prop :object]]}
+            :new  {:query [:find ?n . :in $ ?i :where [?i :item/new ?n]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:summary [:stat {:source :page :label "page"}]]
+            [:together
+             [:section {:title "The text it replaces"} [:markdown {:source :old}]]
+             [:section {:title "What it puts there"} [:markdown {:source :new}]]]]}

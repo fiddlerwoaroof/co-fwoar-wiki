@@ -583,8 +583,13 @@
   records and what only records name (facts#9b58719e: graph-check's findings worked
   through).
   55: the component :table has another prop, :chosen (the slot of what is chosen from it,
-  which a list-detail gives the tables of its collection; ticket 2d176c9e, facts#45b75575)."
-  55)
+  which a list-detail gives the tables of its collection; ticket 2d176c9e, facts#45b75575).
+  56: the UI seven views more (frame-proposals, the
+  views of an item by the kind its slot makes, frame-run-progress), the views of a world's
+  run and an upload with a workflow, the :workflow and :list :shown/:limit of
+  co.fwoar.moldable.progress and ui, sources that say :follow, and a task run's
+  :task-run/stage and :task-run/item (ticket 4fd2ffc8, facts#4956b6f9, facts#7ac442e1)."
+  56)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

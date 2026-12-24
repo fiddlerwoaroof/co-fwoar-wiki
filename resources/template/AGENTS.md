@@ -736,14 +736,22 @@ a graph attribute they query.
   drawing is made over the graph as it is and says one is under way (`"rebuilding"`), and a
   port that was told so asks for what it shows again when it has ended. What a rebuild writes it writes whole
   (`wiki.text/spit-whole!`), and no test rebuilds this knowledge base's own graph.
-- **What is shown is never drawn again by itself** ([[facts#8d71877c]]): a drawing of it that
+- **What is shown is never drawn again by itself** ([[facts#8d71877c]]; the reader keeps their
+  place, [[facts#e90bbcd2]]): a drawing of it that
   comes unasked — after a rebuild, the server's after a native port's own from its copy —
   is kept aside, and a discreet note in the flow says the page has changed beside a gadget
   for the global table's `reload`; it is drawn only when the reader runs that — except what the
-  session's own command wrote, which is drawn again whole ([[facts#fb0046ce]]). Which of
+  session's own command wrote, which is drawn again whole ([[facts#fb0046ce]]), and **a UI
+  showing work that goes on in the background, which changes as it goes** ([[facts#7ac442e1]]):
+  such a UI says so by following a source (`:follow true`: co.fwoar.moldable.progress), never
+  by its name, and only the views that draw the followed source are drawn again. Which of
   keeping, drawing and noting is `co.fwoar.moldable.interact/underneath`'s to say (the
   first drawing of what has nothing whole shown yet is drawn: that is no reload), and every
   port asks it. What is fetched ahead fills the cache silently.
+- **Progress is data the library knows** ([[facts#4956b6f9]]): a workflow is registered
+  (`co.fwoar.moldable.progress/workflow!`: steps, what each awaits, what follows by itself)
+  and drawn by the `:workflow` view from a source of what is known of its steps; work going
+  on is a followed source (POST `<api>/follow`), never polling written for one effect.
 - A new server route names the operation it needs in `wiki.server/operation`; every read by
   a client-supplied ref goes through `wiki.namespaces/readable-file`.
 - **The full Datahike and UI suites run only on main** ([[facts#daa8c423]]): on a ticket's or an

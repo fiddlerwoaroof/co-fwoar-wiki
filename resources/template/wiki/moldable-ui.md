@@ -2882,6 +2882,76 @@ regular expression) takes whole frames off what has come and leaves the rest for
 function until it ends — the Ask box, a task run and a cleanup all read theirs with it. The
 address is the caller's, so nothing of an application's routes is in the library.
 
+## Work going on: workflows and followed sources
+
+A UI that shows work going on in the background — a task run from asking to done, an
+upload being ingested — is made of two primitives of the library, `co.fwoar.moldable.progress`
+(ticket:4fd2ffc8: "frames need better Views all around: we should use this as an opportunity
+to evolve the UI system to be useful for real applications/workflows", the author's instruction).
+
+**A workflow is data an application registers**: `progress/workflow!` names an ordered set
+of steps, each said in words, and either awaiting one action (`:awaits`, what it waits for)
+or following by itself once the step before it is done. How far one has come is what is
+known of its steps — a source of rows `[step state]`, a query like any other — and
+`progress/progress` settles the rest by the order: a step known done, skipped, failed or
+running is that (where two rows say it differently, the most it is known to have come to:
+done over skipped over failed over running); the first that is not is *awaiting* its action, or *due* where it follows by
+itself; the steps after it, and those after a step failed or running, are *pending*. The
+`:workflow` view (`{:of <name> :source …}`) draws it, a line a step with its state and what
+an awaiting step waits for; its pane carries the steps as data, and a native port draws them
+(`WorkflowPane`) and decides nothing. The wiki registers two (`wiki.task-run-ui`): `frame-run`
+— the worlds fill their frames, the judge chooses, the world chosen is verified, its plan
+checked, then approved (awaiting the reader), the cleanup follows — drawn by the view
+`frame-run-progress`, at the head of a world's Run and Plan views; and `ingest` — filed,
+drafted (awaiting an agent or a run to take it), applied — drawn in `ingest-brief`.
+
+**Where a task run stands is in the graph while it runs**: the run's record is written
+again each time its stage changes (`wiki.task-runs/stage`, from its events: starting, its
+worlds running, judging, verifying, checked — `:task-run/stage`), with the world it chose
+as soon as it is chosen and the upload it was taken for (`:task-run/item`). So a world's
+Plan, before its plan is recorded (the verification still being asked of the model), says
+that the world is being verified, where its figures alone said "—" as if the plan were
+empty, and an upload's view says where its run has come to ("its run"). A run's worlds
+before the judge chooses are not yet linked to it: what a world shows of the run begins
+with its being chosen.
+
+**A source followed changes while it is shown** (`:follow true` beside its `:query`): the
+view that draws it says so (`data-follow`: the query, its inputs as refs, a rule set by its
+name), and the browser's `co.fwoar.moldable.follow` asks the application's stream of it —
+`POST <api>/follow`, Server-Sent Events, the wiki's `wiki.server/follow-sse`: its rows now,
+then again whenever they change over the graph the request may read, asked every second,
+with a keep-alive — and draws that view's body again from each payload
+(`progress/payload`: the rows as data, the cells as HTML, a table's body as the server draws
+it) by the drawer of its kind (`follow/drawer!`: stat, list, table, workflow), by its
+difference from the last drawing; nothing else of the UI is drawn again, and a source no
+drawing follows any longer is let go. So an ingest request moves from waiting to ingested,
+its status, its stages and the pages that cite it change as it is taken, drafted and applied
+(the operator: "The ingest view also needs to update automatically when the item is actually
+ingested", the author's instruction), and a world's run shows its steps done as they are, wherever
+the UI is shown — a UI is not a page (the author's instruction). The task run's own events and a
+cleanup's steps stay streams of their own (`wiki.ui.task-run`): they are a job's log, not
+what the graph holds, and are a live relation followed by their lists as before; the runs'
+table is a followed source.
+
+**A UI is known to show a background action by a source it follows**, declared in its data,
+never by its name: such a UI is watched rather than read, and is drawn again as the action
+goes on (the operator: "UIs representing ongoing background actions obviously are excluded
+from the 'pages don't refresh' rule, which primarily is about actual wiki pages",
+the author's instruction). What is read keeps its place, and is only said to have changed (below).
+A native port draws a followed source's views as they were drawn; following it there is
+still to come.
+
+**A view that failed to come says so and offers to ask again**: where an inspector's view
+asked of the store does not arrive (a network error — Safari says only "Load failed"), its
+panel says the view could not be drawn, with why, and a *Try again* button naming the tab's
+own command (`show-tab`), which asks for it again — as a native port's pending view offers
+Try Again.
+
+**Long lists are not shipped whole**: a `:list` shows its first hundred rows (or `:limit`)
+and says "showing N of M rows"; given a `:shown` slot, a gadget there shows `:limit` more
+(the count is the document's state, so it is in the address), as a table with `:views` and a
+`:sort` slot does — in the browser and in the pane a native port draws (`ListPane`).
+
 ## What is shown is not drawn over by what comes underneath it
 
 A drawing of what is shown may come that nobody asked for: a native port's server answer
@@ -2916,6 +2986,15 @@ showing the tree that came, or asking the server alone. `co.fwoar.moldable.dom/d
 says whether some HTML is what was last drawn in an element, compared with that drawing and
 not with the page. Where each port draws the note: [[viewer]] ("A rebuild under way") and
 [[moldable-native]] ("Local first").
+
+**Why, and the exception.** A wiki page is read, and drawn again under the reader it would
+distract them and could lose their place (the operator: "A wiki page is usually being read
+and a refresh will distract the reader and possibly lose his place", the author's instruction): so
+content that is read keeps its place and the reader is told it changed. A UI that shows work
+going on in the background is watched, not read, and changes as the work goes on
+(the author's instruction): `underneath` is told so (`"follows"`: what is shown follows a source,
+above) and says `"draw"`; and the views that draw the followed source are kept current by
+the stream, not by a drawing that comes unasked.
 
 ## From the Glamorous Toolkit
 

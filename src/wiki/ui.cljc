@@ -18,6 +18,7 @@
             [co.fwoar.moldable.db :as d]
             [co.fwoar.moldable.files]
             [co.fwoar.moldable.layout]
+            [co.fwoar.moldable.progress]
             [co.fwoar.moldable.platform :as platform]
             [wiki.coverage :as coverage]
             [wiki.frame-rules :as frame-rules]

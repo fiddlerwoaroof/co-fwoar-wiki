@@ -2,6 +2,13 @@
 ;; operator's note, and the raw files it was filed as. Useful on its own (a tab of the
 ;; inspector) and as the head of ingest-card.
 ;;
+;; Where it stands is followed (:follow): it changes as the upload is taken, drafted,
+;; applied and done, while the view is shown (facts#5e599724, facts#7ac442e1: a view of
+;; work going on in the background is watched, not read) — the status, when it was
+;; ingested, where the task run taken for it has come to (wiki.task-runs/stage: its
+;; worlds, the judge, the verification, the plan checked), and the upload's ingest as a
+;; workflow (wiki.task-run-ui, :ingest).
+;;
 ;; It has no :example: the queue is local state (.wiki-ingest/queue/, not committed),
 ;; so no request can come with the program for a new knowledge base to show.
 {:doc      "an upload in brief: where its request to be ingested stands, when it was made, the operator's note, and the raw files it was filed as"
@@ -9,16 +16,28 @@
  :title    "Upload"
  :order    20
  :props    {:object {:type :object :required true :doc "the request to ingest an upload"}}
- :sources  {:status {:query [:find ?s . :in $ ?r :where [?r :ingest/status ?s]] :inputs [[:prop :object]]}
+ :sources  {:status {:query [:find ?s . :in $ ?r :where [?r :ingest/status ?s]] :inputs [[:prop :object]] :follow true}
+            :stages {:query [:find ?step ?state :in $ ?r
+                             :where (or-join [?r ?step ?state]
+                                             (and [?r :ingest/at _] [(ground "filed") ?step] [(ground "done") ?state])
+                                             (and [?r :ingest/status "ingesting"] [(ground "drafted") ?step] [(ground "running") ?state])
+                                             (and [?r :ingest/status "ready"] [(ground "drafted") ?step] [(ground "done") ?state])
+                                             (and [?r :ingest/status "done"] [(ground "drafted") ?step] [(ground "done") ?state])
+                                             (and [?r :ingest/status "done"] [(ground "applied") ?step] [(ground "done") ?state]))]
+                     :inputs [[:prop :object]] :follow true}
+            :run    {:query [:find ?s . :in $ ?r :where [?t :task-run/item ?r] [?t :task-run/status "running"] [?t :task-run/stage ?s]]
+                     :inputs [[:prop :object]] :follow true}
             :at     {:query [:find ?t . :in $ ?r :where [?r :ingest/at ?t]] :inputs [[:prop :object]]}
-            :done   {:query [:find ?t . :in $ ?r :where [?r :ingest/done ?t]] :inputs [[:prop :object]]}
+            :done   {:query [:find ?t . :in $ ?r :where [?r :ingest/done ?t]] :inputs [[:prop :object]] :follow true}
             :note   {:query [:find ?n :in $ ?r :where [?r :ingest/note ?n]] :inputs [[:prop :object]]}
             :files  {:query [:find ?f :in $ ?r :where [?r :ingest/path ?f]] :inputs [[:prop :object]]}}
  :layout   [:stack
             [:summary
              [:stat {:source :status :label "status"}]
+             [:stat {:source :run :label "its run"}]
              [:stat {:source :at :label "uploaded"}]
              [:stat {:source :done :label "ingested"}]]
+            [:workflow {:of "ingest" :source :stages :title "Its ingest, step by step"}]
             [:section {:title "The operator's note"}
              [:markdown {:source :note}]]
             [:list {:source :files :title "Filed as"}]]}

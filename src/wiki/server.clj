@@ -94,6 +94,9 @@
                                store laid over, never applied; 409 while one runs; `edit`
     POST /api/frame-cleanup-events {world, after?}: its steps as Server-Sent Events, each as
                                it comes, then {type end, status}; `apply`
+    POST /api/follow           {query, inputs, view}: a source a view follows (:follow) as
+                               Server-Sent Events — its rows now, then again each time they
+                               change — over the graph the request may read; `read`
     POST /api/rebuild-events   one Server-Sent Event when no rebuild is under way
                                ({type end, rebuilt}); `read`
     POST /api/frame-cleanup-status {world}: that cleanup's steps so far, and whether it
@@ -164,6 +167,7 @@
             [co.fwoar.moldable.db :as d]
             [co.fwoar.moldable.command-views :as command-views]
             [co.fwoar.moldable.interact :as interact]
+            [co.fwoar.moldable.progress :as progress]
             [co.fwoar.moldable.routes :as routes]
             [co.fwoar.moldable.store :as mstore]
             [co.fwoar.moldable.ui :as mui]
@@ -987,6 +991,40 @@
                    (catch Exception exc (failed frame! exc))
                    (finally (http/close ch))))))}))))
 
+(def ^:private follow-every
+  "How often a followed source is asked again, in milliseconds, and how long a stream
+  of one is kept before it ends (the browser asks for it again)."
+  {:every 1000 :for (* 60 60 1000) :alive 15000})
+
+(defn- follow-sse
+  "POST /api/follow {query, inputs, view, types?, headings?}: a source a view follows
+  (co.fwoar.moldable.progress: a UI showing work that goes on in the background) as
+  Server-Sent Events — what it holds now, then again each time that changes, over the
+  graph this request may read, asked again every second, and a keep-alive now and then so
+  that a reader gone is noticed. Nothing is rebuilt for it but what any request begins:
+  what the command line wrote to the journals (an upload taken or done) is noticed, and
+  the rebuild it begins brings the new rows. Each event is `progress/payload`'s: the rows, the cells, a table's body."
+  [request {:strs [query inputs view types headings]}]
+  (let [q    (str query)
+        ins  (if (sequential? inputs) (vec inputs) [])
+        opts {:types (when (sequential? types) (vec types)) :headings (when (sequential? headings) (vec headings))}
+        ;; (asking whether a rebuild is under way notices what the command line wrote —
+        ;; `wiki ingest-queue start`, `done` — and begins one: notice-journals!)
+        now  (fn [] (rebuilding?)
+               (try (progress/payload (reader-snapshot request) q ins (str view) opts)
+                         (catch Exception exc {"error" (or (ex-message exc) (str exc))})))]
+    (sse request
+         (fn [frame!]
+           (let [{:keys [every alive] for* :for} follow-every]
+             (loop [last ::none waited 0 quiet 0]
+               (let [p (now)
+                     changed? (not= p last)]
+                 (cond changed?         (frame! p)
+                       (>= quiet alive) (frame! {"type" "alive"}))
+                 (when (< waited for*)
+                   (Thread/sleep (long every))
+                   (recur p (+ waited every) (if (or changed? (>= quiet alive)) 0 (+ quiet every)))))))))))
+
 (defn- rebuild-sse
   "POST /api/rebuild-events: one Server-Sent Event when no rebuild of the graph is under
   way — at once if none is — {\"type\" \"end\" \"rebuilt\" (whether one was)}: what a page
@@ -1098,7 +1136,7 @@
                   ;; (taken before the run begins: a run that ends at once gives it back after)
                   _     (when item (ingest/start! item))
                   out   (task-runs/start!
-                         {:task task :source source :model model :world-model wm :via "viewer"
+                         {:task task :source source :item (when item (str "ingest:" item)) :model model :world-model wm :via "viewer"
                           :work (fn [emit]
                                   (let [n0   (count (stage/items))
                                         docs (if (seq source)
@@ -2167,6 +2205,8 @@
     ("/api/frame-cleanup-status" "/api/frame-cleanup-events") ["apply" nil]
     ;; when a rebuild of the graph ends, as a stream: what /api/rebuild says, followed
     "/api/rebuild-events" ["read" nil]
+    ;; a source a view follows, as it changes: read over what the token may read
+    "/api/follow" ["read" nil]
     ;; the operator's uploads: the only way anything but the operator writes raw/
     ("/api/ingest" "/api/ingest-file") ["ingest" nil]
     ("/api/share" "/api/share-preview") ["share" nil]
@@ -2247,6 +2287,8 @@
             (respond-json 404 {"error" (str "no cleanup of " world " has run here")})
             (sse request (fn [frame!] ((requiring-resolve 'wiki.frame-cleanup/follow) world after frame!)))))
         (= path "/api/rebuild-events") (rebuild-sse request)
+        ;; a source a view follows, as it changes (co.fwoar.moldable.progress)
+        (= path "/api/follow") (follow-sse request req)
         (= path "/api/frame-cleanup-status")
         (respond-json 200 (or ((requiring-resolve 'wiki.frame-cleanup/job) (str (get req "world" "")))
                               {"world" (str (get req "world" "")) "status" "none" "steps" []}))

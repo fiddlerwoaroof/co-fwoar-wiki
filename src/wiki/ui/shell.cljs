@@ -19,6 +19,7 @@
             [co.fwoar.moldable.dom :as dom :refer [$ esc]]
             [wiki.ui.local :as local]
             [wiki.ui.math :as math]
+            [co.fwoar.moldable.follow]
             [co.fwoar.moldable.live :as live]
             [co.fwoar.moldable.plugins :as plugins]
             [wiki.ui.page :as page]
@@ -310,7 +311,9 @@
     (cond
       (and (exists? js/state) (unchecked-get js/state "editing")) nil
       (= "ui" kind)
-      (case (interact/underneath {"shown" true "whole" true "own" own})
+      ;; (a UI that follows a source shows work going on: it is watched, and drawn)
+      (case (interact/underneath {"shown" true "whole" true "own" own
+                                  "follows" (some? ($ "[data-follow]"))})
         "note" (note-changed! {})
         "draw" (do (unchanged!) (client/redraw! false))
         nil)

@@ -16,6 +16,8 @@
 ;; Beside Apply, Retry: a world whose verification found a fault not yet acted on is
 ;; restarted in place from it (POST /api/frame-retry, wiki.frame-retry; ticket:aa09dd2d),
 ;; asking the model the reader chooses in the sheet the command's signature makes.
+;; Above it, where the run stands (frame-run-progress, followed): until the plan is
+;; recorded its figures say nothing, and that says what is still being done.
 {:doc      "a world's plan: its steps as checked, accepted or skipped, what keeps them from being done, the capability Apply is done under, and what applying came to"
  :presents :frame
  :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
@@ -76,6 +78,7 @@
                       :when {:enabled-by "Apply the plan first: there is something to clean up after once a step is done."
                              :query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}}
  :layout   [:stack
+            [:frame-run-progress {:object [:prop :object]}]
             [:summary
              [:stat {:source :count :label "steps"}]
              [:stat {:source :accepted :label "accepted"}]

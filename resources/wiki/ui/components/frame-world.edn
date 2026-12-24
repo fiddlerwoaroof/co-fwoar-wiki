@@ -1,8 +1,12 @@
 ;; A world's frame: the task it was tried on and its data, the model that filled it,
 ;; the judge's verdict, what applying it came to (a run is done only then), each fill with its status and what it rests on, the
-;; stereotypes it switched from and to (a switch re-points its prototype: ticket:5ab01786), and the other
-;; worlds of the same task, a retired one left out (frame-store-harness-for-llm-agents).
-{:doc      "a world's frame: its task and data, the model, the verdict, what applying it came to, each fill with its status and basis, its switches, and the task's other worlds"
+;; stereotypes it switched from and to (a switch re-points its prototype: ticket:5ab01786) and the
+;; difference pointer it followed, the fills it patched (Minsky's patches: each superseded fill,
+;; :superseded/*, with why), the violations it excused (an excuse: the misfit's kind and the world's
+;; words, :validation/excuse) and the other worlds of the same task, a retired one left out
+;; (frame-store-harness-for-llm-agents; ticket:4fd2ffc8). What it proposes is its own view,
+;; frame-proposals, each item drawn by the view of its kind.
+{:doc      "a world's frame: its task and data, the model, the verdict, what applying it came to, each fill with its status and basis, its switches, the fills it patched, the violations it excused, and the task's other worlds"
  :presents :frame
  :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
  :title    "World"
@@ -25,6 +29,28 @@
                                :where [?s :switch/of ?f] [?s :switch/order ?n] [?s :switch/why ?why]
                                [?s :switch/from ?fe] [?fe :node/ref ?from] [?s :switch/to ?te] [?te :node/ref ?to]]
                        :inputs [[:prop :object]]}
+            :via     {:query [:find ?n ?pointer ?label :in $ ?f
+                               :where [?s :switch/of ?f] [?s :switch/order ?n] [?s :switch/via ?d]
+                               [?d :node/ref ?pointer] [(get-else $ ?d :diff/why "") ?label]]
+                       :inputs [[:prop :object]]}
+            :patches {:query [:find ?slot ?n ?was ?why :in $ ?f
+                              :where [?s :slot/of ?f] [?s :slot/name ?slot] [?p :superseded/of ?s]
+                              [?p :superseded/order ?n] [?p :superseded/value ?was]
+                              [(get-else $ ?p :superseded/why "") ?why]]
+                      :inputs [[:prop :object]]}
+            :excused {:query [:find ?slot ?check ?excuse ?why :in $ ?f
+                              :where [?of :slot/of ?f] [?of :slot/name ?slot]
+                              [?c :validation/of ?of] [?c :validation/outcome "excused"]
+                              [?c :validation/validator ?v] [?v :validator/name ?check]
+                              [(get-else $ ?c :validation/excuse "") ?excuse]
+                              [(get-else $ ?c :validation/why "") ?why]]
+                      :inputs [[:prop :object]]}
+            :excused-frame {:query [:find ?check ?excuse ?why :in $ ?f
+                                    :where [?c :validation/of ?f] [?c :validation/outcome "excused"]
+                                    [?c :validation/validator ?v] [?v :validator/name ?check]
+                                    [(get-else $ ?c :validation/excuse "") ?excuse]
+                                    [(get-else $ ?c :validation/why "") ?why]]
+                            :inputs [[:prop :object]]}
             :others  {:query [:find ?w ?verdict :in $ ?f
                               :where [?f :frame/task ?t] [?w :frame/task ?t] [(not= ?w ?f)]
                               (not [?w :frame/retired true])
@@ -41,4 +67,8 @@
             [:table {:source :fills :title "Its fills: status and value"}]
             [:table {:source :basis :title "What each fill rests on"}]
             [:table {:source :switches :title "Switched: from, to, why"}]
+            [:table {:source :via :title "The difference pointers its switches followed" :columns ["switch" "pointer" "the difference"]}]
+            [:table {:source :patches :title "Patched: each fill it replaced, and why" :columns ["slot" "fill" "it held" "why"]}]
+            [:table {:source :excused :title "Excused: what did not fit, and the world's excuse" :columns ["slot" "check" "misfit" "why"]}]
+            [:table {:source :excused-frame :title "Excused of the frame as a whole" :columns ["check" "misfit" "why"]}]
             [:table {:source :others :title "The task's other worlds"}]]}

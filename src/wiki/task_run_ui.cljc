@@ -13,7 +13,30 @@
   list (`events-html`, the same on both sides). The last row, the judge's choice,
   names the chosen world's frame: a gadget showing it (the document's `show-world`)."
   (:require [clojure.string :as str]
+            [co.fwoar.moldable.progress :as progress]
             [co.fwoar.moldable.ui :as m :refer [behaviour-mark command-attr esc register! rows-of]]))
+
+;; A task's run and an upload's ingest, as workflows (co.fwoar.moldable.progress;
+;; ticket:4fd2ffc8, facts#4956b6f9): the steps, what each awaits, what follows by
+;; itself. How far one has come is what the graph knows of it — a view's source of
+;; [step state], followed so that it changes as the run goes on (frame-run,
+;; ingest-brief).
+(progress/workflow!
+ :frame-run
+ {:doc   "a task run through the frame harness, from asking to done: its three phases (facts#afebb807), the first as the run goes through it (wiki.task-runs/stage)"
+  :steps [{:step "worlds" :label "Worlds fill their frames"}
+          {:step "judging" :label "The judge chooses one"}
+          {:step "verifying" :label "The world chosen is read against the sources it cites"}
+          {:step "checked" :label "Its plan is checked, step by step"}
+          {:step "apply" :label "The plan is approved and applied" :awaits "your approval of its plan"}
+          {:step "cleanup" :label "Cleaned up after: the fact, the transaction, the index, the checks, the embeddings, the log, the commit"}]})
+
+(progress/workflow!
+ :ingest
+ {:doc   "an upload, from filed to ingested (wiki.ingest; facts#cfb3884a)"
+  :steps [{:step "filed" :label "Filed in raw/ and queued"}
+          {:step "drafted" :label "Taken, and a world drafts what it warrants" :awaits "an agent, or a task run, to take it"}
+          {:step "applied" :label "The chosen world applied, verified and cleaned up after" :awaits "the session that applies it"}]})
 
 (m/extend-table!
  {:effects

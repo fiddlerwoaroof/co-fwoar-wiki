@@ -12,8 +12,11 @@
   is going is refused, naming that one.
 
   A run is one file, .wiki-ingest/task-runs/<id>.json, written when it begins (status
-  running) and again, whole, when it ends: {id task source model world_model via at
-  ms status error choice world events}. Nothing of the request's authority is in it —
+  running), again as it goes from one stage to the next (`stage`: its worlds running,
+  the judge judging, the world chosen verifying, its plan checked) and again, whole,
+  when it ends: {id task source item model world_model via at ms status stage error
+  choice world events}. So what shows a run follows where it stands while it runs
+  (facts#7ac442e1), not only once it has ended. Nothing of the request's authority is in it —
   no token, no key, no server's address. The directory is gitignored: a run is never
   committed. A run the server was stopped in the middle of stays `running` in its
   file; `follow` says it was interrupted.
@@ -56,7 +59,7 @@
   [run]
   (apply array-map
          (mapcat identity
-                 (for [k ["id" "task" "source" "model" "world_model" "via" "at" "ms" "status" "error" "choice" "world" "events"]
+                 (for [k ["id" "task" "source" "item" "model" "world_model" "via" "at" "ms" "status" "stage" "error" "choice" "world" "events"]
                        :let [v (get run k)]
                        :when (not (or (nil? v) (= "" v) (= [] v)))]
                    [k v]))))
@@ -86,22 +89,60 @@
          (fn [evs] (conj (vec evs) (apply array-map (mapcat identity (sort-by key (assoc ev "n" (inc (count evs)))))))))
   (wake! lock))
 
+(defn stage
+  "Where a run stands, from its events: starting; worlds (its worlds filling their
+  frames, once the frames are picked); judging (every world done); verifying (the
+  world chosen, verified against its sources); checked (its plan checked, ready to
+  approve). -> one of those words."
+  [events]
+  (:stage (reduce (fn [{:keys [frames done] :as at} ev]
+                    (case (get ev "type")
+                      "pick"       (assoc at :stage "worlds" :frames (count (get ev "frames")))
+                      "world-done" (let [done (inc (or done 0))]
+                                     (cond-> (assoc at :done done)
+                                       (and frames (>= done frames)) (assoc :stage "judging")))
+                      ("chosen" "verifying") (assoc at :stage "verifying")
+                      "checked"    (assoc at :stage "checked")
+                      at))
+                  {:stage "starting"} events)))
+
+(defn- world-of
+  "The world a run's events say it chose (the judge's choice, or the world whose plan
+  was checked), as a ref's text, or nil."
+  [events]
+  (some (fn [ev] (when (#{"chosen" "checked"} (get ev "type")) (not-empty (str (get ev "ref" "")))))
+        (reverse events)))
+
+(defn- staged!
+  "A run's record told where it stands now; its file written again where that changed
+  (the stage or the world chosen), so that a reading of the graph sees the run go on."
+  [{:keys [run write-lock]}]
+  (locking write-lock
+    (let [r @run evs (get r "events") st (stage evs) w (or (world-of evs) (get r "world"))]
+      (when (and (= "running" (get r "status")) (or (not= st (get r "stage")) (not= w (get r "world"))))
+        (let [r (swap! run assoc "stage" st "world" w)]
+          (try (write! (clean r))
+               (catch Exception e
+                 (binding [*out* *err*] (println (str "task run " (get r "id") ": not recorded — " (ex-message e)))))))))))
+
 (defn start!
   "Begin a run in the background: `work` (fn [emit]) does it, telling `emit` each event
   (a map with \"type\" and \"text\"), and answers what it came to ({:choice :ref}). The
   run's file is written as it begins and when it ends. -> {:id} at once, or {:running
   id} where a run of the same task and source is going (and nothing is begun).
-  `task`, `source`, `model`, `world-model` and `via` are what the record says of it;
+  `task`, `source`, `item` (the upload it was taken for, ingest:<id>), `model`,
+  `world-model` and `via` are what the record says of it;
   `on-end` (fn [record]), where given, is told the run's record once it has ended."
-  [{:keys [task source model world-model via work on-end]}]
+  [{:keys [task source item model world-model via work on-end]}]
   (locking jobs
     (if-let [other (running task source)]
       {:running other}
       (let [id  (run-id)
             t0  (System/nanoTime)
-            job {:run (atom {"id" id "task" (str task) "source" (not-empty (str source)) "model" model
-                             "world_model" world-model "via" via "at" (now) "status" "running" "events" []})
-                 :lock (Object.) :key (job-key task source)}
+            job {:run (atom {"id" id "task" (str task) "source" (not-empty (str source))
+                             "item" (not-empty (str item)) "model" model
+                             "world_model" world-model "via" via "at" (now) "status" "running" "stage" "starting" "events" []})
+                 :lock (Object.) :write-lock (Object.) :key (job-key task source)}
             ;; (the file written before the run says it has ended: whoever followed it to
             ;; its end finds it recorded)
             end! (fn [status m]
@@ -122,7 +163,7 @@
         (write! (clean @(:run job)))
         (future
           (try
-            (let [{:keys [choice ref]} (work (fn [ev] (event! job ev)))]
+            (let [{:keys [choice ref]} (work (fn [ev] (event! job ev) (staged! job)))]
               (event! job {"type" "done" "text" (str "done: " (or ref "no world chosen"))})
               (end! "done" {"choice" choice "world" ref}))
             (catch Throwable e
@@ -182,8 +223,8 @@
 
 (def graph-attrs
   "The attributes a run has in the graph, in order."
-  [":node/title" ":task-run/task" ":task-run/source" ":task-run/model" ":task-run/world-model" ":task-run/at"
-   ":task-run/ms" ":task-run/status" ":task-run/error" ":task-run/choice" ":task-run/world" ":task-run/log"])
+  [":node/title" ":task-run/task" ":task-run/source" ":task-run/item" ":task-run/model" ":task-run/world-model" ":task-run/at"
+   ":task-run/ms" ":task-run/status" ":task-run/stage" ":task-run/error" ":task-run/choice" ":task-run/world" ":task-run/log"])
 
 (defn- one-line [s] (str/join " " (re-seq #"(?U)\S+" (str s))))
 
@@ -202,11 +243,13 @@
                 [[":node/title"           (text/truncate (one-line (get r "task")) 120)]
                  [":task-run/task"        (some-> (get r "task") str)]
                  [":task-run/source"      (some->> (get r "source") str not-empty (vector ":node/ref"))]
+                 [":task-run/item"        (some->> (get r "item") str not-empty (vector ":node/ref"))]
                  [":task-run/model"       (some-> (get r "model") str)]
                  [":task-run/world-model" (some-> (get r "world_model") str)]
                  [":task-run/at"          (get r "at")]
                  [":task-run/ms"          (get r "ms")]
                  [":task-run/status"      (get r "status")]
+                 [":task-run/stage"       (get r "stage")]
                  [":task-run/error"       (get r "error")]
                  [":task-run/choice"      (get r "choice")]
                  [":task-run/world"       (get r "world")]

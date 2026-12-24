@@ -1161,6 +1161,14 @@
     ":graph/inverse": "given to a task run",
     ":graph/quiet": true
   },
+  ":task-run/item": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "pipeline",
+    ":graph/doc": "The upload a task run was begun for (ingest:<id>), where it was begun from the ingest view.",
+    ":graph/label": "taken for",
+    ":graph/inverse": "its task runs",
+    ":graph/quiet": true
+  },
   ":task-run/model": {
     ":graph/layer": "pipeline",
     ":graph/doc": "The model a task run's orchestrator asked (to pick the frames and judge the worlds), by its models.json id."
@@ -1180,6 +1188,10 @@
   ":task-run/status": {
     ":graph/layer": "pipeline",
     ":graph/doc": "Where a task run stands: running, done (the judge chose a world) or failed (an error ended it)."
+  },
+  ":task-run/stage": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Where a task run has come to, written as it goes (wiki.task-runs/stage): starting, worlds (its worlds filling their frames), judging, verifying (the world chosen read against its sources) or checked (its plan checked, ready to approve). A run that ended keeps the stage it ended at: a failed one failed there."
   },
   ":task-run/error": {
     ":graph/layer": "pipeline",

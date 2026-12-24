@@ -1,0 +1,22 @@
+;; A question a world leaves the operator (ticket:4fd2ffc8, facts#4956b6f9): an item of a
+;; slot that makes review items — its question, its kind, what it is about and what was
+;; found, as `frame write` would file it in the review queue.
+{:doc      "a question a world proposes for the review queue: the question, its kind, what it is about and what was found"
+ :presents :item
+ :when     {:query [:find ?i . :in $ % ?i
+                    :where [?i :item/of ?s] [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "review" ?from)]
+            :rules :frame}
+ :title    "Proposed question"
+ :order    5
+ :props    {:object {:type :object :required true :doc "an item of a world's fill that makes review items"}}
+ :example  {:object "frame:task-example-propose/example-propose-world/review_items#1"}
+ :sources  {:question {:query [:find (field ?v "question") . :in $ ?i :where [?i :item/value ?v]] :inputs [[:prop :object]]}
+            :kind     {:query [:find (field ?v "kind") . :in $ ?i :where [?i :item/value ?v]] :inputs [[:prop :object]]}
+            :about    {:query [:find (field ?v "about") . :in $ ?i :where [?i :item/value ?v]] :inputs [[:prop :object]]}
+            :detail   {:query [:find (field ?v "detail") . :in $ ?i :where [?i :item/value ?v]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:list {:source :question :title "The question"}]
+            [:summary
+             [:stat {:source :kind :label "kind"}]
+             [:stat {:source :about :label "about"}]]
+            [:list {:source :detail :title "What was found"}]]}

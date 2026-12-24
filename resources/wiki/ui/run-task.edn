@@ -21,7 +21,9 @@
  :ui/slots {:run {:type :task-run} :world {:type :frame}}
  :ui/sources
  {:runs   {:query [:find ?r ?status ?at
-                   :where [?r :entity/isa "task-run"] [?r :task-run/status ?status] [?r :task-run/at ?at]]}
+                   :where [?r :entity/isa "task-run"] [?r :task-run/status ?status] [?r :task-run/at ?at]]
+           ;; followed: a run's status changes as it goes (co.fwoar.moldable.progress)
+           :follow true}
   :going  {:query [:find ?r ?at :where [?r :task-run/status "running"] [?r :task-run/at ?at]]}
   :events {:from :stream :relation :events}}
  :ui/commands

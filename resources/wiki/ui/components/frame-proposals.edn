@@ -1,0 +1,40 @@
+;; What a world proposes, by kind (ticket:4fd2ffc8, facts#4956b6f9): the items of its
+;; fills whose slots make pages, edits, judgments and review items (:slot/makes, read
+;; through the frame rules as the harness reads it), each kind a list whose items are
+;; drawn by the view found for that kind of item — proposed-page-brief,
+;; proposed-edit, proposed-judgment, proposed-review — so a world's work reads as what
+;; it would do, not as JSON. A list shows its first hundred and asks for more by a
+;; gadget (:shown), as a table does.
+{:doc      "what a world proposes, by kind: the pages it would write, the edits it would make, its judgments for the graph and its questions for the operator, each drawn by the view of its kind"
+ :presents :frame
+ :when     [:find ?f . :in $ ?f :where [?f :frame/kind "instance"]]
+ :title    "Proposals"
+ :order    11
+ :props    {:object {:type :object :required true :doc "a world's frame (an instance)"}}
+ :example  {:object "frame:task-example-propose/example-propose-world"}
+ :sources  {:pages {:query [:find ?i :in $ % ?f :where [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "page" ?from) [?i :item/of ?s]]
+                  :inputs [[:rules :frame] [:prop :object]]}
+            :n-pages {:query [:find (count ?i) . :in $ % ?f :where [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "page" ?from) [?i :item/of ?s]]
+                    :inputs [[:rules :frame] [:prop :object]]}
+            :edits {:query [:find ?i :in $ % ?f :where [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "edit" ?from) [?i :item/of ?s]]
+                  :inputs [[:rules :frame] [:prop :object]]}
+            :n-edits {:query [:find (count ?i) . :in $ % ?f :where [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "edit" ?from) [?i :item/of ?s]]
+                    :inputs [[:rules :frame] [:prop :object]]}
+            :judgments {:query [:find ?i :in $ % ?f :where [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "graph" ?from) [?i :item/of ?s]]
+                      :inputs [[:rules :frame] [:prop :object]]}
+            :n-judgments {:query [:find (count ?i) . :in $ % ?f :where [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "graph" ?from) [?i :item/of ?s]]
+                        :inputs [[:rules :frame] [:prop :object]]}
+            :questions {:query [:find ?i :in $ % ?f :where [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "review" ?from) [?i :item/of ?s]]
+                      :inputs [[:rules :frame] [:prop :object]]}
+            :n-questions {:query [:find (count ?i) . :in $ % ?f :where [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "review" ?from) [?i :item/of ?s]]
+                        :inputs [[:rules :frame] [:prop :object]]}}
+ :layout   [:stack
+            [:summary
+             [:stat {:source :n-pages :label "pages"}]
+             [:stat {:source :n-edits :label "edits"}]
+             [:stat {:source :n-judgments :label "judgments"}]
+             [:stat {:source :n-questions :label "questions"}]]
+            [:list {:source :pages :view "proposed-page-brief" :title "Pages it would write"}]
+            [:list {:source :edits :view "proposed-edit" :title "Edits it would make"}]
+            [:list {:source :judgments :view "proposed-judgment" :title "What it would judge, for the graph"}]
+            [:list {:source :questions :view "proposed-review" :title "Questions it leaves the operator"}]]}

@@ -1,0 +1,22 @@
+;; A page a world proposes, in brief (ticket:4fd2ffc8, facts#4956b6f9): an item of a
+;; slot that makes pages (:slot/makes "page", inherited through the frame rules), read
+;; field by field of the JSON the world gave it — the page it would write, its title,
+;; and what its Markdown would cite. Useful on its own and as the line a world's
+;; proposals list a page by (frame-proposals); the head of proposed-page.
+{:doc      "a page a world proposes, in brief: the page it would write, its title, and what it would cite"
+ :presents :item
+ :when     {:query [:find ?i . :in $ % ?i
+                    :where [?i :item/of ?s] [?s :slot/of ?f] [?s :slot/name ?n] (slot-attr ?f ?n :slot/makes "page" ?from)]
+            :rules :frame}
+ :title    "Proposed page in brief"
+ :order    6
+ :props    {:object {:type :object :required true :doc "an item of a world's fill that makes a page"}}
+ :example  {:object "frame:task-example-propose/example-propose-world/pages#1"}
+ :sources  {:page  {:query [:find ?p . :in $ ?i :where [?i :item/names ?p]] :inputs [[:prop :object]]}
+            :title {:query [:find (field ?v "title") . :in $ ?i :where [?i :item/value ?v]] :inputs [[:prop :object]]}
+            :cites {:query [:find ?c :in $ ?i :where [?i :item/cites ?c]] :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:summary
+             [:stat {:source :page :label "page"}]
+             [:stat {:source :title :label "title"}]]
+            [:list {:source :cites :title "It would cite"}]]}

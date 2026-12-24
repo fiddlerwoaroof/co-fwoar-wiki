@@ -2,6 +2,9 @@
 ;; the extractions under sources/, the wiki pages that cite a file, an extraction of
 ;; one or a folder it is in, and the files the graph's health check still finds no page reaching.
 ;;
+;; What has been made of it is followed (:follow), as where it stands is: the pages
+;; that cite it appear as the upload is ingested (facts#5e599724, facts#7ac442e1).
+;;
 ;; It has no :example, as ingest-brief has none: the queue is local state.
 {:doc      "an upload in full: its request, then what has been made of its files — their extractions, the pages that cite them, and the files no page reaches yet"
  :presents :ingest
@@ -10,7 +13,7 @@
  :props    {:object {:type :object :required true :doc "the request to ingest an upload"}}
  :sources  {:extracted {:query [:find ?s ?f :in $ ?r
                                 :where [?r :ingest/path ?f] [?s :source/extracted-from ?f]]
-                        :inputs [[:prop :object]]}
+                        :inputs [[:prop :object]] :follow true}
             :cited     {:query [:find ?p :in $ ?r
                                 :where
                                 [?r :ingest/path ?f]
@@ -28,7 +31,7 @@
                                               [(clojure.string/starts-with? ?file ?under)]
                                               (or [?p :node/cites ?d] [?p :node/links-to ?d])))
                                 [?p :node/ns "wiki"]]
-                        :inputs [[:prop :object]]}
+                        :inputs [[:prop :object]] :follow true}
             :unreached {:query [:find ?f ?detail :in $ ?r
                                 :where
                                 [?r :ingest/path ?f]
