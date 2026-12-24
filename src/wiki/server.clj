@@ -167,7 +167,7 @@
             [co.fwoar.moldable.db :as d]
             [co.fwoar.moldable.command-views :as command-views]
             [co.fwoar.moldable.interact :as interact]
-            [co.fwoar.moldable.progress :as progress]
+            [co.fwoar.moldable.follow :as follow]
             [co.fwoar.moldable.routes :as routes]
             [co.fwoar.moldable.store :as mstore]
             [co.fwoar.moldable.ui :as mui]
@@ -991,39 +991,20 @@
                    (catch Exception exc (failed frame! exc))
                    (finally (http/close ch))))))}))))
 
-(def ^:private follow-every
-  "How often a followed source is asked again, in milliseconds, and how long a stream
-  of one is kept before it ends (the browser asks for it again)."
-  {:every 1000 :for (* 60 60 1000) :alive 15000})
-
 (defn- follow-sse
   "POST /api/follow {query, inputs, view, types?, headings?}: a source a view follows
   (co.fwoar.moldable.progress: a UI showing work that goes on in the background) as
-  Server-Sent Events — what it holds now, then again each time that changes, over the
-  graph this request may read, asked again every second, and a keep-alive now and then so
-  that a reader gone is noticed. Nothing is rebuilt for it but what any request begins:
-  what the command line wrote to the journals (an upload taken or done) is noticed, and
-  the rebuild it begins brings the new rows. Each event is `progress/payload`'s: the rows, the cells, a table's body."
-  [request {:strs [query inputs view types headings]}]
-  (let [q    (str query)
-        ins  (if (sequential? inputs) (vec inputs) [])
-        opts {:types (when (sequential? types) (vec types)) :headings (when (sequential? headings) (vec headings))}
-        ;; (asking whether a rebuild is under way notices what the command line wrote —
-        ;; `wiki ingest-queue start`, `done` — and begins one: notice-journals!)
-        now  (fn [] (rebuilding?)
-               (try (progress/payload (reader-snapshot request) q ins (str view) opts)
-                         (catch Exception exc {"error" (or (ex-message exc) (str exc))})))]
-    (sse request
-         (fn [frame!]
-           (let [{:keys [every alive] for* :for} follow-every]
-             (loop [last ::none waited 0 quiet 0]
-               (let [p (now)
-                     changed? (not= p last)]
-                 (cond changed?         (frame! p)
-                       (>= quiet alive) (frame! {"type" "alive"}))
-                 (when (< waited for*)
-                   (Thread/sleep (long every))
-                   (recur p (+ waited every) (if (or changed? (>= quiet alive)) 0 (+ quiet every)))))))))))
+  Server-Sent Events — the library's co.fwoar.moldable.follow/follow!: what it holds
+  now, then again each time that changes, over the graph this request may read, asked
+  again every second, with a keep-alive. What is the wiki's own is what it notices
+  before each reading: nothing is rebuilt for it but what any request begins — asking
+  whether a rebuild is under way notices what the command line wrote to the journals
+  (`wiki ingest-queue start`, `done`: notice-journals!) and begins one, and the rebuild
+  brings the new rows."
+  [request req]
+  (sse request
+       (fn [frame!]
+         (follow/follow! #(reader-snapshot request) req frame! {:notice rebuilding?}))))
 
 (defn- rebuild-sse
   "POST /api/rebuild-events: one Server-Sent Event when no rebuild of the graph is under
