@@ -434,7 +434,10 @@ and with no entitlement, gets none. (Found by measuring a small program of the s
 signed with `com.apple.security.cs.allow-jit` as well it loads the graph in 88 ms and not 340,
 and draws the longest page in 0.3 s and not 2.4, its memory then at 660 MB and not 105 until
 the engine collects.) Whether to sign them with it is the
-operator's to say.
+operator's to say: by default they are not signed with the Apple Development certificate
+(the author's instruction, which also has the inspector not open on Facts by default). Running the
+core on iOS in a hidden `WKWebView`, whose WebKit process has a JIT, is deferred
+(the author's instruction; `ticket:00cd00a0`).
 
 ## 3. Iroh carries ordinary HTTP
 

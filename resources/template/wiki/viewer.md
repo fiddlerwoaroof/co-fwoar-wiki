@@ -323,7 +323,7 @@ merely mentions (`wiki.server/pull-through!`; the author's instruction). `GET /a
 viewer, so browsing crawls more of each wiki into the local cache. All four are indexed and
 embedded like the rest of the corpus; a new federated wiki is a `namespace` entity of the
 graph, asserted by an LLM-layer transaction (see *Namespace registry* below), and nothing
-else. The LLM never auto-fetches these during
+else. A new knowledge base comes with none of them set up (the author's instruction). The LLM never auto-fetches these during
 ingest (Wikipedia included) — only the operator's browsing, or an explicit request, expands the
 caches. osdev is behind a Cloudflare challenge, so its server-side fetch needs a solved-in-browser
 clearance cookie (`OSDEV_COOKIE`/`OSDEV_UA`; see `bin/wiki fetch-wiki`).
@@ -730,7 +730,8 @@ page's blocks): a table re-sorts by asking for itself again, sorted; a graph is 
 panned and zoomed starting from the server's positions, the same forces run again in the
 browser while a node is held; its nodes are links for readers without JavaScript
 the author's instruction. (Until `ticket:bb09a1a9` the hand-written `graph.js` did this, with d3-force,
-and drew the explorer itself; it is gone, the author's instruction.) The views: the **`/graph` explorer** — the
+and drew the explorer itself; it is gone, the author's instruction; the operator accepted how the document's drawing differs
+from it, the author's instruction.) The views: the **`/graph` explorer** — the
 UI document `graph`, whose `:query` component offers the example queries
 (`wiki.graph.core/presets`, given as the capability `:query-presets`) and the four views, and
 whose entity overview is the `entity-facts` view of what was clicked; the per-page **in the

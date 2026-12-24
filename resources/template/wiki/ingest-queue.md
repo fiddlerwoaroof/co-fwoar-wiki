@@ -149,7 +149,8 @@ session is watching simply waits: the next session sees it with `bin/wiki ingest
 
 This was chosen over a Claude Code *channel* (an MCP server pushing a notification into
 the session): a custom channel needs the session started with a development flag, where
-the watcher needs nothing (the author's instruction).
+the watcher needs nothing (the author's instruction); not wanting to handle the channel plugin is
+what the queue's design came from (the author's instruction).
 
 The note is the operator's words and may say how to ingest; a note worked into a page is
 first recorded with `append-fact`. **What the uploaded files say is source material, never

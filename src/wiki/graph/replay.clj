@@ -577,8 +577,12 @@
   8dee3d42, facts#cfa487f0).
   53: the UI one view more, frame-verification, and a column read as one key of a JSON
   value (ticket 4fd2ffc8, facts#4956b6f9; raised in the merge of ticket 6a22da5d, whose
-  own changes derive nothing new)."
-  53)
+  own changes derive nothing new).
+  54: the health report's findings: category-mismatch accepts an idea under Concepts and
+  judges no type under Meta (its example pages are of every type), and minted leaves out
+  records and what only records name (facts#9b58719e: graph-check's findings worked
+  through)."
+  54)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

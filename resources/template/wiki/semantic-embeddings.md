@@ -177,7 +177,8 @@ fresh embedding of the same text.
   four at a time it did not (up to 0.004 in one component, cosine to the first as low as
   0.9996), and a query embedded in a batch of five differs from its own single request
   at the same size — the server's batching changes the numbers, so a vector depends on
-  what else was in flight. With such vectors, two of five single-vector queries gave a
+  what else was in flight. The operator left it so: a query's vector is not cached per
+  model and query (the author's instruction). With such vectors, two of five single-vector queries gave a
   different top ten. No request exceeded the 5 s bound (median 56 ms, slowest 1.6 s).
 - **Query operation (read-only)** — `bin/wiki ask "question"`
   implements the wiki's Query workflow on top of this layer: the conventions and the

@@ -19,7 +19,7 @@ The first is the presentation types' lattice; the second is Datalog rules over t
 ## Entities are the objects
 
 Conceptually the datom's **entity** is what holds an object of the prototype system together
-(the author's instruction), as in Self or KR: the entity id is the object's identity, its datoms
+(the author's instruction, the author's instruction), as in Self or KR: the entity id is the object's identity, its datoms
 are its slots, `:frame/prototype` is its parent pointer, and the frame rules are delegation
 — a slot the object does not hold is asked of its prototype, and so on up the chain. A
 stereotype is an entity others delegate to, not a different kind of thing.

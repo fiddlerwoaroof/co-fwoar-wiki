@@ -350,8 +350,13 @@ errors and warnings in its own run and fails on errors only with `--graph-strict
   assert.
 - **uncatalogued** (warn): a wiki page with no `:node/category` or no `:node/summary`.
 - **category mismatch** (info): the index category vs entity type. The graph checks the
-  hand-curated [[index]] rather than overwriting it.
-- **minted** (info): things the LLM layer refers to that have no page (wanted pages).
+  hand-curated [[index]] rather than overwriting it. Concepts take any idea (the
+  supertype of concept and topic); Meta is not judged, since it holds the invented example
+  pages the views present, which are of every type (the author's instruction).
+- **minted** (info): things the LLM layer refers to that have no page (wanted pages). A
+  record is a thing with no page (`graph/types.json`), so neither a record nor what only
+  records name is counted: not the harness's tasks and frames, nor the page names a world
+  proposed that its apply wrote under another name (the author's instruction; derivation 54).
 - **works without an author** and **people without dates** (info).
 - **uningested raw** (info): raw files no wiki page reaches directly, through a cited parent
   directory, through a cited extraction, or through a cited source sharing their org-roam ID.

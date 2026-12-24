@@ -1024,7 +1024,8 @@ the stereotype; a frame's version is the transaction that last changed it
   itself inside `nix develop`. It stamps the bundle with a `// wiki-graph-inputs: <sha256>`
   line, a hash of its inputs (`libs/wiki/src/wiki/graph/*.clj[cs]`, `deps.edn`, `shadow-cljs.edn`,
   `package.json`, `pnpm-lock.yaml`), recomputed by `wiki.lint/bundle-inputs-hash` — keep
-  the two input lists in step. `check-links` reports a stale bundle; `.gitattributes` marks
+  the two input lists in step. `check-links` reports a stale bundle, which whoever finds it rebuilds and commits
+  (the author's instruction); `.gitattributes` marks
   it `-diff` (advanced compilation renames across the whole file, so its text diffs are
   noise).
 - `scripts/build-ui.sh [--test]` — compile the moldable UIs' browser code (`libs/wiki/src/wiki/ui/`,
@@ -1086,7 +1087,9 @@ the stereotype; a frame's version is the transaction that last changed it
   (Chrome, `$CHROME` to say where; node 22+). Run it after changing `libs/wiki/src/wiki/ui/`,
   `libs/wiki/src/wiki/ui.cljc` or the example documents it walks (catalog, authors, inspect).
   `UI_E2E_ONLY="inspector,the designer"` runs only the parts whose titles contain one of
-  those names; `UI_E2E_REPEAT=20` runs them that many times on one server and counts what
+  those names (the full UI and Datahike suites run only on main, a branch the subsets its
+  change bears on, the author's instruction; an integration branch is tested five minutes at most,
+  the author's instruction); `UI_E2E_REPEAT=20` runs them that many times on one server and counts what
   failed in how many runs; `E2E_SLOW="cpu=4,latency=400"` makes the page slow and the
   server's answers late on purpose; `E2E_UNTIL` and `E2E_BOUND` (seconds) are the bounds of
   a wait on a condition and of one command to the browser. A run in which the browser gave

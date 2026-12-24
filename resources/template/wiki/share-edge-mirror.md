@@ -283,7 +283,8 @@ permission. A recipient can no longer narrow a link themselves.
 ## Shared lists
 
 A list several people change, such as a wishlist, with items that one of them may claim
-(the author's instruction). Deployed 2026-12-19 by the operator (the author's instruction): the Worker serves the list page's shell at `/l/<link>` with its headers (the CSP above, `no-referrer`, `noindex`) and its files under `/l/`, and holds the rooms (`ListRoom`, migration v2).
+(the author's instruction; asked for as a wishlist site whose state syncs back and forth through
+Cloudflare, to drive the shareable side of the UI framework: the author's instruction). Deployed 2026-12-19 by the operator (the author's instruction): the Worker serves the list page's shell at `/l/<link>` with its headers (the CSP above, `no-referrer`, `noindex`) and its files under `/l/`, and holds the rooms (`ListRoom`, migration v2).
 
 **Who decides what** is said, not left to where the code runs (the author's instruction,
 the author's instruction):

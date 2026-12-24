@@ -137,14 +137,19 @@
    :title "Things the LLM layer refers to that have no page"
    :hint  "candidates for new pages (or typos in a transaction)"
    ;; (by the attributes that are references: in `[?src _ ?m]` any number equal to the
-   ;; node's entity id — a count of words, of characters — would be one to it)
+   ;; node's entity id — a count of words, of characters — would be one to it). A record
+   ;; is a thing with no page (graph/types.json), so neither one nor what only records
+   ;; name is a candidate: a harness's task and frames, and the page names a world
+   ;; proposed that its apply wrote under another.
    :items (->> (d/q '[:find ?r (count ?src)
                       :in $ [?ref ...]
                       :where
                       [?m :node/exists false ?tx]
                       [?tx :tx/source "llm"]
                       [?m :node/ref ?r]
+                      (not [?m :entity/isa "record"])
                       [?src ?ref ?m]
+                      (not [?src :entity/isa "record"])
                       ;; a finding about it (wiki.graph.health) is not a reference to it
                       (not [?src :finding/of _])]
                     db (mg/ref-attrs db))
@@ -276,13 +281,14 @@
 
 (def category-types
   "The index's category vs the entity type (both are the LLM's; this is where
-  the graph keeps it honest instead of overwriting it)."
-  {"Concepts" #{"concept" "doctrine" "topic" "school" "period" "event"}
+  the graph keeps it honest instead of overwriting it). Meta is not here: it holds the
+  tool's documentation and the invented example pages the views present, which are of
+  every type a view presents (an example author is a person)."
+  {"Concepts" #{"idea" "concept" "doctrine" "topic" "school" "period" "event"}
    ;; a tool that is not the wiki's own (an app, a library) is an entity
    "Entities" #{"person" "institution" "place" "work" "text-collection" "school"
                 "event" "topic" "tool"}
-   "Sources"  #{"source-page" "work" "text-collection"}
-   "Meta"     #{"tool" "topic"}})
+   "Sources"  #{"source-page" "work" "text-collection"}})
 
 (defn category-mismatch [db]
   {:id    "category-mismatch"

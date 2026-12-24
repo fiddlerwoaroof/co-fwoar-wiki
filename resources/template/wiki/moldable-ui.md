@@ -907,7 +907,8 @@ edits a working copy of a document that is written nowhere until **Save**.
   (The first version attached the live behaviour and then tried to intercept it, which
   is how a graph came to pan and a table to sort while being designed.) **Try it**
   hands the canvas to the ordinary interaction — translators, gadgets, state, redraws —
-  running on the draft. The browser test clicks each component, where it would do
+  running on the draft; its button is pressed while trying, one of the bar's visible
+  changes the operator accepted (the author's instruction; `ticket:d58a77ee`, `ticket:7d1e1dc7`). The browser test clicks each component, where it would do
   something if live, with real hit-tested input, in a document that holds every
   component. **The canvas is drawn again by its difference from the last drawing**
   (`dom/draw!`; `ticket:6ecd8188`, the author's instruction), like every other place: see
@@ -2776,7 +2777,7 @@ once it is on the page (which of its commands apply — `load-applicable!` — a
 view a panel shows, `draw-panel!`), the rest a field typed in waits for before its
 command, and — counted by the application with the same function — the wiki's page,
 search and similar-pages requests (`wiki.ui.shell`). The promise is of the moment
-nothing is counted, taken once the tasks already queued have run (a deferred, the
+nothing is counted, taken once the tasks already queued have run (a deferred, as the operator suggested — the author's instruction — the
 pattern of `Promise.withResolvers`, made when it is first asked for and resolved
 once); with nothing in flight it is resolved already. **A command that has stopped to
 ask the person for something is not in flight while it waits** — an object to point
@@ -3254,7 +3255,8 @@ pane: `"shown"`, a gadget per tab in `"tabs"`, a `"pane"` on the one shown). Wit
 `:tab` — every shipped inspector but one, and the panes of `:columns` — the first view
 is drawn and each of the others has an empty panel marked `data-pending`; a tab is the
 command it always was (`show-tab`), and the browser, which remembers the last tab
-chosen for each type, draws the view when it is chosen, from the view's data. (This was
+chosen for each type, draws the view when it is chosen, from the view's data (the server
+does not draw the remembered tab first from a cookie: the author's instruction, `ticket:61dd39a1`). (This was
 opt-in, by `:tab` alone, until that ticket.) In a pane tree each of the others is
 `"pending"` in the same way, and a port asks for it when its tab is chosen
 (`ticket:aec13c06`, below).
@@ -3708,7 +3710,7 @@ runs a command when what the view holds changes:
   added or a row taken out changes it), issues the command with what the element now
   holds, tagged a plain value (`{"value" text}`). No component adds a listener.
   **Written with its view there is no wrapper** (`ticket:b1b723be`, the operator's
-  decision: an element around the view would disturb the layout it stands in): the
+  decision, the author's instruction: an element around the view would disturb the layout it stands in): the
   expansion marks the node `:bare`, and the two attributes are put on the element that
   holds the value under the live name — the view's own markup, and nothing around it (a
   `:label` goes before it). The listener finds the command on the nearest element that
@@ -4277,7 +4279,9 @@ program's.
   warnings, notes, and the checks that found nothing — and an inspector; `check-brief`
   (level, how many, what it looks for, what to do) heads `check-card` (everything found,
   each a link to the page with what the check says of it). The views' example is
-  `check:untyped`, which every knowledge base has.
+  `check:untyped`, which every knowledge base has. The document is a report and nothing
+  more: a check's card has no commands to act on what it found (the author's instruction;
+  `ticket:3b67936d`).
 - **The ingest queue.** The pipeline loads each request of `.wiki-ingest/queue/` as an
   entity (`ingest:<id>`, type `ingest`; `open-ingest` until it is done) whose files are
   references to the raw files ([[ingest-queue]]). The document `ingest` keeps its drop
@@ -4887,7 +4891,7 @@ it drew *Undo*, *Redo* and *Save* only where they applied, the switches as two w
 commands each (*Hide Outline*, *Show Outline*), nothing faded, and the name, the status
 and the request in a second row, the design view's head line. Now:
 
-- **A command is a presentation type** (the author's instruction): what stands for it is drawn
+- **A command is a presentation type** (the author's instruction, the author's instruction): what stands for it is drawn
   in a presentation view (`co.fwoar.moldable.command-views`, methods of
   `views/presentation-html`) chosen by the place — `:toolbar-item`, `:palette-row`, and
   for a native port's menu `command-views/menu-item` (data: its title, symbol and view).
@@ -5520,7 +5524,8 @@ A fact and an entry of the log are objects with views found by their type
   (`wiki.ui/section-under`), not its month's opening. The three example pages the
   example entry mentions show it in their panel's history, as any page shows the
   entries that mention it.
-- **Not done, and why.** `/facts` and `/log` are still drawn from the month's file by
+- **Not done, and why.** The operator kept them in the files (the author's instruction;
+  `ticket:feeca76e` dropped). `/facts` and `/log` are still drawn from the month's file by
   `:facts` and `:markdown`, and `/ui/facts` is still the wiki's document of that name
   rather than the framework's. Drawing the pages from the graph is possible — every line
   of the facts is a fact of the graph and every heading of the log an entry, in the
