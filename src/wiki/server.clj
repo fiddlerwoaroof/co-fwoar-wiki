@@ -339,7 +339,9 @@
   checked as a `read` of that page — its namespace and ref in the context, so `ns`
   and `ref` caveats bind; the whole graph, which no query can be filtered down from,
   only with read authority over every namespace (no ns caveat, or `ns *`) and no
-  ref caveat; semantic search only with `embed`."
+  ref caveat; semantic search only with `embed`, asked of a request that reads
+  nothing (a confined token's holds; a `ref` token's does not), its hits each
+  read as a page."
   [request]
   {:may-read?  (fn [ref]
                  (let [ref (text/strip (str ref))]
@@ -348,7 +350,9 @@
                      (permitted? request op nil)
                      (permitted? request "read" {:ns (:name (first (nss/split-ref ref))) :ref ref}))))
    :may-graph? (permitted? request "read" {:ns "*"})
-   :may-embed? (permitted? request "embed" nil)
+   ;; the query's text embedded reads nothing (co.fwoar.moldable.cap :reads-nothing);
+   ;; every hit is then asked of :may-read?
+   :may-embed? (permitted? request "embed" {:reads-nothing true})
    :may-ask?   (fn [model]
                  (permitted? request "ask" {:model model}))
    ;; the whole graph as it may read it, for a query no page can be cut from

@@ -156,7 +156,9 @@
   tools) may read under `token`, as the server's read-authority says it for a
   request's: {:may-read? (fn [ref]) :may-graph? :may-embed? :id}. Each page is
   asked as a `read` of it (its namespace and ref in the context), what is
-  restricted only under its own operation (wiki.restricted: an Ask run, `ask`); the whole graph only where no caveat keeps any page back; `:id` is
+  restricted only under its own operation (wiki.restricted: an Ask run, `ask`); the whole graph only where no caveat keeps any page back; semantic search
+  as `embed` of a request that reads nothing (the query's text: a `confine`
+  caveat holds for it, its hits each a page asked as a read); `:id` is
   the token's identifier, which may be recorded where the token may not. A token
   that is not authentic may read nothing. `base` is what the request it reads for
   says of itself in every check: its :endpoint, for a token bound to one (a paired
@@ -172,7 +174,10 @@
                         (may op nil)
                         (may "read" {:ns (:name (first (nss/split-ref ref))) :ref ref}))))
       :may-graph? (may "read" {:ns "*"})
-      :may-embed? (may "embed" nil)
+      ;; the embedding of a query's text reads nothing (co.fwoar.moldable.cap:
+      ;; :reads-nothing), so a confined token — a world's — may embed; every hit it
+      ;; leads to is asked of :may-read? page by page
+      :may-embed? (may "embed" {:reads-nothing true})
       :id         (:id t)})))
 
 (defn acts
