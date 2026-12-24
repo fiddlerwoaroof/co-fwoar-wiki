@@ -2775,8 +2775,37 @@ order:
     `DetailLevelStep`; `ListDetailTests`, and WikiKit's tickets drawn from the offline
     copy, whose fixture now keeps the example ticket and the `tickets` document). The
     UIKit push itself is built for the simulator, not driven by a test.
+  - **The collection marks what its detail shows** (`ticket:2d176c9e`, the author's instruction).
+    The Mac's table had marked nothing, so with an object in the detail the list did not
+    say which row it was. What is chosen is now the core's to say: in expanding a
+    list-detail the framework gives each `:table` of its collection the slot of the first
+    inspector of its detail (`:chosen`, a prop a document may also set itself; not one of a
+    list-detail nested in it), and a table that holds a choice says which of its rows hold
+    what that slot does — its pane's `"chosen"` (indexes into its `"rows"`, `[]` while
+    nothing is chosen), its HTML's `<tr aria-current="true">`. Every port marks that row
+    as its platform marks a selection:
+    - **the Mac**: the row is the `NSTableView`'s selection, drawn as AppKit draws one
+      (the accent colour where the table has the focus, grey where it has not), brought
+      into view when the choice changes and put back where a sort moved it. A selection
+      given because the state says so runs nothing; a row the reader selects (a click
+      beside its object, the arrow keys) is its object selected through the loop, as a
+      Mac list chooses what its detail shows (`MacTable.Coordinator.mark`,
+      `tableViewSelectionDidChange`). A table in no list-detail keeps no selection of the
+      state's and runs nothing on one, as before;
+    - **iOS** (and the Mac's cards, where the columns do not fit): the row's object is
+      drawn chosen, as a column browser draws its selection (`PaneContext.opened`), and a
+      card has the accent's tint and the selected trait. Where the detail is pushed (an
+      iPhone) going back empties the slot, so nothing is marked;
+    - **the browser**: the row is tinted and ruled at its start, as the palette's chosen
+      row is (`ui.css`), and says `aria-current` to a screen reader. The server draws it,
+      so it reads right before any script.
+    Tested: `a-list-detail-marks-what-is-chosen` (the library), `ListDetailTests` (the
+    pane, and the Mac table's selection and what selecting a row runs), the health
+    report's browser check.
   - **Not done**: a detail of two inspectors (the shared lists': the list, then a thing on
     it) is one level, and Back empties both; the browser still stacks the two where narrow.
+    Only the first inspector's object is marked in the collection (the list, not the thing
+    on it, which is chosen from the list's own view).
 
 - **A group of actions as each platform draws one** (`:actions`, `ActionsPane`;
   `ticket:3ec6ecec`, the author's instruction, the author's instruction). Its buttons are bordered and

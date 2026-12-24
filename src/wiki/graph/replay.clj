@@ -581,8 +581,10 @@
   54: the health report's findings: category-mismatch accepts an idea under Concepts and
   judges no type under Meta (its example pages are of every type), and minted leaves out
   records and what only records name (facts#9b58719e: graph-check's findings worked
-  through)."
-  54)
+  through).
+  55: the component :table has another prop, :chosen (the slot of what is chosen from it,
+  which a list-detail gives the tables of its collection; ticket 2d176c9e, facts#45b75575)."
+  55)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
