@@ -2247,8 +2247,11 @@ order:
     shown as the server draws it for a browser. The web view is given no network address.
     Its pages have a scheme of their own (`moldable-server://server/…`), and a
     `WKURLSchemeHandler` answers every request under it — the page, its scripts, styles
-    and fonts, and what its scripts ask the server, a POST's body included — through the
-    session's transport (`Transport.answer`, a `ServerRequest` → the `HTTPAnswer`
+    and fonts, and what its scripts ask the server, a POST's body included — read to the
+    end of the stream the web view hands it over as, never only while the stream says
+    bytes are available: a file's body says it has none before its first read, and an
+    upload from the iPhone arrived empty until this was so (`ticket:256e29fc`,
+    the author's instruction) — through the session's transport (`Transport.answer`, a `ServerRequest` → the `HTTPAnswer`
     whatever its status). So it travels as everything else the app asks does, over Iroh
     where the app is connected so and no browser could reach the server, and under the
     app's token: the transport presents its own and drops any `Authorization`, `Cookie`
@@ -2259,8 +2262,28 @@ order:
     `BarItem.htmlVersion`), so any application built on it has it; reading the offline copy,
     the button is disabled. Tested with a real web view (a page, the script it names and
     the script's POST all reach the transport) and, where `MOLDABLE_SERVER` names a
-    server, against its own pages (`MOLDABLE_HTML_PAGE`: an address other than `/`). Not
-    done: an answer arrives whole, so Ask's stream shows at its end; `location.origin` is
+    server, against its own pages (`MOLDABLE_HTML_PAGE`: an address other than `/`).
+    **An answer reaches the web view as it arrives** (`ticket:e9fbf158`,
+    the author's instruction): until then the handler awaited the whole answer, so a stream of
+    events came only at its end — the page's one live stream (`/api/follow`) never
+    delivered its `open` event and so never subscribed, and Ask's stream showed at its
+    end. Now the transport hands over its head and then the body in pieces
+    (`Transport.arriving` → `HTTPArriving`; `HTTPExchange.arriving`: over Iroh read from
+    the stream as `HTTP1.arriving` decodes the bridge's HTTP/1.1 — a body of its stated
+    length, or until the stream ends, a compressed one read whole and inflated; over
+    the network `URLSession.bytes(for:)`, handed over at each line's end where no length
+    is said; a carrier that keeps answers, `RevalidatingExchange`, hands what it would
+    keep over whole), and the handler tells the web view the head when it comes, each
+    piece as it does, then the end. A body still arriving is given no `Content-Length`.
+    When the web view stops a request (the sheet closed) the task is cancelled and told
+    nothing more, and over Iroh the stream is stopped (`recv.stop`) — iroh's reads are
+    not cancelled with their task, so before this each sheet closed on a followed view
+    left a stream whose sources the server went on asking every second; a whole answer
+    given up on stops its stream the same way (`IrohExchange.whole`). Tested with a
+    transport that holds the second piece back (the first reaches the handler first) and
+    one that sees its body let go of when the request is stopped, and over a stream that
+    reads as iroh's does; not yet watched in a real web view on a device. Not done:
+    `location.origin` is
     not an `http` one there, so "copy link" and a share's address name the web view's
     scheme; the web view's address is not carried back to the native view when it is
     closed; and it has been run on the Mac against a local server only — not yet on a
