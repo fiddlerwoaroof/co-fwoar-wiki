@@ -185,33 +185,45 @@
 
 ;; ------------------------------------------------------------------ the world opened again
 
-(defn resume
+(defn open-again
   "The world `world` opened again from its log (wiki.frame/world-log: its record, its
   task and documents) in a reading of `db` under a token of its own (wiki.frame/world-token,
-  `token` narrowed where given, checked with `base`, as wiki.cap/authority takes it), delegating to its prototype in `db` now -> [the world,
-  as wiki.frame/open-world makes one, the conversation its log keeps]. Its record's
-  \"staged\" is begun empty: what it stages now is what the retry adds."
-  ([db world token] (resume db world token nil))
+  `token` narrowed where given, checked with `base`, as wiki.cap/authority takes it),
+  delegating to its prototype in `db` now (else the stereotype its log names) -> [the
+  world, as wiki.frame/open-world makes one, the conversation its log keeps, the log's
+  record]. Its record's \"staged\" is begun empty: what it stages now is what is added.
+  A retry (`resume`) and a resume (wiki.frame-resume) both open a world so."
+  ([db world token] (open-again db world token nil))
   ([db world token base]
   (let [[id rec task] (frame/world-log world)
-        e      (d/entity db [:node/ref world])
-        proto  (or (some-> e :frame/prototype :node/ref) (fail world " names no stereotype"))
-        st     (frame/stereotype db proto)
+        e      (some->> (d/entid db [:node/ref world]) (d/entity db))
+        proto  (or (some-> e :frame/prototype :node/ref) (get-in rec ["stereotype" "ref"]) (fail world " names no stereotype"))
+        st     (or (frame/stereotype db proto) (fail "no stereotype " proto " in the graph"))
         docs   (mapv #(frame/doc-for % {:db db}) (or (get task "docs") (get task "data") []))
         authority (cap/authority (frame/world-token token world id (mapv :ref docs)) base)
         rd     (frame/reading db (dissoc authority :id))
         stem   (second (re-matches #"frame:task-[^/]+/(.+)" world))
         dir    (io/file (frame/scratch) "tasks" id)]
-    (when-not (seq (get rec "messages")) (fail "the log of " world " keeps no conversation to take up again"))
     [{:st st :proto (atom st) :task (get task "text") :docs docs :task-text (frame/render-task (get task "text") docs)
       :images (vec (keep :image docs)) :id id :dir dir :stem stem :instance world :reading rd
       :model (get rec "model")
       :record (atom (-> (apply dissoc rec ["messages" "complete" "mandatory_open" "unresolved" "orphaned" "error"
-                                           "not_run" "task" "model" "stereotype"])
+                                           "not_run" "task" "model" "stereotype" "stopped" "running" "pid" "opening"])
                         (assoc "staged" [] "token_id" (:id authority))
                         (update "fills" #(vec (or % [])))
                         (update "open" #(vec (or % [])))))}
-     (vec (get rec "messages"))])))
+     (vec (get rec "messages"))
+     rec])))
+
+(defn resume
+  "The world `world` opened again from its log (`open-again`), to be restarted in its own
+  conversation -> [the world, the conversation its log keeps]; refused where the log keeps
+  none."
+  ([db world token] (resume db world token nil))
+  ([db world token base]
+   (let [[w messages] (open-again db world token base)]
+     (when-not (seq messages) (fail "the log of " world " keeps no conversation to take up again"))
+     [w messages])))
 
 ;; ------------------------------------------------------------------ a retry
 

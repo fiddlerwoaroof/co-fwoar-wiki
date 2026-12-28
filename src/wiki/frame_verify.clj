@@ -377,6 +377,11 @@
 
 (declare summary)
 
+(defn verdict-of
+  "A verifying world's verdict as its record holds it (faithful, corrected, doubtful), or nil."
+  [rec]
+  (let [v (fill-of rec "verdict")] (when (map? v) (outcomes (get v "verdict")))))
+
 (defn up-to-approval!
   "What follows a task's entry phase, up to the operator's approval (facts#2615f5f4: a
   run stops just before apply, for confirmation; ticket:251c2ca3): the world chosen
@@ -384,20 +389,40 @@
   with the verification's corrections (wiki.frame-write/check!), so what is shown next
   is the plan, ready to approve. Each reading is `db` with what was staged since `n0`
   (the stage's size when the run began) laid over. `emit` is told each part as it ends.
-  -> {:verification ref :check (check!'s)}."
-  [{:keys [conn model world db token base n0 emit] :or {emit (fn [_])}}]
+  -> {:verification ref :check (check!'s)}.
+
+  A verification that reached no verdict is no pass (ticket:408609db): its provider refused
+  it, or it ended with its verdict open. Then nothing is checked and the run stops, waiting
+  for a resume (wiki.frame-resume): -> {:verification ref :stopped (a stop, wiki.frame/stop-of's,
+  \"kind\" verification where nothing else stopped it)}, told as \"stopped\". `stop?` is asked
+  first: a run halted already verifies nothing."
+  [{:keys [conn model world db token base n0 emit stop?] :or {emit (fn [_]) stop? (fn [] nil)}}]
   (let [world  (strip-ref world)
         now    #(:db ((requiring-resolve 'wiki.frame/laid-over) db (vec (drop (or n0 0) (stage/items)))))
-        _      (emit {"type" "verifying" "text" (str "verifying " world ": its claims read against the sources they cite")})
-        v      (verify! {:conn conn :model model :world world :db (now) :token token :base base})
-        _      (emit {"type" "verified" "text" (str (:instance v) ": " (summary (:world v)))
-                      "ref" (:instance v)})
-        chk    ((requiring-resolve 'wiki.frame-write/check!) (now) world)]
-    (emit {"type" "checked" "ref" world
-           "text" (str "the plan of " world ": " (get chk "steps") " step(s)"
-                       (let [n (get chk "not_to_be_done" 0)] (when (pos? n) (str ", " n " not to be done")))
-                       " — approve it to apply")})
-    {:verification (:instance v) :check chk}))
+        stop!  (fn [vref st]
+                 (let [st (assoc st "stage" "verifying" "world" world)]
+                   (emit {"type" "stopped" "stopped" st "ref" world
+                          "text" (str "stopped before the plan was checked: " ((requiring-resolve 'wiki.frame/stop-text) st))})
+                   {:verification vref :stopped st}))]
+    (if-let [halt (stop?)]
+      (stop! nil halt)
+      (let [_   (emit {"type" "verifying" "text" (str "verifying " world ": its claims read against the sources they cite")})
+            v   (verify! {:conn conn :model model :world world :db (now) :token token :base base})
+            rec (:world v)
+            _   (emit {"type" "verified" "text" (str (:instance v) ": " (summary rec)) "ref" (:instance v)})]
+        (if-not (verdict-of rec)
+          (stop! (:instance v)
+                 (or (get rec "stopped")
+                     {"kind" "verification" "passes" "now"
+                      "error" (str (:instance v) " left its verdict open"
+                                   (when-let [o (seq (get rec "mandatory_open"))] (str " (mandatory " (str/join ", " o) " open)")))}))
+          (let [chk ((requiring-resolve 'wiki.frame-write/check!) (now) world)]
+            (emit {"type" "checked" "ref" world
+                   "text" (str "the plan of " world ": " (or (get chk "steps") 0) " step(s)"
+                               (let [n (get chk "not_to_be_done" 0)] (when (pos? n) (str ", " n " not to be done")))
+                               (when-let [d (get chk "done")] (when (pos? d) (str "; " d " done already, before it stopped")))
+                               " — approve it to apply")})
+            {:verification (:instance v) :check chk}))))))
 
 (defn summary
   "A verifying world's record in a line: its verdict and what it found."

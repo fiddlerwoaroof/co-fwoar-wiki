@@ -212,7 +212,7 @@
 
 (defn state
   "Where an upload stands, from its request, the task run that took it (`run`, its record
-  as wiki.task-runs keeps it — one interrupted already said failed) and the record of its
+  as wiki.task-runs keeps it — one interrupted already said stopped) and the record of its
   world's cleanup (`cleanup`, wiki.cleanups) -> {:state :stage :why :world :done (when)}. Nothing of it
   is stored beside them (facts#605e8b97): the request holds only what a session or the
   server did to it by hand — filed, taken, done.
@@ -223,8 +223,12 @@
     running   its run is going (:stage says where)
     waiting   its run stopped at its checked plan: waiting for the operator's approval
     cleaning  approved and applied: its cleanup is going
-    stopped   its cleanup stopped, or could not begin (:why says where and why)
-    failed    its run failed or was interrupted (:why): it may be run again
+    stopped   its run stopped — a provider refused it, it was cancelled or interrupted
+              (the server stopped while it ran), its verification reached no verdict, or
+              no world finished (ticket:0c0ebf86, ticket:408609db): it waits for a resume
+              (wiki.frame-resume); or its cleanup stopped, or could not begin. :why says
+              where and why, and :resume what a resume of its run would ask
+    failed    its run failed (an error of the harness's own) (:why): it may be run again
     done      cleaned up after, or marked done by hand
 
   Requests of the old queue keep their meaning: pending is filed, ingesting taken, ready
@@ -240,6 +244,12 @@
     (cond
       (and run (= "running" (get run "status")))
       (out "running" (get stage-words (get run "stage") "its run is going"))
+      ;; (its run stopped: it waits for a resume, which asks only what was left)
+      (and run (task-runs/stopped-of run) (not= "done" status) (not= "done" (get cleanup "status")))
+      (let [st (task-runs/stopped-of run)]
+        (assoc (out "stopped" (str "its run stopped at " (get st "stage" "a stage") ": "
+                                   ((requiring-resolve 'wiki.frame/stop-text) st)))
+               :resume (task-runs/resume-text st)))
       (= "done" status) (out "done" nil)
       (nil? run)
       (cond (= "ingesting" status) (out "taken" "a session is ingesting it")
@@ -255,10 +265,12 @@
       :else (out "stopped" (or (cleanups/why cleanup) (str "its cleanup " (get cleanup "status")))))))
 
 (defn- settled-run
-  "A run's record, one whose process has gone said failed (wiki.task-runs/interrupted?)."
+  "A run's record, one whose process has gone said stopped (wiki.task-runs/interrupted?): the
+  server stopped while it ran, and it may be resumed."
   [run]
   (if (and run (task-runs/interrupted? run))
-    (assoc run "status" "failed" "error" "interrupted: the process running it stopped before it ended")
+    (assoc run "status" "stopped" "stopped" (task-runs/stopped-of run)
+           "error" "interrupted: the process running it stopped before it ended")
     run))
 
 (defn states

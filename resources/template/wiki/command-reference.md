@@ -381,6 +381,22 @@ the stereotype; a frame's version is the transaction that last changed it
   instructions and the slots it would reopen are printed. The apply view's **Retry from its
   verification** is `POST /api/frame-retry` (`{"world", "from"?, "model"}`, the operation
   `ask` of the model named), run as a task run.
+- `bin/wiki frame resume WORLD [--model ID] [--max-steps N]` — take up a world, or the task
+  run that names it (WORLD may be `task-run:<id>`), where it stopped
+  (frame-store-harness-for-llm-agents, "A world stopped, and resumed"; ticket:0c0ebf86,
+  ticket:408609db). A world is stopped when a provider refused it, a cancel or a stopped
+  server cut it short, or its verification reached no verdict; its log says why and
+  whether that passes (a usage limit until a date, a 5xx or timeout soon). Only the slots
+  left open are asked, in a new conversation told what stood (`frame.json`'s
+  `resume_note`); a world of which part of the plan was applied keeps its filled slots as
+  they stand (`resume_frozen`), and what it fills now is recorded as the next steps of the
+  same plan. Resuming a run goes on as the run would have: the other worlds it stopped
+  resumed, the judge (where it had not chosen), the verification, the plan checked — up to
+  the approval. Without `--model` nothing is asked: the state, why, the slots a resume
+  asks and what follows are printed. A world untouched for 14 days is dormant (still
+  resumable); a retired one is not. The views of a run's progress and of a task run have
+  **Resume** (`POST /api/frame-resume`, `{"world" | "run", "model"}`, the operation `ask`
+  of the model named).
 - `bin/wiki frame cleanup WORLD [--dry-run] [--fact facts#ID]` — the cleanup after a world was
   applied, as one script (`wiki.frame-cleanup`, the script `cleanup-run`; `ticket:a029553b`,
   the author's instruction). In order: the request that started the run recorded as a fact (the one

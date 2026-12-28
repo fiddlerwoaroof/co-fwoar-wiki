@@ -321,6 +321,16 @@
 
 ;; ------------------------------------------------------------------ what applying came to
 
+(def applied-head "How what applying came to begins where cleanup generated it." "Applied, as frame cleanup found it (generated, not judged): ")
+
+(defn applied-part
+  "Of a generated :frame/applied (`applied-text`'s), what it says was applied — its post-apply
+  checks and the judgments left out (those are said as staged, and the transaction step
+  files them): what tells whether it still says what the knowledge base holds."
+  [text]
+  (let [t (str text) i (str/index-of t ". Post-apply checks:") t (if i (subs t 0 i) t)]
+    (str/join "; " (remove #(str/starts-with? % "judgments: ") (str/split t #"; ")))))
+
 (defn applied-text
   "What applying came to, generated: what of the world's proposals the knowledge base now
   holds and what it does not, and its post-apply checks' outcomes (`results`)."
@@ -335,7 +345,7 @@
         f     (filter :filed? reviews)
         by    (group-by #(get % "outcome") results)
         part  (fn [label xs] (when (seq xs) (str label xs)))]
-    (str "Applied, as frame cleanup found it (generated, not judged): "
+    (str applied-head
          (str/join "; " (remove nil? [(part "pages written: " (refs w))
                                       (when (some (complement :as-proposed?) w)
                                         (str "corrected after writing: " (refs (remove :as-proposed? w))))
@@ -546,15 +556,21 @@
                   {:status :done :said (str "recorded facts#" id ": " (statement run))})))
 
       "applied"
-      (if (applied-text-of db world)
-        {:status :skipped :said (str world " says what applying came to already")}
-        (let [rd   (if dry? db (frame-write/after-write))
-              rs   (frame/applied-checks rd world)
-              text (applied-text run (set (keep subject-of (stage/items))) rs)]
-          (if dry?
-            {:status :would :said (str "stage on " world ": " text)}
-            (do (stage/add! [(array-map ":node/ref" world ":frame/applied" text)] {:cites (when fact [(str "facts#" fact)])})
-                {:status :done :said text}))))
+      ;; (said already — unless what was generated no longer says what the knowledge base
+      ;; holds of the world: a world resumed after part of its plan was applied, the rest
+      ;; applied since, is said again; what a session wrote by hand stands)
+      (let [said (applied-text-of db world)
+            gen? (and said (str/starts-with? said applied-head))
+            now  (when (or (nil? said) gen?) (applied-part (applied-text run (set (keep subject-of (stage/items))) [])))]
+        (if (and said (or (not gen?) (= now (applied-part said))))
+          {:status :skipped :said (str world " says what applying came to already")}
+          (let [rd   (if dry? db (frame-write/after-write))
+                rs   (frame/applied-checks rd world)
+                text (applied-text run (set (keep subject-of (stage/items))) rs)]
+            (if dry?
+              {:status :would :said (str "stage on " world ": " text)}
+              (do (stage/add! [(array-map ":node/ref" world ":frame/applied" text)] {:cites (when fact [(str "facts#" fact)])})
+                  {:status :done :said (str (when said "said again, the rest of its plan applied since: ") text)})))))
 
       "transaction"
       ;; only the run's own statements: what else is staged stays (facts#000bbd4e)

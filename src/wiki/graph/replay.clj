@@ -598,8 +598,11 @@
   and the views of an upload, a world and a verification lead to its run, the world it
   chose and the upload (ticket 33e6c7ef, facts#a1088b5b, facts#4ae4116a).
   59: an upload's brief finds its run by the world they share where the run was recorded
-  before it named its upload (facts#4ae4116a)."
-  59)
+  before it named its upload (facts#4ae4116a).
+  60: a run that stopped says so, why and what Resume would ask, and Resume is a command
+  of the views of a world's run and of a task run; Approve applies what is left of a plan
+  applied in part (ticket 0c0ebf86, ticket 408609db)."
+  60)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

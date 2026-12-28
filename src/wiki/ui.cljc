@@ -77,6 +77,9 @@
    ;; a world restarted in place from what its verification found, asking the model
    ;; named (POST /api/frame-retry, wiki.frame-retry; ticket:aa09dd2d)
    :frame-retry        {:doc "restart a world from what its verification found, asking the model named, and verify it again" :arity 2}
+   ;; a world or a task run that stopped, taken up where it stopped, asking the model named
+   ;; (POST /api/frame-resume, wiki.frame-resume; ticket:0c0ebf86)
+   :frame-resume       {:doc "resume a stopped world or task run where it stopped, asking the model named, up to the approval of its plan" :arity 2}
    :focus-note         {:doc "bring the note to attention" :arity 1}
    ;; a page's card, and a note's, beside what the pointer rests on (wiki.ui.preview;
    ;; what ui/page.edn's :hover translators run, facts#3dd5fc81)

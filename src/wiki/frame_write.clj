@@ -49,6 +49,7 @@
             [wiki.frame-verify :as verify]
             [wiki.frame-proposals :as proposals]
             [wiki.frame-transcribe :as transcribe]
+            [wiki.graph.pipeline :as pipeline]
             [wiki.graph.present :as present]
             [wiki.graph.stage :as stage]
             [wiki.graph.store :as store]
@@ -223,6 +224,45 @@
     (for [s (get fr "slots") :when (and (get s "makes") (some? (get s "value")))]
       (assoc s "validators" (get-in live [(get s "name") "validators"])))))
 
+;; A page a step links to must be there when the plan is applied (ticket:408609db): a page
+;; of wiki/ now, or one a step of the plan makes. A link to any other — a page planned and
+;; never written, as the world of task:683a5498a7b3 left aquinas-st-i-ii-q97, custom and
+;; dispensation — keeps the step from being done, before anything is applied, where the
+;; post-apply check (planned-exists) could only say so after.
+
+(defn- wiki-links
+  "The pages of wiki/ `text` links to (`[[ref]]`, `[[ref|label]]`, `[[ref#heading]]`: a link
+  with no namespace, and not a special — the index, the journals), as the pipeline reads
+  links (wiki.graph.pipeline/links-in)."
+  [text]
+  (vec (distinct (for [r (pipeline/links-in (str text))
+                       :let [r (first (str/split (str r) #"#" 2))]
+                       :when (and (seq r) (not (str/includes? r ":")) (not (contains? nss/specials r)))]
+                   r))))
+
+(defn dangling
+  "The links of `step` (a page's whole text; an edit's new text, less what its old text linked
+  to already) to pages that are not in wiki/ and that no step makes (`made`, the refs the
+  plan's page steps write) -> [ref]."
+  [{:keys [kind ref text old new]} made]
+  (let [links (case kind
+                "page" (wiki-links text)
+                "edit" (remove (set (wiki-links old)) (wiki-links new))
+                [])]
+    (vec (for [r links :when (not (or (= r ref) (made r) (proposals/page-file r)))] r))))
+
+(defn- dangling-problem [refs]
+  (str "links " (str/join ", " (map #(str "[[" % "]]") refs))
+       (if (= 1 (count refs)) ", a page" ", pages")
+       " that wiki/ does not have and no step of the plan makes: write the page in a step, or leave the link out"))
+
+(defn- held-to-links
+  "Each step of `steps` with the links it would leave dangling (`dangling`) among its
+  problems: the pages made are those of the page steps that are done or to be done."
+  [steps made-already]
+  (let [made (into (set made-already) (keep #(when (and (= "page" (:kind %)) (empty? (:problems %))) (:ref %)) steps))]
+    (mapv (fn [s] (if-let [bad (seq (dangling s made))] (update s :problems (fnil conj []) (dangling-problem bad)) s)) steps)))
+
 (defn plan
   "What `frame write` would do for the world `ref`, in the graph `db` -> {:frame map
   :steps [step]}; each step's :problems, when there are any, keep it from being done.
@@ -233,7 +273,9 @@
   Each step has an :id, `<slot>#<n>` (its item's place in its slot's fill: stable for a
   given world), and its :world. `skip` leaves out a step by its id (or its item's whole
   ref), or by the ref it writes (a page's, an edit's, a judgment's, a review item's
-  about, a promotion's stereotype)."
+  about, a promotion's stereotype). A page or an edit that links a page wiki/ lacks and no
+  step makes is not to be done (`dangling`; a page a step of the plan already done made is
+  in wiki/ by then)."
   [db ref {:keys [skip corrected-by] :or {skip #{}}}]
   (let [fr0   (or (frame/world-map db ref) (frame/world-map db (str "frame:" ref))
                   (fail "no frame '" ref "' in the graph"))
@@ -252,14 +294,16 @@
                         :when (not-any? frame/per-item? (mapcat #(get % "validators") (get by k)))]
                     (str "no proposal prototype of " k " in the graph: its items are checked by the writer's own guards alone"
                          " (frame import libs/wiki/resources/wiki/frame-proposals.json stages them)")))
-     :steps (vec (for [s (concat (mapcat #(page-steps db inst % skip) (get by "page"))
-                                 (edit-steps db inst (get by "edit") skip)
-                                 (graph-steps db inst (get by "graph") skip)
-                                 (review-steps db inst (get by "review") skip)
-                                 (source-steps db inst (get by "source") skip)
-                                 (when vref (review-steps db vref vrev skip))
-                                 (map #(assoc % :id (subs (str (:item %)) (inc (count inst)))) (promote/steps db fr skip)))]
-                   (assoc s :world inst)))}))
+     :steps (held-to-links
+             (vec (for [s (concat (mapcat #(page-steps db inst % skip) (get by "page"))
+                                  (edit-steps db inst (get by "edit") skip)
+                                  (graph-steps db inst (get by "graph") skip)
+                                  (review-steps db inst (get by "review") skip)
+                                  (source-steps db inst (get by "source") skip)
+                                  (when vref (review-steps db vref vrev skip))
+                                  (map #(assoc % :id (subs (str (:item %)) (inc (count inst)))) (promote/steps db fr skip)))]
+                    (assoc s :world inst)))
+             [])}))
 
 ;; ------------------------------------------------------------------ the capability
 ;;
@@ -458,13 +502,23 @@
   (vec (for [v (sort (get e (keyword (subs attr 1)))) :when (not (contains? (set now) v))]
          [":db/retract" [":node/ref" ref] attr v])))
 
+(def settled-outcomes
+  "What applying a step came to that is never planned again: done (a world resumed after part
+  of its plan was applied is applied from where it was left, ticket:0c0ebf86, and nothing
+  done is done again), or skipped (the reviewer's decision). A step refused is planned again
+  when the plan is checked again: it was not applied, and checked as of now it may hold."
+  #{"done" "skipped"})
+
 (defn plan-tx
   "tx-data recording `steps` (a `plan`'s, nothing skipped) as the plan of `world` in `db`,
   checked at `commit`: each step's record, a decision already made kept (else accepted),
-  its outcome planned; a step recorded before that the plan no longer has, withdrawn."
+  its outcome planned, numbered after the steps applying has settled; a step recorded before
+  that the plan no longer has, withdrawn — unless applying settled it (done, refused,
+  skipped): that record stands, as what was done."
   [db world steps commit]
   (let [rec  (into {} (map (juxt :id identity)) (recorded db world))
-        ids  (set (map :id steps))]
+        ids  (set (map :id steps))
+        base (reduce max 0 (keep #(when (settled-outcomes (:outcome %)) (:order %)) (vals rec)))]
     (vec
      (concat
       (mapcat
@@ -483,13 +537,13 @@
                             (remove (comp nil? second)
                                     [[":node/ref" ref] [":step/of" [":node/ref" world]]
                                      [":step/item" (when (d/entid db [:node/ref iref]) [":node/ref" iref])]
-                                     [":step/id" id] [":step/order" (inc i)] [":step/kind" (:kind s)] [":step/does" (describe-head s)]
+                                     [":step/id" id] [":step/order" (+ base (inc i))] [":step/kind" (:kind s)] [":step/does" (describe-head s)]
                                      [":step/acts" (not-empty acts)] [":step/problem" (not-empty (vec problems))]
                                      [":step/warning" (not-empty (vec warnings))]
                                      [":step/decision" (or (get-in rec [id :decision]) "accepted")]
                                      [":step/outcome" "planned"] [":step/as-of" commit]])))])))
        (range) steps)
-      (for [[id r] (sort-by key rec) :when (and (not (ids id)) (not= "withdrawn" (:outcome r)))]
+      (for [[id r] (sort-by key rec) :when (and (not (ids id)) (not= "withdrawn" (:outcome r)) (not (settled-outcomes (:outcome r))))]
         {":node/ref" (:ref r) ":step/outcome" "withdrawn"})))))
 
 (defn- outcomes
@@ -551,20 +605,35 @@
   "The apply view's Check (POST /api/frame-check): before the world is applied, its plan
   checked as of now and recorded (`plan-tx`, staged); once applied, the world's
   stereotype's post-apply validators run over `db` — the knowledge base as it now is —
-  and their results staged on the world. -> what it came to, JSON-ready."
+  and their results staged on the world. -> what it came to, JSON-ready.
+
+  A world applied in part whose plan has something left that could be applied — a step no
+  apply has seen (a world resumed after its first steps were applied, its new fills new
+  steps; ticket:0c0ebf86), or one refused before that holds now — has what is not done
+  checked and recorded as the next steps of the same plan: the steps done stay done and
+  are never planned again (\"done\" says how many), nor are those skipped."
   [db world]
-  (let [rec (recorded db world)]
-    (if (applied? rec)
+  (let [rec     (recorded db world)
+        by-id   (into {} (map (juxt :id identity)) rec)
+        settled (set (keep #(when (settled-outcomes (:outcome %)) (:id %)) rec))
+        rest    (when (applied? rec)
+                  (:steps (plan db world {:skip settled :corrected-by (verified-by db world)})))
+        fresh   (filter (fn [s] (let [r (by-id (:id s))]
+                                  (or (nil? r) (= "withdrawn" (:outcome r))
+                                      (and (= "refused" (:outcome r)) (empty? (:problems s))))))
+                        rest)]
+    (if (and (applied? rec) (empty? fresh))
       (let [rs (frame/applied-checks db world)
             tx (frame/checks-tx db world rs)]
         (when (seq tx) (stage/add! tx))
         {"world" world "checked" "applied" "validators" (count rs)
          "violated" (count (filter #(= "violated" (get % "outcome")) rs))})
-      (let [{:keys [steps]} (plan db world {:corrected-by (verified-by db world)})
-            tx (plan-tx db world steps (head-commit))]
+      (let [steps (or rest (:steps (plan db world {:corrected-by (verified-by db world)})))
+            tx    (plan-tx db world steps (head-commit))]
         (when (seq tx) (stage/add! tx))
-        {"world" world "checked" "plan" "steps" (count steps)
-         "not_to_be_done" (count (remove #(empty? (:problems %)) steps))}))))
+        (cond-> {"world" world "checked" "plan" "steps" (count steps)
+                 "not_to_be_done" (count (remove #(empty? (:problems %)) steps))}
+          (applied? rec) (assoc "done" (count (filter #(= "done" (:outcome %)) rec))))))))
 
 (defn apply-recorded!
   "The apply view's Apply (POST /api/frame-apply): the plan of `world` as it was recorded
@@ -574,21 +643,24 @@
   is made again as of now, the skipped steps left out, and each step done only as that
   token allows: a step not in the plan as checked, or with an act the recorded one did not
   have, is refused. What it came to is recorded on the steps (staged). Refused (409) when
-  nothing is recorded or the world is applied already. -> {\"done\" ids \"refused\"
+  nothing is recorded or nothing recorded is left to apply. Only the steps recorded as
+  planned are done: one done before (a world applied in part, then resumed) is never done
+  again — what is applied is the rest, the next steps of the same plan. -> {\"done\" ids \"refused\"
   [[id why]] \"skipped\" ids}."
   [db world derive]
   (let [rec (recorded db world)]
     (when (empty? rec)
       (throw (ex-info (str "the plan of " world " is not checked: check it first (it is what applying may do)") {:status 409})))
-    (when (applied? rec)
-      (throw (ex-info (str world " is applied already") {:status 409})))
-    (let [live    (remove #(= "withdrawn" (:outcome %)) rec)
+    (when-not (some #(= "planned" (:outcome %)) rec)
+      (throw (ex-info (str world " is applied already: nothing of its plan is left to apply") {:status 409})))
+    (let [live    (filter #(= "planned" (:outcome %)) rec)
+          settled (set (keep #(when (not= "planned" (:outcome %)) (:id %)) rec))
           skipped (set (keep #(when (= "skipped" (:decision %)) (:id %)) live))
           taken   (filter #(and (not= "skipped" (:decision %)) (empty? (:problems %))) live)
           cvs     (:caveats (caveats world nil (mapcat :acts taken)))
           may?    (derive cvs)
           known   (set (map :id live))
-          {:keys [steps]} (plan db world {:skip skipped :corrected-by (verified-by db world)})
+          {:keys [steps]} (plan db world {:skip (into skipped settled) :corrected-by (verified-by db world)})
           out     (apply-steps! (for [s steps]
                                   (if (known (:id s)) s
                                       (update s :problems conj "not in the plan as it was checked: check it again")))

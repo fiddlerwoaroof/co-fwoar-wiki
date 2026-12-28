@@ -16,7 +16,14 @@
 ;; by itself, and what that came to is recorded (wiki.cleanups, read as the run's
 ;; :task-run/cleanup) — so a cleanup that stopped, or could not begin, says so here and
 ;; why, beside Clean up again, which begins it by hand (it commits: it needs edit).
-{:doc      "where a world's run stands: its worlds, the judge, the verification, the plan checked, approved and applied, the cleanup — followed as it goes"
+;;
+;; A run that stopped (ticket:0c0ebf86, ticket:408609db) — a provider refused it, it was
+;; cancelled, the server stopped while it ran, its verification reached no verdict — says
+;; so here: where it stopped (the step drawn failed), why and whether that passes
+;; (:task-run/error), and what Resume would ask (:task-run/resume). Resume takes it up
+;; where it stopped (POST /api/frame-resume, wiki.frame-resume), asking the model the
+;; reader chooses in the sheet the command's signature makes: nothing is asked unshown.
+{:doc      "where a world's run stands: its worlds, the judge, the verification, the plan checked, approved and applied, the cleanup — followed as it goes; a run that stopped, why, and what Resume would ask"
  :presents :frame
  :when     {:query [:find ?f . :in $ % ?f :where [?f :frame/kind "instance"]
                     ;; a world a run applies: of the entry phase (frame-attr: its stereotype's, up the chain;
@@ -46,6 +53,9 @@
                                                   [?r :task-run/stage ?step] [(ground "running") ?state])
                                              (and [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/status "failed"]
                                                   [?r :task-run/stage ?step] [(ground "failed") ?state])
+                                             ;; stopped where it stood, to be resumed (its why below)
+                                             (and [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/status "stopped"]
+                                                  [?r :task-run/stage ?step] [(ground "failed") ?state])
                                              (and [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/stage "checked"]
                                                   [(ground "verifying") ?step] [(ground "done") ?state])
                                              ;; a plan recorded: the world verified and its plan checked — whatever stage
@@ -65,16 +75,28 @@
                                                   [(contains? #{"stopped" "refused"} ?c)]
                                                   [(ground "cleanup") ?step] [(ground "failed") ?state]))]
                      :inputs [[:prop :object]] :follow true}
+            :run-stopped {:query [:find ?line :in $ ?f
+                                  :where [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/status "stopped"]
+                                  (or-join [?r ?line] [?r :task-run/error ?line] [?r :task-run/resume ?line])]
+                          :inputs [[:prop :object]] :follow true}
             :stopped {:query [:find ?why :in $ ?f
                               :where [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/cleanup ?c]
                               [(contains? #{"stopped" "refused"} ?c)] [?r :task-run/cleanup-why ?why]]
                       :inputs [[:prop :object]] :follow true}}
- :commands {:cleanup {:doc "Clean up after the run again: approving the plan begins cleanup by itself; this begins it by hand where one stopped"
+ :commands {:resume  {:doc "Resume the run where it stopped: only the slots left open are asked, then the judge, the verification and the plan check, up to your approval; a world applied in part keeps what was applied"
+                      :args [[:world :frame] [:model :any "model"]] :do [[:frame-resume :world :model]] :ops ["ask"] :sheet true
+                      :when {:enabled-by "Only a run that stopped is resumed: a provider refused it, it was cancelled or interrupted, or its verification reached no verdict."
+                             :query [:find ?f . :in $ ?f :where [?f :node/ref ?w] [?r :task-run/world ?w] [?r :task-run/status "stopped"]
+                                     (not [?f :frame/retired true])]
+                             :inputs [[:arg :world]]}}
+            :cleanup {:doc "Clean up after the run again: approving the plan begins cleanup by itself; this begins it by hand where one stopped"
                       :args [[:world :frame]] :do [[:frame-cleanup :world]] :ops ["edit"]
                       :when {:enabled-by "Apply the plan first: there is something to clean up after once a step is done."
                              :query [:find ?f . :in $ ?f :where [?d :step/of ?f] [?d :step/outcome "done"]] :inputs [[:arg :world]]}}}
  :layout   [:stack
             [:workflow {:of "frame-run" :source :phases :title "The run, step by step"}]
+            [:text {:source :run-stopped}]
             [:text {:source :stopped}]
             [:actions
+             [:button {:command [:resume [:prop :object]] :label "Resume"}]
              [:button {:command [:cleanup [:prop :object]] :label "Clean up again"}]]]}

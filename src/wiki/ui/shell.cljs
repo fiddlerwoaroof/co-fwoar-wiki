@@ -437,6 +437,24 @@
                                    false))
                           (.catch (fn [e] (page/tell! "Retry from its verification" (.-message e)) false)))))))
 
+;; a world or a task run that stopped, resumed where it stopped (POST /api/frame-resume,
+;; wiki.frame-resume): the world's frame or the run, and the model the reader chose in the
+;; sheet; with no model named nothing is asked. It runs on the server as the run's own job
+;; (its id kept), or a task run of its own for a world no run names, said when begun
+(client/effect! "frame-resume"
+                (fn [[x model] at]
+                  (let [ref (str (plain x)) model (str/trim (value-text model))
+                        body (if (str/starts-with? ref "task-run:") {:run ref :model model} {:world ref :model model})]
+                    (if (str/blank? model)
+                      (do (page/tell! "Resume" "choose the model to ask first" at) false)
+                      (-> (dom/post-json (str js/WIKI_BASE "/api/frame-resume") body)
+                          (.then (fn [{:strs [id]}]
+                                   (page/tell! "Resume"
+                                               [(str "resumed as task-run:" id ": only what was left is asked, then it goes on up to your approval of the plan")
+                                                "Its steps are followed in Run a task and in the world's Progress"])
+                                   false))
+                          (.catch (fn [e] (page/tell! "Resume" (.-message e)) false)))))))
+
 ;; cleanup after a world was applied (POST /api/frame-cleanup): it runs on the server's
 ;; own thread (embeddings take minutes); its steps are followed as they come, as
 ;; Server-Sent Events (POST /api/frame-cleanup-events; ticket:691155aa), then said in a

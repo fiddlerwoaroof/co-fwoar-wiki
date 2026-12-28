@@ -17,6 +17,9 @@
 ;; Beside Apply, Retry: a world whose verification found a fault not yet acted on is
 ;; restarted in place from it (POST /api/frame-retry, wiki.frame-retry; ticket:aa09dd2d),
 ;; asking the model the reader chooses in the sheet the command's signature makes.
+;; A world resumed after part of its plan was applied (wiki.frame-resume; ticket:0c0ebf86)
+;; has the steps its new fills make recorded after those done: Approve applies those, and
+;; nothing done is done again.
 ;; Above it, where the run stands (frame-run-progress, followed): until the plan is
 ;; recorded its figures say nothing, and that says what is still being done.
 {:doc      "a world's plan: its steps as checked, accepted or skipped, what keeps them from being done, the capability Apply is done under, and what applying came to"
@@ -62,9 +65,11 @@
                              :inputs [[:arg :world]]}}
             :apply   {:doc "Approve the plan: the accepted steps applied, each only as the capability made of them allows, and cleanup after the run begun"
                       :args [[:world :frame]] :do [[:frame-apply :world]] :ops ["apply"]
-                      :when {:enabled-by "Accept at least one step, and clear what a step’s check found, before applying; a plan already applied is not applied again."
+                      :when {:enabled-by "Accept at least one step, and clear what a step’s check found, before applying; what is applied already is not applied again."
+                             ;; (a step still planned: a world resumed after part of its plan was applied
+                             ;; has its new steps applied as the next of the same plan, ticket:0c0ebf86)
                              :query [:find ?f . :in $ ?f :where [?s :step/of ?f] [?s :step/outcome "planned"] [?s :step/decision "accepted"]
-                                     (not [?s :step/problem _]) (not-join [?f] [?d :step/of ?f] [?d :step/outcome "done"])]
+                                     (not [?s :step/problem _])]
                              :inputs [[:arg :world]]}}
             :retry   {:doc "Restart the world from what its verification found: those slots reopened, the findings given it as instructions in its own conversation, then verified again"
                       :args [[:world :frame] [:model :any "model"]] :do [[:frame-retry :world :model]] :ops ["ask"] :sheet true

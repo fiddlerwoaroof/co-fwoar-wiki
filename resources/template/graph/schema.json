@@ -1195,7 +1195,7 @@
   },
   ":task-run/status": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "Where a task run stands: running, done (the judge chose a world) or failed (an error ended it)."
+    ":graph/doc": "Where a task run stands: running, done (the judge chose a world and its plan was checked), stopped (a provider refused it, it was cancelled, the server stopped while it ran, its verification reached no verdict, or no world finished complete: it waits for a resume, wiki.frame-resume) or failed (an error of the harness's own ended it)."
   },
   ":task-run/stage": {
     ":graph/layer": "pipeline",
@@ -1203,7 +1203,15 @@
   },
   ":task-run/error": {
     ":graph/layer": "pipeline",
-    ":graph/doc": "What ended a task run that failed."
+    ":graph/doc": "What ended a task run that failed, or why one stopped (wiki.frame/stop-text: what stopped it and whether that passes)."
+  },
+  ":task-run/passes": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a stopped task run, whether what stopped it passes (wiki.frame/stop-of): now (nothing to wait for: a cancel, a server stopped), soon (a 5xx, a rate limit, a timeout), later (a usage limit, until a date) or no (a refusal that will not pass by itself)."
+  },
+  ":task-run/resume": {
+    ":graph/layer": "pipeline",
+    ":graph/doc": "Of a stopped task run, what Resume would ask, in a line: the slots left open of the world it stopped in, a verification again, or the judge; then the run goes on up to the approval of its plan. Resume asks the model chosen in its sheet, never one unshown."
   },
   ":task-run/choice": {
     ":graph/layer": "pipeline",

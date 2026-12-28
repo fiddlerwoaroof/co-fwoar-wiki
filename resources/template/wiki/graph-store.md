@@ -1761,6 +1761,11 @@ is only ever made from git's history (the author's instruction).
   deriving code, a plugin — are not in any commit the store applied. So every reading
   derives the checkout again and lays the difference over the store's value, even where git
   says nothing changed; where nothing differs the value is the store's own.
+- **Every write of `graph/db.json` is through a file of its own**, moved over the snapshot
+  when whole (`wiki.graph.present/write!`): two writers of one process — the server's
+  cleanup rebuilding the index while a request refreshes the snapshot — once shared a temp
+  file named for the process, and the second's move found it gone, stopping the cleanup
+  (the author's instruction).
 - **Nothing is done where nothing changed.** `graph/db.json` begins with what it was made
   from (`"present"`), and a command asks for the same, without opening the store, and goes
   on with the snapshot as it is where they agree: the commit checked out; a hash of what

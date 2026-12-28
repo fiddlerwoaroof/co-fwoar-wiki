@@ -4,6 +4,10 @@
 ;; chose (:task-run/world, whose Plan has Approve) and where that stands, every world it
 ;; tried with its verdict, and the verifications of the one chosen.
 ;;
+;; A run that stopped (ticket:0c0ebf86) says why and whether that passes (its error), and what
+;; Resume would ask (:task-run/resume); Resume takes it up under its own id, asking the model
+;; chosen in its sheet (POST /api/frame-resume, wiki.frame-resume).
+;;
 ;; It has no :example: the runs are local state (.wiki-ingest/task-runs/, never
 ;; committed), read only under the `ask` operation.
 {:doc      "a task run: its task, where it stands, the model asked, the upload it was for, the world it chose and where that stands, every world it tried and the verifications of the one chosen"
@@ -17,6 +21,7 @@
             :model     {:query [:find ?m . :in $ ?r :where [?r :task-run/model ?m]] :inputs [[:prop :object]]}
             :at        {:query [:find ?t . :in $ ?r :where [?r :task-run/at ?t]] :inputs [[:prop :object]]}
             :error     {:query [:find ?e :in $ ?r :where [?r :task-run/error ?e]] :inputs [[:prop :object]] :follow true}
+            :resume    {:query [:find ?e :in $ ?r :where [?r :task-run/resume ?e]] :inputs [[:prop :object]] :follow true}
             :upload    {:query [:find ?u :in $ ?r :where [?r :task-run/item ?u]] :inputs [[:prop :object]]}
             :chosen    {:query [:find ?f :in $ ?r :where [?r :task-run/world ?w] [?f :node/ref ?w]] :inputs [[:prop :object]] :follow true}
             :worlds    {:query [:find ?o ?verdict :in $ ?r
@@ -27,6 +32,11 @@
                                 :where [?r :task-run/world ?w] [?c :node/ref ?w] [?vt :task/data ?c] [?v :frame/task ?vt]
                                 [?v :frame/kind "instance"] (not [?v :frame/retired true])]
                         :inputs [[:prop :object]] :follow true}}
+ :commands {:resume {:doc "Resume the run where it stopped: only what was left is asked, then up to your approval of its plan"
+                     :args [[:run :task-run] [:model :any "model"]] :do [[:frame-resume :run :model]] :ops ["ask"] :sheet true
+                     :when {:enabled-by "Only a run that stopped is resumed: a provider refused it, it was cancelled or interrupted, or its verification reached no verdict."
+                            :query [:find ?r . :in $ ?r :where [?r :task-run/status "stopped"]]
+                            :inputs [[:arg :run]]}}}
  :layout   [:stack
             [:summary
              [:stat {:source :status :label "status"}]
@@ -35,6 +45,9 @@
              [:stat {:source :at :label "begun"}]]
             [:list {:source :task :title "The task"}]
             [:text {:source :error}]
+            [:text {:source :resume}]
+            [:actions
+             [:button {:command [:resume [:prop :object]] :label "Resume"}]]
             [:list {:source :chosen :title "The world it chose: its plan, to approve"}]
             [:list {:source :chosen :view "frame-run-progress" :title "Where that world stands"}]
             [:list {:source :upload :title "The upload it was begun for"}]

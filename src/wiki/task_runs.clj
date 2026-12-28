@@ -19,7 +19,16 @@
   (facts#7ac442e1), not only once it has ended. Nothing of the request's authority is in it —
   no token, no key, no server's address. The directory is gitignored: a run is never
   committed. A run the server was stopped in the middle of stays `running` in its
-  file; `follow` says it was interrupted.
+  file; `follow` says it was interrupted, and it reads as stopped.
+
+  A run ends done, failed (an error of the harness's own), or stopped (ticket:0c0ebf86): a
+  provider refused it, it was cancelled (`cancel!`), the server stopped while it ran, its
+  verification reached no verdict, or no world finished complete (ticket:408609db). Its
+  record's \"stopped\" says why and whether that passes (wiki.frame/stop-of), where it stood
+  (\"stage\") and what a resume would ask (\"asks\"). A stopped run is taken up again under
+  its own id (`resume!`: wiki.frame-resume), its events kept and added to. A run recorded
+  done before runs could stop, whose chosen world its own events say a provider cut short,
+  reads as stopped too (`stopped-of`): nothing is written on it.
 
   The pipeline loads the runs (`graph-items`): each an object of the graph, type
   task-run (ref task-run:<id>), laid over every reading as the Ask runs are, named in
@@ -60,7 +69,8 @@
   [run]
   (apply array-map
          (mapcat identity
-                 (for [k ["id" "task" "source" "item" "model" "world_model" "via" "at" "ms" "status" "stage" "error" "choice" "world" "pid" "events"]
+                 (for [k ["id" "task" "source" "item" "model" "world_model" "via" "at" "ms" "status" "stage" "error" "stopped"
+                          "choice" "world" "resumed" "pid" "events"]
                        :let [v (get run k)]
                        :when (not (or (nil? v) (= "" v) (= [] v)))]
                    [k v]))))
@@ -126,53 +136,117 @@
                (catch Exception e
                  (binding [*out* *err*] (println (str "task run " (get r "id") ": not recorded — " (ex-message e)))))))))))
 
+(defn- launch!
+  "A job begun in the background over the record `rec` (status running): `work` (fn [emit])
+  does it and answers what it came to — {:choice :ref}, and :stopped (a stop) where it
+  stopped. Its file is written as it begins and when it ends. `t0` when it began; `on-end`
+  as start! takes it."
+  [rec {:keys [work on-end key]}]
+  (let [id   (get rec "id")
+        t0   (System/nanoTime)
+        ms0  (or (get rec "ms") 0)
+        job  {:run (atom rec) :lock (Object.) :write-lock (Object.) :key key :cancel (atom nil)}
+        ;; (the file written before the run says it has ended: whoever followed it to
+        ;; its end finds it recorded)
+        end! (fn [status m]
+               (let [final (merge (dissoc @(:run job) "stopped" "error")
+                                  {"status" status "ms" (+ ms0 (quot (- (System/nanoTime) t0) 1000000))} m)]
+                 ;; (a run whose file could not be written still ends: nothing follows it forever)
+                 (try (write! (clean final))
+                      (catch Exception e
+                        (binding [*out* *err*] (println (str "task run " id ": not recorded — " (ex-message e))))))
+                 ;; what the run's ending is told to (the ingest queue), before it is
+                 ;; seen to end — and never what keeps it from ending
+                 (when on-end
+                   (try (on-end final)
+                        (catch Exception e
+                          (binding [*out* *err*] (println (str "task run " id ": " (ex-message e)))))))
+                 (reset! (:run job) final))
+               (wake! (:lock job)))
+        stop-of  (requiring-resolve 'wiki.frame/stop-of)
+        stop-txt (requiring-resolve 'wiki.frame/stop-text)
+        cancel   (:cancel job)]
+    (swap! jobs assoc id job)
+    (write! (clean @(:run job)))
+    (future
+      (with-bindings {(requiring-resolve 'wiki.frame/*stop*) (fn [] @cancel)}
+        (try
+          (let [{:keys [choice ref stopped]} (work (fn [ev] (event! job ev) (staged! job)))]
+            (if stopped
+              (let [st (merge {"stage" (stage (get @(:run job) "events"))} stopped)]
+                (event! job {"type" "stopped" "text" (str "stopped: " (or (get st "why") (stop-txt st)))})
+                (end! "stopped" {"stopped" st "error" (or (get st "why") (stop-txt st)) "choice" choice
+                                 "world" (or ref (get @(:run job) "world"))}))
+              (do (event! job {"type" "done" "text" (str "done: " (or ref "no world chosen"))})
+                  (end! "done" {"choice" choice "world" ref}))))
+          (catch Throwable e
+            (let [msg (or (ex-message e) (str e))
+                  st  (stop-of e)]
+              (if (#{"provider" "cancel"} (get st "kind"))
+                ;; (a provider's refusal, or a cancel: stopped where it stood, to be resumed)
+                (let [st (assoc st "stage" (stage (get @(:run job) "events")))]
+                  (event! job {"type" "stopped" "text" (str "stopped: " (stop-txt st))})
+                  (end! "stopped" {"stopped" st "error" (stop-txt st)}))
+                (do (event! job {"type" "error" "message" msg "text" (str "error: " msg)})
+                    (end! "failed" {"error" msg}))))))))
+    {:id id}))
+
 (defn start!
   "Begin a run in the background: `work` (fn [emit]) does it, telling `emit` each event
-  (a map with \"type\" and \"text\"), and answers what it came to ({:choice :ref}). The
-  run's file is written as it begins and when it ends. -> {:id} at once, or {:running
-  id} where a run of the same task and source is going (and nothing is begun).
-  `task`, `source`, `item` (the upload it was taken for, ingest:<id>), `model`,
-  `world-model` and `via` are what the record says of it;
+  (a map with \"type\" and \"text\"), and answers what it came to ({:choice :ref}, and
+  :stopped where it stopped: a stop, wiki.frame/stop-of's). The run's file is written as it
+  begins and when it ends. -> {:id} at once, or {:running id} where a run of the same task
+  and source is going (and nothing is begun). `task`, `source`, `item` (the upload it was
+  taken for, ingest:<id>), `model`, `world-model` and `via` are what the record says of it;
   `on-end` (fn [record]), where given, is told the run's record once it has ended."
   [{:keys [task source item model world-model via work on-end]}]
   (locking jobs
     (if-let [other (running task source)]
       {:running other}
-      (let [id  (run-id)
-            t0  (System/nanoTime)
-            job {:run (atom {"id" id "task" (str task) "source" (not-empty (str source))
-                             "item" (not-empty (str item)) "model" model
-                             "world_model" world-model "via" via "at" (now) "status" "running" "stage" "starting"
-                             "pid" (cleanups/pid) "events" []})
-                 :lock (Object.) :write-lock (Object.) :key (job-key task source)}
-            ;; (the file written before the run says it has ended: whoever followed it to
-            ;; its end finds it recorded)
-            end! (fn [status m]
-                   (let [final (merge @(:run job) {"status" status "ms" (quot (- (System/nanoTime) t0) 1000000)} m)]
-                     ;; (a run whose file could not be written still ends: nothing follows it forever)
-                     (try (write! (clean final))
-                          (catch Exception e
-                            (binding [*out* *err*] (println (str "task run " id ": not recorded — " (ex-message e))))))
-                     ;; what the run's ending is told to (the ingest queue), before it is
-                     ;; seen to end — and never what keeps it from ending
-                     (when on-end
-                       (try (on-end final)
-                            (catch Exception e
-                              (binding [*out* *err*] (println (str "task run " id ": " (ex-message e)))))))
-                     (reset! (:run job) final))
-                   (wake! (:lock job)))]
-        (swap! jobs assoc id job)
-        (write! (clean @(:run job)))
-        (future
-          (try
-            (let [{:keys [choice ref]} (work (fn [ev] (event! job ev) (staged! job)))]
-              (event! job {"type" "done" "text" (str "done: " (or ref "no world chosen"))})
-              (end! "done" {"choice" choice "world" ref}))
-            (catch Throwable e
-              (let [msg (or (ex-message e) (str e))]
-                (event! job {"type" "error" "message" msg "text" (str "error: " msg)})
-                (end! "failed" {"error" msg})))))
-        {:id id}))))
+      (launch! {"id" (run-id) "task" (str task) "source" (not-empty (str source))
+                "item" (not-empty (str item)) "model" model
+                "world_model" world-model "via" via "at" (now) "status" "running" "stage" "starting"
+                "pid" (cleanups/pid) "events" []}
+               {:work work :on-end on-end :key (job-key task source)}))))
+
+(declare read-run stopped-of)
+
+(defn resume!
+  "Take the stopped run `id` up again under its own id (ticket:0c0ebf86): its record running
+  again, asking `model` (and the worlds `world-model`), its events kept and added to —
+  \"resumed\" first — and `work` (fn [run emit]) given the record as it stood. -> {:id},
+  {:running id} where it, or a run of its task and source, is going, or {:error why} where
+  it is not stopped (`stopped-of`)."
+  [id {:keys [model world-model work on-end]}]
+  (locking jobs
+    (let [r (read-run id)]
+      (cond
+        (nil? r) {:error (str "no task run " id)}
+        (running (get r "task") (get r "source")) {:running (running (get r "task") (get r "source"))}
+        (nil? (stopped-of r)) {:error (str "task-run:" id " is " (get r "status") ", not stopped: there is nothing to resume")}
+        :else
+        (let [was (stopped-of r)
+              rec (-> (dissoc r "error" "stopped")
+                      (assoc "status" "running" "model" model "world_model" (or world-model model) "pid" (cleanups/pid)
+                             "resumed" (inc (or (get r "resumed") 0))))
+              n   (count (get rec "events"))
+              rec (update rec "events" (fnil conj [])
+                          (array-map "n" (inc n) "stopped" was "text" (str "resumed (" model "): it had stopped at "
+                                                                         (get was "stage" "a stage") ", "
+                                                                         ((requiring-resolve 'wiki.frame/stop-text) was))
+                                     "type" "resumed"))]
+          (launch! rec {:work (fn [emit] (work r emit)) :on-end on-end :key (job-key (get r "task") (get r "source"))}))))))
+
+(defn cancel!
+  "Stop the run `id` going in this process: each of its worlds stops at its next request,
+  and the run ends stopped (cancelled), to be resumed. -> true, or false where it is not
+  going here."
+  [id]
+  (if-let [{:keys [cancel run]} (get @jobs (str id))]
+    (if (= "running" (get @run "status"))
+      (do (reset! cancel {"kind" "cancel" "passes" "now" "error" "the operator cancelled the run"}) true)
+      false)
+    false))
 
 (defn interrupted?
   "Does a run's record say it is running where the process that ran it (its `pid`) has
@@ -215,11 +289,50 @@
           (doseq [ev (drop after evs)] (send! ev))
           (when (= "running" (get r "status"))
             (send! {"type" "interrupted" "n" (inc (count evs))
-                    "text" "interrupted: the server was stopped while this run was going"}))
+                    "text" "interrupted: the server was stopped while this run was going — it is stopped, and may be resumed"}))
           nil)
         false))))
 
 ;; ---------------------------------------------------------------- reading
+
+(def ^:private legacy-error
+  "The words a world's end was told with, before worlds stopped, where a provider's error cut
+  it short: `world X: n/m filled; incomplete: …; error: …`."
+  #"; error: (.+)$")
+
+(defn stopped-of
+  "Why the run `run` (its record) is stopped, or nil where it is not: the stop its record
+  keeps; for one whose process has gone (`interrupted?`), the server's stop; for one recorded
+  done before runs could stop (ticket:408609db), the stop its own events tell — the world it
+  chose cut short by an error (its \"world-done\"), or verified with no verdict (its
+  \"verified\") — derived, never written on it. -> a stop (wiki.frame/stop-of's), with
+  \"stage\" and \"world\"."
+  [run]
+  (let [st (get run "status")]
+    (cond
+      (= "stopped" st) (or (get run "stopped") {"kind" "error" "passes" "no" "error" (get run "error") "stage" (get run "stage")})
+      (and (= "running" st) (interrupted? run))
+      {"kind" "server" "passes" "now" "error" "the process running it stopped before it ended"
+       "stage" (get run "stage") "world" (get run "world")}
+      (and (= "done" st) (get run "world"))
+      (let [w    (get run "world")
+            evs  (let [es (vec (get run "events"))
+                       k  (last (keep-indexed (fn [i e] (when (= "resumed" (get e "type")) i)) es))]
+                   (if k (subvec es (inc k)) es))
+            stem (subs w (inc (str/last-index-of w "/")))
+            done (last (filter #(and (= "world-done" (get % "type")) (= stem (get % "world"))) evs))
+            err  (some->> (get done "text") (re-find legacy-error) second)
+            vfd  (last (filter #(= "verified" (get % "type")) evs))
+            open (some->> (get done "text") (re-find #"incomplete: mandatory (.+?) open") second)
+            stop-of (requiring-resolve 'wiki.frame/stop-of)]
+        (cond
+          err (assoc (stop-of err) "stage" "worlds" "world" w "derived" true
+                     "asks" (str "the slots " w " left open" (when open (str " (mandatory: " open ")"))))
+          (and vfd (str/includes? (str (get vfd "text")) ": no verdict"))
+          (merge (if-let [e (some->> (get vfd "text") (re-find legacy-error) second)] (stop-of e) {"kind" "verification" "passes" "now"})
+                 {"stage" "verifying" "world" w "derived" true})
+          :else nil))
+      :else nil)))
 
 (defn runs
   "Every run recorded here, oldest first."
@@ -236,7 +349,21 @@
   "The attributes a run has in the graph, in order."
   [":node/title" ":task-run/task" ":task-run/source" ":task-run/item" ":task-run/model" ":task-run/world-model" ":task-run/at"
    ":task-run/ms" ":task-run/status" ":task-run/stage" ":task-run/error" ":task-run/choice" ":task-run/world"
-   ":task-run/cleanup" ":task-run/cleanup-why" ":task-run/log"])
+   ":task-run/passes" ":task-run/resume" ":task-run/cleanup" ":task-run/cleanup-why" ":task-run/log"])
+
+(defn resume-text
+  "What a resume of a run stopped so (`stop`) would ask, in a line: the open slots of the
+  world it stopped in (as recorded when it stopped: \"asks\"), the verification again, or
+  the run begun again; then up to the approval."
+  [stop]
+  (str "Resume asks "
+       (or (not-empty (str (get stop "asks")))
+           (case (get stop "stage")
+             "verifying" (str "for " (or (get stop "world") "the world chosen") " to be verified again")
+             ("checked" "judging") "the judge to choose among the worlds that finished"
+             ("worlds") "the open slots of the worlds it stopped in"
+             "the orchestrator to begin again"))
+       ", then goes on as the run does, up to your approval of the plan; you choose the model."))
 
 (defn- one-line [s] (str/join " " (re-seq #"(?U)\S+" (str s))))
 
@@ -252,9 +379,12 @@
               :let [id (get r "id")
                     ;; (what the cleanup of its world came to, as recorded: wiki.cleanups)
                     c  (some-> (get r "world") not-empty cleanups/read-record)
-                    ;; (a run whose process has gone was interrupted: it says so)
-                    r  (if (interrupted? r)
-                         (assoc r "status" "failed" "error" "interrupted: the process running it stopped before it ended")
+                    ;; (a run stopped — its record says so, its process has gone, or its own
+                    ;; events tell a provider cut it short — reads as stopped, with why)
+                    stop (stopped-of r)
+                    r  (if stop
+                         (cond-> (assoc r "status" "stopped" "error" ((requiring-resolve 'wiki.frame/stop-text) stop))
+                           (get stop "stage") (assoc "stage" (get stop "stage")))
                          r)]]
           (into (array-map ":node/ref" (str "task-run:" id))
                 (remove (fn [[_ v]] (or (nil? v) (= "" v))))
@@ -271,6 +401,8 @@
                  [":task-run/error"       (get r "error")]
                  [":task-run/choice"      (get r "choice")]
                  [":task-run/world"       (get r "world")]
+                 [":task-run/passes"      (get stop "passes")]
+                 [":task-run/resume"      (when stop (resume-text stop))]
                  [":task-run/cleanup"     (get c "status")]
                  [":task-run/cleanup-why" (cleanups/why c)]
                  [":task-run/log"         (not-empty (str/join "\n" (keep #(get % "text") (get r "events"))))]])))))

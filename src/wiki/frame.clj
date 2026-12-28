@@ -69,6 +69,7 @@
             [wiki.restricted :as restricted]
             [wiki.ask :as ask]
             [wiki.cap :as cap]
+            [wiki.cleanups :as cleanups]
             [wiki.cli :as cli]
             [wiki.extract :as extract]
             [wiki.frame-changelog :as changelog]
@@ -1184,6 +1185,83 @@
   (vec (sort-by tool-name (conj (vec (get @ask/spec "tools"))
                                  (get @spec "fill_tool") (get @spec "script_tool") (get @spec "view_tool")
                                  (get @spec "patch_tool") (get @spec "excuse_tool") (get @spec "switch_tool")))))
+
+;; ------------------------------------------------------------------- a world stopped
+;;
+;; A world whose run ends on a provider's error, a cancel or a server stop is stopped, not
+;; finished (ticket:0c0ebf86, ticket:408609db; the spec's 6.3): it is not judged incomplete,
+;; and its record says why it stopped — `stop-of`: {"kind" provider|cancel|server|error
+;; "error" the words "passes" now|soon|later|no "until" a date "at" when}. Whether it
+;; passes is what a resume can count on: now (nothing to wait for: a cancel, a server stopped),
+;; soon (a 5xx, a rate limit, a timeout: ask again in a while), later (a usage limit, until
+;; the date the provider names), no (a refusal that will not pass by itself: a key refused, a
+;; request the provider will not take). A stop that will not pass soon ends the whole run at
+;; once: every other world of it stops at its next request, and nothing more is asked of
+;; that provider (`halts-run?`).
+
+(def ^:dynamic *stop*
+  "What stops a run from outside, asked before each request a world makes: (fn []) -> a
+  stop (`stop-of`'s) or nil. A task run binds it to its cancel (wiki.task-runs/cancel!);
+  the futures a run starts convey it."
+  (fn [] nil))
+
+(defn- now-text []
+  (.format (java.time.format.DateTimeFormatter/ofPattern "yyyy-MM-dd'T'HH:mm:ssxxx")
+           (.truncatedTo (java.time.OffsetDateTime/now) java.time.temporal.ChronoUnit/SECONDS)))
+
+(defn stop-of
+  "Why a world's run stopped, from what ended it: an exception (a provider's error, or
+  one that carries a stop as ex-data ::stop) or its words -> {\"kind\" \"error\" \"passes\"
+  \"until\" \"status\" \"at\"}, those that apply."
+  [e]
+  (let [data   (when (instance? clojure.lang.IExceptionInfo e) (ex-data e))
+        given  (::stop data)
+        msg    (if (instance? Throwable e) (or (ex-message e) (str e)) (str e))
+        status (or (:http-status data)
+                   (some-> (re-find #"(?i)\b(?:API error|HTTP Error|status(?: code)?)[: ]+(\d{3})\b" msg) second parse-long))
+        until  (some-> (re-find #"(?i)regain access on (\d{4}-\d{2}-\d{2})" msg) second)
+        limit? (re-find #"(?i)usage limit|credit balance|insufficient credit|quota" msg)
+        slow?  (or (instance? java.net.http.HttpTimeoutException e) (instance? java.net.SocketTimeoutException e)
+                   (instance? java.net.ConnectException e) (re-find #"(?i)timed? ?out|overloaded|connection (?:reset|refused)" msg))
+        provider? (or status limit? slow? (re-find #"(?i)\bAPI\b|provider|model" msg))]
+    (if given
+      (merge {"at" (now-text)} given)
+      (into (array-map)
+            (remove (comp nil? second))
+            [["kind" (if provider? "provider" "error")]
+             ["error" msg]
+             ["status" status]
+             ["passes" (cond (or limit? until) "later"
+                             (or slow? (= 429 status) (and status (>= status 500))) "soon"
+                             :else "no")]
+             ["until" until]
+             ["at" (now-text)]]))))
+
+(defn halts-run?
+  "Does stop `s` end the whole run at once — a refusal that will not pass soon, or a cancel
+  of the run? (Every world of a run asks the same provider: asking it again for the
+  others, or for a verification, is asking for the same refusal.)"
+  [s]
+  (boolean (or (#{"later" "no"} (get s "passes")) (= "cancel" (get s "kind")))))
+
+(defn stop-text
+  "A stop in a line: what stopped it and whether it passes."
+  [s]
+  (when s
+    (str (case (get s "kind")
+           "cancel" "cancelled"
+           "server" "the server stopped while it ran"
+           "verification" "its verification reached no verdict"
+           "incomplete" "the world chosen is incomplete"
+           "provider" "the model's provider refused it"
+           "stopped")
+         (when-let [e (not-empty (str (get s "error")))] (str ": " e))
+         (case (get s "passes")
+           "now" " (nothing to wait for: resume it)"
+           "soon" " (it should pass: resume it in a while)"
+           "later" (str " (it passes " (if-let [u (get s "until")] (str "on " u) "later") ": resume it then, or with another model)")
+           "no" " (it will not pass by itself: resume it with another model, or once it is mended)"
+           ""))))
 
 ;; ------------------------------------------------------------------- a world
 
@@ -3132,10 +3210,20 @@
   filled, item kept, patch, excuse and switch as it is made (`slot-event`). -> the
   world's record, with the conversation; \"complete\" false and \"mandatory_open\" the
   names where a mandatory slot was left open. `messages`, where given, is a conversation
-  taken up again (a world restarted in place, wiki.frame-retry): its last message asks
-  the slot asked now, so that slot is not asked again."
-  [w {:keys [conn max-steps on-first-call on-event messages] :or {max-steps 12 on-first-call (fn []) on-event (fn [_])}}]
-  (let [{:keys [task-text images record]} w
+  taken up again (a world restarted in place, wiki.frame-retry; one resumed,
+  wiki.frame-resume): its last message asks the slot asked now, so that slot is not asked
+  again.
+
+  A run that ends on an error — the provider's, or a stop asked for (`stop?`, (fn []) ->
+  a stop or nil, asked before each request, and `*stop*`) — leaves the world stopped: its
+  record's \"stopped\" says why (`stop-of`), its \"error\" the words, and it is not finished.
+  `checkpoint` (fn [messages]), where given, is told the conversation each time a slot is
+  done with, so that a run the server stops in the middle of can be taken up again.
+  `frozen` (the world's :frozen), slots whose proposals were applied: never patched, and a
+  world with any is never switched."
+  [w {:keys [conn max-steps on-first-call on-event messages stop? checkpoint]
+      :or {max-steps 12 on-first-call (fn []) on-event (fn [_]) stop? (fn [] nil) checkpoint (fn [_])}}]
+  (let [{:keys [task-text images record frozen]} w
         ;; (each step told with what the slot holds now, as staged: slot-holds)
         told!    (fn [action slot-name extra]
                    (on-event (slot-event w action slot-name (merge {"holds" (slot-holds w action slot-name)} extra))))
@@ -3147,6 +3235,8 @@
         ;; a switch in the last turn: the next slot is asked though it is the agenda's first
         resumed  (atom false)
         ask!     (fn [slot-name]
+                   (when-let [st (or (stop?) (*stop*))]
+                     (throw (ex-info (str "stopped: " (stop-text st)) {::stop st})))
                    (let [{:keys [message usage]}
                          (try (call-model conn @messages)
                               (finally (when @first? (reset! first? false) (on-first-call))))]
@@ -3186,19 +3276,23 @@
                                              {"holds" (cond-> {"items" (items-shown slot (drop kept (get-in @record ["pending" "items"])))}
                                                         (get slot "makes") (assoc "makes" (get slot "makes")))}))
                                     result))
-                                "patch_slot" (let [{:keys [result patched?]} (patch-slot! w args step)]
-                                               (when patched? (told! "patched" (str (get args "slot")) nil))
-                                               result)
+                                "patch_slot" (if (contains? (set frozen) (str (get args "slot")))
+                                               (fill-in (get @spec "resume_frozen") {:slot (str (get args "slot"))})
+                                               (let [{:keys [result patched?]} (patch-slot! w args step)]
+                                                 (when patched? (told! "patched" (str (get args "slot")) nil))
+                                                 result))
                                 "excuse" (let [{:keys [result excused?]} (excuse! w args)]
                                            (when excused? (told! "excused" (str (or (get args "slot") slot-name)) nil))
                                            result)
                                 ;; a switch re-points the frame: the slot asked now ends,
                                 ;; and the next is the new frame's, asked in this conversation
-                                "switch_frame" (let [{:keys [result switched?]} (switch-world! w args)]
+                                "switch_frame" (if (seq frozen)
+                                                 (fill-in (get @spec "resume_frozen") {:slot "any"})
+                                                 (let [{:keys [result switched?]} (switch-world! w args)]
                                                  (when switched?
                                                    (reset! filled true) (reset! switched true) (reset! resumed true)
                                                    (told! "switched" slot-name {"to" (get (world-st w) "ref")}))
-                                                 result)
+                                                 result))
                                 (let [{:keys [result image]} (world-read! w name args {:images? (not (false? (:images conn)))
                                                                                        :slot slot-name})]
                                   (when image (swap! seen conj image))
@@ -3213,10 +3307,10 @@
                                                     (image-part url)])
                                                  @seen))}))
                 (cond
-                  @filled nil
+                  @filled (checkpoint @messages)
                   ;; an item recorded: the next has steps of its own
                   @fresh (recur 1)
-                  (>= step max-steps) (give-up-slot! w max-steps step)
+                  (>= step max-steps) (do (give-up-slot! w max-steps step) (checkpoint @messages))
                   :else
                   ;; reads go on unprompted; a turn that called nothing is reminded,
                   ;; and the last step is said
@@ -3228,7 +3322,9 @@
                     (recur (inc step))))))
             (recur))))
       (catch Exception e
-        (swap! record assoc "error" (or (ex-message e) (str e)))))
+        ;; (stopped, not finished: why, and whether it passes)
+        (let [st (stop-of e)]
+          (swap! record assoc "error" (or (get st "error") (ex-message e) (str e)) "stopped" st))))
     (assoc (finish-world! w) "messages" @messages)))
 
 ;; -------------------------------------------------------------------- a task
@@ -3500,6 +3596,18 @@
                                                                     "changed_in" (get st "changed_in")}))))
   (text/spit-whole! (io/file dir (str stem ".md")) (summary-md st rec))))
 
+(defn checkpoint!
+  "A world's log filed as it stands in the middle of its run (`file-world!`): its record so
+  far, its conversation `messages`, the tx-data it opened with (\"opening\": staged with what
+  it staged so far when a resume finds it not staged) and \"running\" with this process's
+  id — a log that says running whose process has gone is of a world the server stopped."
+  [w messages]
+  (try
+    (file-world! w (assoc @(:record w) "messages" messages "running" true "pid" (cleanups/pid)
+                          "opening" (:opening w)))
+    (catch Exception e
+      (binding [*out* *err*] (println (str "world " (:instance w) ": its checkpoint not filed — " (ex-message e)))))))
+
 (defn run-task
   "Run one world of stereotype `st` on a task: one frame tried. Worlds of other
   frames on the same task are other runs (the operator's decision: a task is not
@@ -3515,9 +3623,14 @@
   is begun (its carried fills), ended where it stands and filed, its other slots open
   (\"not_run\"). `on-event` is told the world has begun ({\"type\" \"world\"}) and each
   step it takes (run-world's). -> {:dir :id :stem :world :instance :st}, :st the
-  stereotype its frame delegates to at its end (another than `st` where it switched)."
-  [{:keys [conn model st task docs max-steps on-first-call db stage? token base carry on-event]
-    :or {max-steps 12 on-first-call (fn []) stage? true on-event (fn [_])}}]
+  stereotype its frame delegates to at its end (another than `st` where it switched).
+
+  Its log is filed as it goes, a checkpoint each time a slot is done with (`checkpoint!`:
+  the record so far, its conversation, \"running\" and this process), so that a world the
+  server stopped in the middle of is stopped, not lost, and can be resumed
+  (wiki.frame-resume). `stop?` is run-world's."
+  [{:keys [conn model st task docs max-steps on-first-call db stage? token base carry on-event stop?]
+    :or {max-steps 12 on-first-call (fn []) stage? true on-event (fn [_]) stop? (fn [] nil)}}]
   ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
   (plugin/ensure-loaded!)
   (let [w   (open-world {:st st :task task :docs docs :model model :db db
@@ -3526,7 +3639,8 @@
                        "text" (str "world " (:stem w) " begun, of " (get st "ref"))})
         _   (when carry (carry-over! w carry))
         rec (if conn
-              (run-world w {:conn conn :max-steps max-steps :on-first-call on-first-call :on-event on-event})
+              (run-world w {:conn conn :max-steps max-steps :on-first-call on-first-call :on-event on-event
+                            :stop? stop? :checkpoint #(checkpoint! w %)})
               (do (on-first-call) (assoc (finish-world! w) "not_run" true)))]
     (when stage? (stage/add! (into (:opening w) (get rec "staged"))))
     (file-world! w rec)
@@ -3648,6 +3762,8 @@
   [log]
   (fn [ev] (when (printed-kinds (get ev "type")) (log (get ev "text")))))
 
+(declare judgeable? world-done-event no-world-to-judge choose!)
+
 (defn orchestrate
   "Pick the frames for a task, run a world of each, judge them: the orchestrator's
   model (`conn`) picks and judges, the worlds ask `world-conn`. The first world
@@ -3662,7 +3778,13 @@
   step it takes (\"slot\": run-world's), each world done (\"world-done\": \"filled\" of
   \"slots\"), the judge's choice (\"chosen\": \"choice\", \"ref\", \"why\"). Without one, the
   lines the command line prints (`printed-event`) are given to `log`. `token` is the
-  capability the worlds' are narrowed from (run-task's). -> {:dir :id :choice stem :ref ... }."
+  capability the worlds' are narrowed from (run-task's). -> {:dir :id :choice stem :ref ... }.
+
+  Only a world that finished complete is judged (ticket:408609db): one stopped (`stop-of`) or
+  incomplete is never chosen. A world stopped by a refusal that will not pass soon
+  (`halts-run?`) stops every other world of the run at its next request. Where no world is
+  left to judge, the run stops: -> {:dir :id :stopped (the stop, with the worlds' states)
+  :runs} and no choice (\"stopped\", an event, says so)."
   [{:keys [conn model world-conn world-model task docs n max-steps log db start on-event token base]
     :or {n 3 max-steps 12 log (fn [_])}}]
   (plugin/ensure-loaded!)
@@ -3680,21 +3802,18 @@
           (pick {:conn conn :task-text task-text :candidates candidates :n n}))
         _          (emit! {"type" "pick" "frames" (mapv #(get % "id") frames) "why" picked-why
                                "text" (str "picked " (str/join ", " (map #(get % "id") frames)) ": " picked-why)})
+        ;; (a stop that ends the whole run: the first world refused for good stops the rest)
+        halt       (atom nil)
         go         (fn [st on-first]
                      (future (let [r   (run-task {:conn world-conn :model world-model :st st :task task :docs docs
                                                   :max-steps max-steps :on-first-call on-first :db db
-                                                  :on-event emit! :token token :base base})
+                                                  :on-event emit! :token token :base base :stop? #(deref halt)})
                                    fin (or (:st r) st)
+                                   stop (get-in r [:world "stopped"])
+                                   _    (when (and stop (halts-run? stop) (not= "run" (get stop "by")))
+                                          (compare-and-set! halt nil (assoc stop "by" "run" "world" (:instance r))))
                                    filled (count (filter (set (slot-names fin)) (map #(get % "slot") (get-in r [:world "fills"]))))]
-                               (emit! {"type" "world-done" "world" (:stem r) "instance" (:instance r) "stereotype" (get fin "ref")
-                                       "filled" filled "slots" (count (get fin "slots"))
-                                       "text" (str "world " (:stem r) ": "
-                                                   (when-let [sw (seq (filter #(get % "to") (get-in r [:world "switches"])))]
-                                                     (str "switched " (str/join ", then " (map #(str (get % "from") " -> " (get % "to")) sw)) "; "))
-                                                   filled "/" (count (get fin "slots")) " filled"
-                                                   (when-let [o (seq (get-in r [:world "mandatory_open"]))]
-                                                     (str "; incomplete: mandatory " (str/join ", " o) " open"))
-                                                   (when-let [e (get-in r [:world "error"])] (str "; error: " e)))})
+                               (emit! (world-done-event r fin filled))
                                (assoc r :st fin))))
         warm       (promise)
         first-w    (go (first frames) #(deliver warm true))
@@ -3703,7 +3822,72 @@
         ;; of that one now, and no other world is started for it (ticket:5ab01786)
         runs       (into [@first-w] (map deref (doall (for [st (rest frames)] (go st (fn []))))))
         id         (:id (first runs))
-        dir        (:dir (first runs))
+        dir        (:dir (first runs))]
+    (if-let [stopped (no-world-to-judge runs @halt)]
+      (do (emit! {"type" "stopped" "task" id "stopped" stopped "text" (str "stopped: " (get stopped "why"))})
+          {:dir dir :id id :stopped stopped :picked frames :runs runs})
+      ;; (a stop that halted the run is passed on: what follows asks nothing of that provider)
+      (cond-> (choose! {:conn conn :model model :world-model world-model :task-text task-text :frames frames :picked-why picked-why
+                        :runs (filterv judgeable? runs) :all runs :id id :dir dir :emit! emit!})
+        @halt (assoc :halt @halt)))))
+
+(defn judgeable?
+  "May a world's run (run-task's) be judged: it finished, complete — neither stopped nor
+  with a mandatory slot open (ticket:408609db)."
+  [r]
+  (and (nil? (get-in r [:world "stopped"])) (true? (get-in r [:world "complete"]))))
+
+(defn world-done-event
+  "The event a world's end is told with: how much it filled, and whether it stopped (and
+  why) or is incomplete."
+  [r fin filled]
+  (let [stop (get-in r [:world "stopped"])]
+    {"type" "world-done" "world" (:stem r) "instance" (:instance r) "stereotype" (get fin "ref")
+     "filled" filled "slots" (count (get fin "slots"))
+     "state" (cond stop "stopped" (true? (get-in r [:world "complete"])) "complete" :else "incomplete")
+     "text" (str "world " (:stem r) ": "
+                 (when-let [sw (seq (filter #(get % "to") (get-in r [:world "switches"])))]
+                   (str "switched " (str/join ", then " (map #(str (get % "from") " -> " (get % "to")) sw)) "; "))
+                 filled "/" (count (get fin "slots")) " filled"
+                 (if stop
+                   (str "; stopped, " (stop-text stop)
+                        (when-let [o (seq (get-in r [:world "mandatory_open"]))]
+                          (str "; still open, mandatory: " (str/join ", " o))))
+                   (str (when-let [o (seq (get-in r [:world "mandatory_open"]))]
+                          (str "; incomplete: mandatory " (str/join ", " o) " open"))
+                        (when-let [e (get-in r [:world "error"])] (str "; error: " e)))))}))
+
+(defn no-world-to-judge
+  "Where no world of `runs` may be judged (`judgeable?`), the stop of the run: why, and each
+  world's state -> a stop, or nil where one may be. `halt` the stop that ended the run."
+  [runs halt]
+  (when-not (some judgeable? runs)
+    (let [stopped (filter #(get-in % [:world "stopped"]) runs)
+          first-stop (or halt (get-in (first stopped) [:world "stopped"]))]
+      (into (array-map)
+            (remove (comp nil? second))
+            [["kind" (if first-stop (get first-stop "kind" "provider") "incomplete")]
+             ["error" (get first-stop "error")]
+             ["passes" (if first-stop (get first-stop "passes") "now")]
+             ["until" (get first-stop "until")]
+             ["at" (or (get first-stop "at") (now-text))]
+             ["stage" "worlds"]
+             ["why" (if first-stop
+                      (stop-text first-stop)
+                      (str "no world finished complete: "
+                           (str/join "; " (for [r runs] (str (:stem r) " left mandatory " (str/join ", " (get-in r [:world "mandatory_open"])) " open")))))]
+             ["worlds" (vec (for [r runs]
+                              (array-map "instance" (:instance r)
+                                         "state" (cond (get-in r [:world "stopped"]) "stopped"
+                                                       (true? (get-in r [:world "complete"])) "complete" :else "incomplete"))))]]))))
+
+(defn choose!
+  "Judge the worlds `runs` (those that may be: `judgeable?`) and file the judgment: the
+  verdicts staged on each world's frame, the judgment beside the worlds' logs, the choice
+  told (\"chosen\"). `all`, every world of the run, is named in the judgment's file.
+  -> {:dir :id :choice :ref :picked :verdict}."
+  [{:keys [conn model world-model task-text frames picked-why runs all id dir emit!]}]
+  (let [all        (or all runs)
         verdict    (judge {:conn conn :task-text task-text
                            :worlds (for [r runs] {:stem (:stem r) :st (:st r) :world (:world r)})})
         chosen     (first (filter #(= (:choice verdict) (:stem %)) runs))
@@ -3715,10 +3899,10 @@
     (spit (io/file dir (str "judgment-" (:choice verdict) ".json"))
           (with-out-str (json/pprint {"task" id "orchestrator" model "world_model" world-model
                                       "picked" (mapv #(get % "id") frames) "picked_why" picked-why
-                                      "switched" (into {} (for [r runs :let [to (get (:st r) "ref")]
+                                      "switched" (into {} (for [r all :let [to (get (:st r) "ref")]
                                                                 :when (seq (filter #(get % "to") (get-in r [:world "switches"])))]
                                                             [(:stem r) to]))
-                                      "worlds" (mapv :stem runs) "choice" (:choice verdict)
+                                      "worlds" (mapv :stem all) "choice" (:choice verdict)
                                       "why" (:why verdict) "runner_up" (:runner-up verdict)
                                       "overruled" (:overruled verdict)
                                       "ranking" ((requiring-resolve 'wiki.frame-judge/ranking-json) (:ranking verdict))})))
@@ -3902,6 +4086,10 @@
                               {:long "--model" :key :model :arg "ID" :doc "the model the world and its verification ask (a models.json id); without it, nothing is asked"}
                               {:long "--limit" :key :limit :arg "N" :type :long :default 2 :doc "rounds of retry and verification at most"}
                               {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
+    ["resume"      {:doc "resume a world, or a task run, that stopped (ticket:0c0ebf86): a provider refused it, it was cancelled, the server stopped while it ran, its verification reached no verdict, or it ended with mandatory slots open. Only the agenda's open slots are asked, in a new conversation that is told what the world had filled; a task run that names the world takes up where it stopped, under its own id — the world, then the judge, then the verification and the plan check, up to your approval. A world applied in part keeps its filled slots as they are, and what it fills now is planned as the next steps of the same plan (nothing applied is redone). Without --model nothing is asked: where the world stands, why it stopped, what it would be asked and told, and what follows"
+                    :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref), or a task run (task-run:<id>)"}]
+                    :options [{:long "--model" :key :model :arg "ID" :doc "the model the world, the judge and the verification ask (a models.json id); without it, nothing is asked"}
+                              {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
     ["verify"      {:doc "verify a world before it is applied: a world of verify-world (the apply phase's first) given WORLD as its data reads its proposed pages and edits against the extractions they cite — claims checked, faults, exact corrections, review items, a verdict — staged as a world of its own task, WORLD left as it is (its findings are found from WORLD: frame show lists them; frame write --corrected-by takes them). Without --model nothing is asked: WORLD's verifications are listed"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame to verify (a frame: ref)"}]
                     :options [{:long "--model" :key :model :arg "ID" :doc "the model the verifying world asks (a models.json id); without it, list the verifications"}
@@ -3925,6 +4113,10 @@
        ((requiring-resolve 'wiki.frame-retry/run) (first pos)
         {:from (:from opts) :model (:model opts) :conn (when (:model opts) (connection (:model opts)))
          :limit (:limit opts) :max-steps (:max-steps opts)})
+
+       "resume"
+       ((requiring-resolve 'wiki.frame-resume/run) (first pos)
+        {:model (:model opts) :conn (when (:model opts) (connection (:model opts))) :max-steps (:max-steps opts)})
 
        "verify"
        (verify/run (first pos) {:conn (when (:model opts) (connection (:model opts))) :model (:model opts)

@@ -109,6 +109,10 @@
     POST /api/frame-retry      {world, from?, model}: a world restarted in place from what
                                its verification found, then verified again
                                (wiki.frame-retry), as a task run -> {id}; `ask` of the model
+    POST /api/frame-resume     {world | run, model, world_model?}: a world or a task run that
+                               stopped, taken up where it stopped (wiki.frame-resume): only
+                               the open slots asked, then up to the approval -> {id}; `ask`
+                               of the model
     POST /api/ingest-file?batch=&file=   the body is one uploaded file, staged
     POST /api/ingest           {batch, name?, note?, model?}: files the staged batch in raw/
                                (never over anything), commits it, and queues a
@@ -1083,6 +1087,68 @@
               (respond-json 409 {"error" (str "this world is being retried already: task-run:" other) "id" other})
               (do (reindex!) (respond-json 200 out)))))))))
 
+(defn- frame-resume!
+  "POST /api/frame-resume {world | run, model, world_model?}: a world, or a task run, that
+  stopped taken up where it stopped (wiki.frame-resume; ticket:0c0ebf86): the run that names
+  the world resumed under its own id (wiki.task-runs/resume!) — only the open slots asked,
+  then the judge, the verification and the plan check, up to the approval — or, where no run
+  names it, the world alone, as a task run of its own. -> {id} at once. The model is the
+  request's: with none named nothing is asked (400). A world or run that cannot be resumed
+  (not stopped, retired, nothing open) is refused at once (400), as is one going (409).
+  The worlds' capabilities are narrowed from the request's token."
+  [request req]
+  (let [world (not-empty (text/strip (str (get req "world" ""))))
+        rid   (not-empty (str/replace (text/strip (str (get req "run" ""))) #"^task-run:" ""))
+        model (text/strip (str (get req "model" "")))
+        wm    (or (not-empty (text/strip (str (get req "world_model" "")))) model)
+        db    (:db (web/load-snapshot))]
+    (cond
+      (and (nil? rid) (not (some-> world (str/starts-with? "frame:"))))
+      (respond-json 400 {"error" "this resumes a world or a task run: {\"world\": \"frame:task-<id>/<stem>\"} or {\"run\": \"task-run:<id>\"}"})
+      (= "" model) (respond-json 400 {"error" "choose the model to ask: none is chosen for you"})
+      (nil? db) (respond-json 503 {"error" "the graph is not built yet"})
+      :else
+      (let [_     (when (not= wm model) (authorize! request "ask" {:model wm}))
+            run   (if rid
+                    (task-runs/read-run rid)
+                    (last (filter (fn [r] (or (= world (get r "world")) (some #(= world (get % "instance")) (get r "events"))))
+                                  (task-runs/runs))))
+            stop  (some-> run task-runs/stopped-of)
+            p     (when (and world (not stop))
+                    (try ((requiring-resolve 'wiki.frame-resume/plan) db world) (catch clojure.lang.ExceptionInfo e e)))
+            conns (try [(frame/connection model) (if (= wm model) nil (frame/connection wm))]
+                       (catch clojure.lang.ExceptionInfo e e))]
+        (cond
+          (and rid (nil? run)) (respond-json 404 {"error" (str "no task run " rid)})
+          (and rid (nil? stop)) (respond-json 400 {"error" (str "task-run:" rid " is " (get run "status") ", not stopped: there is nothing to resume")})
+          (instance? Throwable p) (respond-json 400 {"error" (ex-message p)})
+          (instance? Throwable conns) (respond-json 400 {"error" (ex-message conns)})
+          :else
+          (let [[conn wconn] conns
+                token (presented-token request)
+                base  {:endpoint (request-endpoint request)}
+                opts  {:conn conn :model model :world-conn (or wconn conn) :world-model wm :token token :base base
+                       :db #(:db (web/load-snapshot))}
+                out   (if stop
+                        ((requiring-resolve 'wiki.frame-resume/resume-run!) (get run "id") (assoc opts :on-end (fn [_] (reindex!))))
+                        (task-runs/start!
+                         {:task (str "Resume " world) :source world :model model :world-model wm :via "viewer"
+                          :work (fn [emit]
+                                  (emit {"type" "begun" "text" (str world " resumed (" wm "), asking " (str/join ", " (:open p)))})
+                                  (let [n0 (count (stage/items))
+                                        r  ((requiring-resolve 'wiki.frame-resume/resume-world!)
+                                            {:world world :conn (or wconn conn) :model wm :db ((:db opts)) :token token :base base :on-event emit})
+                                        r  (if-let [s (get-in r [:world "stopped"])]
+                                             {:stopped (assoc s "stage" "worlds" "world" world)}
+                                             (verify/up-to-approval! {:conn (or wconn conn) :model wm :world world :token token :base base
+                                                                      :db ((:db opts)) :n0 n0 :emit emit}))]
+                                    (cond-> {:choice "resumed" :ref world} (:stopped r) (assoc :stopped (:stopped r)))))
+                          :on-end (fn [_] (reindex!))}))]
+            (cond
+              (:error out) (respond-json 400 {"error" (:error out)})
+              (:running out) (respond-json 409 {"error" (str "this run is going already: task-run:" (:running out)) "id" (:running out)})
+              :else (do (reindex!) (respond-json 200 {"id" (:id out) "ref" (str "task-run:" (:id out))})))))))))
+
 (defn- run-task!
   "POST /api/run-task {task, source?, item?, model, world_model?}: a task run through the frame
   harness's orchestrator (wiki.frame/orchestrate), begun in the background as a job of
@@ -1146,10 +1212,14 @@
                                                                   :task task :docs docs :token token :base base :on-event emit})]
                                       ;; then up to the approval, and no further (facts#2615f5f4): the world
                                       ;; chosen verified and its plan checked, for the operator to approve
-                                      (when-let [world (:ref out)]
-                                        (verify/up-to-approval! {:conn (or wconn conn) :model wm :world world :token token :base base
-                                                                 :db (:db (web/load-snapshot)) :n0 n0 :emit emit}))
-                                      out)))
+                                      ;; (a run that stopped — no world finished, or the verification
+                                      ;; reached no verdict — says so, and waits for a resume)
+                                      (if-let [world (:ref out)]
+                                        (let [r (verify/up-to-approval! {:conn (or wconn conn) :model wm :world world :token token :base base
+                                                                         :db (:db (web/load-snapshot)) :n0 n0 :emit emit
+                                                                         :stop? (constantly (:halt out))})]
+                                          (cond-> out (:stopped r) (assoc :stopped (:stopped r))))
+                                        out))))
                           ;; (its upload's state is the run's, read from its record: a view
                           ;; of either is drawn again as it ends)
                           :on-end (fn [_] (reindex!))})]
@@ -2176,6 +2246,8 @@
     "/api/run-task" ["ask" {:model (str (get req "model" ""))}]
     ;; a world restarted from its verification asks a model as a run does
     "/api/frame-retry" ["ask" {:model (str (get req "model" ""))}]
+    ;; a world or run resumed where it stopped asks a model as a run does (ticket:0c0ebf86)
+    "/api/frame-resume" ["ask" {:model (str (get req "model" ""))}]
     "/api/task-run-events" ["ask" nil]
     "/api/embed-query" ["embed" nil]
     ;; a drawing, as GET /api/ui/<name> is: what is read is cut to the reader's authority
@@ -2315,6 +2387,7 @@
         (= path "/api/ask") (ask-sse request req)
         (= path "/api/run-task") (run-task! request req)
         (= path "/api/frame-retry") (frame-retry! request req)
+        (= path "/api/frame-resume") (frame-resume! request req)
         (= path "/api/task-run-events") (task-run-sse request req)
         ;; a UI's pane tree in a state too long for an address (an answer to draw)
         (= path "/api/ui-panes")
