@@ -424,6 +424,28 @@ without a JIT; what a drawing reads of an entity outside a query is under "the d
 | the graph explorer | 1.4 s | 400 ms | 2 ms | | 1.0 s | 28 ms |
 | the list of everything (`browse`) | 580 ms | 495 ms | | | 83 ms | 2 ms |
 
+**Markdown after job 12** (the author's instruction, `ticket:960dd515`; 2026-12-27), whose aim
+was to halve the Markdown columns above. Measured with `clojure -M:test -m
+wiki.markdown-bench` ([[command-reference]], "Building"), which times the parse and the
+turn into data apart, in the wiki's core run by node with `--jitless` (standing in for
+JavaScriptCore in the apps), over the graph as built, on a Mac with other
+work on it — CPU time, the least of several runs, which a busy machine distorts least. It is
+not the instrument of the table above (a build with timers in it, in the app), so its own
+figure before the job is the baseline:
+
+| [[moldable-ui]], parse and as data, without a JIT | Time |
+|---|---|
+| before the job (`05e0003c`) | about 1,185 ms |
+| the grammar compiled for an interpreter, the inline scan, block dispatch, the as-data step | 483 ms |
+| at the job's end: block kinds say what their lines begin with, delimiters paired over the items so far, a linked page's entity read once, small nodes made in arrays | about 350–380 ms |
+
+That is under a third of before, with every page drawn byte for byte as before but where
+CommonMark asked otherwise ([[moldable-ui]], "Conformance"; the block fixes between the
+second row and the third cost some of it back). With a JIT and on the JVM it is faster
+too. **The final timing is still to come**: it is to be taken on the operator's own
+devices (an iPhone and the Mac apps), by a session apart from the one that made the
+changes.
+
 So queries are 1 to 2% of a long page's drawing and 14% of a short one's: having the database
 answer only a view's data and drawing elsewhere would gain little for pages, and is not done.
 The pane tree read back into Swift costs about 0.5 s more for the longest page, on the
@@ -1927,7 +1949,7 @@ order:
       tapped then drawn whole from them, the server's tree the same); the server's
       `texts-are-given-in-bulk-under-the-readers-authority`, `wiki.ahead-test`'s
       `what-the-copy-holds-is-drawn-first`.
-  - **Measuring** (`ticket:3dfe4b8e`, the author's instruction, the author's instruction). Three
+  - **Measuring** (`ticket:3dfe4b8e`, the author's instruction, the author's instruction). Four
     instruments:
     - `clojure -M:test -m wiki.native-bench [--doubled] [--repeat N] [PAGE ...]` draws
       the same documents (pages, the index, the frame) on the server and in the wiki's
@@ -2025,6 +2047,11 @@ order:
         HTML block*; a line with no "<" is not looked at.
       What is left of the parse (about 180 ms of this page's first drawing) is spread
       over the block and inline engines themselves, with no one cost standing out.
+    - `clojure -M:test -m wiki.markdown-bench [--repeat N] [--out FILE.json] [FILE ...]`
+      (job 12, the author's instruction) times Markdown alone, in the same core: a document's
+      parse and its turn into data apart, without a JIT, with one and on the JVM, over
+      the graph as built — what it measured is under "Where the core's time goes", above,
+      and how to run it is in [[command-reference]] ("Building").
     - **The server says what drawing took**: a pane tree or page from `/api/ui/<name>`
       carries `Server-Timing: draw;dur=…, encode;dur=…` (milliseconds).
     - **The apps time every request**: MoldableCore's `RequestLog` keeps the last 200
@@ -3197,4 +3224,5 @@ answered (the author's instruction): reading offline, with no outbox.
   clim-js-spec-mapping, clim-gadgets — the existing renderer, capabilities, the
   browser-side renderer, the tunnel conventions, and the CLIM terms this plan builds on.
 - the author's instruction (the operator: a TLA+ specification of the offline sync before it is built — [[sync-spec]])
+- `test/wiki/markdown_bench.clj`, `test/native/markdown-bench.mjs` (the Markdown benchmark)
 - [[facts#f9185601]] (this documentation came with the tool)

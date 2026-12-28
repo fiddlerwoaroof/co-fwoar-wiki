@@ -781,7 +781,9 @@ the stereotype; a frame's version is the transaction that last changed it
   Only on the operator's explicit request — never auto-fetch during ingest.
 - `bin/wiki markdown-check [DIR ...]` — draw every Markdown file (default `wiki`, `sources`, `raw`)
   with the program's own parser (`co.fwoar.markdown`) and with commonmark-java, and list the files
-  whose structure differs ([[moldable-ui]]). It reports; it does not fail.
+  whose structure differs ([[moldable-ui]]). It reports; it does not fail. It may be run in a
+  worktree (`.claude/worktrees/…`): only the parts of a path below the knowledge base's root
+  decide whether a file is hidden. The engine's other tools are under **Building**, below.
 - `bin/wiki plugins` — the program's own plugins (the model providers `local`, `anthropic`,
   `openrouter`) and this knowledge base's (`plugins/*.clj`, `*.cljs`, `*.cljc`) with the commands and
   model providers each adds, then every model provider ([[plugins]]). A plugin's commands appear
@@ -1077,6 +1079,54 @@ the stereotype; a frame's version is the transaction that last changed it
   what the checkout gives, exit 1 if not (`ticket:c03dc109`, the author's instruction; a write also
   stamps the fixtures' inputs, which `check-links` compares: `ticket:59002431`;
   [[moldable-native]]).
+- **The Markdown engine's tools** (job 12, the author's instruction; [[moldable-ui]],
+  "Conformance"). None writes anything committed; all are host-only.
+  - `scripts/build-markdown-tools.sh [bench] [engine] [--page]` — compile the tools' bundles
+    into `target/markdown-tools/` (gitignored; `wiki.markdown-tools-build`, so
+    `shadow-cljs.edn` is untouched and no committed bundle goes stale): `bench`, the native
+    core with `wiki.native-markdown-bench` beside it (`bench/md-bench.js`); `engine`, the
+    engine alone (`engine/md-engine.js`, for the fuzzer and the counts); with neither, both.
+    `--page` also builds the engine with its references and writes
+    `target/markdown-tools/try.html`, one file that works offline: any text, or any of the
+    specifications' examples, drawn by the engine beside a reference with their
+    differences, and every example run at once with the count passed
+    (`test/markdown/make-try-page.mjs`, which refuses to write a page holding a local
+    address or a secret). Runs itself under `nix develop`.
+  - `clojure -M:test -m wiki.markdown-bench [--repeat N] [--out FILE.json] [--no-jvm]
+    [--no-jit] [--no-jitless] [FILE ...]` — what Markdown costs a page's first drawing: the
+    parse and the turn into data timed apart (and the tree as data with nothing resolved,
+    and what the `:page` capability reads off it), in the wiki's native core in node with
+    `--jitless` (as JavaScriptCore in the apps), with a JIT, and on the JVM, over
+    `graph/db.json` as the apps load it. A file under `wiki/`, `sources/` or `raw/` is that
+    document; by default the largest pages, a short one and the largest sources. Prints a
+    table of milliseconds (the first run, and the least and mean of `--repeat` more,
+    default 3) and the whole as JSON (to `--out`, or after the table). Needs the `bench`
+    bundle ([[moldable-native]], "Measuring").
+  - `node test/markdown/fuzz.mjs [--seed S] [--n N | --seconds T] [--dialect
+    commonmark|gfm|both] [--out FILE.json] [--jvm] [--against OTHER-BUNDLE]` — differential
+    fuzzing of the engine against a reference (commonmark.js; micromark with GitHub's
+    extensions), seeded so a seed gives the same inputs, each output normalized as the
+    specification's tests normalize it (`test/markdown/normalize.mjs`). Every difference
+    is minimized, clustered by where the outputs part and printed with its input (and
+    written to `--out`). **It finds bugs and is never a score**: there is no pass rate and
+    no list of differences it keeps quiet about. `--jvm` also draws each input on the JVM
+    (`wiki.markdown-render`) and lists where the engine's two sides differ, which they must
+    never do; `--against` compares two builds of the engine byte for byte instead (a change
+    meant only to make it faster, against the build before). Default: 60 seconds, both
+    dialects. Needs the `engine` bundle.
+  - `clojure -M:test -m wiki.markdown-drawings [--base COMMIT] [--out DIR] [--threads N]
+    [--status-only] [PATH ...]` — the drawing-change report: every page (and every Markdown
+    file of a PATH given) drawn by the server's own drawing of a page, once with the
+    engine of `--base` (default `git merge-base HEAD main`) and once with the working
+    tree's, over the same texts and graph. Writes to `--out` (default
+    `target/markdown-drawings/`) `drawings.json` (each document that differs, with its
+    diff), `drawings.html` (the fragments before and after, side by side) and
+    `status.json` (the examples passed, CommonMark and GFM, on the JVM and in JavaScript);
+    `--status-only` writes that alone. A few minutes a side. A difference it shows stands
+    only if it brings the page closer to CommonMark.
+  - `node test/markdown/spec-counts.mjs [BUNDLE]` — the specifications' examples the engine
+    passes in JavaScript, as JSON, counted as the spec test counts them (and, beside that,
+    under the specification's own normalizer).
 - `scripts/tlc.sh [-v] [MODEL.cfg ...]` — check the TLA+ specifications under `spec/` with TLC
   ([[sync-spec]]): every `spec/**/*.cfg`, or the ones named. A model's first line says what
   TLC must find (`\* expect: ok`, `violation of invariant NAME`, or `violation of property
@@ -1160,4 +1210,5 @@ the stereotype; a frame's version is the transaction that last changed it
 
 ## Sources
 
+- `scripts/build-markdown-tools.sh`, `test/wiki/markdown_bench.clj`, `test/wiki/markdown_drawings.clj`, `test/markdown/fuzz.mjs`, `test/markdown/spec-counts.mjs`, `test/markdown/make-try-page.mjs` (what each tool says of itself)
 - [[facts#f9185601]] (this documentation came with the tool)

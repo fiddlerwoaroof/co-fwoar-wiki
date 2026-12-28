@@ -154,8 +154,9 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
     address to `showPage` and runs the search box and the model picker (the page editor is
     `wiki.ui.edit`'s since `ticket:3a65e466`; `app.js` only imports its module) (federated
     wikitext is parsed on the server by `wiki.wikitext`, not hydrated by `app.js`). `marked` is no longer loaded by the
-    viewer or vendored (it stays a dev dependency, the reference `markdown-check` compares
-    the engine with); a link card is the view `ui/preview.edn` (see *Link previews*).
+    viewer or vendored (it stays a dependency of `scripts/render_md.mjs`, the printable
+    export's renderer; `markdown-check` compares the engine with commonmark-java, and the
+    fuzzer with commonmark.js and micromark: [[command-reference]]); a link card is the view `ui/preview.edn` (see *Link previews*).
     What this page describes below of the notes, the rail and the selection toolbar is their
     behaviour, which the components and `wiki.ui.page` reproduce; where it names a function
     of `app.js`, that function is gone.
@@ -1006,4 +1007,5 @@ paper, ink, oxblood accents, drawer-style sidebar.
 
 ## Sources
 
+- `libs/wiki/src/wiki/markdown_check.clj`, `test/markdown/references.mjs`, `scripts/render_md.mjs`, `package.json` (what compares the engine with which reference, and what still uses `marked`)
 - [[facts#f9185601]] (this documentation came with the tool)

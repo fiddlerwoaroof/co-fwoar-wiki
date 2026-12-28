@@ -46,15 +46,33 @@
 
 ;; ------------------------------------------------------------------ refs and files
 
+(def ^:private read-of
+  "The namespaces last asked about, as `split-ref` reads them: [nss (prefixed nss)
+  (wiki nss) by-first], by-first the prefixed ones grouped by their prefix's first
+  character, each group in their order. A ref is split at every link of a page
+  drawn, over the same list."
+  (atom nil))
+
+(defn- read-namespaces [nss]
+  (let [kept @read-of]
+    (if (identical? nss (nth kept 0 nil))
+      kept
+      (let [with-prefix (prefixed nss)]
+        (reset! read-of [nss with-prefix (wiki nss)
+                         (reduce (fn [m ns] (update m (subs (:prefix ns) 0 1) (fnil conj []) ns)) {} with-prefix)])))))
+
 (defn split-ref
   "Split a [[ref]] into [namespace, namespace-local rest]."
   [nss ref]
-  (let [ref (strip ref)]
-    (or (some (fn [ns]
-                (when (str/starts-with? ref (:prefix ns))
-                  [ns (strip (subs ref (count (:prefix ns))))]))
-              (prefixed nss))
-        [(wiki nss) ref])))
+  (let [ref (strip ref)
+        [_ _ plain by-first] (read-namespaces nss)]
+    ;; (only a namespace whose prefix begins as the ref does can be its)
+    (or (when (seq ref)
+          (some (fn [ns]
+                  (when (str/starts-with? ref (:prefix ns))
+                    [ns (strip (subs ref (count (:prefix ns))))]))
+                (get by-first (subs ref 0 1))))
+        [plain ref])))
 
 (defn- posix-join
   "Join path pieces the way pathlib does: empty and `.` segments vanish."

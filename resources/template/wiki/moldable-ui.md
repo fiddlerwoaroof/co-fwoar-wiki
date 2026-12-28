@@ -2068,8 +2068,10 @@ The client and the designer were first written as plain JavaScript and then port
   - **A protocol, with dialects built on it** (the author's instruction). The engine holds
     CommonMark and nothing else. A *dialect* is data: the constructs that are on, in the order
     they are tried. A construct is a keyword with methods on the engine's multimethods:
-    `block` and `interrupts?` (a block beginning at a line), `inline`, `starts` and `pair`
-    (an inline at a position; delimiter runs such as emphasis), `prepare` and `complete`
+    `block` and `interrupts?` (a block beginning at a line), `begins` (the characters such a
+    line can begin with, so the others are not asked there), `inline`, `starts`, `after`,
+    `needs` and `pair` (an inline at a position, where it may stand, the text it cannot be
+    without; delimiter runs such as emphasis), `prepare` and `complete`
     (passes before and after the blocks are read: definitions, task items), `draw` and `text`
     (a node, by its tag), `drawing` and `append` (around the drawn body: footnotes), and
     `code-block`, the one for fenced code (the author's instruction): it dispatches on the block's
@@ -2083,8 +2085,8 @@ The client and the designer were first written as plain JavaScript and then port
     the graph the UI is drawn over (`wiki.views/block`), so the result is drawn by the same
     code on the server and in the browser and is there before any script runs.
     `co.fwoar.markdown.gfm` adds GitHub's tables, strikethrough, bare links and e-mail addresses,
-    task items and the filter on raw HTML; `wiki.markdown.wiki` adds, over that, wikilinks and
-    annotation markers, footnotes, `$…$` math and heading ids, and is the dialect pages are
+    task items, footnotes and the filter on raw HTML; `wiki.markdown.wiki` adds, over that, wikilinks and
+    annotation markers, its own drawing of footnotes, `$…$` math and heading ids, and is the dialect pages are
     written in. Neither touches the engine: a further construct is another namespace. One
     limit: a construct must be compiled into the browser bundle as well as loaded on the
     server, or the two no longer draw alike, so a `plugins/*.clj` file (server only) is not
@@ -2092,20 +2094,97 @@ The client and the designer were first written as plain JavaScript and then port
   - **Conformance.** `libs/markdown/test/co/fwoar/markdown_spec_test.cljc` runs the specifications' own
     examples on the JVM and on node: all 652 of CommonMark 0.31.2 against the engine, and the
     54 of GitHub's extensions against the GFM dialect (`libs/markdown/test/spec/`, with their sources
-    and licence). 611 and 46 pass. The rest are listed in
-    `libs/markdown/test/spec/expected-failures.edn` with the reason for each group — entity
-    references kept as written, link reference definitions on one line only, some rules for a
-    link's destination and for links inside links, tabs inside containers — and the test
-    fails on any example outside the list, and on a listed one that passes. Running it on
-    both platforms found what the JVM alone could not: `\s` and `clojure.string/trim` take a
-    non-breaking space as whitespace in JavaScript and not on the JVM, so the engine uses
-    neither.
+    and licence). **Every one passes, on both sides** (job 12, the author's instruction: 614 and 46
+    passed before it), and `libs/markdown/test/spec/expected-failures.edn` is empty; the test
+    still fails on any example outside the list, and on a listed one that passes, so the list
+    can only shrink. The comparison reads HTML as the specifications' normalizer
+    (`normalize.py`) does — void tags written one way, a start tag's attributes sorted, no line
+    breaks beside block tags — and GFM's example 20, whose HTML is `<IGNORE>` ("This
+    shouldn't crash everything"), passes by being drawn at all, as the specifications' own
+    runners treat it. Running it on both platforms found what the JVM alone could not: `\s`
+    and `clojure.string/trim` take a non-breaking space as whitespace in JavaScript and not
+    on the JVM, so the engine uses neither. What it took to pass them all:
+    - *Link reference definitions* are read wherever a paragraph could begin — in a quote or
+      a list item as at the top — and over several lines (label, destination and title each
+      on its own), and a link may use one defined after it. A document is read in two
+      passes: the blocks, each paragraph giving up the definitions it begins with as it
+      ends; then the inlines of every block, in one walk, with every definition known.
+      Labels are matched case-folded (ẞ, ß and SS match) and as written, escapes kept.
+    - *Character references* are decoded — named, decimal and hexadecimal, in text and in
+      a link's destination and title and a fence's info string (an invalid code point is
+      U+FFFD). HTML5's named references are data in
+      `libs/markdown/src/co/fwoar/markdown/entities.cljc` (WHATWG's table, under CC BY 4.0),
+      unpacked when first used.
+    - *A link's text holds no link*: brackets are openers on a stack, and a `]` that makes a
+      link deactivates the `[` openers before it (CommonMark's "look for link or image");
+      an image may hold a link.
+    - *A tab counts from its true column*, through any depth of containers: a container's
+      body keeps, for a line that holds a tab, the column it begins at and the line as
+      written, so a tab a container's marker or indentation takes up leaves spaces, and one
+      none takes up stays a tab (in code, in HTML).
+    - *Blocks the fuzzer turned up* (below): a lazy line continues only an open paragraph
+      and is its text; a table begins only at a delimiter row of its own container and its
+      rows end at any block's start; a fence or HTML block in a list item keeps its blank
+      lines and closes with the item; a type-6 HTML tag begins a block only before a blank,
+      `>`, `/>` or the line's end.
+    - *GitHub's*: bare links by GFM's rules (a scheme after any non-letter, `mailto:` and
+      `xmpp:`, `www.` alone a link to `www`), a pipe alone no cell, an indented delimiter
+      row none, a task's mark alone on its line.
+  - **Two choices of the dialects** (the specifications leave them to a renderer, or the
+    wiki keeps what it has always drawn):
+    - *Footnotes* are GitHub's construct, in `co.fwoar.markdown.gfm` (moved from
+      `wiki.markdown.wiki`, read as before), drawn by default in cmark-gfm's markup — so
+      GFM's examples 23 to 25 pass — while a drawing may give its own (the options
+      `:footnote-ref` and `:footnote-notes`), as the wiki's dialect does to keep the
+      footnotes the viewer has always drawn, byte for byte (the operator's decision,
+      the author's instruction).
+    - *A bare address* stands where the viewer has always drawn one in the wiki's dialect,
+      not where GFM's example 19 has it (the author's instruction): a web address only at the
+      start, after whitespace or after one of `*` `_` `~` `(` — not after a quotation mark or
+      a semicolon — and an e-mail address not after a slash or a colon. A dialect says this
+      in its `:after` (an inline kind to `{:only chars}` or `{:not chars}`), in place of the
+      kind's own `after`, so the GFM dialect keeps GFM's rule and passes 19, and the engine
+      is not touched (`libs/wiki/src/wiki/markdown/wiki.cljc`).
+  - **What changed on the pages**: with the job's engine, of every page, source and raw file
+    only two pages draw differently, paip-ch02 and paip-ch25, where a character
+    reference written in the text (`&#x2205;`, `d&eacute;j&agrave;`) is now decoded, as
+    CommonMark asks; the facts' months and the sources draw byte for byte as before
+    (`wiki.markdown-drawings`, below; the author's instruction).
+  - **Differential fuzzing finds bugs; it is never a score** (the author's instruction).
+    `test/markdown/fuzz.mjs` draws seeded, generated inputs — the specifications' examples
+    spliced, nested and mutated, and documents from a small grammar of blocks and inlines —
+    with the engine and with a reference (commonmark.js for CommonMark, micromark with
+    GitHub's extensions for GFM), normalizes both as the specification's tests do
+    (`test/markdown/normalize.mjs`, `normalize.py` written again), minimizes each difference
+    and clusters it by where the outputs part. It reports what it finds and keeps no pass
+    rate and no list of differences it is quiet about; a difference the specification leaves
+    to the renderer (how a URL is percent-encoded) is said to be allowed, and one where the
+    GFM reference is itself doubtful is listed with a caveat. The block fixes above came
+    from it. Two more uses keep the engine honest as it is made faster: `--against` compares
+    two builds of the engine byte for byte (every input, in each dialect and the wiki's),
+    and `--jvm` compares its two sides, which must never differ. The commands are in
+    [[command-reference]] ("Building").
+  - **Made fast without a JIT** (the author's instruction; the apps' core has none:
+    [[moldable-native]], "Measuring"): `co.fwoar.peg` compiles a grammar for an interpreter
+    (matchers that call one another directly and return `-1` for no match; a choice tries
+    only the alternatives that can begin with the character where it stands, worked out
+    over sets of ASCII codes), and the inline scan passes over a run where no kind can
+    begin; a block kind says what its line begins with (`begins`) and is asked only at such
+    a line; delimiters are paired over the items so far; a construct says what text it
+    cannot be without (`needs`: a bare address is not tried in a text with neither `://`
+    nor `www.`); and a page's tree as data asks the graph for a linked page's entity once.
+    Every step was checked to draw byte for byte as before (the spec tests on both sides,
+    the drawing report, the fuzzer `--against` the build before).
   - **Other checks.** `test/wiki/markdown_test.cljc` holds exact HTML for the wiki dialect;
     the browser test draws every wiki page with the browser's copy and requires the server's
     HTML (`GET /api/markdown?ref=`), byte for byte; `bin/wiki markdown-check` compares its
-    structure with commonmark-java's on every Markdown file here (756 of 767 agree, and the
-    rest are meant: math is not emphasis; a footnote may have several paragraphs; one
-    back-link per note).
+    structure with commonmark-java's on every Markdown file here (when it was written 756 of
+    767 agreed, and the rest were meant: math is not emphasis; a footnote may have several
+    paragraphs; one back-link per note; at the end of job 12, 1,403 of 1,418, run in a
+    worktree, which it now reads: only the parts of a path below the knowledge base's root
+    decide what is hidden). It reports and does not fail; where the two differ, CommonMark
+    decides. `wiki.markdown-drawings` says which documents a change to the engine draws
+    differently, side by side ([[command-reference]], "Building").
   - **Progressive enhancement** (the author's instruction). What the server draws must read right
     as it arrives; scripts only improve it. So the tree is drawn completely by the shared
     code — links, footnotes with their numbers and back-links, task checkboxes, tables — and
@@ -2522,7 +2601,8 @@ The client and the designer were first written as plain JavaScript and then port
   name** and an **attribute's ident**, which before were drawn as `#<id>`. A column counts as
   nodes only if it holds entities or node refs; one of names draws nothing.
 - **Footnotes are drawn as the viewer draws them.** `wiki.markdown.wiki` now writes
-  marked-footnote's markup exactly (checked against the viewer's own output): numbered
+  marked-footnote's markup exactly (since job 12 through the GFM construct's drawing
+  options, the construct itself GitHub's: "Two choices of the dialects", above) (checked against the viewer's own output): numbered
   references with `footnote-ref-<id>` ids (`-2`, `-3` for a note referred to again), the
   notes under a "Footnotes" heading only a screen reader hears — which the heading index
   lists, as it always has — each with a link back to every reference. `bin/wiki
@@ -6337,5 +6417,6 @@ records and as panes; a text changed, gone, come), `no-ones-drawing-is-given-to-
 - presentation-type-system, presentation-translators, clim-command-processing (the CLIM concepts the interaction design takes over)
 - raw:wine-inventory-project-docs/clim-event-system.md, raw:wine-inventory-project-docs/clim-translators-input-commands.md, raw:wine-inventory-project-docs/clim-presentation-registry.md, raw:wine-inventory-project-docs/clim-spec-deviations.md, raw:wine-inventory-project-docs/presentations-vs-gadgets.md (the JavaScript CLIM's event system, translator pipeline, presentation registry and deviations from the spec)
 - the author's instruction, source:thegtbook/inspector.md, source:thegtbook/examples.md (the Glamorous Toolkit book, ingested for ideas about moldable development)
+- `libs/markdown/test/spec/commonmark-0.31.2.json`, `libs/markdown/test/spec/gfm-0.29.json` (the specifications' examples), `libs/markdown/test/spec/expected-failures.edn`, `libs/markdown/src/co/fwoar/markdown.cljc`, `libs/markdown/src/co/fwoar/markdown/gfm.cljc`, `libs/markdown/src/co/fwoar/markdown/entities.cljc`, `libs/wiki/src/wiki/markdown/wiki.cljc`, `test/markdown/fuzz.mjs`
 - the author's instruction, clim-output-records (the operator: plan CLIM output recording and incremental redisplay as a tree of Safari-compatible tickets building on `dom/draw!` instead of Shadow DOM web components)
 - [[facts#f9185601]] (this documentation came with the tool)

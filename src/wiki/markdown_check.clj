@@ -58,11 +58,17 @@
     (when (not= a b)
       (into (sorted-map) (for [t elements :when (not= (get a t 0) (get b t 0))] [t [(get a t 0) (get b t 0)]])))))
 
-(defn- markdown-files [dir]
-  (->> (file-seq (nss/file dir))
-       (filter #(and (.isFile ^File %) (str/ends-with? (.getName ^File %) ".md")
-                     (not (some (fn [^String part] (str/starts-with? part ".")) (str/split (str %) #"/")))))
-       (sort-by str)))
+(defn- markdown-files
+  "The Markdown files under `dir` (of the knowledge base), leaving out any under a
+  hidden folder — judged by the parts of the path below the root only, so a knowledge
+  base that is itself under one (a worktree in .claude/worktrees/) is still read."
+  [dir]
+  (let [root (.toPath (.getCanonicalFile ^File nss/*root*))]
+    (->> (file-seq (nss/file dir))
+         (filter #(and (.isFile ^File %) (str/ends-with? (.getName ^File %) ".md")
+                       (not (some (fn [part] (str/starts-with? (str part) "."))
+                                  (.relativize root (.toPath (.getCanonicalFile ^File %)))))))
+         (sort-by str))))
 
 (def cli-spec
   "Structured CLI specification for `wiki markdown-check`."

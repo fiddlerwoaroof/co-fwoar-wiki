@@ -165,7 +165,9 @@
   (`log:2026-12#<its heading's id>`), and is no entry: it is one of the wiki's own
   pages, `special`, as `log` is (ticket:15d549be)."
   [db eid]
-  (let [e (d/entity db eid)]
+  ;; (`eid` may be the entity itself, where the caller has it: mg/entity)
+  (let [e   (mg/entity db eid)
+        eid (:db/id e)]
     (or (:entity/type e)
         (when (= "wiki" (:node/ns e)) "page")
         (when (and (= "log" (:node/ns e)) (not (str/includes? (str (:node/ref e)) "#"))) "special")

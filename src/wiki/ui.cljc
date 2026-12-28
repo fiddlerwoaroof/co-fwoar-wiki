@@ -278,12 +278,14 @@
   "Where a link to `target` goes, in a drawing over `db`. A fact's is the page of
   the month that holds it — which its timestamp names, and its ref alone does not:
   without the graph the link goes to the facts' newest month."
-  [db target]
-  (let [target (str target)]
+  ([db target] (href-of db target nil))
+  ([db target e]
+   ;; (`e`: the entity `target` names, where the caller has it)
+   (let [target (str target)]
     (or (when (and db (str/starts-with? target "facts#"))
-          (when-let [t (:fact/time (d/entity db [:node/ref target]))]
+          (when-let [t (:fact/time (or e (d/entity db [:node/ref target])))]
             (str (views/href (str "facts:" (subs (str t) 0 7))) "#" (subs target 6))))
-        (views/href target))))
+        (views/href target)))))
 
 (defn- page-presentation
   "What a link to a page presents, in a drawing over `db`: the page itself, as any
@@ -293,16 +295,16 @@
   page (a fact, facts#<id>; an entry of the log) is presented, and not the page."
   [db lattice target]
   (when db
-    (let [base (if (d/entid db [:node/ref (str target)])
-                 (str target)
-                 (first (str/split (str target) #"#" 2)))
-          eid  (d/entid db [:node/ref base])]
-      (when (and eid (:node/exists (d/entity db eid)))
-        (let [type (g/primary-type db eid)
-              also (g/extra-types db @lattice eid type)]
+    ;; (the entity read once, for all that is asked of it here)
+    (let [whole (d/entity db [:node/ref (str target)])
+          base  (if whole (str target) (first (str/split (str target) #"#" 2)))
+          e     (or whole (d/entity db [:node/ref base]))]
+      (when (and e (:node/exists e))
+        (let [type (g/primary-type db e)
+              also (g/extra-types db @lattice e type)]
           ;; "href": where the link goes (a section of the page), for a port to follow
-          (cond-> {"type" type "object" base "eid" eid
-                   "title" (views/label target) "href" (href-of db target)}
+          (cond-> {"type" type "object" base "eid" (:db/id e)
+                   "title" (views/label target) "href" (href-of db target whole)}
             (seq also) (assoc "also" (vec also))))))))
 
 (defn- ref-presentation
@@ -345,11 +347,16 @@
   [snapshot ref]
   (let [db      (:db snapshot)
         lattice (delay (when db (g/type-lattice db)))
+        ;; what a link presents is asked of the graph once for each place it names: a
+        ;; long page names the same few pages hundreds of times
+        seen    (volatile! {})
+        once    (fn [k f] (if-let [[_ v] (find @seen k)] v (let [v (f)] (vswap! seen assoc k v) v)))
         present (fn [_ [tag attrs]]
                   (case tag
-                    :wikilink (page-presentation db lattice (:ref attrs))
-                    :a        (when-let [r (views/ref-of-href (:href attrs))]
-                                (ref-presentation db lattice r))
+                    :wikilink (once [:wikilink (:ref attrs)] #(page-presentation db lattice (:ref attrs)))
+                    :a        (once [:a (:href attrs)]
+                                    #(when-let [r (views/ref-of-href (:href attrs))]
+                                       (ref-presentation db lattice r)))
                     ;; a note's reference: the note, by its id (its card is the
                     ;; page view's :hover, ui/page.edn)
                     :fnref    (when (seq (:id attrs))

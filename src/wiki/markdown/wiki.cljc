@@ -51,8 +51,6 @@
     :bare-ref   [:cat [:alt "ticket:" "facts#" "review:"] [:repeat :hex 8 8]
                  [:! [:alt alnum "_" [:cat [:in "-/:#.%@="] alnum]]]]
     :math-fence [:cat :indent3 "$$" [:as :tail [:* :any]] :end]
-    :footnote-def [:cat :indent3 "[^" [:as :id [:+ [:not-in "] \t\n\r\f"]]] "]:" [:* :sp] [:as :text [:* :any]] :end]
-    :footnote-ref [:cat "[^" [:as :id [:+ [:not-in "] \t\n\r\f"]]] "]"]
     ;; code that is a graph query: it begins [:find
     :query      [:cat [:* :ws] "[" [:* :ws] ":find" [:! [:alt alnum "_"]]]
     ;; what is not a letter or a digit of a heading's id
@@ -93,10 +91,11 @@
 (defmethod md/after :bare-ref [_]
   {:not "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-/:#.@&=?%+~\\"})
 (defmethod md/inline :bare-ref [_ s i ctx]
+  ;; (inside a link's text it is text again: md/bare)
   (when-not (:in-link? ctx)
     (when-let [{:keys [end]} (peg/match grammar :bare-ref s i)]
       (let [ref (subs s i end)]
-        [end [:wikilink {:ref ref :label ref}]]))))
+        [end (md/bare [:wikilink {:ref ref :label ref}] ref)]))))
 
 ;; ---------------------------------------------------------------------- math
 
@@ -121,6 +120,7 @@
                            (when (< end n) [(let [l (nth lines end)] (subs l 0 (str/index-of l "$$")))]))]
           [(min n (inc end)) [:math-block {} (md/trim (str/join "\n" body))]])))))
 (defmethod md/interrupts? :math-block [_ lines i _] (boolean (peg/match grammar :math-fence (nth lines i))))
+(defmethod md/begins :math-block [_] "$")
 
 (defn- math-html [opts tex display?]
   ((or (:math opts)
@@ -132,108 +132,38 @@
 
 ;; ----------------------------------------------------------------- footnotes
 
-(defmethod md/prepare :footnote-defs [_ state]
-  ;; a note goes on through indented lines, blank ones between them, and lines
-  ;; continuing its paragraph
-  (let [ctx (:ctx state)
-        [notes lines]
-        (md/outside-fences
-         (:lines state) {:notes {} :order []}
-         (fn [acc line i lines _]
-           (if-let [{:keys [id text]} (:caps (peg/match grammar :footnote-def line))]
-             (let [n   (count lines)
-                   end (loop [j (inc i)]
-                         (cond (>= j n) j
-                               (>= (md/indent-of (nth lines j)) 4) (recur (inc j))
-                               (and (md/blank? (nth lines j))
-                                    (let [m (loop [m j] (if (and (< m n) (md/blank? (nth lines m))) (recur (inc m)) m))]
-                                      (and (< m n) (>= (md/indent-of (nth lines m)) 4))))
-                               (recur (inc j))
-                               (and (not (md/blank? (nth lines j))) (not (md/blank? (nth lines (dec j))))
-                                    (not (md/interrupts-paragraph? lines j ctx))
-                                    (not (peg/match grammar :footnote-def (nth lines j))))
-                               (recur (inc j))
-                               :else j))
-                   body (into [text] (map #(md/strip-indent % 4) (subvec lines (inc i) end)))]
-               [(-> acc
-                    (assoc-in [:notes id] body)
-                    (update :order #(if (contains? (:notes acc) id) % (conj % id))))
-                false (- end i 1)])
-             [acc true 0])))]
-    (-> state
-        (assoc :lines lines)
-        (assoc-in [:ctx :footnotes] (set (keys (:notes notes))))
-        (assoc-in [:ctx :footnote-lines] notes))))
-
-(defmethod md/starts :fnref [_] "[")
-(defmethod md/inline :fnref [_ s i ctx]
-  (when-let [{end :end {:keys [id]} :caps} (peg/match grammar :footnote-ref s i)]
-    ;; only a note that is defined
-    (when (contains? (:footnotes ctx) id)
-      [end [:fnref {:id id}]])))
-(defmethod md/text :fnref [_] "")
-
-(defmethod md/complete :footnotes [_ tree ctx]
-  (let [{:keys [notes order]} (:footnote-lines ctx)]
-    (update tree 1 assoc
-            :footnotes (into {} (for [[id lines] notes] [id (:blocks (md/parse-blocks lines ctx))]))
-            :order (vec order))))
-
-(defn- referred
-  "The footnote ids referred to, in order of first reference."
-  [tree]
-  (let [seen (volatile! [])]
-    ((fn walk [n] (when (vector? n)
-                    (when (and (= :fnref (first n)) (not (some #{(:id (second n))} @seen)))
-                      (vswap! seen conj (:id (second n))))
-                    (run! walk (drop 2 n))))
-     tree)
-    @seen))
-
-;; Drawn as the viewer has always drawn them (the marked-footnote extension): a
-;; reference is a numbered superscript link, a note referred to again gets a
-;; numbered id (-2, -3 …); the notes follow the body under a heading only a screen
-;; reader hears, each ending with a link back to every reference to it.
-
-(defn- noted
-  "The footnote ids that are both referred to and defined, in order of first reference."
-  [tree]
-  (filterv #(contains? (:footnotes (second tree)) %) (referred tree)))
-
-(defmethod md/drawing :footnotes [_ tree opts]
-  ;; notes are numbered by first reference; ::seen counts the references drawn to each
-  (let [ids (noted tree)]
-    (assoc opts ::ids ids ::numbers (into {} (map-indexed (fn [i id] [id (str (inc i))]) ids))
-           ::seen (volatile! {}))))
+;; Footnotes are GitHub's (co.fwoar.markdown.gfm), read as it reads them; drawn as
+;; the viewer has always drawn them (the marked-footnote extension): a reference is a
+;; numbered superscript link, a note referred to again gets a numbered id (-2, -3 …);
+;; the notes follow the body under a heading only a screen reader hears, each ending
+;; with a link back to every reference to it.
 
 (defn- ref-id [id n] (str "footnote-ref-" id (when (> n 1) (str "-" n))))
 
-(defmethod md/draw :fnref [opts [_ {:keys [id]}]]
-  (let [n (get (vswap! (::seen opts) update id (fnil inc 0)) id)]
-    (str "<sup><a id=\"" (md/esc (ref-id id n)) "\" href=\"#footnote-" (md/esc id)
-         "\" data-footnote-ref aria-describedby=\"footnote-label\">"
-         (md/esc (get (::numbers opts) id id)) "</a></sup>")))
+(defn- footnote-ref
+  "The n-th reference to note `id`, numbered `number`."
+  [id n number]
+  (str "<sup><a id=\"" (md/esc (ref-id id n)) "\" href=\"#footnote-" (md/esc id)
+       "\" data-footnote-ref aria-describedby=\"footnote-label\">"
+       (md/esc number) "</a></sup>"))
 
-(defmethod md/append :footnotes [_ tree opts]
-  (let [notes (:footnotes (second tree))]
-    (when-let [ids (seq (::ids opts))]
-      (str "<section class=\"footnotes\" data-footnotes>\n<h2 id=\"footnote-label\" class=\"sr-only\">Footnotes</h2>\n<ol>\n"
-           (apply str
-                  (for [id ids
-                        :let [body  (md/children-html opts (get notes id))
-                              ;; references drawn in the body, and any in the notes drawn so far
-                              refs  (get @(::seen opts) id 1)
-                              backs (str/join " "
-                                              (for [n (range 1 (inc refs))]
-                                                (str "<a href=\"#" (md/esc (ref-id id n)) "\" data-footnote-backref aria-label=\"Back to reference "
-                                                     (md/esc id) "\">↩" (when (> n 1) (str "<sup>" n "</sup>")) "</a>")))]]
-                    (str "<li id=\"footnote-" (md/esc id) "\">\n"
-                         ;; the links back go at the end of the note's last paragraph
-                         (if (str/ends-with? body "</p>\n")
-                           (str (subs body 0 (- (count body) 5)) " " backs "</p>\n")
-                           (str body "<p>" backs "</p>\n"))
-                         "</li>\n")))
-           "</ol>\n</section>\n"))))
+(defn- footnote-notes
+  "The notes after the body: [{:id :number :html :refs}] in order."
+  [notes]
+  (str "<section class=\"footnotes\" data-footnotes>\n<h2 id=\"footnote-label\" class=\"sr-only\">Footnotes</h2>\n<ol>\n"
+       (apply str
+              (for [{:keys [id html refs]} notes
+                    :let [backs (str/join " "
+                                          (for [n (range 1 (inc refs))]
+                                            (str "<a href=\"#" (md/esc (ref-id id n)) "\" data-footnote-backref aria-label=\"Back to reference "
+                                                 (md/esc id) "\">↩" (when (> n 1) (str "<sup>" n "</sup>")) "</a>")))]]
+                (str "<li id=\"footnote-" (md/esc id) "\">\n"
+                     ;; the links back go at the end of the note's last paragraph
+                     (if (str/ends-with? html "</p>\n")
+                       (str (subs html 0 (- (count html) 5)) " " backs "</p>\n")
+                       (str html "<p>" backs "</p>\n"))
+                     "</li>\n")))
+       "</ol>\n</section>\n"))
 
 ;; -------------------------------------------------------------- query blocks
 ;;
@@ -269,7 +199,7 @@
   "The ids of a tree's annotation markers, in the order they open."
   [tree]
   (let [seen (volatile! [])]
-    ((fn walk [n] (when (vector? n)
+    ((fn walk [n] (when (and (not (string? n)) (vector? n))
                     (when (= :ann-open (first n)) (vswap! seen conj (:id (second n))))
                     (run! walk (drop 2 n))))
      tree)
@@ -322,17 +252,21 @@
   [tree]
   (md/trim (md/text-of tree)))
 
-(defn headings
-  "A tree's headings, wherever they are, in order -> [{:level :id :text} ...]:
-  what a table of contents is made of. The ids are the ones `html` gives the
-  headings: a heading's `slug`, and for a second or third level heading whose
-  slug (of the heading as written) an earlier one has, the slug with -2, -3 … (\"section\" for one with no
-  text), as the viewer's heading index has always numbered them."
+(def ^:private headings-of
+  "The last tree whose headings were asked for, and its headings: [tree headings]."
+  (atom nil))
+
+(def ^:private inline-blocks
+  "The blocks whose children are inlines (or text): a heading is never among them."
+  #{:p :table :pre :html :math-block})
+
+(defn- headings*
+  "`headings`, worked out."
   [tree]
   (let [found (volatile! [])
         used  (volatile! #{})]
     ((fn walk [n]
-       (when (vector? n)
+       (when (and (not (string? n)) (vector? n))
          (if (= :h (first n))
            (let [text  (md/text-of n)
                  level (:level (second n))
@@ -345,12 +279,30 @@
                          id)]
              (when (#{2 3} level) (vswap! used conj id))
              (vswap! found conj {:level level :id id :text text}))
-           (run! walk (drop 2 n)))))
+           ;; (a block whose children are inlines holds no heading)
+           (when-not (contains? inline-blocks (first n))
+             (run! walk (drop 2 n))))))
      (into [:body {}] (drop 2 tree)))
     ;; the notes' own heading, where there are notes: last, as it is drawn
     (cond-> @found
-      (and (map? (second tree)) (seq (noted tree)))
+      (and (map? (second tree)) (seq (gfm/noted tree)))
       (conj {:level 2 :id "footnote-label" :text "Footnotes"}))))
+
+(defn headings
+  "A tree's headings, wherever they are, in order -> [{:level :id :text} ...]:
+  what a table of contents is made of. The ids are the ones `html` gives the
+  headings: a heading's `slug`, and for a second or third level heading whose
+  slug (of the heading as written) an earlier one has, the slug with -2, -3 … (\"section\" for one with no
+  text), as the viewer's heading index has always numbered them."
+  [tree]
+  ;; (asked of a page's tree by what reads it and again by what draws it: the last
+  ;; tree's are kept, for that tree, not an equal one)
+  (let [[seen kept] @headings-of]
+    (if (identical? seen tree)
+      kept
+      (let [made (headings* tree)]
+        (reset! headings-of [tree made])
+        made))))
 
 ;; ------------------------------------------------------------------- dialect
 
@@ -358,14 +310,17 @@
   "The wiki's Markdown: GitHub's, with wikilinks, annotation markers, footnotes
   and math. The bracketed ones are tried before a link; math before emphasis
   can take its underscores."
-  (md/extend-dialect gfm/dialect
-                     {:blocks   {:before :paragraph :add [:math-block]}
-                      :inlines  {:before :image :add [:math :wikilink :fnref]}
-                      :prepare  {:before :link-defs :add [:footnote-defs]}
-                      :complete [:footnotes]
-                      :finish   [:footnotes]
-                      :languages ["datalog" "table" "graph" "tree" "timeline"]
-                      :namespaces ['wiki.markdown.wiki]}))
+  (-> (md/extend-dialect gfm/dialect
+                         {:blocks   {:before :paragraph :add [:math-block]}
+                          :inlines  {:before :image :add [:math :wikilink]}
+                          :languages ["datalog" "table" "graph" "tree" "timeline"]
+                          :namespaces ['wiki.markdown.wiki]})
+      ;; an address written bare stands where the viewer has always drawn one, not
+      ;; where GFM's example 19 has it (the owner's decision, facts#ea3e451f): a web
+      ;; address only at the start, after whitespace or after one of * _ ~ (, not
+      ;; after a quote or a semicolon; an email address not after a slash or a colon
+      (update :after merge {:bare-url   {:only " \t\n\r\u00a0*_~("}
+                            :bare-email {:not "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+@/:-"}})))
 
 (def text-dialect
   "The Markdown of a text that is no page: a ticket's detail and outcome, a review
@@ -379,7 +334,9 @@
 (def html-opts
   "What drawing this dialect needs beyond the tree: headings carry ids (`html`
   gives each the id `headings` lists for it)."
-  {:heading-id (fn [node] (slug (md/text-of node)))})
+  {:heading-id (fn [node] (slug (md/text-of node)))
+   :footnote-ref footnote-ref
+   :footnote-notes footnote-notes})
 
 (def ^:private parsed
   "The trees of the texts parsed lately, by their text, a map for each dialect: every
@@ -430,11 +387,12 @@
                  (let [id (first @ids)] (vswap! ids rest) (assoc-in x [1 :id] id))
                  x))
         ;; a node, then its children in order (a child is a node or a text); a
-        ;; node with no heading under it is kept as it is
+        ;; node with no heading under it is kept as it is, and one whose children
+        ;; are inlines (a paragraph, a heading, a table, code) is not looked into
         walk (fn walk [x]
-               (if (vector? x)
+               (if (and (not (string? x)) (vector? x))
                  (let [x (give x)
-                       n (count x)]
+                       n (if (or (= :h (nth x 0 nil)) (contains? inline-blocks (nth x 0 nil))) 0 (count x))]
                    (loop [i 2 out x]
                      (if (< i n)
                        (let [c (nth x i) c' (walk c)]
@@ -459,5 +417,7 @@
                               (str "<a class=\"wl\" href=\"" (md/esc href) "\">" inner "</a>")
                               (str "<a class=\"ext\" href=\"" (md/esc href) "\" target=\"_blank\" rel=\"noopener\">"
                                    inner "</a>")))
-                    :heading-id (fn [[_ attrs :as node]] (or (:id attrs) (slug (md/text-of node))))}
+                    :heading-id (fn [[_ attrs :as node]] (or (:id attrs) (slug (md/text-of node))))
+                    :footnote-ref footnote-ref
+                    :footnote-notes footnote-notes}
                    opts))))
