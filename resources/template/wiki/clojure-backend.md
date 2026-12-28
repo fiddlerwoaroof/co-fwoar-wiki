@@ -1147,7 +1147,10 @@ twice a second) and on a save stops the server, refreshes and starts it again
 change (the prompts and tool definitions are read once, at load) reloads everything, and
 a file that fails to compile prints its error and leaves the server stopped until the
 next save. `(unwatch)` and `(watch)` switch it off and on; `(stop)` stops both.
-`bin/repl :cljs` adds shadow-cljs, for the ClojureScript builds from the same JVM.
+`bin/repl :cljs` adds shadow-cljs, for the ClojureScript builds from the same JVM, and its
+nREPL middleware to the REPL's, so the one nREPL serves ClojureScript too: CIDER's sibling
+ClojureScript REPL (`shadow`, build `:ui`) works on `.nrepl-port` once `(cljs!)` has started
+the watch (the author's instruction).
 
 One thing the comparison turned up about the embedding server itself: its output depends
 slightly on the requests it handled just before (each of its parallel slots appears to
