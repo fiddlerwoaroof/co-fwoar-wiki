@@ -146,6 +146,29 @@ the stereotype; a frame's version is the transaction that last changed it
 
 - `bin/wiki frame [stereotypes]` — list the stereotypes in the graph (the stage laid over),
   each with a fingerprint of what it says and the transaction file that last changed it.
+- `bin/wiki bench manifest|run|score|rescore|validate|draw|board` — the benchmark from this
+  knowledge base's history ([[harness-benchmark]], `ticket:965f3dde`). `manifest [--until DAY]
+  [--tip REV]` makes the tasks from the history up to the cut (`bench/ingests.json`,
+  `bench/bugs.json`: commits and paths, no answer). `run TASK --contestant stub|plain|harness
+  [--model ID] [--turns N] [--tokens N] [--meter raw|charged] [--seconds N]
+  [--with-failing-test] [--stub empty|reference|damaged|thinned] [--frames N] [--max-steps N]
+  [--lint] [--suite] [--keep]` replays one task in a workspace that holds only the task's
+  commit and its past, under a metered budget (40 requests, 400,000 tokens on the raw meter
+  and an hour unless told), scores it and keeps the run under `scratch/bench/runs/`.
+  `--meter` names what `--tokens` caps: `raw`, every token of every request, cached or not;
+  or `charged`, each kind by its weight (uncached prompt 1, cache written 1.25, cache read
+  0.1, output 5). A request whose prompt alone is larger than the cap is refused before it
+  is sent, and the run says so apart from a cap reached. `--with-failing-test` gives a bug's
+  contestant the source of the fix's telling tests with the report, and the run records the
+  mode. `score RUN` scores a kept run again; `rescore [RUN…] [--label TEXT] [--family
+  ingest|bug] [--lint]` scores stored runs again with no workspace and no model, from each
+  run's own diff. `validate ingests|bugs [--limit N] [--task ID]… [--lint] [--out NAME]`
+  checks the scorers with no model: the accepted result beside a copy with planted errors
+  and a copy with a page left out; each fix's tests before the fix and on it, assertion by
+  assertion. `draw [--seed N] [--ingests N] [--bugs N] [--name NAME]` records a seeded draw
+  of tasks (`bench/draws/NAME.json`). `board [--out FILE] [--label TEXT]` writes the
+  scoreboard: every run with both meters, a bug's two verdicts and its mode. A model is
+  asked only when `--model` names one.
 - `bin/wiki frame show FRAME` — a stereotype as a world reads it, or an instance slot by slot:
   its own filler, or what it inherits and from which frame. An instance also says what it is
   pinned to: the commit and version of its stereotype when the world ran. It says whether

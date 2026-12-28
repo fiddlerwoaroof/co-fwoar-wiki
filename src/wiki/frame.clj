@@ -977,8 +977,9 @@
 (defn- said
   "The words of a task's text and of the heads of its documents."
   [task docs]
-  (apply into (words task) (for [{:keys [text]} docs :when text]
-                             (words (subs text 0 (min head-chars (count text)))))))
+  ;; (a reduce: `apply into` with two documents takes the first's words for a transducer)
+  (reduce into (words task) (for [{:keys [text]} docs :when text]
+                              (words (subs text 0 (min head-chars (count text)))))))
 
 (defn gate-passes?
   "Does one gate pass for a task (its text) and its documents ([{:ref :text}])?"

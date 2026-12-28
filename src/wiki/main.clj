@@ -27,6 +27,7 @@
             [wiki.embeddings :as embeddings]
             [wiki.extract :as extract]
             [wiki.fetch :as fetch]
+            [wiki.bench :as bench]
             [wiki.frame :as frame]
             [wiki.frame-cleanup]
             [wiki.graph.commands :as graph]
@@ -115,6 +116,7 @@
    "draft-graph-tx"   (assoc draft/cli-spec :run draft/run :graph? true)
    "stage"            (assoc stage/cli-spec :run stage/run)
    "frame"            (assoc frame/cli-spec :run frame/run :graph? true)
+   "bench"            (assoc bench/cli-spec :run bench/run)
    "graph-check"      (assoc graph/check-spec :run graph/check :graph? true)
    "ask"              (assoc ask/cli-spec :run ask/run :graph? true)
    "serve"            (assoc server/serve-spec :run server/run)

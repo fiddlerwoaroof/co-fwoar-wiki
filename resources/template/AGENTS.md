@@ -21,6 +21,7 @@ tooling works is documented in the wiki itself — read the page before working 
 | sources uploaded for ingest | [[ingest-queue]] |
 | plugins: this knowledge base's own commands and model providers | [[plugins]] |
 | the specification of the native apps' sync (TLA+, `spec/`) | [[sync-spec]] |
+| the benchmark from history: harness against plain agent | [[harness-benchmark]] |
 
 - reread AGENTS.md periodically, especially if it's dirty
 - keep AGENTS.md up to date with new conventions — as rules; put explanation and reference
@@ -832,6 +833,10 @@ Full reference: [[command-reference]].
   proposals; the session runs one per candidate frame, or the orchestrator picks, runs and
   judges them. The frames are in the graph, staged until committed; the worlds' logs are in
   `scratch/frames/`, gitignored ([[command-reference]])
+- **Benchmark from history**: `bench` (`manifest`, `run TASK --contestant stub|plain|harness
+  --model ID`, `score`, `validate ingests|bugs`, `draw`, `board`): logged ingests and fixed
+  bug tickets replayed from the commit before, in a workspace that holds nothing later; the
+  history after `bench/config.json`'s day is the judge's and is not read ([[harness-benchmark]])
 - **Stage**: `stage` (`show`, `add`, `commit --cite facts#ID`, `clear`)
 - **UIs**: `ui`, `ui --check`
 - **Annotations**: `bulk-highlight`
