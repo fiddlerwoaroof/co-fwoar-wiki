@@ -300,6 +300,12 @@
   it short: `world X: n/m filled; incomplete: …; error: …`."
   #"; error: (.+)$")
 
+(defn- ordered
+  "The map `m` (an array map, in its order) with the keys and values `kvs` after it, as an
+  array map of any size: what pyjson writes in order."
+  [m & kvs]
+  (apply array-map (concat (mapcat identity (apply dissoc m (take-nth 2 kvs))) kvs)))
+
 (defn stopped-of
   "Why the run `run` (its record) is stopped, or nil where it is not: the stop its record
   keeps; for one whose process has gone (`interrupted?`), the server's stop; for one recorded
@@ -325,12 +331,14 @@
             vfd  (last (filter #(= "verified" (get % "type")) evs))
             open (some->> (get done "text") (re-find #"incomplete: mandatory (.+?) open") second)
             stop-of (requiring-resolve 'wiki.frame/stop-of)]
+        ;; (in order, as its keys stand: a stop is written into the run's record, and past
+        ;; eight keys assoc and merge make a hash map, whose order the record may not take)
         (cond
-          err (assoc (stop-of err) "stage" "worlds" "world" w "derived" true
-                     "asks" (str "the slots " w " left open" (when open (str " (mandatory: " open ")"))))
+          err (ordered (stop-of err) "stage" "worlds" "world" w "derived" true
+                       "asks" (str "the slots " w " left open" (when open (str " (mandatory: " open ")"))))
           (and vfd (str/includes? (str (get vfd "text")) ": no verdict"))
-          (merge (if-let [e (some->> (get vfd "text") (re-find legacy-error) second)] (stop-of e) {"kind" "verification" "passes" "now"})
-                 {"stage" "verifying" "world" w "derived" true})
+          (ordered (if-let [e (some->> (get vfd "text") (re-find legacy-error) second)] (stop-of e) {"kind" "verification" "passes" "now"})
+                   "stage" "verifying" "world" w "derived" true)
           :else nil))
       :else nil)))
 
