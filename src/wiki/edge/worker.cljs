@@ -23,6 +23,7 @@
             [wiki.edge.lists :as lists]
             [wiki.edge.macaroon :as macaroon]
             [wiki.edge.query :as query]
+            [wiki.forms :as forms]
             [wiki.headers :as headers]))
 
 (def ^:private chunk-size
@@ -64,9 +65,13 @@
   [path]
   (.join (.map (.split path "/") routes/component) "/"))
 
-(defn- share-url [env name path]
-  (str (.replace (.-ORIGIN env) (js/RegExp. "/+$") "") "/s/" (routes/component name) "/"
-       (encode-path path)))
+(defn- share-url
+  "Where the laptop serves `path` of a share; a sitemap names a page's file by the page's
+  address and its query (wiki.forms/file-address)."
+  [env name path]
+  (let [[path file?] (forms/split-address path)]
+    (str (.replace (.-ORIGIN env) (js/RegExp. "/+$") "") "/s/" (routes/component name) "/"
+         (encode-path path) (when file? forms/source-query))))
 
 (defn- prefix [name] (str "shares/" name "/"))
 (defn- meta-key [name] (str (prefix name) "meta.json"))
@@ -274,6 +279,7 @@
 (def ^:private sealed
   (merge {"Referrer-Policy" "no-referrer"
           "X-Robots-Tag" "noindex, nofollow"}
+         forms/vary
          (:nosniff headers/policy)))
 
 (defn- guarded
@@ -390,8 +396,32 @@
                             :redirect "manual"
                             :signal (js/AbortSignal.timeout origin-timeout-ms)
                             :headers #js {"User-Agent" "wiki-share-edge" "X-Wiki-Edge-Hop" "1"
+                                          "Accept" (or (.get (.-headers request) "Accept") "*/*")
                                           "If-None-Match" (or (.get (.-headers request) "If-None-Match") "")}}))
       (catch :default _ nil))))
+
+(defn- ^:async serve-said
+  "What the share's graph says of `ref` (wiki.forms/said), or not found."
+  [env request name meta ref]
+  (let [snapshot (when (aget (.-manifest meta) "graph.json")
+                   (await (query/load-blob env name (.-manifest meta) "graph.json" query/prepare-graph)))]
+    (if-let [said (forms/said (:db snapshot) ref)]
+      (head-or request (json-response 200 said sealed))
+      (text-response 404 "not found"))))
+
+(defn- ^:async serve-form
+  "A page the share covers, in the form the request asks for (wiki.forms/choose, as the
+  laptop asks it): the page, its file, or what the share's graph says of it."
+  [env request name meta ref]
+  (let [entry  #(aget (.-manifest meta) %)
+        file   (entry (forms/file-address ref))
+        form   (forms/choose {:accept  (.get (.-headers request) "Accept")
+                              :source? (= "true" (.get (.-searchParams (js/URL. (.-url request))) "source"))
+                              :type    (when file (.-type file))})]
+    (case form
+      :file  (if file (await (serve-blob env request name meta file)) (text-response 404 "not found"))
+      :graph (await (serve-said env request name meta ref))
+      (await (serve-blob env request name meta (entry ref))))))
 
 (defn- ^:async serve-share [env request name rest]
   (let [meta (await (read-meta env name))]
@@ -416,7 +446,14 @@
           (= rest "") (redirect (str "/s/" name "/" (encode-path (.-root meta))))
           (.startsWith rest "api/") (await (serve-api env request name rest meta))
           (= "page" (.-mode meta)) (text-response 404 "not found")
+          ;; (a file's entry is reached at its page's address, in its form)
+          (second (forms/split-address rest)) (text-response 404 "not found")
+          (and (entry rest) (or (entry (forms/file-address rest)) (.includes rest ":")))
+          (await (serve-form env request name meta rest))
           (entry rest) (await (serve-blob env request name meta (entry rest)))
+          ;; the file of what the share does not cover, or has none
+          (and (spa-path? rest) (= "true" (.get (.-searchParams (js/URL. (.-url request))) "source")))
+          (text-response 404 "not found")
           ;; the viewer's shell, for any route; the viewer renders the page itself
           (and (spa-path? rest) (entry "index")) (await (serve-blob env request name meta (entry "index")))
           :else (text-response 404 "not found"))))))

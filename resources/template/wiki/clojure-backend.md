@@ -153,18 +153,48 @@ of three classes, each a row too —
 
 - **`:viewer-file`**: a file of the viewer's own (scripts, styles, typefaces; a theme's).
   Open to anyone: it holds no content.
-- **`:file`**: a file of the knowledge base **that a ref of a namespace designates**
-  (`/wiki/<ref>.md`, `/raw/…`, `/sources/…`, `/annotations/…`, a cached federated page, a
-  journal's month, `index.md`). The path is turned into its ref
-  (`wiki.namespaces/ref-for-path`), the ref must designate that very file for a read
-  (`wiki.namespaces/readable-file`), and the request is asked a read *of that ref*
-  (`may-read-plain?`). **No file is served because it is on disk.** `graph/db.json`,
-  `search-index.json`, `models.json`, `graph/stage.json`, a transaction file, the schema,
-  `embeddings/`, `ui/`, `scratch/`, `libs/`, `plugins/` and `deps.edn` have no address at
-  all — to any token; what a client needs of them it asks a route for (`/graph.json`,
-  `/api/search`, `/api/models`, `/api/ui`), which answers under the request's authority.
+- **`:file`**: `/raw/<path>`, a second spelling of the file of `raw:<path>` — kept for what a
+  framed document links to, which is relative to its own address and carries no query. The
+  request is asked a read *of that ref*. **There is no other address of a file by its path**
+  (`/wiki/<ref>.md`, `/sources/…` and `/index.md` are 404 since `ticket:65f104f2`), and no
+  file is served because it is on disk: `graph/db.json`, `search-index.json`,
+  `models.json`, `graph/stage.json`, a transaction file, the schema, `embeddings/`, `ui/`,
+  `scratch/`, `libs/`, `plugins/` and `deps.edn` have no address at all — to any token;
+  what a client needs of them it asks a route for (`/graph.json`, `/api/search`,
+  `/api/models`, `/api/ui`), which answers under the request's authority.
 - **`:page`**: an address the viewer shows. The frame is open (signing in happens in it);
-  the page is drawn only for a request that may `read`, from what it may read.
+  the page is drawn only for a request that may `read`, from what it may read. A ref's
+  address is one of these, and answers in more forms than the page (next).
+
+### A ref's file is a form of the ref
+
+**The capability that opens a ref in the viewer opens its file, and nothing else does**
+(the author's instruction, `ticket:65f104f2`). A ref has one address and one check
+(`may-read?` of `wiki.server/read-authority`: the ref's own operation where
+`wiki.restricted` names one, else a `read` with its namespace and ref), and is answered
+there in one of three forms (`wiki.forms`, portable: the server and the share edge
+mirror's Worker both ask it):
+
+| Form | Asked for by |
+|---|---|
+| the viewer's page | `Accept` naming `text/html`; `*/*`; no `Accept` |
+| the file itself — a raw file's bytes, an extraction's text, a page's Markdown | `Accept` naming its type (any text also as `text/plain`); or `?source=true`, whatever `Accept` says |
+| what the graph says of it, as JSON (`{"ref", "says": {attribute: [values]}}`), from the graph as the request may read it | `Accept: application/json` |
+
+Of the forms wanted alike the page is given, so a browser, a link's previewer and the
+mirror's own pulls, which take anything, get the page; an image or a stylesheet named by a
+page is asked for as one and is the file. `?source=true` is for what a browser asks for by
+itself, where nobody sets a header (the author's instruction). Every answer says `Vary: Accept`. What may not be read
+is 404 as a file and as JSON, not told from what is not there; an extraction's capability
+does not open the raw file it was made from: each is a ref of its own. The viewer's frame
+for a PDF or a saved page still names `/raw/<path>`, so that a link followed inside it
+stays in the file.
+
+`access_test`'s `every-form-of-a-ref-opens-or-refuses-together` asks a page, a page outside
+the share, a raw file and an extraction in every form as every kind of token, and holds
+each answer to that of the view. Before, a file asked for by its path was checked without
+its namespace, so a token kept to `ns wiki` could fetch a raw file the viewer would not
+show it.
 
 Before this the last branch of the GET handler served any file under the root that was not
 hidden, after one `read` check for the whole request. `GET /graph/db.json` therefore gave a
@@ -179,13 +209,18 @@ listener answers share links by GET and nothing else. A share link is one row: i
 stands for its token, which alone is asked ([[share-edge-mirror]]).
 
 **Pages are public by default; only what is restricted blocks `read`**
-(the author's instruction). The table has two switches (`wiki.access/defaults`), set as the
+(the author's instruction). The table has one switch (`wiki.access/defaults`), set as the
 operator decided:
 
 | Switch | Set to | The other setting |
 |---|---|---|
 | `:anonymous` | `"read"`: a visitor with no token reads pages and what the viewer needs to draw them (`serve --anonymous OPS` widens it for one server) | `"none"` (`serve --anonymous none`): a visitor is given the viewer's own files and the empty frame, and nothing of the knowledge base — every reading route answers 403, a file 404 |
-| `:ns-binds-plain-reads` | `false`: a token's `ns` caveat narrows edits, every read the MCP tools and Ask make, and what a page is drawn from (`/api/markdown`, the page's view) — not a plain read by address: a file, a folder's listing, a page's source, the catalog | `true`: a plain read is asked with its namespace too. A token kept to `ns wiki` is then refused `/raw/…` and `/sources/…` files (404), `/api/raw-ls`, `/api/source-ls`, another namespace's `/api/page-src` and the federated pages (403), and the catalog and backlinks of everything (403: they are for `ns *`) |
+
+A token's `ns` caveat binds every read, by address or not: one kept to `ns wiki` is refused
+raw and extracted files, their folders' listings, their sources for the editor and the
+federated pages, and is given the catalog and the backlinks of what it may read. (A second
+switch had left reads by address unbound; it went with `ticket:65f104f2`. A visitor with no
+token still reads whatever is public.)
 
 What is public is the pages. What is not a page stays behind its operation, each said in
 one place: a kind of object that asks an operation of its own is a row of
@@ -1265,4 +1300,5 @@ a forth library").
 
 - `facts#654ae35d` (the operator: share names should be longer — `ticket:9adb8810`)
 - the author's instruction (operator: shadow-cljs in the REPL's JVM; `(cljs!)` and `(cljs-stop!)` in dev/user.clj, described in [[plugins]])
+- `libs/wiki/src/wiki/forms.cljc`
 - [[facts#f9185601]] (this documentation came with the tool)

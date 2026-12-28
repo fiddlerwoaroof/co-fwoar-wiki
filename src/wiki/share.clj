@@ -366,11 +366,6 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
 
 ;; ------------------------------------------- the viewer's data, cut to a scope
 
-(defn covers-file?
-  "Is `rel` the file of one of these pages?"
-  [pages rel]
-  (boolean (some #(= rel (rel-of %)) pages)))
-
 (defn- write-json [x] (json/write-str x :escape-unicode false :escape-slash false))
 
 (defn- scoped-catalog [pages]
@@ -477,6 +472,7 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
       (or (get @scoped-dbs k)
           (let [v (assoc snapshot
                          :db (cut-down (:db snapshot) (fn [ref] (boolean (may-read? ref))))
+                         :who who ; whose cut it is: what is made of it is kept by that
                          :stats {"pipeline_txs" 0 "llm_txs" 0 "warnings" 0})]
             (swap! scoped-dbs #(assoc (if (> (count %) 16) {} %) k v))
             v)))))

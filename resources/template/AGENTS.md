@@ -772,8 +772,10 @@ a graph attribute they query.
   address is a row of one table"; [[facts#cd28c3dd]]): the operation it needs, with what
   context, and what it asks besides. An address with no row is refused, and
   `test/wiki/access_test.clj` asks every row as every kind of token. Every read by a
-  client-supplied ref goes through `wiki.namespaces/readable-file`, and **no file is served
-  because it is on disk**: only one a namespace's ref designates, as a read of that ref.
+  client-supplied ref goes through `wiki.namespaces/readable-file`, and **a ref's file is
+  opened by the capability that opens its view** ([[facts#d0d96c43]]): it is a form of the
+  ref at the ref's own address (`wiki.forms`: `Accept`, or `?source=true`), by the one check
+  `may-read?`; no path is an address of a file but `/raw/<path>`, and no new one is added.
   Pages are public by default ([[facts#208410e8]]); what is not a page keeps its operation
   (`wiki.restricted`), and a restricted kind is a row there.
 - **What an answer tells a browser of how far to trust it is `wiki.headers`' to say**

@@ -28,7 +28,7 @@
 const state = {
   idx: null, // catalog.json ({n_docs, docs}; a graph query): titles and structure. Search runs on the server.
   backlinks: {}, // backlinks.json: ref -> [refs that cite it]
-  texts: new Map(), // repo-relative path -> raw text
+  texts: new Map(), // ref -> its file's text
   current: null, // {kind, path, ref} of the view on screen
   searchMode: "hybrid", // "hybrid" (rrf) | "semantic" (embeddings) | "lexical" (bm25)
   emb: null, // {manifest, chunks: Float32Array, dim} once loaded
@@ -62,16 +62,17 @@ function annotationHref(id) {
 
 /* ---------------- data ---------------- */
 
-async function fetchText(path) {
-  if (state.texts.has(path)) {
-    return state.texts.get(path);
+/* A ref's file, at the ref's own address (wiki.forms). */
+async function fetchText(ref) {
+  if (state.texts.has(ref)) {
+    return state.texts.get(ref);
   }
-  const res = await fetch(`/${path}`);
+  const res = await fetch(`${NS.href(ref)}?source=true`);
   if (!res.ok) {
-    throw new Error(`${res.status} ${path}`);
+    throw new Error(`${res.status} ${ref}`);
   }
   const text = await res.text();
-  state.texts.set(path, text);
+  state.texts.set(ref, text);
   return text;
 }
 
@@ -199,11 +200,6 @@ function setCatalogOpen(open) {
 
 /* ---------------- page editing (CodeMirror; see editor.js, wiki.ui.edit) ---------------- */
 
-const filePathForRef = (ref) => {
-  const { ns, rest } = NS.parse(ref);
-  return ns.filePath(rest);
-};
-
 /* CodeMirror is heavy (editor.js + ~19 /vendor/cm/* modules via the import map) and
    rarely used, so it is loaded on demand the first time a page is edited rather than on
    every page view. editor.js installs window.WikiEditor as a side effect. Opening the
@@ -262,10 +258,9 @@ function showRefineSetup(ref) {
    ground & improve against the wiki (review/handoff mode). Mirrors
    `ask.py --draft <ref>`. The streamed result can be filed back over the page. */
 async function runPageRefine(ref, opts = {}) {
-  const path = filePathForRef(ref);
   let draft;
   try {
-    draft = state.texts.get(path) ?? (await fetchText(path));
+    draft = await fetchText(ref);
   } catch {
     return; // page vanished; nothing to refine
   }

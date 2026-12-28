@@ -21,7 +21,8 @@
   a share serves and its mirror keeps:
 
     :text      a page's Markdown   GET /api/markdown; in a share the page's own
-                                   file (/wiki/<ref>.md), which is what a share serves
+                                   file (/<ref>?source=true: wiki.forms), which is what
+                                   a share serves
     :listing   a folder's entries  GET /api/source-ls, /api/raw-ls
     :search    a search's hits     GET /api/search, shaped by wiki.views/search-hits
                                    with the catalog (/catalog.json), the graph, and
@@ -53,8 +54,10 @@
             [co.fwoar.moldable.snapshot :as sent]
             [co.fwoar.moldable.ui :as ui]
             [shadow.cljs.modern :refer [js-await]]
+            [wiki.forms :as forms]
             [wiki.markdown.wiki :as markdown]
             [wiki.namespaces :as nss]
+            [wiki.refs :as refs]
             [wiki.ui :as wiki-ui]
             [wiki.views :as views]))
 
@@ -83,9 +86,9 @@
 (defonce ^:private texts (atom {})) ; ref -> a page's Markdown text, or :none
 
 (defn- file-text
-  "A file of the knowledge base by its path -> a promise of its text, or nil."
-  [path]
-  (-> (js/fetch (str "/" (str/join "/" (map views/url-encode (str/split path #"/")))))
+  "A ref's file, at the ref's own address (wiki.forms) -> a promise of its text, or nil."
+  [ref]
+  (-> (js/fetch (str "/" (str/join "/" (map views/url-encode (str/split ref #"/"))) forms/source-query))
       (.then (fn [^js r] (when (.-ok r) (.text r))))
       (.catch (fn [_] nil))))
 
@@ -95,7 +98,7 @@
   keeps them) and no /api/markdown."
   [ref namespaces]
   (if (share?)
-    (-> (file-text (str (get (binding [nss/*namespaces* namespaces] (views/describe-ref ref)) "path")))
+    (-> (file-text (str (get (binding [nss/*namespaces* namespaces] (views/describe-ref ref)) "ref")))
         (.then (fn [text] (swap! texts assoc ref (if (string? text) text :none)))))
     (-> (js/fetch (str "/api/markdown?ref=" (views/url-encode ref)))
         (.then (fn [^js r] (if (.-ok r) (.json r) nil)))
@@ -148,7 +151,7 @@
                  (let [out   (js->clj out)
                        bare  (for [h (get out "hits") :when (not (get h "chunk"))] (get h "path"))]
                    (js-await [docs docs]
-                     (js-await [texts (js/Promise.all (clj->js (map file-text bare)))]
+                     (js-await [texts (js/Promise.all (clj->js (map (fn [path] (file-text (binding [nss/*namespaces* namespaces] (refs/ref-for-path (nss/all) path)))) bare)))]
                        (let [text (zipmap bare (array-seq texts))]
                          (swap! searches assoc k
                                 (assoc (binding [nss/*namespaces* namespaces]

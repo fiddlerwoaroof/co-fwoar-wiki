@@ -5,9 +5,9 @@
   a row here first.
 
   Wiki pages are public by default (facts#208410e8): a visitor with no token keeps `read`
-  (`:anonymous`), and a plain read — a page's file, a listing, a source's text asked for by
-  its address — is not narrowed by a token's `ns` caveat (`:ns-binds-plain-reads`), which
-  goes on binding edits and every read the MCP tools and Ask make. What is public is the
+  (`:anonymous`), and every read is asked of the token alike, its `ns` and `ref` caveats
+  included: what a token may see in the viewer it may have as a file, and nothing else
+  (facts#d0d96c43, in place of what was decided of plain reads before). What is public is the
   pages and what the viewer needs to draw them. What is not a page stays behind its
   operation, and is said in one place each:
 
@@ -17,9 +17,8 @@
                                  there: every gate here asks `wiki.restricted/operation`
                                  of a ref before `read`, so it fails closed.
     wiki.restricted/sensitive    the attributes the schema marks sensitive (money).
-    `files` below                which files of the knowledge base have an address at
-                                 all: those a namespace's ref designates. Everything
-                                 else — graph/db.json, models.json, the code, local
+    `files` below                a ref's file is a form of the ref. Everything else on
+                                 disk — graph/db.json, models.json, the code, local
                                  state — has none.
 
   A row:
@@ -29,8 +28,8 @@
     :path    the address; :match says how it is read — :exact (the default), :prefix,
              :pattern (a regular expression of the whole path)
     :class   in place of :path, for what is not known by its text: :viewer-file (a file
-             of the viewer's own), :file (a file of the knowledge base, by a namespace's
-             ref), :page (an address the viewer shows)
+             of the viewer's own), :file (/raw/<path>, the
+             file of raw:<path>), :page (an address the viewer shows)
     :needs   the operation asked of the request before anything is read or done; nil:
              open to anyone who reaches the server
     :ctx     what the operation is asked with, beside the request's endpoint:
@@ -38,10 +37,8 @@
                :model-named  the model the body names (none is chosen for it)
                :ns-of-ref    the namespace of the body's ref (an edit: `ns` binds)
                :spend        the token is spent by it (`once`)
-               {:plain-ns N} a plain read in the namespace N: `ns` binds it only where
-                             the switch :ns-binds-plain-reads is on (N `*`: of every
-                             namespace — the catalog, the backlinks)
-               :plain-ns-of-path  the same, the namespace being the path's next segment
+               {:ns N}       a read in the namespace N: a token's `ns` binds it
+               :ns-of-path   the same, the namespace being the path's next segment
     :then    what the route asks besides, each of the request's own token:
                :whole-graph   read of every namespace (no `ns` but `*`, no `ref`, no
                               `confine`): what no query can be cut down from
@@ -49,7 +46,6 @@
                               and ref in the context, or the ref's own operation where
                               wiki.restricted names one); what is not readable is not
                               told from what is not there
-               :reads-plain   the same, as a plain read (`ns` only by the switch)
                :cut           what it answers is made from the graph cut down to what
                               the token reads (wiki.restricted, wiki.share/readable-db)
                :change-scoped `change`, asked of the token narrowed to the one object
@@ -69,20 +65,13 @@
 ;; -------------------------------------------------------------------- switches
 
 (def defaults
-  "The policy's switches, as the owner decided them (facts#208410e8).
+  "The policy's switch, as the owner decided it (facts#208410e8).
 
     :anonymous             the operations of a request with no token over HTTP: \"read\"
                            (pages are public), or \"none\" — then a visitor is given the
                            viewer's own files and the empty frame, to sign in, and nothing
-                           of the knowledge base (`wiki serve --anonymous OPS|none`)
-    :ns-binds-plain-reads  false: a token's `ns` caveat narrows edits and the reads the
-                           MCP tools and Ask make (and what a page is drawn from), not a
-                           plain read by address. true: a plain read is asked with its
-                           namespace too — a file of another namespace, its listing, its
-                           source are refused a token `ns` keeps from it, and the catalog
-                           and backlinks of everything are for a reader of the whole graph"
-  {:anonymous "read"
-   :ns-binds-plain-reads false})
+                           of the knowledge base (`wiki serve --anonymous OPS|none`)"
+  {:anonymous "read"})
 
 (defonce ^:private chosen (atom {}))
 
@@ -130,11 +119,17 @@
   {:ask-runs "ask" :sharing "share" :sensitive "share" :restricted-page :its-own})
 
 (def files
-  "Which files of the knowledge base have an address (the :file row): one a ref of a
-  namespace designates (wiki.namespaces/readable-file: inside the namespace's directory,
-  nothing hidden), asked of the request as a read of that ref. The index is such a ref
-  too. Nothing else is a file here, whatever is on disk."
-  {:by :namespace-ref :specials {"index.md" "index"}})
+  "**A ref's file is opened by the capability that opens its view** (facts#d0d96c43): it is
+  one of the forms the ref is answered in at its own address (wiki.forms: `Accept`, or
+  `?source=true`), asked of the request by the one check every read makes. So no list
+  here, and no path, says which files are served: a ref designates its file
+  (wiki.namespaces/readable-file: inside its namespace's directory, nothing hidden), and
+  there is no other way to one — whatever is on disk.
+
+    :spelled  the namespaces whose refs have a second spelling, by path (the :file row):
+              /raw/<path> is raw:<path>'s file. What a framed document links to is
+              relative to its own address, and carries no query."
+  {:spelled #{"raw"}})
 
 (def routes
   "Every address the server answers. Read in order: the first row that fits is the row."
@@ -154,19 +149,19 @@
     :doc "the namespaces, less the kinds the token may not read"}
    {:id "rebuild" :method :get :path "/api/rebuild" :needs "read"
     :doc "is the graph being rebuilt"}
-   {:id "wp" :method :get :path "/api/wp/" :match :prefix :needs "read" :ctx {:plain-ns "wp"} :then [:fetch]
+   {:id "wp" :method :get :path "/api/wp/" :match :prefix :needs "read" :ctx {:ns "wp"} :then [:fetch]
     :probe {:path "/api/wp/Zz_Cached"}
     :doc "a federated page of wp: the cache's, or fetched"}
-   {:id "federated" :method :get :path "/api/wiki/" :match :prefix :needs "read" :ctx :plain-ns-of-path :then [:fetch]
+   {:id "federated" :method :get :path "/api/wiki/" :match :prefix :needs "read" :ctx :ns-of-path :then [:fetch]
     :probe {:path "/api/wiki/wp/Zz_Cached"}
     :doc "a federated wiki's page: the cache's, or fetched"}
-   {:id "raw-ls" :method :get :path "/api/raw-ls" :match :prefix :needs "read" :ctx {:plain-ns "raw"}
+   {:id "raw-ls" :method :get :path "/api/raw-ls" :match :prefix :needs "read" :ctx {:ns "raw"}
     :probe {:path "/api/raw-ls/"}
     :doc "a folder of raw/"}
-   {:id "source-ls" :method :get :path "/api/source-ls" :match :prefix :needs "read" :ctx {:plain-ns "source"}
+   {:id "source-ls" :method :get :path "/api/source-ls" :match :prefix :needs "read" :ctx {:ns "source"}
     :probe {:path "/api/source-ls/"}
     :doc "a folder of sources/"}
-   {:id "page-src" :method :get :path "/api/page-src" :needs "read" :then [:reads-plain]
+   {:id "page-src" :method :get :path "/api/page-src" :needs "read" :then [:reads]
     :probe {:query "ref=zz-script" :ref "zz-script"}
     :doc "a page's source, for the editor"}
    {:id "markdown" :method :get :path "/api/markdown" :needs "read" :then [:reads]
@@ -209,20 +204,20 @@
     :doc "a UI drawn over the graph the token reads"}
    {:id "mcp-get" :method :get :path "/mcp" :needs nil
     :doc "405: MCP is asked by POST"}
-   {:id "catalog" :method :get :path "/catalog.json" :needs "read" :ctx {:plain-ns "*"} :then [:cut] :share :served
+   {:id "catalog" :method :get :path "/catalog.json" :needs "read" :then [:cut] :share :served
     :doc "the viewer's catalog, made from the graph"}
-   {:id "backlinks" :method :get :path "/backlinks.json" :needs "read" :ctx {:plain-ns "*"} :then [:cut] :share :served
+   {:id "backlinks" :method :get :path "/backlinks.json" :needs "read" :then [:cut] :share :served
     :doc "what links to what, made from the graph"}
    ;; ------------------------------------------------ what is known by what it is
    {:id "viewer-file" :method :get :class :viewer-file :needs nil :share :viewer
     :probe {:path "/app.js"}
     :doc "the viewer's own files: scripts, styles, typefaces — no content"}
-   {:id "file" :method :get :class :file :needs "read" :then [:reads-plain]
-    :probe {:path "/wiki/zz-script.md" :ref "zz-script"}
-    :doc "a file a namespace's ref designates (`files`), as a read of that ref"}
+   {:id "file" :method :get :class :file :needs "read" :then [:reads]
+    :probe {:path "/raw/zz-notes.txt" :ref "raw:zz-notes.txt"}
+    :doc "/raw/<path>: raw:<path>'s file, for what a framed document links to (`files`)"}
    {:id "page" :method :get :class :page :needs nil :content "read" :then [:cut] :share :served
     :probe {:path "/zz-script"}
-    :doc "an address the viewer shows: the frame, and with `read` the page drawn from what the token reads"}
+    :doc "a ref's address, or another the viewer shows: the frame, and with `read` the page drawn from what the token reads; or the ref's file, or what the graph says of it (wiki.forms), as a read of that ref"}
    ;; ------------------------------------------------------------- models (POST)
    {:id "ask" :method :post :path "/api/ask" :needs "ask" :ctx :model :then [:reads]
     :doc "a question put to a model"}
@@ -332,11 +327,9 @@
   [class]
   (some (fn [row] (when (= class (:class row)) row)) routes))
 
-(defn plain-ns
-  "The namespace a row's plain read is asked with — only where `ns` binds plain reads
-  (the switch) — or nil. `path` is the address asked."
+(defn read-ns
+  "The namespace a row's read is asked with, or nil. `path` is the address asked."
   [row path]
-  (when (switch :ns-binds-plain-reads)
-    (let [c (:ctx row)]
-      (cond (map? c) (:plain-ns c)
-            (= :plain-ns-of-path c) (second (re-matches #"/api/wiki/([^/]+)(?:/.*)?" (str path)))))))
+  (let [c (:ctx row)]
+    (cond (map? c) (:ns c)
+          (= :ns-of-path c) (second (re-matches #"/api/wiki/([^/]+)(?:/.*)?" (str path))))))

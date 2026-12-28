@@ -212,6 +212,7 @@
             [wiki.graph.derived :as derived]
             [wiki.graph.present :as present]
             [wiki.graph.temporal :as temporal]
+            [wiki.forms :as forms]
             [wiki.headers :as headers]
             [wiki.index :as index]
             [wiki.ask-runs :as ask-runs]
@@ -467,19 +468,6 @@
   every namespace; such a request is given its own cut all the same."
   [request]
   (graph-of request))
-
-(defn- may-read-plain?
-  "May the request read `ref` by its address — a file, a page's source (wiki.access:
-  :reads-plain)? What is restricted, only under its own operation (wiki.restricted);
-  anything else as a `read` of that ref, with its namespace only where the policy has
-  `ns` bind plain reads (facts#208410e8: it does not)."
-  [request ref]
-  (let [ref (text/strip (str ref))]
-    (if-let [op (restricted/operation ref)]
-      (permitted? request op nil)
-      (permitted? request "read" (cond-> {:ref ref}
-                                   (access/switch :ns-binds-plain-reads)
-                                   (assoc :ns (:name (first (nss/split-ref ref)))))))))
 
 (defn- graph-cut
   "What of the graph a reader of the whole of it may not read (`whole-graph`): the
@@ -978,7 +966,7 @@
             headers  {"Content-Type" "application/json; charset=utf-8"
                       "Last-Modified" (.format http-date modified)}
             open?    (fn [ref] (if-let [op (restricted/operation ref)] (permitted? req op nil) true))
-            k        [rel (:built snapshot) (.lastModified file)
+            k        [rel (:built snapshot) (:who snapshot) (.lastModified file)
                       (vec (for [op restricted/operations] (permitted? req op nil)))]]
         (if (and since (not (.isAfter modified since)))
           {:status 304 :headers headers}
@@ -1831,7 +1819,7 @@
          (catch Exception exc (respond-json 404 {"error" (ex-message exc)})))
 
     (= path "/api/page-src")
-    (if (and (seq (query-param request "ref")) (not (may-read-plain? request (query-param request "ref"))))
+    (if (and (seq (query-param request "ref")) (not ((:may-read? (read-authority request)) (query-param request "ref"))))
       (respond-json 403 {"error" "this capability does not allow reading it"})
       (try (respond-json 200 (edit/read-page-src (query-param request "ref")))
            (catch Exception exc (respond-json 400 {"error" (or (ex-message exc) (str exc))}))))
@@ -2011,53 +1999,90 @@
     (= 200 (:status resp))
     (update :headers merge (headers/file (get-in resp [:headers "Content-Type"])))))
 
-(defn- file-ref
-  "The ref that designates the knowledge-base file at `rel` (wiki.access/files), or nil:
-  a namespace's (wiki.namespaces/ref-for-path) or the index's — and only where that ref
-  designates this very file for a read (wiki.namespaces/readable-file: inside its
-  namespace's directory, nothing hidden)."
+(defn- ref-file
+  "The file `ref` designates -> File, or nil: inside its namespace's directory, nothing
+  hidden (wiki.namespaces/readable-file). Whether a request may have it is not asked here."
+  ^java.io.File [ref]
+  (when-let [^File f (nss/readable-file ref)]
+    (when (.isFile f) f)))
+
+(defn- file-form
+  "A ref's file as it is answered (`as-an-upload`), or nil where it has none."
+  [ref request]
+  (when-let [f (ref-file ref)]
+    (as-an-upload (serve-file f (or (nss/resolve-rel ref) (.getName f)) request))))
+
+(defn- form-of
+  "Which form of `ref` a request asks for (wiki.forms/choose); `may-read?` is its
+  authority: a file it may not read is not offered."
+  [ref request may-read?]
+  (let [source? (= "true" (query-param request "source"))
+        accept  (get-in request [:headers "accept"])]
+    (forms/choose {:accept accept :source? source?
+                   :type (when (and accept (not source?) (may-read? ref))
+                           (get-in (file-form ref request) [:headers "Content-Type"]))})))
+
+(defn- another-form
+  "What is answered at a ref's address in place of the viewer's page: the ref's file, or
+  what the graph says of it — `snapshot`, as the request may read it — or nil where the
+  page is what is asked for. By the one check a view of it makes (`may-read?`): what may
+  not be read is not told from what is not there."
+  [ref request may-read? snapshot]
+  (let [form (form-of ref request may-read?)]
+    (when-not (= :page form)
+      (-> (or (when (may-read? ref)
+                (if (= :file form)
+                  (file-form ref request)
+                  (some->> (forms/said (:db (snapshot)) ref) (respond-json 200))))
+              {:status 404 :headers {"Content-Type" "text/plain; charset=utf-8"} :body "File not found"})
+          (update :headers merge forms/vary)))))
+
+(defn- raw-spelled
+  "The ref /raw/<path> spells (wiki.access/files :spelled), or nil."
   [rel]
-  (when-let [ref (or (get-in access/files [:specials rel]) (nss/ref-for-path rel))]
-    (when-let [^File f (nss/readable-file ref)]
-      (when (and (.isFile f) (= (.getCanonicalPath f) (.getCanonicalPath (nss/file rel))))
-        ref))))
+  (let [[ns & more] (str/split rel #"/" 2)]
+    (when (and more ((:spelled access/files) ns))
+      (nss/ref-for-path rel))))
 
 (defn- static-get
   "A GET the table names by what it is (wiki.access: :viewer-file, :file, :page), in that
-  order: a file of the viewer's own; a file of the knowledge base that a ref designates,
-  as a read of that ref; an address the viewer shows — the frame, and the page drawn for
-  a request that may read. Anything else is not found: no file is served because it is
-  on disk."
+  order: a file of the viewer's own; /raw/<path>, the file of raw:<path>; an address the
+  viewer shows — a ref's, in the form the request asks for (wiki.forms), or another's: the
+  frame, and the page drawn for a request that may read. Anything else is not found: no
+  file is served because it is on disk."
   [path request]
   (let [rel    (str/replace path #"^/+" "")
         parts  (str/split rel #"/" -1)
         plain? (not (or (= rel "") (some #{".."} parts) (some #(str/starts-with? % ".") parts)))
-        may?   (fn [row] (or (nil? (:needs row)) (permitted? request (:needs row) nil)))]
+        may?   (fn [op] (or (nil? op) (permitted? request op nil)))
+        reads  (delay (:may-read? (read-authority request)))]
     (or (when-let [row (and plain? (access/class-row :viewer-file))]
-          (when (may? row) (viewer-file rel request)))
+          (when (may? (:needs row)) (viewer-file rel request)))
         (when-let [row (and plain? (access/class-row :file))]
-          (when (may? row)
-            (when-let [ref (file-ref rel)]
-              (when (may-read-plain? request ref)
-                ;; the viewer fetched a page's markdown: seed its summary, so a
-                ;; later direct hit has a description for its link preview
-                (when (and (str/starts-with? rel "wiki/") (str/ends-with? rel ".md"))
-                  (summaries/ensure-async! (nss/ref-for-path rel)))
-                (as-an-upload (serve-file (nss/file rel) rel request))))))
+          (when-let [ref (and (may? (:needs row)) (raw-spelled rel))]
+            (when (@reads ref) (file-form ref request))))
         (when-let [row (and (nss/spa-path? rel) (not (some #{".."} parts)) (access/class-row :page))]
-          {:status 200
-           :headers {"Content-Type" "text/html; charset=utf-8"}
-           :body (if (permitted? request (:content row) nil)
-                   (let [{:keys [may-read?]} (read-authority request)
-                         snapshot (reader-snapshot request)]
-                     (render-shell rel (get-in request [:headers "host"]) true snapshot true
-                                   ;; the frame and the page's view, drawn into the shell. The
-                                   ;; frame is drawn whatever there is to show: where there is no
-                                   ;; graph yet, over an empty one
-                                   (page-view (or snapshot @no-graph) (page-text may-read? request rel) (page-listing may-read?) available-models)))
-                   ;; not allowed to read: the empty frame — never knowledge-base
-                   ;; content — still loads, since signing in (/#cap=<token>) happens in it
-                   (render-shell rel (get-in request [:headers "host"]) false))})
+          (let [content? (may? (:content row))
+                ref      (if (= rel "") "index" rel)]
+            (or (when-let [other (another-form ref request (fn [ref] (and content? (@reads ref))) #(reader-snapshot request))]
+                  ;; the viewer fetched a page's markdown: seed its summary, so a
+                  ;; later direct hit has a description for its link preview
+                  (when (and (= 200 (:status other)) (summaries/wiki-ref? ref))
+                    (summaries/ensure-async! ref))
+                  other)
+                {:status 200
+                 :headers (merge {"Content-Type" "text/html; charset=utf-8"} forms/vary)
+                 :body (if content?
+                         (let [may-read? @reads
+                               snapshot (reader-snapshot request)]
+                           (render-shell rel (get-in request [:headers "host"]) true snapshot true
+                                         ;; the frame and the page's view, drawn into the shell. The
+                                         ;; frame is drawn whatever there is to show: where there is no
+                                         ;; graph yet, over an empty one
+                                         (page-view (or snapshot @no-graph) (page-text may-read? request rel) (page-listing may-read?) available-models)))
+                         ;; not allowed to read: the empty frame — never knowledge-base
+                         ;; content — still loads, since signing in (/#cap=<token>) happens in it
+                         (render-shell rel (get-in request [:headers "host"]) false))})))
         {:status 404 :headers {"Content-Type" "text/plain; charset=utf-8"} :body "File not found"})))
 
 (def ^:private not-found
@@ -2140,7 +2165,7 @@
         shell (fn shell
                 ([content?] (shell content? rel))
                 ([content? rel]
-                 {:status 200 :headers {"Content-Type" "text/html; charset=utf-8"}
+                 {:status 200 :headers (merge {"Content-Type" "text/html; charset=utf-8"} forms/vary)
                   :body (rebase (binding [mui/*operations* ["read"] ; a share reads, and nothing else
                                           ;; and the frame offers only what it serves (facts#1bdba00a)
                                           ui-store/*opens* (share-opens may-read?)]
@@ -2174,7 +2199,14 @@
                    "Last-Modified" (.format http-date (ZonedDateTime/ofInstant (Instant/ofEpochMilli modified) ZoneOffset/UTC))}
          :body body})
 
-      (share/covers-file? pages rel) (as-an-upload (serve-file (nss/file rel) rel request))
+      ;; the file of a page it covers, or what its graph says of it, at the page's own
+      ;; address — as everywhere (wiki.forms), by the share's token
+      (and (some #{rel} pages) (not= :page (form-of rel request may-read?)))
+      (another-form rel request may-read? (constantly small))
+      ;; the file of what it does not cover is not there, nor told from what is not
+      (and (= "true" (query-param request "source")) (nss/spa-path? rel)) not-found
+      ;; …and a raw file's by the path a framed document's links have
+      (some-> (raw-spelled rel) may-read?) (or (file-form (raw-spelled rel) request) not-found)
       ;; (a share reads none of what asks an operation of its own: wiki.restricted)
       (= rel "namespaces.json") (respond-json 200 (namespaces-for (constantly false)))
       (= rel "ui.json") {:status 200 :headers {"Content-Type" "application/json; charset=utf-8"}
@@ -2261,7 +2293,10 @@
                 ;; drawn in it, which the mirror serves as it is (a page nobody may
                 ;; draw falls back on `index`, the shell with the share's index)
                 (distinct (concat pages
-                                  (keep share/rel-of pages)
+                                  ;; …its file, at the same address (wiki.forms), and a raw
+                                  ;; file's by its path too: what a framed document links to
+                                  (map forms/file-address (filter ref-file pages))
+                                  (filter raw-spelled (keep share/rel-of pages))
                                   ["index" "namespaces.json" "catalog.json" "backlinks.json" "index.md"
                                    "graph.json" "search.json" "neighbours.json" "ui.json"]
                                   (viewer-rels))))
@@ -2274,7 +2309,7 @@
                                 "type" (or (get-in resp [:headers "Content-Type"]) "application/octet-stream")}
                          ;; a file of the knowledge base, not the viewer's: the mirror
                          ;; answers it as one (wiki.headers/file)
-                         (share/covers-file? pages p) (assoc "file" true))))
+                         (or (second (forms/split-address p)) (raw-spelled p)) (assoc "file" true))))
         before (some #(second (re-matches #"before\s+(.*)" %)) (:caveats (cap/decode token)))
         ;; (`scripts`: the hashes of the frame's own inline scripts under this share,
         ;; which the mirror allows a page it keeps — and no other inline script)
@@ -2385,7 +2420,9 @@
             plain (update plain :headers select-keys ["host"])]
         (cached-sitemap name token pages request
                         #(share-sitemap token pages (shell-script-hashes base)
-                                        (fn [path] (share-get name path plain)))))
+                                        (fn [path]
+                                          (let [[path file?] (forms/split-address path)]
+                                            (share-get name path (cond-> plain file? (assoc :query-string (subs forms/source-query 1)))))))))
       (= "page" (share/mode token pages))
       (if (= rest "")
         (sealed {:status 200 :headers {"Content-Type" "text/html; charset=utf-8"}
@@ -2429,7 +2466,7 @@
       :model-named {:model (str (get req "model" ""))}
       :ns-of-ref   {:ns (:name (first (nss/split-ref (str (get req "ref" "")))))}
       :spend       {:spend true}
-      (when-let [ns (access/plain-ns row path)] {:ns ns}))))
+      (when-let [ns (access/read-ns row path)] {:ns ns}))))
 
 (defn- gate!
   "Ask a row of the policy (wiki.access/routes) of the request, or throw 401/403: its

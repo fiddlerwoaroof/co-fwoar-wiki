@@ -46,11 +46,10 @@ wikilink namespaces — resolution depends only on the namespace, consistently i
   annotation doc's anchor-page field) to the page the annotation is anchored to, then opens
   `/<ref>#ann:<id>`.
 
-The server resolves real files first: viewer assets at the root, then **a file of the
-knowledge base that a namespace's ref designates** (`/wiki/<ref>.md`, `/raw/…`,
-`/sources/…`), as a read of that ref — and no other file: `graph/db.json`,
-`search-index.json` and the rest have no address ([[clojure-backend]], "Every address is a
-row of one table"; `ticket:9adb8810`). Namespaced or extensionless paths fall back to
+The server answers viewer assets at the root first, then `/raw/<path>`, the file of
+`raw:<path>`, as a read of that ref. **Any ref's file is at the ref's own address**:
+`/<ref>?source=true`, or an `Accept` header naming its type ([[clojure-backend]], *A ref's
+file is a form of the ref*; `ticket:65f104f2`) — and no other file has an address. Namespaced or extensionless paths fall back to
 the SPA, which routes by pathname (a file-looking path that doesn't exist gets an honest
 404). In-app navigation uses pushState against the same paths.
 

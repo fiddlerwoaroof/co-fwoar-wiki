@@ -45,13 +45,13 @@ Only the share is pulled, never the whole wiki (the author's instruction).
 
 ```
 { "generation": "…", "mode": "viewer", "root": "alpha", "before": null, "pages": 2,
-  "entries": [ {"path": "wiki/alpha.md", "sha256": "…", "type": "…", "size": 123}, … ] }
+  "entries": [ {"path": "alpha?source=true", "sha256": "…", "type": "…", "size": 123}, … ] }
 ```
 
 - **Page mode:** one entry, `""`, the standalone page.
 - **Viewer mode:** **each covered page's own address** (`alpha`, `source:Foo.txt` — the
   viewer's shell with the page drawn in it by its view; see *Pages drawn by their views*
-  below), the covered pages' files, `index` (the shell with the share's index drawn), `namespaces.json` (the namespaces as
+  below), the covered pages' files (`alpha?source=true`; a raw file's at `raw/…` too), `index` (the shell with the share's index drawn), `namespaces.json` (the namespaces as
   the server makes them, less every kind of entity that asks an operation of its own: the
   mirror is given them with the share, as it is given everything — the author's instruction), the scoped `catalog.json`, `backlinks.json` and `index.md`,
   `graph.json` (the graph snapshot cut down to the share, `share/scoped-db`, in
@@ -63,7 +63,7 @@ Only the share is pulled, never the whole wiki (the author's instruction).
 
 Each entry is hashed from the very response the share listener gives for that path, so the
 Worker can verify each fetched file against the sitemap. An entry that is a file of the
-knowledge base (a covered page's own file: `wiki/…md`, a raw file) says so (`"file": true`),
+knowledge base (a covered page's own file) says so (`"file": true`),
 and the sitemap carries `scripts`, the SHA-256 hashes of the frame's own inline scripts under
 this share — what the mirror needs to answer with the server's policy (Serving, below;
 `ticket:9adb8810`). Both are part of what `generation` is a hash of, so a mirror made before
@@ -386,6 +386,9 @@ Otherwise:
   the share's own index is always at `/s/<name>/index`, and inside the viewer "/" (the wordmark)
   goes to the page shared as the server's redirect does (`wiki.ui.shell`'s `share-home!`, from what `GET /api/session` said at boot — ClojureScript since `ticket:56b20370`; `share.js` is gone);
 - a path in the manifest: its blob, with an `ETag` of its hash (`If-None-Match` answers 304);
+- a covered page's address in another form (`wiki.forms/choose`, the server's own rule:
+  [[clojure-backend]], *A ref's file is a form of the ref*; `ticket:65f104f2`): its file, or
+  what the share's `graph.json` says of it. The file of a page the share does not cover is 404;
 - `api/session`, `api/models`: fixed answers;
 - `api/graph`: answered from the share's `graph.json` by the server's own code
   (`wiki.graph.api/graph-call`, `wiki.views` for `fn=render`, both `.cljc`), with
@@ -613,6 +616,9 @@ does not exercise Cloudflare itself; that was checked by the deploy (see the sta
 2. Create the R2 bucket (`wiki-shares`), set `ORIGIN` in `edge/wrangler.toml` to a tunnel
    hostname that reaches the share listener (the share hostname itself is fine), and a route
    (not a Custom Domain) for the Worker on that hostname.
+   **Deploy the Worker before the server is restarted** when both change how files are named:
+   a Worker from before `ticket:65f104f2` cannot pull `alpha?source=true`, so its syncs fail
+   and it goes on serving the copy it has; the new one serves the old copies as they are.
 3. `wrangler deploy -c edge/wrangler.toml` (wrangler comes from the flake's dev shell, `pkgs.wrangler`).
 4. `bin/wiki edge setup --worker https://<worker>` and `bin/wiki edge base | wrangler
    secret put SYNC_BASE -c edge/wrangler.toml`.

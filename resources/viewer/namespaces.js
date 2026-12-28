@@ -24,15 +24,9 @@ function wikiPath(p) {
     : p;
 }
 
-/* Does a repo doc exist? The boot catalog (catalog.json, every indexed doc) is
-   authoritative; the fetched-text cache covers anything created since it was
-   built. (Checking the text cache alone marked nearly every wiki link
-   "missing" once boot stopped prefetching every page's text.) */
+/* Does a repo doc exist? The boot catalog (catalog.json, every indexed doc) says. */
 function docKnown(path) {
-  return (
-    !!(state.idx && state.idx.docs && state.idx.docs[path]) ||
-    state.texts.has(path)
-  );
+  return !!(state.idx && state.idx.docs && state.idx.docs[path]);
 }
 
 /* One part of an address as encodeURIComponent writes it, but with ":" left as it is
