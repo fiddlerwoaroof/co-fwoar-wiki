@@ -44,6 +44,19 @@
     {"name": "math", "kind": "fn", "script": "page-math", "grade": "serious",
      "message": "its mathematics is LaTeX ($…$), never Unicode superscripts, brackets or a bare x^y"}
    ]},
+  {"id": "proposal-addition", "proposes": "addition", "title": "Paragraphs added to a page",
+   "doc": "What each addition a slot proposes must hold (wiki.frame-work, ticket e8f60ae6): the page it adds to, a page of wiki/ — one the wiki has, or one another world of the same work plans, so it need not exist yet; the paragraphs it adds, as Markdown; the quotations they make found in the extractions they cite. It is made once its page is written: under the heading it names, else before the page's closing sections (wiki.frame-write/added).",
+   "validators": [
+    {"name": "object", "kind": "fn", "script": "addition-object", "grade": "fatal",
+     "message": "each item is an object with \"ref\" and \"markdown\""},
+    {"name": "of-wiki", "kind": "datalog", "grade": "fatal",
+     "message": "paragraphs are added only to pages of wiki/ (never a federated cache, a source or a raw file)",
+     "query": "[:find ?t :in $ ?item :where [?item :item/names ?p] [?p :node/exists true] [?p :node/ns ?ns] [(not= ?ns \"wiki\")] [?p :node/ref ?r] [(str ?r \" is not a page of the wiki: only wiki/ pages are added to\") ?t]]"},
+    {"name": "quotations", "kind": "fn", "script": "quotations", "grade": "serious",
+     "message": "its quotations are found in the extractions it cites (look at those not found)"},
+    {"name": "math", "kind": "fn", "script": "page-math", "grade": "serious",
+     "message": "its mathematics is LaTeX ($…$), never Unicode superscripts, brackets or a bare x^y"}
+   ]},
   {"id": "proposal-graph", "proposes": "graph", "title": "A judgment for the graph",
    "doc": "What each judgment a slot proposes must hold: the page it is of; only attributes of the schema's LLM layer, by their names or the aliases a world may write; values among those the schema lists for an attribute. A judgment that does not hold is refused when the slot is filled, never trimmed when it is written.",
    "validators": [

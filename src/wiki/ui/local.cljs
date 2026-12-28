@@ -31,6 +31,8 @@
                                    what is like each covered page among the covered
     :uncovered the sources no page GET /api/neighbours?uncovered=1 (not in a share,
                covers              which covers pages and serves no such list)
+    :source-coverage, :collisions  GET /api/coverage, /api/collisions: what the server
+                                   works out of the files (not in a share)
 
   One view of an object, apart from its UI (`view-html`: an inspector's tab), is
   drawn from less, by the framework (co.fwoar.moldable.local): the view's data,
@@ -189,6 +191,22 @@
                    (reset! uncovered (if (vector? found) found :none)))))
         (.catch (fn [_] (reset! uncovered :none))))))
 
+(defonce ^:private worked-out (atom {})) ; "coverage" | "collisions" -> the server's answer, or :none
+
+(defn- fetch-worked-out!
+  "What the server works out of the files — how the sources are cited (\"coverage\"),
+  where the plans that wait meet (\"collisions\") — into `worked-out` -> a promise
+  (none in a share, which serves neither)."
+  [what]
+  (if (share?)
+    (do (swap! worked-out assoc what :none) (js/Promise.resolve nil))
+    (-> (js/fetch (str "/api/" what))
+        (.then (fn [^js r] (if (.-ok r) (.json r) nil)))
+        (.then (fn [out]
+                 (let [found (when out (get (js->clj out) what))]
+                   (swap! worked-out assoc what (if (coll? found) found :none)))))
+        (.catch (fn [_] (swap! worked-out assoc what :none))))))
+
 (def ^:private output-cache (ui/make-output-cache))
 
 (defonce ^:private framed* (atom nil)) ; [text document]
@@ -229,6 +247,13 @@
            unmodeled (volatile! false)
            unlikened (volatile! #{})
            uncovered? (volatile! false)
+           unworked (volatile! #{})
+           worked (fn [what]
+                    (fn []
+                      (let [found (get @worked-out what)]
+                        (cond (= :none found) nil
+                              (some? found) found
+                              :else (do (vswap! unworked conj what) nil)))))
            out (binding [nss/*namespaces* namespaces]
                  (draw snapshot (framed source (:documents loaded))
                             (merge
@@ -236,7 +261,8 @@
                               :cache output-cache
                               :cap-version [(count @texts) (count @listings) (count @searches)
                                             (if (vector? @models-cache) (count @models-cache) -1)
-                                            (count @neighbours) (if (= :unloaded @uncovered) -1 0)]
+                                            (count @neighbours) (if (= :unloaded @uncovered) -1 0)
+                                            (count @worked-out)]
                               ;; the graph's attributes, as the server gives them
                               :schema (fn [] (views/schema-view snapshot))
                               :query-presets views/query-presets
@@ -265,6 +291,8 @@
                                              (cond (vector? found) found
                                                    (= :none found) nil
                                                    :else (do (vreset! uncovered? true) nil))))
+                              :source-coverage (worked "coverage")
+                              :collisions (worked "collisions")
                               :search (fn [q mode]
                                         (let [found (get @searches [q mode])]
                                           (cond (map? found) found
@@ -272,14 +300,15 @@
                                                 :else (do (vswap! unsearched conj [q mode]) nil))))}
                              extra)))]
        (if (or (and (empty? @missing) (empty? @unlisted) (empty? @unsearched) (not @unmodeled)
-                    (empty? @unlikened) (not @uncovered?))
+                    (empty? @unlikened) (not @uncovered?) (empty? @unworked))
                (>= round 4))
          out
          (js-await [_ (js/Promise.all (clj->js (concat (map #(fetch-text! % namespaces) @missing) (map fetch-listing! @unlisted)
                                                          (map #(fetch-search! % loaded) @unsearched)
                                                          (when @unmodeled [(fetch-models!)])
                                                          (map fetch-neighbours! @unlikened)
-                                                         (when @uncovered? [(fetch-uncovered!)]))))]
+                                                         (when @uncovered? [(fetch-uncovered!)])
+                                                         (map fetch-worked-out! @unworked))))]
            (drawn draw source state extra (inc round))))))))
 
 (defn render-records

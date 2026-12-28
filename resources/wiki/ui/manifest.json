@@ -10,6 +10,7 @@
     "browse",
     "catalog",
     "concepts",
+    "coverage",
     "describe",
     "document",
     "entity",
@@ -25,6 +26,7 @@
     "log",
     "notes",
     "page",
+    "plans",
     "preview",
     "recipes",
     "review",
@@ -37,7 +39,8 @@
     "sources",
     "tickets",
     "types",
-    "uncovered"
+    "uncovered",
+    "works"
   ],
   "components": [
     "annotate-values",
@@ -107,6 +110,7 @@
     "upload-about",
     "upload-chooser",
     "upload-files-values",
-    "work-context"
+    "work-context",
+    "work-parts"
   ]
 }

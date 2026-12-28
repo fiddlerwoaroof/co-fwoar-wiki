@@ -1,0 +1,70 @@
+{
+ "_comment": "The frame of a work ingested in parts (ticket e8f60ae6; wiki.frame-work). No world fills it: `frame work begin` makes an instance (frame:work-<id>) and `frame work record` adds each part's chosen world to it, as staged tx-data. Its gate is of a kind no task passes, so the orchestrator never picks it.",
+ "id": "work",
+ "title": "A work ingested in parts",
+ "doc": "A document too long for one world, or a work of many files, ingested a part at a time: what the work is, its parts, and the pages the parts' worlds have planned so far. A part's world is given this frame among its task's data, so that what an earlier part planned is linked and added to, never planned again.",
+ "applies": {
+  "text": "Never picked: `frame work begin` makes a work's frame, and no world fills it.",
+  "gates": [
+   {
+    "work": true
+   }
+  ]
+ },
+ "evidence": {
+  "method": "Designed for the shelved sources (ticket e8f60ae6): six documents of 130,000 to 311,000 words that no one world can be given whole, and works of many files (33 books of Contra Faustum, 178 sections of the CLIM specification) whose parts, run as unrelated tasks, each plan the same concept pages."
+ },
+ "scripts": [
+  "split-document"
+ ],
+ "slots": [
+  {
+   "name": "identity",
+   "mandatory": true,
+   "critical": 9,
+   "cost": 1,
+   "question": "What the work is: its title, the wiki page for the whole of it where it has one, the documents it is made of in the work's own order, and the words a part holds at most.",
+   "shape": "{\"title\": text, \"page\": ref or null, \"data\": [ref], \"bound\": number}"
+  },
+  {
+   "name": "parts",
+   "mandatory": true,
+   "critical": 8,
+   "cost": 1,
+   "after": [
+    "identity"
+   ],
+   "question": "The work's parts, in order: each one of its documents, or lines of one where split-document cut it at its own divisions, with the world chosen for it once it has been run.",
+   "shape": "[{\"n\": number, \"data\": the part as a task's data names it (a ref, or ref#lines=a-b), \"of\": the document's ref, \"label\": text, \"words\": number, \"world\": a world's frame or null}]"
+  },
+  {
+   "name": "planned",
+   "mandatory": true,
+   "critical": 8,
+   "cost": 1,
+   "after": [
+    "parts"
+   ],
+   "question": "The pages the parts' worlds have planned so far: each by its ref, its role and why, with the part and the world that planned it. A part's world reads these before it plans: it links them, adds to them, and plans none of them again.",
+   "shape": "[{\"ref\": slug, \"role\": \"source\" or \"concept\" or \"entity\", \"why\": text, \"part\": number, \"world\": a world's frame}]",
+   "default": [],
+   "marker": "One page for one subject, across the whole work.",
+   "validators": [
+    {
+     "name": "planned-once",
+     "kind": "datalog",
+     "grade": "fatal",
+     "message": "A page is planned by one part only: a later part adds to it (additions), it does not plan it again",
+     "query": "[:find ?ref :in $ ?slot :where [?i :item/of ?slot] [?j :item/of ?slot] [(not= ?i ?j)] [?i :item/names ?p] [?j :item/names ?p] [?p :node/ref ?ref]]"
+    },
+    {
+     "name": "one-page-per-subject",
+     "kind": "prose",
+     "grade": "serious",
+     "message": "No two planned pages are of one subject under two names",
+     "prose": "Read the refs and the reasons of the pages planned: two that are about the same person, concept or thing under different slugs (faustus and faustus-of-mileve) are one page planned twice, which the Datalog twin (planned-once) cannot see."
+    }
+   ]
+  }
+ ]
+}

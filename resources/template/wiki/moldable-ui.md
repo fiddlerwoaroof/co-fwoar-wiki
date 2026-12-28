@@ -5843,6 +5843,34 @@ something a component may need, a view the inspector finds, and a document
   whether the graph joins it to its closest page — *not linked* where it does not, the
   command's `linked` and `NEW!` (`wiki.neighbours/uncovered` takes the reader's graph,
   `:db`, and answers `"linked"`; `ticket:111f6829`).
+- **Two more of the same kind: what is worked out of the files** (`ticket:e8f60ae6`). How
+  the wiki cites its sources (`wiki coverage`) and where the plans of the worlds that wait
+  meet (`wiki frame collisions`) are in no attribute of the graph: each is a pass over
+  files. So each is a capability given by whoever draws, exactly as the two above are —
+  **`:source-coverage`** (`(fn [])` → every document with its shelf, how it is cited, its
+  units and those cited, and how many pages cite it, the least cited first;
+  `wiki.source-coverage/said`, made once per state of the graph and kept) and
+  **`:collisions`** (`(fn [])` → `wiki.frame-collisions/said`: the report of `frame
+  collisions` for every world chosen or recorded as a part of a work and not applied) —
+  bound by the server for a reader of the whole graph (`wiki.ui-store/*source-coverage*`,
+  `*collisions*`) and by `bin/wiki ui`, asked by the browser's renderer at `GET
+  /api/coverage` and `GET /api/collisions`, and not given in a share or to the offline
+  core, where what needs them says it is not shown. Three components draw them
+  (`wiki.ui`). **`:coverage-report`** is invisible and a data source: it provides the
+  figures (`:documents`, `:uncited`, `:folder`, `:whole`, `:place`, `:unit`), the documents
+  by shelf (`:shelves`) and the ways of being cited (`:statuses`) as relations, so the
+  figures are `:stat`s in a `:summary`, the shelves a `:table`, and the two menus
+  `:choose`s — nothing drawn by hand. **`:coverage-documents`** lists the documents of the
+  shelf and the status its two slots hold, the least cited first (two hundred at most, and
+  says how many more), each a presentation. **`:plan-collisions`** draws the collisions:
+  the worlds in the order that applies, the pages more than one edits and what each pair
+  comes to, what would be refused, the pages proposed twice, the review items that repeat
+  one another — every world and page a presentation. **Three documents**: `/ui/coverage`,
+  `/ui/plans`, and `/ui/works` — the works ingested in parts, which *are* in the graph, so
+  that one is queries and the view `work-parts` (`:presents :frame`, where the frame is an
+  instance of the stereotype `work`; titled *Parts*). A native port is sent the server's
+  panes for them as for any UI; `:coverage-documents` and `:plan-collisions` have no native
+  drawing of their own yet.
 - **A view found by type**: `page-neighbours` (`:presents :entity`, titled *Similar*)
   applies `:when` the graph records that the object was embedded (`:embed/hash`), since
   having vectors is not a matter of type; so every embedded document — a page, a source,

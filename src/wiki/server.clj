@@ -20,6 +20,10 @@
                                embeddings as committed (wiki.neighbours: nothing is
                                embedded); ?uncovered=1 {uncovered}: the sources least
                                like any wiki page. Only what the reader may read
+    GET  /api/coverage         {coverage}: how the wiki cites each of its sources
+                               (wiki.source-coverage/said); /api/collisions {collisions}:
+                               where the plans that wait meet (wiki.frame-collisions/said).
+                               Both for a reader of the whole graph, else 404
     POST /api/embed-query      {q} -> {embedding, dim}: proxies the embedding server,
                                so the viewer's semantic search needs no cross-origin access
     POST /api/ask              {q, model?, top?, use_tools?, draft?, draft_ref?,
@@ -199,6 +203,7 @@
             [wiki.embed :as e]
             [wiki.fetch :as fetch]
             [wiki.frame :as frame]
+            [wiki.frame-collisions :as frame-collisions]
             [wiki.frame-world :as frame-world]
             [wiki.frame-write :as frame-write]
             [wiki.frame-verify :as verify]
@@ -221,6 +226,7 @@
             [wiki.lists :as lists]
             [wiki.share :as share]
             [wiki.share-limit :as share-limit]
+            [wiki.source-coverage :as source-coverage]
             [wiki.review :as review]
             [wiki.tickets :as tickets]
             [wiki.env :as env]
@@ -1713,6 +1719,10 @@
               ;; vectors committed: nothing is embedded, no model asked)
               ui-store/*neighbours* (fn [ref] (neighbours/of ref {:may-read? may-read? :db (:db snapshot)}))
               ui-store/*uncovered* (fn [] (neighbours/uncovered {:may-read? may-read? :db (:db snapshot)}))
+              ;; what is worked out of the files — how the sources are cited, where the plans
+              ;; that wait meet — for a reader who may read the whole graph
+              ui-store/*source-coverage* (when may-graph? (fn [] (source-coverage/said (:db snapshot) {:may-read? may-read?})))
+              ui-store/*collisions* (when may-graph? (fn [] (frame-collisions/said (:db snapshot))))
               ;; the viewer's search, for the search view: what this reader may read
               ui-store/*search* (fn [q mode]
                                   (web/search-view q {:mode mode :may-read? may-read?
@@ -1898,6 +1908,15 @@
                            (neighbours/of ref {:may-read? may-read? :db (:db (reader-snapshot request))}))]
             (respond-json 200 {"ref" ref "neighbours" found})
             (respond-json 404 {"error" "nothing is known to be like it"})))))
+    ;; how the sources are cited, and where the plans that wait meet — worked out of the
+    ;; files (wiki.source-coverage, wiki.frame-collisions) for a reader who may read the
+    ;; whole graph: for the renderer in the browser, which draws what the server would
+    (#{"/api/coverage" "/api/collisions"} path)
+    (let [{:keys [may-read? may-graph?]} (read-authority request)]
+      (cond (not may-graph?) (respond-json 404 {"error" "not shown here"})
+            (= path "/api/coverage")
+            (respond-json 200 {"coverage" (source-coverage/said (:db (reader-snapshot request)) {:may-read? may-read?})})
+            :else (respond-json 200 {"collisions" (frame-collisions/said (:db (reader-snapshot request)))})))
     ;; the graph snapshot itself, for the renderer in the browser (wiki.ui.local):
     ;; what /api/graph answers queries from, so the same authority
     (= path "/graph.json")

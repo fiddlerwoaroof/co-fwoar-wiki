@@ -33,7 +33,7 @@ PyYAML, is in pyproject.toml).
   the present already (the same commit, working tree, ingest queue, program and store) the
   graph step does nothing. Another process bringing the store on is not waited for — what it
   has not applied yet is laid over — unless `--wait`. Every command that reads the snapshot
-  (`graph-query`, `graph-check`, `check-links`, `draft-graph-tx`, `connections`, `distance`,
+  (`graph-query`, `graph-check`, `check-links`, `draft-graph-tx`, `connections`, `distance`, `coverage`,
   `ask`, `render-page`, `share`, `ui`, `summaries`, `edge`) does the graph step first, but
   never makes a store. The graph is the source of document metadata: the pipeline marks the corpus
   (`wiki.index/corpus`, the one definition of what search covers) `:node/indexed` and records
@@ -520,7 +520,10 @@ the stereotype; a frame's version is the transaction that last changed it
   filled slot that says what it `makes` is written its way: new pages to `wiki/<ref>.md`
   (never over a page that exists), exact edits of wiki/ pages (each `old` text found once,
   the edits of one page in order), the graph's judgments staged (the schema's attributes
-  only, a ref attribute's values made lookups), review items filed, and promotions — changes
+  only, a ref attribute's values made lookups), review items filed,
+  additions — paragraphs put at the end of the section a heading of the page names, or
+  before its closing sections; refused where the page is not written yet, the heading is
+  not there once or the page holds them already — after the pages and edits, and promotions — changes
   to a stereotype — filed in the review queue as kind `promotion`, never staged (each refused
   where its tx-data reaches beyond its stereotype, changes nothing, rests on worlds that are
   not independent, or the stereotype has moved since the world read it). Each item is
@@ -573,6 +576,65 @@ the stereotype; a frame's version is the transaction that last changed it
   that takes them. Without `--model` nothing is asked: WORLD's verifications are listed, as
   `frame show WORLD` lists them under *Verified*. The stereotype ships as
   `libs/wiki/resources/wiki/frame-verify-world.json`, and `frame import` stages it.
+- `bin/wiki frame collisions WORLD… [--json]` — before a batch of worlds is applied, where
+  their plans meet (frame-store-harness-for-llm-agents, *A batch of worlds: where plans
+  meet*; `wiki.frame-collisions`, ticket:e8f60ae6). Every plan is made against the wiki as
+  it is, so the second of two worlds that edit one page meets a page the first changed.
+  `frame write` never misapplies such an edit — one whose `old` text is not on its page
+  exactly once is refused, when the plan is made and again as it is written — but only at
+  apply. This lists it before: each page more than one of the worlds edits and, for every
+  two of them, whether the texts they replace overlap on the page as it is and — tried in
+  memory, as `frame write` makes an edit — whether each world's edits still apply after the
+  other's: `independent` (either order), `ordered` (one order only; `first` names the world
+  to apply first) or `conflict` (neither order: one of the two must be planned again after
+  the other is applied). It also lists an edit that does not apply to its page even alone
+  (`stale`), a new page two worlds both propose (`planned_twice`: only the first applied
+  writes it), and `order`, the worlds in an order in which every ordered pair applies (null
+  where the pairs contradict one another). Two worlds of one task are never a pair: they
+  are candidates, of which one is applied. It reads the worlds' frames in the graph and the
+  pages on disk, asks no model and writes nothing; it exits 1 where something cannot be
+  applied as planned. `--json` prints `{"worlds", "pages": [{"ref", "worlds", "pairs":
+  [{"a", "b", "overlap", "a_then_b", "b_then_a", "verdict", "first"}]}], "stale",
+  "planned_twice", "order", "conflicts"}`; `a_then_b` lists the steps of `b` refused after
+  `a`'s. **Report only**, and never counted in the exit code: `reviews_repeated`, the
+  review items of different worlds whose questions are alike (`review-repeats`: of the
+  words of four letters or more either question has, three in ten or more are in both),
+  each pair with the refs both are about and its likeness — so the operator can be asked
+  once what several worlds of a batch each ask. Nothing is refused or merged by it.
+  An **addition** (a part of a work adding to a page) is tried as `frame write` makes one:
+  on the page as it is or, where the page is not written yet, as the world of the batch
+  that plans it proposes it — `additions` lists each with the world it comes `after`, which
+  `order` puts first; one that does not apply is in `stale` with `why`. `works` lists the
+  works the worlds are parts of, their worlds in the order of their parts, which `order`
+  follows where nothing else decides. The UI `plans` (`/ui/plans`) shows the report for
+  every world that waits to be applied.
+- `bin/wiki frame work begin TITLE --data DOC… [--words N] [--page REF]`, `frame work show
+  WORK [--json]`, `frame work run WORK N… --model ID [--max-steps N] [--parallel K]`, `frame
+  work record WORK N WORLD` — a work ingested in parts ([[frame-store-harness-for-llm-agents]], *A work
+  ingested in parts*; `wiki.frame-work`, ticket:e8f60ae6): a document too long for one
+  world, or a work of many files. `begin` makes the work's frame, `frame:work-<id>` (an
+  instance of the stereotype `work`), on the stage: each document given is a part, and one
+  over the bound (`--words`, 12,000 unless given) is cut at its own divisions — its
+  `--- page N ---` markers, else its Markdown headings from the highest level down, else
+  its paragraphs — into parts under it, neighbours kept together while they fit. Nothing is
+  written or copied: a part is the document's ref and its lines
+  (`source:garnet-manual.txt#lines=1-274`), which any task's `--data` may name, and the
+  script `split-document` says the same parts to a world that asks. `show` prints the frame
+  as a part's world reads it: the parts, which are done, and every page planned so far.
+  `run` runs one world of the stereotype `ingest-part` on each part N named — its data the
+  part and the work's frame — and records it: one after another, or with `--parallel K` up
+  to K side by side, each shown as it fills what the others have planned, so that a page
+  one has planned is refused the others (they add to it), the parts recorded at the end in
+  their order. Each part says how it came to be — `file`, a document of its own, which has a
+  source page; or `cut` from one document by the bound, which has none and adds to the
+  document's one source page (`--page`, or the page the first part cut from it plans) —
+  and a part's world is held to it. `record` adds a world's `planned_pages` to the work's
+  frame by hand (a world the orchestrator chose, say), and is refused by the frame's own
+  validator where a page would be planned by two parts. These are the entry phase only: a
+  part's world is verified, applied and cleaned up after as any world is. The stereotypes
+  ship as `libs/wiki/resources/wiki/frame-work.json` and `frame-ingest-part.json`, and
+  `frame import` stages each. The UI `works` (`/ui/works`) lists the works and shows each
+  by its parts.
 - `bin/wiki frame retry WORLD [--from VWORLD] [--model ID] [--limit N] [--max-steps N]` —
   restart a world in place from what its verification found
   (frame-store-harness-for-llm-agents, "A world restarted from its verification";
@@ -899,6 +961,43 @@ the stereotype; a frame's version is the transaction that last changed it
   index has, changed or not; a new document not named waits for a run that names it or a
   run without pages (the author's instruction). In a shared checkout, name the pages you changed.
   Check the model first (see [[semantic-embeddings]]).
+- `bin/wiki coverage [--json] [--under PATH] [--status S,…] [--list]` — how much of the sources
+  the wiki cites, and where (`wiki.source-coverage`; ticket e8f60ae6). A **document** is a
+  file of `sources/` or a text file of `raw/` together with what it was extracted from: the
+  raw file the graph says so of (`:source/extracted-from`), a file beside it in `sources/`
+  by the same name under another extension (a saved page and its Markdown, a PDF and its
+  `.extract.txt`). Which raw file an extraction was made from is the graph's alone to say
+  ([[graph-store]], "An extraction and its raw file"): one it does not tie is counted as a
+  document apart from its raw file. The file that carries its text (an extraction first) is
+  divided into **units**: pages where it has `--- page N ---` markers, else sections where
+  it is Markdown with two or more headings, else blocks of 50 lines. Every citation in a
+  wiki page — `[[source:…]]`, `[[raw:…]]`, a plain `raw/…` path — is read with the place the
+  text after it names (to the end of the line, the next citation or the next sentence):
+  `(page 3)`, `pages 3–5, 9`, `pp. 12–14`, `lines 10–40` cite **units** (a line is counted
+  in the page, section or block it falls in, where it is written of the file that carries
+  the text); a heading named by its words or a paragraph by how it begins — `§ "Value
+  Rigidity"`, `section "…"`, `¶ beginning "I decided to"`, `paragraphs "…" and "…"` — cites
+  the **unit** that heading or paragraph is in, where the text has exactly one (compared
+  without Markdown marks, case or end punctuation; a heading is a Markdown heading, or in
+  plain text a line that says nothing else; a paragraph is the lines between blank lines),
+  and is a place where it has none or several; a place by the source's own division (`§2.1`, `¶4`, `cap. 16 l. 1`, a Bekker
+  number) is a **place**, which no unit can be told from; nothing is the **whole**; a link
+  to a directory cites every document under it as a **folder**. A document's status is the
+  best of these any page gives it: `unit`, `place`, `whole`, `folder`, `uncited`. The
+  command prints the totals (documents and words; documents by status; documents cited by
+  two or more pages; pages of paged extractions cited by page; units cited; documents not
+  readable as text, and git-lfs pointers, which `git lfs pull` would bring) and the same for
+  each shelf (a document's first two path components, its raw file's where it has one);
+  `--under` and `--status` narrow it, `--list` lists the documents least cited first, and
+  `--json` gives every document with its files, units, and the pages citing it with the
+  units each cites. Which pages and files there are and what was extracted from what is
+  asked of the graph; where a page cites is in no attribute, so it is read from the pages'
+  text. Report only. The UI `coverage` (`/ui/coverage`) shows the same measure: the figures,
+  the documents by shelf, and the documents themselves, the least cited first, of the shelf
+  and the status chosen, each to be inspected. The measure is a pass over every source and
+  page, so the server makes it once per state of the graph and gives it to the drawing (the
+  capability `:source-coverage`; `GET /api/coverage` for the renderer in the browser), for a
+  reader of the whole graph.
 - `bin/wiki connections [--page REF] [-n N] [--min S] [--unlinked-only] [--sources] [--dot
   PATH] [--discover] [--raw] [--center-n N] [--graph] [--min-hops H]` — per wiki page, the
   most similar other documents by document-vector cosine, flagging similar-but-not-yet-linked

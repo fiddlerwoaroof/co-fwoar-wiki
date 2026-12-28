@@ -1,0 +1,51 @@
+;; A work ingested in parts (wiki.frame-work; `wiki frame work show`): its parts in
+;; order, each saying how it came to be — a file of its own, or cut from one document
+;; by the bound of words — which of them a world has worked, and the pages each of
+;; those worlds planned; and the pages the wiki had for the work before any part ran
+;; (the document's one source page, which the parts cut from it add to).
+{:doc      "a work ingested in parts: its parts and how each came to be, which a world has worked, the pages each world planned, and the pages the wiki had for the work"
+ :presents :frame
+ :when     [:find ?f . :in $ ?f :where [?f :frame/prototype ?p] [?p :node/ref "frame:work"]]
+ :title    "Parts"
+ :order    5
+ :props    {:object {:type :object :required true :doc "a work's frame (an instance of the stereotype work)"}}
+ :example  {:object "frame:work-example"}
+ :sources  {:count   {:query [:find (count ?i) . :in $ ?f :where [?s :slot/of ?f] [?s :slot/name "parts"] [?i :item/of ?s]]
+                      :inputs [[:prop :object]]}
+            :run     {:query [:find (count ?i) . :in $ ?f :where [?s :slot/of ?f] [?s :slot/name "parts"] [?i :item/of ?s] [?i :item/world _]]
+                      :inputs [[:prop :object]]}
+            :pages   {:query [:find (count ?i) . :in $ ?f :where [?s :slot/of ?f] [?s :slot/name "planned"] [?i :item/of ?s] [?i :item/world _]]
+                      :inputs [[:prop :object]]}
+            :parts   {:query [:find ?n ?label ?how
+                              :in $ ?f
+                              :where [?s :slot/of ?f] [?s :slot/name "parts"] [?i :item/of ?s] [?i :item/order ?n]
+                              [(get-else $ ?i :item/how "") ?how] [(get-else $ ?i :item/label "") ?label]]
+                      :inputs [[:prop :object]]}
+            :worked  {:query [:find ?n ?w
+                              :in $ ?f
+                              :where [?s :slot/of ?f] [?s :slot/name "parts"] [?i :item/of ?s] [?i :item/order ?n] [?i :item/world ?w]]
+                      :inputs [[:prop :object]]}
+            :planned {:query [:find ?n ?page ?role ?w
+                              :in $ ?f
+                              :where [?s :slot/of ?f] [?s :slot/name "parts"] [?i :item/of ?s] [?i :item/order ?n] [?i :item/world ?w]
+                              [?ps :slot/of ?f] [?ps :slot/name "planned"] [?pi :item/of ?ps] [?pi :item/world ?w]
+                              [?pi :item/names ?page] [(get-else $ ?pi :item/role "") ?role]]
+                      :inputs [[:prop :object]]}
+            :had     {:query [:find ?page ?role
+                              :in $ ?f
+                              :where [?ps :slot/of ?f] [?ps :slot/name "planned"] [?pi :item/of ?ps] (not [?pi :item/world _])
+                              [?pi :item/names ?page] [(get-else $ ?pi :item/role "") ?role]]
+                      :inputs [[:prop :object]]}
+            :documents {:query [:find ?d :in $ ?f
+                                :where [?s :slot/of ?f] [?s :slot/name "parts"] [?i :item/of ?s] [?i :item/document ?d]]
+                        :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:summary
+             [:stat {:source :count :label "parts"}]
+             [:stat {:source :run :label "parts a world has worked"}]
+             [:stat {:source :pages :label "pages planned"}]]
+            [:table {:source :parts :title "Its parts" :columns ["part" "what it is" "how it came to be"]}]
+            [:table {:source :worked :title "The worlds that worked them" :columns ["part" "world"]}]
+            [:table {:source :planned :title "The pages each planned" :columns ["part" "page" "role" "world"]}]
+            [:table {:source :had :title "The pages the wiki had for the work" :columns ["page" "role"]}]
+            [:list {:source :documents :title "Its documents"}]]}

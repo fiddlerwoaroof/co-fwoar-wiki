@@ -191,6 +191,10 @@
    {:id "neighbours" :method :get :path "/api/neighbours" :needs "read" :then [:reads]
     :probe {:query "ref=zz-script"}
     :doc "what is like a document, of what the token reads"}
+   {:id "coverage" :method :get :path "/api/coverage" :needs "read" :then [:whole-graph :reads]
+    :doc "how the wiki cites each of its sources"}
+   {:id "collisions" :method :get :path "/api/collisions" :needs "read" :then [:whole-graph :cut]
+    :doc "where the plans that wait meet"}
    {:id "graph.json" :method :get :path "/graph.json" :needs "read" :then [:whole-graph :cut] :share :served
     :doc "the graph, less what asks an operation the token lacks"}
    {:id "sync" :method :get :path "/api/sync" :needs "read" :then [:whole-graph :cut]

@@ -601,8 +601,16 @@
   before it named its upload (facts#4ae4116a).
   60: a run that stopped says so, why and what Resume would ask, and Resume is a command
   of the views of a world's run and of a task run; Approve applies what is left of a plan
-  applied in part (ticket 0c0ebf86, ticket 408609db)."
-  60)
+  applied in part (ticket 0c0ebf86, ticket 408609db).
+  61: an extraction is tied to its raw file (:source/extracted-from) by more evidence than
+  a name one raw file has: the path `extract` writes, the raw file's whole name, raw/'s
+  folders written into the name, what a page's Sources say (wiki.graph.extracted — ticket
+  e8f60ae6).
+  62: the UIs `coverage`, `works` and `plans`, the view `work-parts`, the components
+  :coverage-report, :coverage-documents and :plan-collisions and the capabilities
+  :source-coverage and :collisions are entities of the graph (ticket e8f60ae6).
+  63: 60 to 62 together, as main has them since the branch of 61 and 62 was merged."
+  63)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

@@ -230,6 +230,7 @@
   "slot_makes": {
     "page": "\nMakes: new pages. Each item is {\"ref\": a slug no page has, \"markdown\": the whole page, from its title to its ## Sources}; the harness refuses an item whose page exists or has no Sources.\n",
     "edit": "\nMakes: exact edits. Each item is {\"ref\": the page, \"old\": text the page holds now, exactly once, \"new\": what replaces it, \"why\": text}; read the page first. A change that adds text names, as old, the text it goes after and gives it again with the addition. The harness refuses an edit whose old text is not in the page exactly once.\n",
+    "addition": "\nMakes: additions to pages. Each item is {\"ref\": the page, \"markdown\": the paragraphs to add, exactly as they will stand, \"under\": a heading of the page they go at the end of, or null (then they are put before its See also and Sources), \"why\": text}. The page may not be written yet (another part of the work plans it): the addition is made once it is, and refused then if the heading it names is not there exactly once. The sources the paragraphs cite are listed in the page's Sources.\n",
     "graph": "\nMakes: the graph's judgments, staged as a transaction when the frame is applied: use the schema's attributes and values; the harness refuses a judgment with any other.\n",
     "review": "\nMakes: items for the operator's review queue. Each item is {\"question\": text, \"kind\": unsourced, contradiction, transcription, gap or question, \"about\": [refs], \"detail\": text}; the harness refuses one without a question.\n",
     "source": "\nMakes: a transcription from page images, filed as a new file of sources/ (never over an extraction: run transcription-plan for where). Each item is {\"ref\": the source: ref it is filed as, \"of\": the raw: document, \"corrects\": the source: ref of the extraction it corrects, or null, \"pages\": [{\"page\": n, \"from\": \"image\", \"text\": what the page image shows} or {\"page\": n, \"from\": \"image\", \"illegible\": why} or, in a correction, {\"page\": n, \"from\": \"extraction\"} for a page the extraction has right, its text kept as it is]}: every page of the document, in order. See each page you transcribe with view_page first; the harness refuses a page you were not shown. The file says it was transcribed from the page images: you do not write that.\n",
@@ -302,5 +303,21 @@
     "other": "Make the fill say what the source says."
    },
    "footer": "Fill the slots as the harness asks them. A finding you judge mistaken is not passed over in silence: say why in the fill, with the source's words (a serious check may be excused with excuse)."
-  }
+  },
+  "data_part": "Lines {from}–{to} of {ref}, which has {lines} lines: one part of it, cut at its own divisions. The rest is given to other runs. Cite [[{ref}]] as the whole would be cited: by page where the text has `--- page N ---` markers, else by the heading a claim stands under (§ \"Heading\") or by the paragraph (¶ beginning \"its first words\").\n\n",
+  "work_document": "The work this part belongs to: {title}.{page}\n\nIts parts, each a run of its own. A part that is a file of its own has a source page of its own. A part cut from one document by a bound of words has none: the document has one source page, and every part cut from it adds to that page:\n\n{parts}\nPages the wiki has for the work, and pages the parts before this one have planned (those are not yet written: you cannot read them). Do not plan any of them again, under its name or another. Link them as [[ref]] where you speak of what they are about, and give what this part adds to them in `additions`:\n\n{planned}",
+  "work_page": " The wiki's page for the whole work is [[{page}]].",
+  "work_part": "- part {n}: {label} ({words} words; {how}) — {state}\n",
+  "work_part_file": "a file of its own",
+  "work_part_cut": "cut from {of}",
+  "work_planned": "- [[{ref}]] ({role}; planned by part {part}): {why}\n",
+  "work_planned_existing": "- [[{ref}]] ({role}; the wiki has it): {why}\n",
+  "work_existing_source": "the wiki's source page for the whole of {of}: every part cut from it adds to it",
+  "work_existing_work": "the wiki's page for the whole work",
+  "work_planned_none": "(none yet: this is the first part to be run)\n",
+  "work_task": "Ingest part {n} of {of} of {title} into the wiki — {label}.{how} The general concept and entity pages this part warrants that neither the wiki nor an earlier part of the work has (existing pages are changed by edits), every claim cited by page or heading.{page} The work's frame, given with the part, lists the pages the parts before this one planned: plan none of them again; link them, and give what this part adds to them in additions.",
+  "work_task_file": " This part is a file of its own: plan and write its source page.",
+  "work_task_cut": " This part is cut from one document, {doc}, by a bound of words: it is not a document, and it gets no source page of its own — plan no page for these pages or sections as such, under any role or name, and fill source_pages with []. The document has one source page, [[{source}]]: say what this part of the document contains in an addition to it (additions), and put what the part teaches on the concept and entity pages it warrants.",
+  "work_task_cut_first": " This part is cut from one document, {doc}, by a bound of words: it is not a document of its own. The document has no source page yet and this is the first of its parts to be run: plan and write one source page for the whole document — named for the document, never for these pages — saying what this part shows of it; the parts after this one add to it. Plan no page for this part as such.",
+  "work_task_page": " It is one part of the work whose page is [[{page}]]: say so (part_of) and link it."
 }

@@ -831,7 +831,7 @@ Full reference: [[command-reference]].
 - **Tickets**: `ticket` (`add`, `list`, `start`, `done`, `drop`, `reopen`)
 - **Ingest queue**: `ingest-queue` (`list`, `wait`, `start`, `done`)
 - **Index, graph, lint**: `build-index`, `build-graph`, `store`, `check-links`, `graph-check`,
-  `graph-query`, `draft-graph-tx`, `linkify-raw`, `quote-check`
+  `coverage`, `graph-query`, `draft-graph-tx`, `linkify-raw`, `quote-check`
 - **Search**: `search`, `semantic-search`, `hybrid-search` (the default), `build-embeddings`,
   `connections`, `distance`
 - **Sources**: `extract`, `pdf-render`, `fetch-wiki` (only on the operator's request; so is
@@ -842,8 +842,11 @@ Full reference: [[command-reference]].
 - **Frame harness**: `frame` (`stereotypes`, `show`, `import`, `candidates`, `run STEREOTYPE "TASK"
   --model ID`, `orchestrate "TASK" --model ID`): one run is one world filling one frame as
   proposals; the session runs one per candidate frame, or the orchestrator picks, runs and
-  judges them. The frames are in the graph, staged until committed; the worlds' logs are in
-  `scratch/frames/`, gitignored ([[command-reference]])
+  judges them; `frame work` (`begin`, `show`, `run WORK N… --model ID [--parallel K]`,
+  `record`) ingests a long document or a work of many files a part at a time, and `frame
+  collisions WORLD…` says before a batch is applied where its worlds' plans meet. The frames
+  are in the graph, staged until committed; the worlds' logs are in `scratch/frames/`,
+  gitignored ([[command-reference]])
 - **Benchmark from history**: `bench` (`manifest`, `run TASK --contestant stub|plain|harness
   --model ID`, `score`, `validate ingests|bugs`, `draw`, `board`): logged ingests and fixed
   bug tickets replayed from the commit before, in a workspace that holds nothing later; the

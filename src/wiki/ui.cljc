@@ -726,6 +726,207 @@
                               items))))
              {} panes))))
 
+;; ------------------------------------------------- what is worked out, and given
+
+;; How much of the sources the wiki cites (wiki.source-coverage: `wiki coverage`) and
+;; where the plans that wait meet (wiki.frame-collisions: `wiki frame collisions`)
+;; are in no attribute of the graph: each is a pass over files, made by the server
+;; and given by whoever draws, as what is like what is. A browser asks an address
+;; for them (GET /api/coverage, /api/collisions) and draws again when they arrive.
+
+(m/capability! :source-coverage
+  "(fn []) -> how the wiki cites each of its sources (`wiki coverage`): [{\"ref\" \"title\" (the document's path) \"shelf\" (its folder) \"status\" (unit, place, whole, folder or uncited: the most exact way a page cites it) \"kind\" (what its units are) \"units\" \"cited\" (units cited) \"pages\" (how many wiki pages cite it)} ...], the least cited first; nil where that is not at hand. It comes from whoever is drawing (`render`'s :source-coverage), under the reader's authority."
+  (fn [env] (fn [] (when-let [coverage (:source-coverage (:given env))] (coverage))))
+  {:arrives? true})
+
+(m/capability! :collisions
+  "(fn []) -> where the plans of the worlds that wait to be applied meet (`wiki frame collisions`, of every world chosen or recorded as a part of a work and not applied: wiki.frame-collisions/said): {\"worlds\" \"tasks\" \"pages\" \"stale\" \"planned_twice\" \"additions\" \"works\" \"order\" \"conflicts\" \"reviews_repeated\"}; nil where that is not at hand. It comes from whoever is drawing (`render`'s :collisions), under the reader's authority."
+  (fn [env] (fn [] (when-let [collisions (:collisions (:given env))] (collisions))))
+  {:arrives? true})
+
+(def coverage-statuses
+  "How a document may be cited, the least exact first, with what each is called."
+  [["uncited" "never cited"] ["folder" "by a folder only"] ["whole" "whole"]
+   ["place" "by a place of its own"] ["unit" "by unit"]])
+
+(defn coverage-shelves
+  "The documents of a measure by shelf -> [[shelf documents never-cited by-folder whole
+  by-place by-unit units cited] ...], by shelf."
+  [documents]
+  (vec (for [[shelf ds] (sort-by key (group-by #(get % "shelf") documents))
+             :let [n (frequencies (map #(get % "status") ds))]]
+         (into [shelf (count ds)]
+               (concat (for [[status] coverage-statuses] (n status 0))
+                       [(reduce + (map #(get % "units") ds)) (reduce + (map #(get % "cited") ds))])))))
+
+(def coverage-shown "How many documents a list of the measure shows at most." 200)
+
+(defn- plain-slot
+  "What a slot holds as the plain value it is (a menu's choice), or nil."
+  [slot]
+  (let [v (:value slot)]
+    (when (and (string? v) (seq v))
+      (if (value? v) (subs v (count value-mark)) v))))
+
+(register! :coverage-report
+  {:kind :behaviour
+   :doc "invisible: how the wiki cites its sources (`wiki coverage`), as data for tables, figures and menus — its figures, the documents by folder, and the ways a document may be cited"
+   :props {}
+   :needs #{:source-coverage}
+   :provides
+   (let [docs  (fn [{:keys [source-coverage]}] (or (source-coverage) []))
+         count-of (fn [status] (fn [ctx _ _] [[(count (filter #(= status (get % "status")) (docs ctx)))]]))]
+     {:documents {:doc "how many documents there are" :columns ["documents"]
+                  :rows (fn [ctx _ _] [[(count (docs ctx))]])}
+      :uncited   {:doc "how many no page cites" :columns ["documents"] :rows (count-of "uncited")}
+      :folder    {:doc "how many are cited only by a link to their folder" :columns ["documents"] :rows (count-of "folder")}
+      :whole     {:doc "how many are cited whole, with no place" :columns ["documents"] :rows (count-of "whole")}
+      :place     {:doc "how many are cited by a place of the source's own division" :columns ["documents"] :rows (count-of "place")}
+      :unit      {:doc "how many are cited by unit: a page, a section, lines" :columns ["documents"] :rows (count-of "unit")}
+      :shelves   {:doc "the documents by folder: how many, and how many cited each way; the units they hold and how many are cited"
+                  :columns ["folder" "documents" "never cited" "by folder" "whole" "by place" "by unit" "units" "units cited"]
+                  :rows (fn [ctx _ _] (coverage-shelves (docs ctx)))}
+      :statuses  {:doc "the ways a document may be cited, the least exact first" :columns ["status"]
+                  :rows (fn [_ _ _] (mapv (comp vector first) coverage-statuses))}})
+   :render (fn [_ _ _] "")})
+
+(register! :coverage-documents
+  {:kind :control
+   :doc "the documents of the sources, the least cited first — each a link, with how it is cited, how many of its units are, and by how many pages — of one folder and one way of being cited where the slots hold them (`wiki coverage --list --under --status`)"
+   :props {:title  {:type :string :doc "a heading: with one it is a panel like a view"}
+           :shelf  {:type :slot :doc "the slot that holds the folder whose documents are listed (none: every folder's)"}
+           :status {:type :slot :doc "the slot that holds how the documents listed are cited: uncited, folder, whole, place or unit (none: every way)"}}
+   :needs #{:source-coverage :wiki-meta}
+   :prepare (fn [{:keys [source-coverage wiki-meta]} {:keys [title shelf status]} _]
+              (let [present (or (:present wiki-meta) default-present)
+                    found   (source-coverage)
+                    shelf   (plain-slot shelf)
+                    status  (plain-slot status)
+                    called  (into {} coverage-statuses)
+                    of      (cond->> found
+                              shelf  (filter #(= shelf (get % "shelf")))
+                              status (filter #(= status (get % "status"))))]
+                (cond-> (cond
+                          (nil? found) {"empty" "not shown here: the measure is the server's to make"}
+                          (empty? of)  {"empty" "no such documents" "items" []}
+                          :else {"items" (vec (for [{:strs [ref kind units cited pages] t "title" s "status"} (take coverage-shown of)]
+                                                (assoc (like-link present ref t)
+                                                       "status" (called s s)
+                                                       "units" (str cited " of " units " " kind (when (not= 1 units) "s"))
+                                                       "pages" pages)))
+                                 "more" (max 0 (- (count of) coverage-shown))})
+                  title  (assoc "title" title)
+                  shelf  (assoc "shelf" shelf)
+                  status (assoc "status" (called status status)))))
+   :html (fn [{:strs [empty items title more shelf status]} _ _ _]
+           (let [body (str "<div class=\"ui-coverage ui-part\">"
+                           (if empty
+                             (str "<p class=\"g-empty\">" (esc empty) "</p>")
+                             (str "<ul class=\"ui-list\">"
+                                  (apply str (for [{:strs [units pages] s "status" :as item} items]
+                                               (str "<li>" (like-link-html item)
+                                                    " <span class=\"ui-note\">" (esc s) " · " (esc units) " · "
+                                                    pages " page" (when (not= 1 pages) "s") "</span></li>")))
+                                  "</ul>"
+                                  (when (pos? more) (str "<p class=\"ui-note\">and " more " more: choose a folder or a way of being cited</p>"))))
+                           "</div>")]
+             (if title
+               (str "<section class=\"ui-panel\"><header class=\"ui-view-head\"><h3 class=\"ui-title\">" (esc title)
+                    (when shelf (str " · " (esc shelf))) (when status (str " · " (esc status)))
+                    "</h3></header>"
+                    "<div class=\"ui-panel-body\">" body "</div></section>")
+               body)))})
+
+(register! :plan-collisions
+  {:kind :control
+   :doc "where the plans of the worlds that wait to be applied meet (`wiki frame collisions`): the worlds in an order that applies them all, each a link with what its task asks; each page more than one of them edits, with what each pair comes to — independent, ordered (which first) or a conflict; the edits and additions that do not apply even alone; the new pages two worlds propose; the review items that repeat one another"
+   :props {:title {:type :string :doc "a heading: with one it is a panel like a view"}}
+   :needs #{:collisions :wiki-meta}
+   :prepare (fn [{:keys [collisions wiki-meta]} {:keys [title]} _]
+              (let [present (or (:present wiki-meta) default-present)
+                    found   (collisions)
+                    link    (fn [ref] (like-link present ref (or (when-let [named (:title wiki-meta)] (named ref)) ref)))
+                    {:strs [worlds tasks pages stale planned_twice additions order conflicts reviews_repeated]} found]
+                (cond-> (cond
+                          (nil? found)    {"empty" "not shown here: the plans are the server's to compare"}
+                          (empty? worlds) {"empty" "no world waits to be applied" "worlds" []}
+                          :else
+                          {"worlds"    (vec (for [w (or order worlds)] (assoc (link w) "task" (let [t (str (get tasks w))] (if (> (count t) 160) (str (subs t 0 159) "…") t)))))
+                           "ordered"   (some? order)
+                           "conflicts" (or conflicts 0)
+                           "pages"     (vec (for [{:strs [ref pairs]} pages]
+                                              {"page"  (link ref)
+                                               "pairs" (vec (for [{:strs [a b overlap verdict first a_then_b b_then_a]} pairs]
+                                                              {"a" (link a) "b" (link b) "verdict" verdict
+                                                               "first" (when first (link first))
+                                                               "refused" (vec (case verdict
+                                                                                "ordered"  (if (= first a) b_then_a a_then_b)
+                                                                                "conflict" (distinct (concat a_then_b b_then_a))
+                                                                                []))
+                                                               "overlap" (boolean overlap)}))}))
+                           "stale"     (vec (for [{:strs [world step ref occurrences why]} stale]
+                                              {"world" (link world) "step" (str step) "page" (link ref)
+                                               "why" (cond why (str why)
+                                                           (nil? occurrences) "no such page"
+                                                           :else (str "its old text occurs " occurrences " times, not once"))}))
+                           "waits"     (vec (for [{:strs [world step ref after]} additions :when after]
+                                              {"world" (link world) "step" (str step) "page" (link ref) "after" (link after)}))
+                           "twice"     (vec (for [{:strs [ref worlds]} planned_twice]
+                                              {"page" (link ref) "worlds" (mapv link worlds)}))
+                           "reviews"   (vec (for [{:strs [a b about likeness]} reviews_repeated]
+                                              {"a" (link (get a "world")) "b" (link (get b "world"))
+                                               "question" (str (get a "question")) "likeness" (str likeness)
+                                               "about" (mapv str about)}))})
+                  title (assoc "title" title))))
+   :html (fn [{:strs [empty worlds ordered conflicts pages stale waits twice reviews title]} _ _ _]
+           (let [part (fn [heading items draw]
+                        (when (seq items)
+                          (str "<h4>" (esc heading) "</h4><ul class=\"ui-list\">"
+                               (apply str (for [i items] (str "<li>" (draw i) "</li>")))
+                               "</ul>")))
+                 note (fn [& s] (str " <span class=\"ui-note\">" (esc (apply str s)) "</span>"))
+                 body (str "<div class=\"ui-collisions ui-part\">"
+                           (if empty
+                             (str "<p class=\"g-empty\">" (esc empty) "</p>")
+                             (str "<p class=\"ui-note\">" (count worlds) " world" (when (not= 1 (count worlds)) "s") " · "
+                                  (count pages) " page" (when (not= 1 (count pages)) "s") " more than one of them edits · "
+                                  conflicts " conflict" (when (not= 1 conflicts) "s") "</p>"
+                                  (part (if ordered "The worlds, in an order that applies" "The worlds: no order applies every ordered pair")
+                                        worlds
+                                        (fn [{:strs [task] :as w}] (str (like-link-html w) (when (seq task) (note task)))))
+                                  (part "Pages more than one world edits" pages
+                                        (fn [{:strs [page pairs]}]
+                                          (str (like-link-html page)
+                                               "<ul class=\"ui-list\">"
+                                               (apply str (for [{:strs [a b verdict first refused overlap]} pairs]
+                                                            (str "<li>" (like-link-html a) " and " (like-link-html b)
+                                                                 (note verdict
+                                                                       (when (seq refused) (str ": refused after the other, " (str/join ", " refused)))
+                                                                       (when overlap " · the texts they replace overlap"))
+                                                                 (when first (str " first: " (like-link-html first)))
+                                                                 "</li>")))
+                                               "</ul>")))
+                                  (part "Does not apply even alone" stale
+                                        (fn [{:strs [world step page why]}]
+                                          (str (like-link-html world) (note step) " to " (like-link-html page) (note why))))
+                                  (part "Additions that wait for the world that plans their page" waits
+                                        (fn [{:strs [world step page after]}]
+                                          (str (like-link-html world) (note step) " adds to " (like-link-html page)
+                                               ", planned by " (like-link-html after))))
+                                  (part "New pages more than one world proposes" twice
+                                        (fn [{:strs [page worlds]}]
+                                          (str (like-link-html page) ": " (str/join ", " (map like-link-html worlds)))))
+                                  (part "Review items that repeat one another" reviews
+                                        (fn [{:strs [a b question likeness about]}]
+                                          (str (like-link-html a) " and " (like-link-html b)
+                                               (note question " (" likeness ")"
+                                                     (when (seq about) (str " · about " (str/join ", " about)))))))))
+                           "</div>")]
+             (if title
+               (str "<section class=\"ui-panel\"><header class=\"ui-view-head\"><h3 class=\"ui-title\">" (esc title) "</h3></header>"
+                    "<div class=\"ui-panel-body\">" body "</div></section>")
+               body)))})
+
 (register! :contents
   {:kind :view
    :doc "a heading index, as the viewer's rail shows it: a row per heading of the source (level, id, text), each a link that scrolls to it, under a label that folds the list away (nothing for fewer than two). Given a live source to follow — the id being read — the script marks that row and keeps it in sight in the index's own scroll (facts#cfa487f0)"

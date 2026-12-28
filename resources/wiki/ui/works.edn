@@ -1,0 +1,19 @@
+;; The works ingested in parts (`wiki frame work`): each a frame of the graph, an
+;; instance of the stereotype `work`, with its parts, the worlds that worked them and
+;; the pages those planned. Clicking one shows it by its views — "Parts" first.
+{:ui/title "Works in parts"
+ :ui/doc   "The works ingested a part at a time: each with how many parts it has and how many have been run. Click a work for its parts, their worlds and the pages each planned."
+ :ui/exemplifies [:work-parts]
+ :ui/state {:work nil :view nil}
+ :ui/slots {:work {:type :frame}}
+ :ui/sources
+ {:works {:query [:find ?f (count ?i)
+                  :where [?p :node/ref "frame:work"] [?f :frame/prototype ?p]
+                  [?s :slot/of ?f] [?s :slot/name "parts"] [?i :item/of ?s]]}}
+ :ui/commands
+ {:show {:doc "Show this work's parts" :args [[:work :entity]] :do [[:set :work :work]]}}
+ :ui/translators [{:from :frame :gesture :select :command [:show :object]}]
+ :ui/layout
+ [:list-detail
+  [:table {:source :works :title "Works in parts" :columns ["work" "parts"]}]
+  [:inspector {:slot :work :tab :view :title "Work" :empty "Click a work to see its parts."}]]}

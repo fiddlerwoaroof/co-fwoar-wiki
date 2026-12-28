@@ -172,7 +172,7 @@
   (fn [it {:keys [slot text-of]}]
     (when (map? it)
       (case (get slot "makes")
-        "page" (quotes/unfound (str (get it "markdown")))
+        ("page" "addition") (quotes/unfound (str (get it "markdown")))
         "edit" (let [f   (target-file (get it "ref"))
                      cur (when (wiki-page? f) (page-text-of text-of f))
                      new (str (get it "new"))]
@@ -212,6 +212,10 @@
           (let [n (occurrences text (str old))]
             (when (not= 1 n)
               [(str "\"old\" occurs " n " times in " r ", not once: quote it exactly, with enough around it to be unique")])))))))
+
+(item-fn! "addition-object" "Of a proposed addition: the item is an object with the \"ref\" of the page it adds to and the paragraphs it adds, as \"markdown\"."
+  (fn [it _] (cond (not (and (map? it) (ref-of it))) ["each item is an object with \"ref\" and \"markdown\""]
+                   (str/blank? (str (get it "markdown"))) [(str "give the paragraphs added to " (ref-of it) " as \"markdown\"")])))
 
 (item-fn! "graph-object" "Of a proposed judgment: the item is an object with a \"ref\"."
   (fn [it _] (when-not (and (map? it) (ref-of it)) ["each item is an object with \"ref\" and what is judged of it"])))

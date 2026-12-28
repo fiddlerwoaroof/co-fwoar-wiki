@@ -1,0 +1,123 @@
+{
+ "_comment": "A part of a work ingested in parts (ticket e8f60ae6; wiki.frame-work): a sub-stereotype of ingest-source, every slot and validator inherited through the frame rules. Its task's data is the part (a document, or lines of one) and the work's frame (frame:work-<id>), which says what the parts before it planned and how each part came to be: a file of its own (it has a source page) or cut from one document by a bound of words (it has none: it adds to the document's one source page).",
+ "id": "ingest-part",
+ "prototype": "ingest-source",
+ "title": "Ingest one part of a work",
+ "doc": "Work one part of a work that is ingested in parts into the wiki: the part's source page where the part is a file of its own — a part cut from one document has none, and adds to the document's one source page instead; the general pages it warrants that neither the wiki nor an earlier part of the work has; the existing pages it changes; what it adds to pages the earlier parts planned; the graph's judgments; and what it leaves for the operator. The work's frame, in the task's data, lists what was planned before this part. The frame holds proposals; a later session judges them and makes the edits.",
+ "applies": {
+  "text": "A task to ingest one part of a work that has a work's frame (frame work begin): the task's data is the part and that frame.",
+  "gates": [
+   {
+    "data_min": 2
+   },
+   {
+    "data_namespace": [
+     "source",
+     "raw",
+     "frame"
+    ]
+   },
+   {
+    "task_mentions": [
+     "part"
+    ]
+   }
+  ]
+ },
+ "evidence": {
+  "method": "Designed for the shelved sources (ticket e8f60ae6): plans of a batch are made against the wiki as it is, so two parts of one work run as unrelated tasks each plan the pages the work's subjects warrant. planned_pages was made for this (ticket:357a22ac: a world's pages validated by Datalog over earlier worlds too)."
+ },
+ "validators": [
+  {
+   "name": "given-work",
+   "kind": "datalog",
+   "grade": "fatal",
+   "message": "the task's data names the work's frame this part belongs to",
+   "query": "[:find ?why :in $ ?w :where [?w :frame/task ?t] (not-join [?t] [?t :task/data ?x] [?s :slot/of ?x] [?s :slot/name \"planned\"]) [(str \"no work's frame among the task's data\") ?why]]"
+  }
+ ],
+ "slots": [
+  {
+   "name": "planned_pages",
+   "question": "Which pages will this part write? Read the work's frame in the task's data first: it lists the pages the wiki has for the work and the pages the parts before this one planned, and says how each part came to be. Where this part is a file of its own, plan its source page. Where it is cut from one document by a bound of words, it is not a document: plan no source page for it and no page for these pages or sections as such, under any role or name — the document has one source page (the work's frame names it; where it has none yet and this is the first of its parts, plan that one page, for the whole document). Plan each general page the part warrants (a concept, a topic, a person, a doctrine, a tool) that the wiki lacks and that no earlier part planned, each a slug no page has. A page an earlier part planned is never planned again, under its slug or another: link it as [[slug]] in what you write, and give what this part adds to it in additions. A page that exists already is changed by an edit in page_updates, not planned (the document's source page is added to in additions). The pages written in source_pages and new_pages must be these, and only these.",
+   "validators": [
+    {
+     "name": "not-planned-by-work",
+     "kind": "datalog",
+     "grade": "fatal",
+     "message": "A page another part of the work planned is not planned again: link it, and add to it in additions",
+     "query": "[:find ?ref :in $ ?w ?slot :where [?w :frame/task ?t] [?t :task/data ?work] [?ps :slot/of ?work] [?ps :slot/name \"planned\"] [?pi :item/of ?ps] [?pi :item/names ?p] (not [?pi :item/world ?w]) [?i :item/of ?slot] [?i :item/names ?p] [?p :node/ref ?ref]]"
+    },
+    {
+     "name": "one-page-per-subject",
+     "kind": "prose",
+     "grade": "serious",
+     "message": "No planned page is of a subject an earlier part planned a page for under another name",
+     "prose": "Compare each page planned here with the pages the work's frame lists as planned (their refs and reasons): one about the same person, concept or thing under a different slug is that page planned again, which the Datalog twin (not-planned-by-work) cannot see."
+    },
+    {
+     "name": "no-source-page-of-a-slice",
+     "kind": "datalog",
+     "grade": "fatal",
+     "message": "A part cut from one document plans no source page of its own: the document has one source page, which its parts add to in additions",
+     "query": "[:find ?ref ?why :in $ ?w ?slot :where [?i :item/of ?slot] [?i :item/role \"source\"] [?i :item/names ?p] [?p :node/ref ?ref] [?w :frame/task ?t] [?t :task/data ?work] [?t :task/data ?doc] [?parts :slot/of ?work] [?parts :slot/name \"parts\"] [?pt :item/of ?parts] [?pt :item/document ?doc] [?pt :item/how \"cut\"] (or-join [?w ?work ?doc ?slot ?i ?why] (and [?pl :slot/of ?work] [?pl :slot/name \"planned\"] [?q :item/of ?pl] (not [?q :item/world ?w]) [?q :item/role \"source\"] [?q :item/document ?doc] [?q :item/names ?sp] [?sp :node/ref ?sr] [(str \"this part is cut from a document whose source page is \" ?sr \": plan no other, and say what this part contains in an addition to it\") ?why]) (and [?j :item/of ?slot] [(not= ?i ?j)] [?j :item/role \"source\"] [(ground \"a document has one source page: plan one for the whole document, never one for a part of it\") ?why]))]"
+    },
+    {
+     "name": "a-slice-is-no-page",
+     "kind": "prose",
+     "grade": "serious",
+     "message": "No planned page is a page of this slice of a document, under any role or name",
+     "prose": "Where this part is cut from one document (the work's frame says so), no page planned here is about these pages, chapters or sections as such — a page named for a range of the document, its front matter, its contents — whatever role it is given: that is a source page of a slice, which the Datalog twin (no-source-page-of-a-slice) sees only where its role says source. What the slice contains is said in an addition to the document's source page. Where the document has no source page yet and this part plans it, the page is the whole document's, named for the document."
+    }
+   ]
+  },
+  {
+   "name": "source_pages",
+   "question": "Write the source page — where this part is a file of its own (the work's frame says how each part came to be): the whole page, as Markdown: what the part argues or contains, in the wiki's voice, citing the extraction by page or heading, linking the general pages, and ending with its Sources. Where this part is cut from one document it has no source page: fill this slot with [] and say what the part contains in an addition to the document's source page (additions) — unless the document has no source page yet and this world planned it, the first of its parts: then write that one page here, for the whole document, saying what this part shows of it. Quote the document only in its own words."
+  },
+  {
+   "name": "additions",
+   "after": [
+    "planned_pages"
+   ],
+   "critical": 5,
+   "cost": 3,
+   "question": "What does this part add to pages the wiki has for the work and pages the earlier parts of the work planned? For each such page this part has something for (the work's frame lists them), give the paragraphs to add, as exact Markdown in the wiki's voice, each claim cited to this part by page or heading; say which of the page's headings they go under where you can tell (a heading the page has, or will have: leave it null where you cannot tell, and the paragraphs are put before its See also and Sources). Where this part is cut from one document, one addition is to the document's source page: what this part of the document contains — its chapters or sections and what each says — cited by page. Give nothing for a page this part does not bear on; [] where there is none. A page an earlier part planned is added to once that part's page is written: you cannot read it yet, so write paragraphs that stand on their own.",
+   "shape": "[{\"ref\": the slug of a page the work's frame lists, \"markdown\": the paragraphs to add, \"under\": a heading of that page or null, \"why\": text}]",
+   "default": [],
+   "marker": "Only what this part itself says, cited to it.",
+   "validators": [
+    {
+     "name": "addition-to-planned",
+     "kind": "datalog",
+     "grade": "fatal",
+     "message": "An addition names a page the work's frame lists: the wiki's page for the work, or one an earlier part planned (another page the wiki has is changed in page_updates; a page nobody planned is planned)",
+     "query": "[:find ?ref :in $ ?w ?slot :where [?i :item/of ?slot] [?i :item/names ?p] [?p :node/ref ?ref] (not-join [?w ?p] [?w :frame/task ?t] [?t :task/data ?work] [?ps :slot/of ?work] [?ps :slot/name \"planned\"] [?pi :item/of ?ps] [?pi :item/names ?p])]"
+    },
+    {
+     "name": "addition-cited",
+     "kind": "prose",
+     "grade": "serious",
+     "message": "Each addition names its page by ref and cites this part for what it says",
+     "prose": "Every item has a \"ref\" and its \"markdown\"; every claim in the markdown cites this part's document, [[source:…]] or [[raw:…]], by page or heading; nothing in it rests on a part this world was not given."
+    },
+    {
+     "name": "cut-part-adds-to-source-page",
+     "kind": "datalog",
+     "grade": "fatal",
+     "message": "A part cut from one document says what it contains in an addition to the document's source page",
+     "query": "[:find ?sr :in $ ?w ?slot :where [?w :frame/task ?t] [?t :task/data ?work] [?t :task/data ?doc] [?parts :slot/of ?work] [?parts :slot/name \"parts\"] [?pt :item/of ?parts] [?pt :item/document ?doc] [?pt :item/how \"cut\"] [?pl :slot/of ?work] [?pl :slot/name \"planned\"] [?q :item/of ?pl] (not [?q :item/world ?w]) [?q :item/role \"source\"] [?q :item/document ?doc] [?q :item/names ?sp] [?sp :node/ref ?sr] (not-join [?slot ?sp] [?i :item/of ?slot] [?i :item/names ?sp])]"
+    },
+    {
+     "name": "source-page-addition-says-the-part",
+     "kind": "prose",
+     "grade": "serious",
+     "message": "The addition to the document's source page says what this part of the document contains",
+     "prose": "Where this part is cut from one document, its addition to the document's source page reads as a section of that page: which pages or sections of the document this part is, and what each says, cited by page or heading — not a page of its own in miniature, and not a list of the concept pages planned."
+    }
+   ],
+   "mandatory": true,
+   "makes": "addition"
+  }
+ ]
+}

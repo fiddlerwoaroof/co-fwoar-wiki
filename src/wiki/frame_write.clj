@@ -7,6 +7,12 @@
     page    a new page: wiki/<ref>.md, its whole Markdown; never over a page that is
     edit    an exact replacement in a page: its \"old\" text, found there exactly once
             (edits of one page applied in order), replaced by its \"new\"
+    addition  paragraphs added to a page another world of the same work planned, or
+            the wiki has for the work (wiki.frame-work): made once the page is there —
+            under the heading it names, there exactly once, else before the page's See
+            also and Sources — and the sources it cites listed in the page's Sources;
+            refused, saying why, while the page is not written or its heading is gone
+            (`added`)
     graph   the graph's judgments, staged (the schema's attributes; a ref attribute's
             values made lookups)
     review  items filed in the review queue
@@ -148,10 +154,10 @@
 (defn- edit-steps
   "The edits, in order (a string replacement is literal: no $ or \\ is read in `new`);
   those of one page applied to what the earlier ones made of it, so each is checked
-  against the text it will meet."
-  [db instance slots skip]
-  (let [texts   (atom {})
-        text-of (fn [f] (get @texts f (proposals/on-disk f)))]
+  against the text it will meet (`texts`, an atom of {file text}: what the plan has made
+  of each page so far)."
+  [db instance slots skip texts]
+  (let [text-of (fn [f] (get @texts f (proposals/on-disk f)))]
     (vec
      (for [slot slots
            :let [check (checker db instance slot)]
@@ -167,6 +173,97 @@
                                  (str "\"old\" occurs " (proposals/occurrences (text-of f) (str old)) " times in " ref ", not once")))]
          (when (empty? prob) (swap! texts assoc f (edited (text-of f) old new)))
          {:kind "edit" :id (str (get slot "name") "#" n) :ref ref :slot (get slot "name") :file (when f (io/file f)) :old (str old) :new (str new) :why why
+          :problems prob :warnings warnings})))))
+
+(defn- md-headings
+  "The headings of a Markdown text's `lines`, none in a fenced block -> [{:line index
+  :level :text}]."
+  [lines]
+  (let [fenced (volatile! false)]
+    (vec (keep-indexed (fn [i l]
+                         (cond (re-find #"^\s*(```|~~~)" l) (do (vswap! fenced not) nil)
+                               @fenced nil
+                               :else (when-let [[_ h t] (re-matches #"(#{1,6})\s+(.*?)\s*#*\s*" l)]
+                                       {:line i :level (count h) :text t})))
+                       lines))))
+
+(defn- heading-name [s] (str/lower-case (str/trim (str/replace (str s) #"^#+\s*|\s*#+$" ""))))
+
+(def ^:private closing-sections "The sections a page ends with: an addition goes before them." #{"see also" "sources"})
+
+(defn added
+  "A page's text `t` with an addition made as `frame write` makes it -> {:text the new
+  text}, or {:why} where it is not made. The paragraphs `markdown` are put at the end of
+  the section under the heading `under` (its words, with or without its #s; the case of
+  letters not compared), which the page must hold exactly once — else, where no heading
+  is named, before the first of the page's closing sections (See also, Sources), or at
+  its end. Each source the paragraphs cite ([[source:…]], [[raw:…]]) that the page's
+  Sources section does not name is listed there. Not made where the paragraphs are
+  blank, or the page holds them already (an addition is made once). What applies an
+  addition, what tries a batch in memory (wiki.frame-collisions) and what replays it
+  (wiki.frame-cleanup) all make it so."
+  [t markdown under]
+  (let [md    (str/trim (str markdown))
+        t     (str t)
+        lines (vec (str/split t #"\n" -1))
+        lines (if (and (> (count lines) 1) (= "" (peek lines))) (pop lines) lines)
+        heads (md-headings lines)
+        end   (count lines)
+        named (when-not (str/blank? (str under))
+                (filterv #(= (heading-name under) (heading-name (:text %))) heads))]
+    (cond
+      (str/blank? md) {:why "it adds nothing: no paragraphs are given"}
+      (str/includes? t md) {:why "the page holds these paragraphs already"}
+      (and named (not= 1 (count named)))
+      {:why (str "the heading \"" (str/trim (str under)) "\" is on the page " (count named) " times, not once")}
+      :else
+      (let [at     (if named
+                     (let [{:keys [line level]} (first named)]
+                       (or (some #(when (and (> (:line %) line) (<= (:level %) level)) (:line %)) heads) end))
+                     (or (some #(when (closing-sections (heading-name (:text %))) (:line %)) heads) end))
+            trim   (fn [ls] (loop [ls (vec ls)] (if (and (seq ls) (str/blank? (peek ls))) (recur (pop ls)) ls)))
+            before (trim (subvec lines 0 at))
+            after  (subvec lines at)
+            lines  (vec (concat before (when (seq before) [""]) (str/split-lines md) (when (seq after) [""]) after))
+            ;; the sources it cites that the page's Sources do not name
+            heads  (md-headings lines)
+            src    (first (filter #(= "sources" (heading-name (:text %))) heads))
+            lines  (if-not src
+                     lines
+                     (let [stop  (or (some #(when (and (> (:line %) (:line src)) (<= (:level %) (:level src))) (:line %)) heads) (count lines))
+                           have  (str/join "\n" (subvec lines (:line src) stop))
+                           cited (distinct (map second (re-seq #"\[\[((?:source|raw):[^\]|#]+)" md)))
+                           lack  (remove #(str/includes? have (str "[[" %)) cited)
+                           body  (trim (subvec lines 0 stop))]
+                       (if (empty? lack)
+                         lines
+                         (vec (concat body (map #(str "- [[" % "]]") lack) (when (< stop (count lines)) [""]) (subvec lines stop))))))]
+        {:text (str (str/join "\n" lines) "\n")}))))
+
+(defn- addition-steps
+  "The additions, in order, each to what the edits and the additions before it made of
+  its page (`texts`, as `edit-steps` leaves it): not to be done while the page is not
+  written, or where `added` says why not."
+  [db instance slots skip texts]
+  (let [text-of (fn [f] (get @texts f (proposals/on-disk f)))]
+    (vec
+     (for [slot slots
+           :let [check (checker db instance slot)]
+           [n it] (indexed instance slot skip (by-ref skip #(when (map? %) (strip-ref (get % "ref")))))
+           :let [{:strs [ref markdown under why]} (when (map? it) it)
+                 ref (strip-ref ref)]]
+       (let [{:keys [problems warnings]} (checked (check n {:text-of text-of}))
+             f    (proposals/target-file ref)
+             wiki (frame/wiki-page? f)
+             t    (when wiki (text-of f))
+             out  (when t (added t markdown under))
+             prob (guarded problems
+                           (cond (not wiki) (str "no page " ref " of wiki/ to add to")
+                                 (nil? t) (str ref " is not written yet: an addition is made once its page is (apply the world that plans it first)")
+                                 (:why out) (str "nothing is added to " ref ": " (:why out))))]
+         (when (and (empty? prob) out) (swap! texts assoc f (:text out)))
+         {:kind "addition" :id (str (get slot "name") "#" n) :ref ref :slot (get slot "name") :file (when f (io/file f))
+          :markdown (str markdown) :under (when-not (str/blank? (str under)) (str under)) :why why
           :problems prob :warnings warnings})))))
 
 (defn- graph-steps [db instance slots skip]
@@ -242,12 +339,13 @@
 
 (defn dangling
   "The links of `step` (a page's whole text; an edit's new text, less what its old text linked
-  to already) to pages that are not in wiki/ and that no step makes (`made`, the refs the
+  to already; what an addition adds) to pages that are not in wiki/ and that no step makes (`made`, the refs the
   plan's page steps write) -> [ref]."
-  [{:keys [kind ref text old new]} made]
+  [{:keys [kind ref text old new markdown]} made]
   (let [links (case kind
                 "page" (wiki-links text)
                 "edit" (remove (set (wiki-links old)) (wiki-links new))
+                "addition" (wiki-links markdown)
                 [])]
     (vec (for [r links :when (not (or (= r ref) (made r) (proposals/page-file r)))] r))))
 
@@ -295,6 +393,7 @@
         slots (making-slots db fr)
         by    (group-by #(get % "makes") slots)
         inst  (get fr "ref")
+        texts (atom {})
         vrev  (when vref
                 (filter #(= "review" (get % "makes"))
                         (making-slots db (or (frame/world-map db vref) (fail "no frame '" vref "' in the graph")))))]
@@ -306,7 +405,8 @@
                          " (frame import libs/wiki/resources/wiki/frame-proposals.json stages them)")))
      :steps (held-to-links
              (vec (for [s (concat (mapcat #(page-steps db inst % skip) (get by "page"))
-                                  (edit-steps db inst (get by "edit") skip)
+                                  (edit-steps db inst (get by "edit") skip texts)
+                                  (addition-steps db inst (get by "addition") skip texts)
                                   (graph-steps db inst (get by "graph") skip)
                                   (review-steps db inst (get by "review") skip)
                                   (source-steps db inst (get by "source") skip)
@@ -334,13 +434,13 @@
 
 (defn step-acts
   "What doing `step` needs -> [[act ref] ...]: write or edit the page's file (its path,
-  wiki/<page>.md), stage judgments of a ref, file a review item about each ref it is
+  wiki/<page>.md; an addition edits the page it adds to), stage judgments of a ref, file a review item about each ref it is
   about (the world, where it names none), promote a stereotype, file a transcription
   as a new file of sources/ (`transcribe`, its path sources/<name>)."
   [{:keys [kind file ref about world]}]
   (case kind
     "page"      [["write" (if file (rel file) (str "wiki/" ref ".md"))]]
-    "edit"      [["edit" (if file (rel file) (str ref))]]
+    ("edit" "addition") [["edit" (if file (rel file) (str ref))]]
     "graph"     [["stage" (str ref)]]
     "review"    (if (seq about) (mapv #(vector "review" %) about) [["review" (str world)]])
     "promotion" [["promote" (str ref)]]
@@ -420,7 +520,7 @@
 (defn- do-step!
   "Write one step; `texts` holds the pages edited so far. -> nil, or why it could not be
   done after all (the writer's guards, asked again as it writes)."
-  [{:keys [kind file text old new item question kind-of about detail] :as step} texts]
+  [{:keys [kind file text old new item question kind-of about detail markdown under] :as step} texts]
   (case kind
     "page"   (if (.exists (io/file file))
                (str (rel file) " exists now: never written over")
@@ -432,6 +532,11 @@
                (if (not= 1 n)
                  (str "\"old\" occurs " n " times in " (rel file) " now, not once")
                  (do (swap! texts assoc file (edited t old new)) nil)))
+    "addition" (let [t (get @texts file (proposals/on-disk file))
+                     {:keys [why] new-text :text} (when t (added t markdown under))]
+                 (cond (nil? t) (str (rel file) " is not written yet: an addition is made once its page is")
+                       why (str "nothing is added to " (rel file) " now: " why)
+                       :else (do (swap! texts assoc file new-text) nil)))
     "graph"  (do (when item (stage/add! [item])) nil)
     "review" (do (review/add! {:question question :kind kind-of :about about :detail detail}) nil)
     "promotion" (do (promote/file! step) nil)
@@ -443,8 +548,8 @@
 (defn apply-steps!
   "Do the steps of a plan, each only where it holds and `may?` — (fn [act ref]), the
   capability the plan was made into — allows every act it needs -> {:done [step]
-  :refused [[step why]]}. Edits of one page are made in order, each to what the earlier
-  made of it, and written once."
+  :refused [[step why]]}. Edits of one page, then the additions to it, are made in order,
+  each to what the earlier made of it, and written once."
   [steps may?]
   (let [texts (atom {})
         out   (reduce (fn [acc s]
@@ -463,10 +568,12 @@
 
 (defn- describe-head
   "What a step does, in a line (a promotion's change log left out)."
-  [{:keys [kind ref file text old new item question about] :as step}]
+  [{:keys [kind ref file text old new item question about markdown under] :as step}]
   (case kind
     "page"   (str "write " (rel file) " (" (count (remove str/blank? (str/split (str text) #"\s+"))) " words)")
     "edit"   (str "edit " (if file (rel file) ref) ": " (count old) " characters → " (count new))
+    "addition" (str "add to " (if file (rel file) ref) (if under (str ", under \"" under "\"") ", before its closing sections") ": "
+                    (count (remove str/blank? (str/split (str markdown) #"\s+"))) " words")
     "graph"  (str "stage " ref ": " (str/join " " (rest (keys item))))
     "review" (str "file a review item about " (str/join ", " about) ": " question)
     "promotion" (first (str/split-lines (promote/describe step)))

@@ -1,0 +1,22 @@
+;; Where the plans that wait to be applied meet: what `wiki frame collisions` says of
+;; every world chosen for its task, or recorded as a part of a work, and not applied
+;; yet — the order that applies them all, each page more than one of them edits and
+;; what each pair comes to, the edits and additions that would be refused, the new
+;; pages two of them propose, the review items that repeat one another. Clicking a
+;; world or a page inspects it beside the report.
+;;
+;; The comparison is in no attribute of the graph: the server tries each world's
+;; edits on the pages as they are, in memory, and gives the drawing what it found
+;; (the :collisions capability). Nothing is written.
+{:ui/title "Where plans meet"
+ :ui/doc   "The worlds whose plans wait to be applied, in an order that applies them all: the pages more than one of them edits, the conflicts, what would be refused, and the review items that repeat one another. Click a world or a page to inspect it."
+ :ui/exemplifies [:plan-collisions]
+ :ui/state {:object nil :view nil}
+ :ui/commands
+ {:show {:doc "Inspect it" :args [[:object :entity]] :do [[:set :object :object]]}}
+ :ui/translators
+ [{:from :entity :gesture :select :command [:show :object]}]
+ :ui/layout
+ [:list-detail
+  [:plan-collisions {:title "The plans that wait"}]
+  [:inspector {:slot :object :tab :view :title "Object" :empty "Click a world or a page."}]]}

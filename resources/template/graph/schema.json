@@ -88,7 +88,7 @@
   ":source/extracted-from": {
     ":db/valueType": ":db.type/ref",
     ":graph/layer": "pipeline",
-    ":graph/doc": "A sources/ extraction's original raw/ file (same basename stem).",
+    ":graph/doc": "The raw/ file a sources/ extraction was made from, tied by evidence a program can read (wiki.graph.extracted), the first kind that names exactly one raw file: its path is one `wiki extract` writes for the raw file; it is the raw file's whole path with one more extension (a transcription); its file name without the extension is that of one raw file only; its path is the raw file's with the folders written into the name; or a wiki page's Sources section says so (extracted from, transcribed from). A likeness of names is no evidence: what none of these ties is left untied.",
     ":graph/label": "extracted from",
     ":graph/inverse": "extractions"
   },
@@ -1468,6 +1468,7 @@
     ":graph/values": [
       "page",
       "edit",
+      "addition",
       "graph",
       "review",
       "promotion",
@@ -1812,6 +1813,7 @@
     ":graph/values": [
       "page",
       "edit",
+      "addition",
       "graph",
       "review",
       "promotion",
@@ -1903,6 +1905,36 @@
     ":graph/label": "names",
     ":graph/inverse": "named by item"
   },
+  ":item/role": {
+    ":graph/layer": "llm",
+    ":graph/doc": "The role an item of a fill gives the page it names (its \"role\": a planned page's source, concept or entity; work, of the page a work in parts has for the whole of it), so a query can ask which pages are planned as source pages (wiki.frame-work: a part cut from a document plans none of its own)."
+  },
+  ":item/how": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "file",
+      "cut"
+    ],
+    ":graph/doc": "Of a part of a work ingested in parts (an item of the work's frame's parts; wiki.frame-work): how the part came to be — file, a document of its own (a book of a treatise: it has a source page), or cut, lines of one document cut from it by the bound of words (it has no source page of its own: it adds to the document's one)."
+  },
+  ":item/label": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a part of a work ingested in parts (an item of the work's frame's parts; wiki.frame-work): what the part is called — the pages, the heading or the lines the splitter cut it at, or the document it is — so a view lists a work's parts by a query."
+  },
+  ":item/document": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "The document an item of a fill is of (its \"of\", a source: or raw: ref, a part's lines left off): the document a part of a work is, or is cut from; the document a planned source page is the page of; the document a transcription transcribes.",
+    ":graph/label": "of document",
+    ":graph/inverse": "items of"
+  },
+  ":item/world": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an item of a work's planned pages (wiki.frame-work): the world's frame that planned the page (its \"world\"), so a validator of that world asked again once it is recorded does not count its own pages against it.",
+    ":graph/label": "planned by",
+    ":graph/inverse": "planned"
+  },
   ":item/links": {
     ":db/valueType": ":db.type/ref",
     ":db/cardinality": ":db.cardinality/many",
@@ -1977,6 +2009,7 @@
     ":graph/values": [
       "page",
       "edit",
+      "addition",
       "graph",
       "review",
       "promotion"

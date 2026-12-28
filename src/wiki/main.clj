@@ -30,6 +30,7 @@
             [wiki.bench :as bench]
             [wiki.frame :as frame]
             [wiki.frame-cleanup]
+            [wiki.frame-work]
             [wiki.graph.commands :as graph]
             [wiki.graph.store-command :as store-command]
             [wiki.graph.draft :as draft]
@@ -51,6 +52,7 @@
             [wiki.search :as search]
             [wiki.server :as server]
             [wiki.share :as share]
+            [wiki.source-coverage :as source-coverage]
             [wiki.catalog :as catalog]
             [wiki.review :as review]
             [wiki.tickets :as tickets]
@@ -122,6 +124,7 @@
    "frame"            (assoc frame/cli-spec :run frame/run :graph? true)
    "bench"            (assoc bench/cli-spec :run bench/run)
    "graph-check"      (assoc graph/check-spec :run graph/check :graph? true)
+   "coverage"         (assoc source-coverage/cli-spec :run source-coverage/run :graph? true)
    "ask"              (assoc ask/cli-spec :run ask/run :graph? true)
    "serve"            (assoc server/serve-spec :run server/run)
    "iroh-proxy"       (assoc iroh-proxy/cli-spec :run iroh-proxy/run)

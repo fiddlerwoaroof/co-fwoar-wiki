@@ -30,6 +30,7 @@
             [wiki.embeddings :as embeddings]
             [wiki.files :refer [children stem suffix walk]]
             [wiki.graph.core :as g]
+            [wiki.graph.extracted :as extracted]
             [wiki.index :as index]
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson]
@@ -375,6 +376,8 @@
      :cited      (set (refs-under sources))
      :plain-raw  (vec (for [[_ p] (re-seq plain-raw (text-under sources))]
                         (text/rstrip-chars p ".")))
+     ;; what the Sources section says was extracted from what (wiki.graph.extracted)
+     :made-from  (extracted/said sources)
      :spans      (vec (for [[_ id span] (re-seq ann-span s)]
                         [id (text/strip (text/squeeze (str/replace span ann-marker "")))]))}))
 
@@ -474,7 +477,6 @@
                            (java.text.Normalizer/normalize r java.text.Normalizer$Form/NFC))))
         raw-files (files-in "raw")
         raw-name    (fn [r] (last (str/split r #"/")))
-        raw-by-stem (reduce (fn [m r] (update m (stem (raw-name r)) (fnil conj []) r)) {} raw-files)
         raw-org-tx  (vec (keep (fn [r]
                                  ;; the path, as in the search index (names repeat across folders)
                                  (node! (str "raw:" r) ":node/title" r)
@@ -494,11 +496,14 @@
                                      (when-let [ids (seq (org-ids (str "sources/" name)))]
                                        (array-map ":node/ref" ref ":node/org-id" (vec ids))))))
                                source-names))
+        ;; an extraction is tied to its raw file by evidence, never by a likeness
+        ;; (wiki.graph.extracted): the path `extract` writes, the name, what a page says
+        made-from    (extracted/ties source-names raw-files
+                                     (mapcat (fn [[ref _ f]] (:made-from (page-says f ref))) wiki-texts))
         extracted-tx (vec (keep (fn [name]
-                                  (let [cands (get raw-by-stem (stem (raw-name name)) [])]
-                                    (when (= 1 (count cands))
-                                      (array-map ":node/ref" (str "source:" name)
-                                                 ":source/extracted-from" (lookup (str "raw:" (first cands)))))))
+                                  (when-let [{:keys [raw]} (get made-from name)]
+                                    (array-map ":node/ref" (str "source:" name)
+                                               ":source/extracted-from" (lookup (str "raw:" raw)))))
                                 source-names))
 
         ;; ---- federated caches

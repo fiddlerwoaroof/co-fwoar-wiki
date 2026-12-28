@@ -270,7 +270,7 @@ every kind of token** — none; the owner's; each operation alone and with `read
 `model`, `ref` (a share's token sent as Bearer), `confine` (a world's), `act` (a plan's),
 `before`, `once` and `endpoint` caveats; a revoked, a forged and a made-up token; a paired
 device, its token from another endpoint, an unpaired endpoint and the owner's token over
-Iroh; the share listener — 75 rows by 52 kinds, 3,900 answers, each compared with what
+Iroh; the share listener — 77 rows by 52 kinds, 4,004 answers, each compared with what
 the row says (allowed, refused 401/403, or not found). What a route would do beyond
 answering is put aside for it (no model asked, nothing fetched or written). The matrix
 is run again under the other setting of each switch, every row is asked under a share

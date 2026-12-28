@@ -162,7 +162,9 @@
   :data [ref] :stereotype :op :pages :edits :graph :reviews}, each proposal as the
   working tree has it now. A page is :written (its file is there, the run's: not in HEAD,
   changed from it, or the world's proposal as it is) or :not-written; an edit :applied
-  (its page holds the new text) or :not-applied. A page or an edit corrected by the
+  (its page holds the new text) or :not-applied; an addition is among the edits
+  (:addition? true, its :markdown and :under), applied where its page holds its
+  paragraphs. A page or an edit corrected by the
   session after it was written is the run's still."
   [db world]
   ;; (the world as its plan took it — its verification's corrections in its text — for
@@ -196,6 +198,17 @@
                                             id (str (get s "name") "#" (inc i))]]
                                   {:ref ref :rel (when f (rel-of f)) :old old :new new :disk disk :id id
                                    :done? (contains? done id)})))
+        ;; an addition (wiki.frame-write/added) is an edit of the page it adds to: applied
+        ;; where the plan says it was done or the page holds its paragraphs
+        adds  (vec (for [s (get by "addition")
+                         [i {:strs [ref markdown under]}] (map-indexed vector (items-of (get s "value")))
+                         :when (seq (str ref))
+                         :let [ref (proposals/strip-ref ref) f (proposals/page-file ref)
+                               disk (proposals/on-disk f) md (str/trim (str markdown))
+                               id (str (get s "name") "#" (inc i))]]
+                     {:ref ref :rel (when f (rel-of f)) :markdown md :under under :id id :addition? true
+                      :state (if (or (contains? done id) (and disk (seq md) (str/includes? disk md))) :applied :not-applied)}))
+        edits (into edits adds)
         graph (vec (distinct (for [it (its "graph") :when (map? it) :let [r (proposals/strip-ref (get it "ref"))] :when (seq r)] r)))
         reviews (vec (for [{:strs [question]} (its "review") :when (not (str/blank? (str question)))
                            :let [id (review/item-id (one-line question)) rel (str "graph/review/" id ".json")]]
@@ -262,10 +275,12 @@
 (defn replayed
   "A page's text `head` with the run's applied edits of it (`edits`, in the plan's order)
   made again as `frame write` made them (wiki.frame-write/edited: each to what the ones
-  before made, its old text there exactly once); an edit that would be refused leaves the
-  text as it is."
+  before made, its old text there exactly once; an addition as wiki.frame-write/added
+  makes one); an edit that would be refused leaves the text as it is."
   [head edits]
-  (reduce (fn [t {:keys [old new]}] (or (frame-write/edited t old new) t)) head edits))
+  (reduce (fn [t {:keys [old new addition? markdown under]}]
+            (or (if addition? (:text (frame-write/added t markdown under)) (frame-write/edited t old new)) t))
+          head edits))
 
 (defn unaccounted
   "The first change of `disk` from `expected` (a page's text as the run's edits would make

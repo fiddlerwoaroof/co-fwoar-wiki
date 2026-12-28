@@ -1,0 +1,45 @@
+;; How much of the sources the wiki cites, and how exactly: what `wiki coverage` says.
+;; The figures of the whole, the documents by folder, and — to drill into — the
+;; documents themselves, the least cited first, of the folder and the way of being
+;; cited that are chosen. Clicking a document inspects it beside the list.
+;;
+;; The measure is in no attribute of the graph: it is a pass over every source and
+;; every page, made by the server once per state of the graph and given to the
+;; drawing (the :source-coverage capability); the invisible :coverage-report gives
+;; it to the figures, the table and the menus as their data.
+{:ui/title "Source coverage"
+ :ui/doc   "How the wiki cites its sources: how many documents no page cites, how many are cited only by a folder, whole, by a place of their own, or by unit — by folder, and document by document. Choose a folder or a way of being cited; click a document to inspect it."
+ :ui/exemplifies [:coverage-report :coverage-documents]
+ ;; :view holds which of the object's views is shown: only that one is worked out
+ :ui/state {:shelf nil :status nil :object nil :view nil}
+ :ui/sources
+ {:documents {:from :measure :relation :documents}
+  :uncited   {:from :measure :relation :uncited}
+  :folder    {:from :measure :relation :folder}
+  :whole     {:from :measure :relation :whole}
+  :place     {:from :measure :relation :place}
+  :unit      {:from :measure :relation :unit}
+  :shelves   {:from :measure :relation :shelves}
+  :statuses  {:from :measure :relation :statuses}}
+ :ui/commands
+ {:show {:doc "Inspect it" :args [[:object :entity]] :do [[:set :object :object]]}}
+ :ui/translators
+ [{:from :entity :gesture :select :command [:show :object]}]
+ :ui/layout
+ [:stack
+  [:coverage-report {:as :measure}]
+  [:summary {:label "How the sources are cited"}
+   [:stat {:source :documents :label "documents"}]
+   [:stat {:source :uncited :label "never cited"}]
+   [:stat {:source :folder :label "by a folder only"}]
+   [:stat {:source :whole :label "whole"}]
+   [:stat {:source :place :label "by a place of their own"}]
+   [:stat {:source :unit :label "by unit"}]]
+  [:table {:source :shelves :title "By folder"}]
+  [:list-detail
+   [:stack
+    [:form {:label "Which documents"}
+     [:choose {:source :shelves :slot :shelf :label "Folder"}]
+     [:choose {:source :statuses :slot :status :label "Cited"}]]
+    [:coverage-documents {:title "Documents, the least cited first" :shelf :shelf :status :status}]]
+   [:inspector {:slot :object :tab :view :title "Object" :empty "Click a document to inspect it."}]]]}

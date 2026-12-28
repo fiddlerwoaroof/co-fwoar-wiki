@@ -898,7 +898,7 @@
 ;; ticket:58bf9027). The program ships them (resources/wiki/frame-proposals.json);
 ;; `frame import` stages them as a transaction, as it does a stereotype.
 
-(def proposal-kinds "The kinds of proposal a slot makes (:slot/makes)." #{"page" "edit" "graph" "review" "promotion" "source"})
+(def proposal-kinds "The kinds of proposal a slot makes (:slot/makes)." #{"page" "edit" "addition" "graph" "review" "promotion" "source"})
 
 (defn shipped-proposals
   "The proposal prototypes the program ships, as JSON (resources/wiki/frame-proposals.json)."
@@ -1573,6 +1573,10 @@
   shape is `[ref]` (or begins so); for a page, what its Markdown links to and cites as the pipeline reads
   a page (:item/links, :item/cites); for an edit, its old and new text; for a promotion,
   the stereotype it changes (:item/names), the worlds it rests on (:item/evidence) and
+  the role it gives the page (:item/role: its \"role\"), the document it is of
+  (:item/document: its \"of\", a source: or raw: ref) and, of a part of a work, how it came
+  to be (:item/how: file or cut; wiki.frame-work), and of a work's planned page the
+  world that planned it (:item/world: its \"world\");
   the stereotype as the world read it (:item/basis-commit, :item/basis-version: `basis`,
   (fn [target]) -> `promotion-basis`'s map, where given) and the promotion sent back it
   revises (:item/revises: `revised-item`). A value that is no list has
@@ -1597,12 +1601,21 @@
               refs  (when (and names (= "page" makes) (string? (get m "markdown")))
                       (pipeline/page-refs (get m "markdown") names))
               old   (when (= "edit" makes) (get m "old"))
-              new   (when (= "edit" makes) (get m "new"))]
+              new   (when (= "edit" makes) (get m "new"))
+              ;; the document it is of: a source: or raw: ref, a part's lines left off
+              doc   (when-let [[_ d] (and (string? (get m "of")) (re-matches #"((?:source|raw):[^#]+)(?:#lines=\d+-\d+)?" (str/trim (get m "of"))))]
+                      d)]
           (ordered-map
            (remove (comp nil? second))
            [[":node/ref" (str slot-ref "#" (inc i))] [":item/of" (lookup slot-ref)] [":item/order" (inc i)]
             [":item/value" (canonical it)]
             [":item/names" (when names (lookup names))]
+            [":item/role" (when (and (string? (get m "role")) (not (str/blank? (get m "role")))) (str/trim (get m "role")))]
+            [":item/how" (when (#{"file" "cut"} (get m "how")) (get m "how"))]
+            ;; (of a part of a work: what the part is called — its pages, its heading)
+            [":item/label" (when (and (get m "how") (string? (get m "label")) (not (str/blank? (get m "label")))) (get m "label"))]
+            [":item/document" (when doc (lookup doc))]
+            [":item/world" (when (and (string? (get m "world")) (world-of-ref (get m "world"))) (lookup (str/trim (get m "world"))))]
             [":item/links" (when (seq (:links refs)) (mapv lookup (:links refs)))]
             [":item/cites" (when (seq (:cites refs)) (mapv lookup (:cites refs)))]
             [":item/old" (when (some? old) (str old))]
@@ -2305,12 +2318,25 @@
 
 (declare links-note)
 
+(declare fill-slot!*)
+
 (defn fill-slot!
   "A fill of the slot the world is asked now (`args` as fill_slot takes them: slot,
   value, status, basis, more), checked as every fill is (`part-problems`: what a slot
   makes and must have read; a list's items at most `max-items`) -> {:result the answer's
   text, :filled? true and :tx its tx-data where it was recorded, :more? where an item
-  was kept for a list still being filled}. A fill refused records nothing."
+  was kept for a list still being filled}. A fill refused records nothing. A world run
+  beside others that share what they are checked against (the parts of a work run side
+  by side, wiki.frame-work) has an :around-fill — (fn [w args fill]) — which is given
+  the fill to make as a function of no arguments: it brings the world's reading up to
+  what the others have recorded before the fill is checked, and holds the others off
+  while it is."
+  [w args step]
+  (if-let [around (:around-fill w)]
+    (around w args #(fill-slot!* w args step))
+    (fill-slot!* w args step)))
+
+(defn- fill-slot!*
   [w args step]
   (let [{:keys [record]} w
         [_ slot]  (next-slot (world-st w) @record)
@@ -3376,17 +3402,39 @@
   ticket:f15982e3) -> {:ref :frame true :text the frame as `frame show` prints it,
   through its pin}; its world's token may read it (`data-owns`). A review: ref is a
   promotion sent back with the operator's critique, given to the generalizer that runs
-  again (ticket:a189d573) -> {:ref :review true :text `critique-document`}."
+  again (ticket:a189d573) -> {:ref :review true :text `critique-document`}. A work's
+  frame (frame:work-<id>, wiki.frame-work) is read as its parts' worlds read it: what the
+  work is and what was planned so far (-> :work true). A document's ref with lines,
+  `REF#lines=A-B`, is that part of it (wiki.frame-work/split cuts a long one so): the
+  document read as it would be whole, then only those lines, under a line saying which
+  they are -> the same map, its :ref the document's, with :part {:from :to :lines} and
+  :given, the argument as it is given again."
   ([arg] (doc-for arg {}))
-  ([arg {:keys [extract? log db] :or {extract? true log (fn [_])}}]
+  ([arg {:keys [extract? log db] :or {extract? true log (fn [_])} :as opts}]
    (cond
      (str/starts-with? (str/trim (str arg)) "frame:")
      (let [ref (str/trim (str arg))
-           fr  (or (world-map (or db (snapshot)) ref) (fail "no frame " ref " in the graph"))]
-       {:ref ref :frame true :text (render-frame fr)})
+           db  (or db (snapshot))
+           fr  (or (world-map db ref) (fail "no frame " ref " in the graph"))]
+       ;; a work's frame (wiki.frame-work) is read as what its parts have planned so far
+       (if-let [work ((requiring-resolve 'wiki.frame-work/work-map) db ref)]
+         {:ref ref :frame true :work true :text ((requiring-resolve 'wiki.frame-work/document) work)}
+         {:ref ref :frame true :text (render-frame fr)}))
 
      (str/starts-with? (str/trim (str arg)) "review:")
      {:ref (str/trim (str arg)) :review true :text (critique-document (str/trim (str arg)))}
+
+     ;; a part of a document, its lines (wiki.frame-work: `source:x.txt#lines=1-840`): the
+     ;; document read as below, then cut to them — its ref the document's still
+     ((requiring-resolve 'wiki.frame-work/parse-part) arg)
+     (let [[base from to] ((requiring-resolve 'wiki.frame-work/parse-part) arg)
+           {:keys [ref text] :as doc} (doc-for base opts)
+           _    (when (or (:image doc) (:frame doc) (:review doc)) (fail arg ": only a document that is text has lines"))
+           {part :text n :lines} ((requiring-resolve 'wiki.frame-work/part-text) text from to)]
+       (assoc doc
+              :given (str (or (:raw doc) ref) "#lines=" from "-" to)
+              :part {:from from :to to :lines n}
+              :text (str (fill-in (get @spec "data_part") {:ref ref :from from :to to :lines n}) part)))
 
      :else
    (let [root  (.getCanonicalPath (io/file nss/*root*))
@@ -3589,7 +3637,8 @@
     (spit (io/file dir "task.json")
           (with-out-str (json/pprint {"task" (.getName ^java.io.File dir) "text" task "data" (mapv :ref docs)
                                       ;; each as `doc-for` is given it again (frame refine): a raw document by its raw: ref
-                                      "docs" (mapv #(or (:raw %) (:ref %)) docs)}))))
+                                      ;; (a part of one, by its lines: wiki.frame-work)
+                                      "docs" (mapv #(or (:given %) (:raw %) (:ref %)) docs)}))))
   (text/spit-whole! (io/file dir (str stem ".json"))
                     (with-out-str (json/pprint (assoc (cond-> rec (get rec "messages") (update "messages" without-images))
                                                       "task" (.getName ^java.io.File dir) "model" model
@@ -3623,19 +3672,21 @@
   world is asked anything (`carry-over!`). With no `conn` no model is asked: the world
   is begun (its carried fills), ended where it stands and filed, its other slots open
   (\"not_run\"). `on-event` is told the world has begun ({\"type\" \"world\"}) and each
-  step it takes (run-world's). -> {:dir :id :stem :world :instance :st}, :st the
+  step it takes (run-world's). `around-fill` is put around each fill it makes
+  (`fill-slot!`). -> {:dir :id :stem :world :instance :st}, :st the
   stereotype its frame delegates to at its end (another than `st` where it switched).
 
   Its log is filed as it goes, a checkpoint each time a slot is done with (`checkpoint!`:
   the record so far, its conversation, \"running\" and this process), so that a world the
   server stopped in the middle of is stopped, not lost, and can be resumed
   (wiki.frame-resume). `stop?` is run-world's."
-  [{:keys [conn model st task docs max-steps on-first-call db stage? token base carry on-event stop?]
+  [{:keys [conn model st task docs max-steps on-first-call db stage? token base carry on-event stop? around-fill]
     :or {max-steps 12 on-first-call (fn []) stage? true on-event (fn [_]) stop? (fn [] nil)}}]
   ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
   (plugin/ensure-loaded!)
-  (let [w   (open-world {:st st :task task :docs docs :model model :db db
-                         :authorize (fn [instance id data] (cap/authority (world-token token instance id data) base))})
+  (let [w   (cond-> (open-world {:st st :task task :docs docs :model model :db db
+                                 :authorize (fn [instance id data] (cap/authority (world-token token instance id data) base))})
+              around-fill (assoc :around-fill around-fill))
         _   (on-event {"type" "world" "world" (:stem w) "instance" (:instance w) "stereotype" (get st "ref")
                        "text" (str "world " (:stem w) " begun, of " (get st "ref"))})
         _   (when carry (carry-over! w carry))
@@ -4090,6 +4141,21 @@
                               {:long "--skip" :key :skip :arg "STEP|REF" :repeat true :doc "leave out a step, by its id (slot#n, as the plan prints it in brackets) or by the ref a proposal would write (repeatable): the capability it is applied under is narrower by its acts"}
                               {:long "--corrected-by" :key :corrected-by :arg "VWORLD" :doc "a verification of WORLD (frame verify): its corrections taken in the proposals' text before they are checked and written, each checked again, and its review items filed with the rest"}
                               {:long "--check" :key :check :doc "the apply view's Check, by hand, asking no model: the plan checked as of now with its verification's corrections and recorded (staged) — a world applied in part has the steps not done recorded as the next of the same plan, those done kept done — then the plan printed as recorded"}]}]
+    ["collisions"  {:doc "before a batch of worlds is applied, where their plans meet (wiki.frame-collisions): each page more than one of the worlds edits, whether the texts they replace overlap on the page as it is, and — tried in memory, as frame write makes an edit — whether each world's edits still apply after the other's: independent (either order), ordered (one order only, and which world first) or conflict (neither); an edit that does not apply to its page even alone; a new page two worlds both propose; and an order of the worlds in which every ordered pair applies. Reads the worlds' frames and the pages, asks no model, writes nothing; exit 1 where something cannot be applied as planned"
+                    :positionals [{:name "WORLD" :required true :repeat true :doc "the worlds' frames (frame:task-<id>/<stereotype>-<version>), in the order they would be applied"}]
+                    :options [{:long "--json" :key :json :doc "the collisions as JSON: worlds, pages (ref, worlds, pairs: a, b, overlap, a_then_b, b_then_a, verdict, first), stale, planned_twice, order, conflicts"}]}]
+    ["work"        {:doc "a work ingested in parts (wiki.frame-work): begin TITLE --data DOC… makes the work's frame, frame:work-<id>, staged — each document a part, one over the bound cut at its own pages, headings or paragraphs into parts under it (the script split-document; nothing is written or copied: a part is the document's ref and its lines); show WORK prints the frame as a part's world reads it (its parts, the pages planned so far); run WORK N… --model ID runs a world of ingest-part on each part N, given the part and the work's frame as its data, and records it — one after another, each after the one before is recorded, or with --parallel K up to K side by side, each given the work's frame as it stood when the run began: a page one of them has planned is refused the others as they fill (they add to it instead), and what the work's own validator refuses is not recorded; record WORK N WORLD adds a world's planned pages to the work's frame — refused by the frame's own validators where a page would be planned twice. Entry phase only: a part's world is applied as any world is"
+                    :positionals [{:name "ACTION" :required true :doc "begin, show, run or record"}
+                                  {:name "WORK" :doc "begin: the work's title; else the work's frame (frame:work-<id>)"}
+                                  {:name "N" :doc "run, record: the part's number, from 1"}
+                                  {:name "WORLD" :repeat true :doc "record: the world's frame chosen for the part; run: more parts' numbers"}]
+                    :options [{:long "--data" :key :data :arg "DOC" :repeat true :doc "begin: a document of the work, in the work's order (repeatable): a source: or raw: ref, or a path"}
+                              {:long "--words" :key :words :arg "N" :doc "begin: the words a part holds at most (default 12000)"}
+                              {:long "--page" :key :page :arg "REF" :doc "begin: the wiki page of the whole work, where it has one"}
+                              {:long "--model" :key :model :arg "ID" :doc "run: the model the part's world asks (a models.json id); required"}
+                              {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "run: requests per slot at most"}
+                              {:long "--parallel" :key :parallel :arg "K" :type :long :default 1 :doc "run: how many of the parts named are run side by side at most (default 1: one after another)"}
+                              {:long "--json" :key :json :doc "show: the work's frame as JSON"}]}]
     ["retry"       {:doc "restart a world in place from what its verification found (ticket:aa09dd2d): each fault, placed on the slot and item it is on, and each check of its frame that fails, said to the world as instructions (wiki.frame-instructions); those slots reopened, their fills kept as superseded; the world's own conversation taken up again with the instructions verbatim; it fills them again, each fill checked; staged, the retry recorded on the world (<world>/~retry-<n>); then verified again, and retried from that verification while it leaves a fault no correction settles, up to --limit rounds (3 retries of a world in all). Without --model nothing is asked: the instructions and the slots it would reopen are printed"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}]
                     :options [{:long "--from" :key :from :arg "VWORLD" :doc "the verification to restart from (frame verify's; the newest that found something, unless given)"}
@@ -4120,6 +4186,12 @@
          ((requiring-resolve 'wiki.frame-write/check-cli) (first pos))
          ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :record? (boolean (:record opts)) :skip (:skip opts)
                                                                 :corrected-by (:corrected-by opts)}))
+
+       "work"
+       ((requiring-resolve 'wiki.frame-work/run) pos opts)
+
+       "collisions"
+       ((requiring-resolve 'wiki.frame-collisions/run) pos opts)
 
        "retry"
        ((requiring-resolve 'wiki.frame-retry/run) (first pos)

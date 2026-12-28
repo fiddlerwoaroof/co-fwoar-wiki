@@ -32,7 +32,8 @@ Facts reach the store in two ways, split by whether working them out takes judgm
   `log:<YYYY-MM>`, a node once something links to it, has the same namespace and is no
   entry: its type is `special`, one of the wiki's own pages as `log` is —
   `wiki.graph.core/primary-type`, `ticket:15d549be`), the facts, federated-wiki sidecars, which `sources/` extraction came
-  from which `raw/` file, each document's embedding record (`:embed/hash`,
+  from which `raw/` file (`:source/extracted-from`, by evidence — see "An extraction and its
+  raw file" below), each document's embedding record (`:embed/hash`,
   `:embed/chunks`, `:embed/tokens` from `embeddings/manifest.json`, plus `:embed/stale`
   when its current text no longer hashes to what was embedded), and page summaries
   (`:summary/*`) the author's instruction. It writes **`graph/transactions.json`**: a JSON array of
@@ -421,6 +422,30 @@ declare `:check/level` holds no checks. In a store that lasts, deriving again
 (`wiki.graph.core/derive!`) retracts the findings that are gone and writes nothing where
 the report has not changed; and a finding about a thing does not keep it there when the
 files no longer speak of it (`wiki.graph.layer`).
+
+
+## An extraction and its raw file
+
+The pipeline ties an extraction in `sources/` to the raw file it was made from
+(`:source/extracted-from`) by evidence a program can read, never by a list of names and
+never by a likeness (`wiki.graph.extracted`, `ticket:e8f60ae6`). The kinds of evidence,
+strongest first; an extraction is tied by the first that names exactly one raw file, and a
+kind that names several says nothing:
+
+| Evidence | What it is | Example |
+|---|---|---|
+| `written` | its path is one `wiki extract` writes for the raw file (`wiki.extract/extraction-paths`: `raw/`'s folders mirrored, `.txt` or `.md`) | `sources/papal/srs.md` from `raw/papal/srs.html` |
+| `whole` | its path is the raw file's whole path and one extension more | `sources/IMG_0995.heic.txt` from `raw/IMG_0995.heic` |
+| `stem` | its file name without the extension is that of one raw file only, wherever in `raw/` (all there was before derivation 61) | `sources/keykos.txt` from `raw/keykos.pdf` |
+| `flattened` | its path without the extension is the raw file's with the folders written into the name, letters compared without their case | `sources/CLIM-spec-2-4.txt` from `raw/CLIM-spec/2-4.html` |
+| `said` | a wiki page says so in its `## Sources`: in one item, the citation of the extraction, then — before the next source cited — `extracted from` or `transcribed from` (`transcribed by hand from`) and the raw file, as a link, a code span `raw/…` or a plain `raw:…` | `- [[source:pcoai-giuse.md]] (pages 50–61), transcribed from [[raw:pcoai.pdf]]` |
+
+A statement that names a folder, or a file `raw/` does not hold, ties nothing; neither do two
+pages that name different files. **What none of these ties stays untied**: the same numbers
+in two names, or a name alike but for its punctuation, is a guess, and the graph does not
+guess. An extraction made from a raw file under a name of its own is tied by saying so
+on the page that cites it. The health check *uningested raw* and `wiki coverage`
+([[command-reference]]) read the tie and nothing else.
 
 ## The index is generated from the graph
 

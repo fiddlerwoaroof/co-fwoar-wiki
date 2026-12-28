@@ -131,6 +131,17 @@
   answer), for wiki.ui's :uncovered capability. Bound like *neighbours*."
   nil)
 
+(def ^:dynamic *source-coverage*
+  "How the wiki cites its sources, for a drawing: (fn [] -> wiki.source-coverage/said's
+  answer), for wiki.ui's :source-coverage capability. The server binds it for a reader
+  who may read the whole graph; unbound, the measure is not shown."
+  nil)
+
+(def ^:dynamic *collisions*
+  "Where the plans that wait meet, for a drawing: (fn [] -> wiki.frame-collisions/said's
+  answer), for wiki.ui's :collisions capability. Bound like *source-coverage*."
+  nil)
+
 (def ^:dynamic *history*
   "What a drawing may read of the graph's past: (fn [ref-or-reference] ->
   wiki.graph.temporal/history-view), for the framework's :history capability. The server
@@ -163,6 +174,7 @@
                               :coverage *coverage* :opens *opens*
                               :history *history* :as-of *as-of*
                               :neighbours *neighbours* :uncovered *uncovered*
+                              :source-coverage *source-coverage* :collisions *collisions*
                               :schema (fn [] (views/schema-view snapshot#))
                               :query-presets views/query-presets}]
        ~@body)))
@@ -274,7 +286,14 @@
                                {:db (:db ((requiring-resolve 'wiki.web/load-snapshot)))}))
                *uncovered* (fn []
                              ((requiring-resolve 'wiki.neighbours/uncovered)
-                              {:db (:db ((requiring-resolve 'wiki.web/load-snapshot)))}))]
+                              {:db (:db ((requiring-resolve 'wiki.web/load-snapshot)))}))
+               ;; …and what is worked out of the files: how the sources are cited, where plans meet
+               *source-coverage* (fn []
+                                   ((requiring-resolve 'wiki.source-coverage/said)
+                                    (:db ((requiring-resolve 'wiki.web/load-snapshot))) {}))
+               *collisions* (fn []
+                              ((requiring-resolve 'wiki.frame-collisions/said)
+                               (:db ((requiring-resolve 'wiki.web/load-snapshot)))))]
        (let [snapshot (delay ((requiring-resolve 'wiki.web/load-snapshot)))
              name     (first pos)]
          (cond
