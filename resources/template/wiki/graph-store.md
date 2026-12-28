@@ -564,7 +564,7 @@ Two things to know when changing the build:
   (`datascript/externs.js`, set in `shadow-cljs.edn`) an optimized build renames them:
   the db builds and counts correctly, but every query silently returns nils. An
   unoptimized test run does not catch this.
-- Still JavaScript: `libs/wiki/resources/viewer/graph.js` (the views; it only calls `GET /api/graph`).
+- The views are the UI document `graph`, in place of the hand-written `graph.js` (the author's instruction).
   The pipeline (`pipeline.clj`), queries, checks and `draft-graph-tx` are all in the
   [[clojure-backend]]; the Python originals have been removed.
 
@@ -1722,7 +1722,7 @@ and the checkout is read from it at once. A client that holds ids from the lost 
   `fingerprint` is equal, and so a copy held as (git commit, transaction, generation) is told
   `:same` or `:behind` exactly as before.
 - **Different**: the store's id and Datahike's own commit ids, which a client does not hold
-  (review item `6e4f1cf8`, open), and a retired branch, which is not remade — git does not
+  (review item `6e4f1cf8`, answered: the author's instruction), and a retired branch, which is not remade — git does not
   hold it, so an id that only it had is not found.
 
 Tested in `test/wiki/graph/remake_test.clj` on a fixture history (a merge, a deleted page, a
@@ -1964,8 +1964,7 @@ once and one in chunks are the same store, and each chunk's end is the fold of i
 - **The stores in it are quicker than in use**: they hold a larger cache
   (`:store-cache-size`) and do not sync each blob to the disk, through the adapter's config
   (`quicker`). Datahike's default cache of 1000 index nodes made each commit read the index
-  from the disk again, and the syncs took 40% of a case: some 3 s a commit, against under
-  one with both — how fast and how durable, not what is stored.
+  from the disk again, and the syncs took 40% of a case: with both, a case's stores take about a third of the time they would — how fast and how durable, not what is stored.
 
 ## The moldable UI is in the graph
 

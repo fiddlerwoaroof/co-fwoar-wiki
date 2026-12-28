@@ -141,8 +141,7 @@ How native controls become CLIM gadgets and how a platform's events reach the tr
   asked for as above. It does not open while an object is pointed at or a sheet asks.
   A command bound to several chords (`:keys` a vector) takes the first as its menu
   item's shortcut.
-- **A key pressed with no modifier is the loop's too** (the author's instruction,
-  the author's instruction). A command's `:key` is one character or a key the framework names
+- **A key pressed with no modifier is the loop's too** (the author's instruction). A command's `:key` is one character or a key the framework names
   (`co.fwoar.moldable.interact/named-keys`: `Home`, `End`, `PageUp`, `PageDown`, as the
   web's `KeyboardEvent.key` calls them). A port's key monitor must say whether a press is
   its own before it could ask, so the core works out with the table in force which keys
@@ -750,8 +749,7 @@ order:
     terminal holding the server's ticket and a pairing token (`allow pair`, `once`, ten
     minutes, `mode device <ops>`); and `POST /api/pair`, operation `pair` spent, which revokes
     the pairing token and mints the device's token (`allow <ops>`, `endpoint <id>`) into the
-    registry — the device is never sent it. A device is given `read,annotate` unless the
-    operator says otherwise, and never `pair`.
+    registry — the device is never sent it. A device is given only the operations the operator names (`--allow`; `read` only if it is among them, the author's instruction), and never `pair`.
   - Not yet: a run against the operator's own server.
   - No dumbpipe prototype: the endpoint is the server's own (the author's instruction).
 
@@ -802,7 +800,7 @@ order:
     running a command, following an address, a gesture, the menu, a sheet — goes through
     it. There is one router, the frame's; a view needs one of its own only if it would
     keep its own state in the address.
-  - Then (the author's instruction: a click on one row of the catalog opened the row two below it):
+  - Then (the author's instruction: a click on one row of the catalog opened another):
     the sidebar is the platform's own (a `List` in the sidebar style, a row for each part of
     the aside). The scroll view of our own drew its rows lower than it hit them — by about
     the window toolbar's height — under the transparent title bar. A catalog title's own

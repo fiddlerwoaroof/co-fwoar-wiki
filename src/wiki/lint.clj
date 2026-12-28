@@ -22,6 +22,7 @@
             [wiki.markdown.wiki :as wmd]
             [wiki.namespaces :as nss]
             [wiki.plugin :as plugin]
+            [wiki.quote-check :as quote-check]
             [wiki.text :as text]))
 
 (def ^:private link #"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
@@ -451,12 +452,17 @@
     (run! problem! (stale-plugins))
     (run! problem! (stale-fixtures))
 
-    (let [[graph-lines graph-errors] (graph-report)]
-      {:lines (into @out graph-lines) :problems (count @out) :graph-errors graph-errors})))
+    ;; ---- every quotation is in the source it cites, at the place it cites: a finding
+    ;; the baseline (lint/quote-baseline.txt) does not hold is a problem; the known ones
+    ;; are counted, in a line that is not one (wiki.quote-check)
+    (let [{:keys [problems notes]} (quote-check/lint)
+          [graph-lines graph-errors] (graph-report)]
+      (run! problem! problems)
+      {:lines (-> @out (into notes) (into graph-lines)) :problems (count @out) :graph-errors graph-errors})))
 
 (def check-spec
   "Structured CLI specification for `wiki check-links`."
-  {:doc "lint: broken links, orphans, missing citations, annotation anchors, graph health"
+  {:doc "lint: broken links, orphans, missing citations, annotation anchors, quotations not in the source they cite (but for the baseline's), graph health"
    :positionals []
    :options [{:long "--graph-strict" :doc "treat graph errors as lint failures"}]})
 

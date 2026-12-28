@@ -801,7 +801,7 @@ translators: the browser from the HTML, a native port from the tree as data
 
 There are no event handlers on components at all (the author's instruction). The whole event model is the
 translator applicability test, which is **type-directed, not target-directed**: a DOM
-event is turned into "the reader designated *this object* of *this type* in *this
+event is turned into "the user designated *this object* of *this type* in *this
 context*", and what happens is decided by the type lattice and the current input
 context, not by which element was hit
 (raw:wine-inventory-project-docs/clim-event-system.md, §7). The practice here follows

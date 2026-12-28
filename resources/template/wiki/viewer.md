@@ -100,7 +100,7 @@ the SPA, which routes by pathname (a file-looking path that doesn't exist gets a
   - Browsers no longer draw MathML's `mathvariant`, which KaTeX writes for `\mathbb{R}` and
     `\mathbf{1}`; the extension replaces such a letter with its Unicode character (ℝ, 𝟏).
   - The server's own rendering (`wiki.render`: what a crawler or a reader without scripts gets)
-    leaves the TeX as written.
+    leaves the TeX as written. (the author's instruction)
 - **How wide the text runs is the document's, not the stylesheet's** (the author's instruction,
   the author's instruction). The main column (`#main`) is a grid of the reading column, which
   takes what the rail leaves, and the rail; a page's document (`page.edn`, and the
@@ -908,7 +908,7 @@ stateless JSON-RPC **Model Context Protocol** server over the Streamable HTTP tr
 read-only tools:
 - **`ask_wiki`**`(question)` — the full Query: retrieval + tool-use, returning a cited answer.
   Hard-wired to the **free local Gemma 4** backend (`mcp_model` in `libs/wiki/resources/wiki/server.json`) — no model selection
-  is exposed — so the endpoint can be shared without handing out the paid OpenRouter models.
+  is exposed — so the endpoint can be shared without handing out the paid OpenRouter models. (the author's instruction)
 - **`search`**`(query, n?)` — hybrid (BM25 + embedding RRF) retrieval; ranked `[[ref]]`s + snippets.
   When the semantic half can't run — the token lacks `embed`, or the embedder or index is
   unavailable — the hits are BM25 only and the result opens with a `(lexical only — <why>)`

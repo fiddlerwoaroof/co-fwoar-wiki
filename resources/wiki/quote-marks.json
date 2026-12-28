@@ -1,0 +1,30 @@
+{
+  "doc": "How a page marks the wiki's own translation of a source, so that the quotation check (wiki.quote-check) does not take it for a quotation. This file is the one place the recognition is defined. `chosen` lists the ids of the marks in force; it is empty until the operator rules which one a page uses (a knowledge base says so in its own lint/quote-marks.json, {\"chosen\": [\"<id>\"]}, which replaces this list). A mark is recognised by `kind`: `after` — a pattern matched at the text right after the closing quote; `before` — a pattern matched at the end of the text before the opening quote; `quotes` — a pair of quote glyphs that mean translation where double quotes mean quotation; `unquoted` — nothing to recognise: the translation is not put in quotation marks at all, so it is never a quoted span.",
+  "chosen": [],
+  "candidates": [
+    {
+      "id": "unquoted-gloss",
+      "kind": "unquoted",
+      "example": "\"quod non possit in pluribus esse\" (that it cannot be in many)",
+      "renders": "“quod non possit in pluribus esse” (that it cannot be in many)",
+      "doc": "The source's words in double quotes, the wiki's English unquoted beside it, in parentheses or after a colon. What the ingest stereotypes already ask of new pages (the validator quote-the-original); needs no syntax and no rule in the checker, but an English rendering standing alone has no mark a reader or the lint can see."
+    },
+    {
+      "id": "single-quotes",
+      "kind": "quotes",
+      "open": "‘",
+      "close": "’",
+      "example": "‘that it cannot be in many’ ([[source:STIq0076.md]], a. 2 ad 3)",
+      "renders": "‘that it cannot be in many’",
+      "doc": "Single curly quotes for the wiki's own rendering (the philologist's gloss), double quotes for the source's words. Quiet on the page; the checker counts such a span as a marked translation unless its words are the source's."
+    },
+    {
+      "id": "tr-tag",
+      "kind": "after",
+      "pattern": "^\\s*\\((?:tr\\.|trans\\.|wiki's translation|my translation)[^)]{0,80}\\)",
+      "example": "\"that it cannot be in many\" (tr.) ([[source:STIq0076.md]], a. 2 ad 3)",
+      "renders": "“that it cannot be in many” (tr.)",
+      "doc": "Double quotes kept, a visible tag right after the closing quote: (tr.), or (tr. of quod non possit in pluribus esse) to give the original. The least rewriting of the existing pages; the tag is noise where a page translates often."
+    }
+  ]
+}

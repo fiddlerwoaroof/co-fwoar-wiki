@@ -1167,8 +1167,7 @@ cloning the branches side by side and, in the clones, running each library's tes
 - **What the wiki takes from them**: the viewer's `ui.css` and `graph.css` are copies of the
   library's stylesheets, written by `scripts/build-moldable.sh` (`check-links` reports a copy
   that has fallen behind); edit the library's.
-- **They are repositories now** (the operator split and pushed them:
-  `github.com/fiddlerwoaroof/co-fwoar-peg`, `co-fwoar-markdown`, `co-fwoar-moldable`), and
+- **They are repositories now** (`github.com/fiddlerwoaroof/co-fwoar-peg`, `co-fwoar-markdown`, `co-fwoar-moldable`), and
   name one another by repository (the author's instruction: "point the markdown at the peg dependency.
   Moldable should depend on markdown for the markdown component"): `markdown`'s `deps.edn`
   names `peg` by `:git/url` and `:git/sha`. `moldable` depends on `markdown` — its `:markdown`
@@ -1244,17 +1243,15 @@ a forth library").
   none. Still in the program, and harmless: the wine examples in a docstring, the names of
   three federated namespaces in a colour table, the kinds named in the designer's prompt,
   and the tagline.
-- **Nothing local leaves by a split** ("make sure that the library split history doesn't
+- **Nothing local leaves by a split** (the author's instruction: "make sure that the library split history doesn't
   accidentally upload the local-only stuff"). `scripts/local-only.txt` lists what may not be
   published — font files, secrets' files, the operator's addresses and sites, the licensed
   typefaces by name, anything shaped like a capability token — and `scripts/publish-libs.sh`
   checks each library against it before pushing (`guard`): its files as they are, and for a
   library published with its commits, everything those commits ever added. A match stops the
   run before anything of that library, or of those after it, is pushed.
-- **The program's published history begins with a squash** ("Can we split a subtree and
-  simultaneously compress it to a single (initial) commit?" — yes; and "it should only do
-  this initially: I want to have history following the initial commit. The squash is just to
-  prevent proprietary leaks"). The first publication is one commit whose tree is `libs/wiki`
+- **The program's published history begins with a squash** (the author's instruction: "Can we split a subtree and
+  simultaneously compress it to a single (initial) commit?" — yes, and only for the first publication: history follows the initial commit). The first publication is one commit whose tree is `libs/wiki`
   as it then was (`git commit-tree HEAD:libs/wiki`, no parent), so nothing of this
   repository's earlier history goes with it — the commit in which the fonts sat under
   `libs/wiki` for a moment is not there. From then on each commit here that changes

@@ -36,6 +36,8 @@
             [wiki.graph.stage :as stage]
             [wiki.journal :as journal]
             [wiki.lint :as lint]
+            [wiki.claim-units :as claim-units]
+            [wiki.quote-check :as quote-check]
             [wiki.markdown-check :as markdown-check]
             [wiki.graph.present :as present]
             [wiki.graph.replay :as replay]
@@ -109,6 +111,8 @@
    "distance"         (assoc connections/distance-spec :run connections/distance :graph? true)
    "check-links"      (assoc lint/check-spec :run lint/check-command :graph? true)
    "linkify-raw"      (assoc lint/linkify-spec :run lint/linkify-command)
+   "quote-check"      (assoc quote-check/cli-spec :run quote-check/run)
+   "claims"           (assoc claim-units/cli-spec :run claim-units/run)
    "append-fact"      (assoc journal/fact-spec :run journal/fact-command)
    "append-log"       (assoc journal/log-spec :run journal/log-command)
    "split-journals"   (assoc journal/split-spec :run journal/split-command)

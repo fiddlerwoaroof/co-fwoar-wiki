@@ -69,6 +69,17 @@ tooling works is documented in the wiki itself — read the page before working 
   become underscores), or `[[ann:id]]`.
 - Cite extracted sources as `[[source:<name>]] (page N)`, or by paragraph, line or heading
   where there are no pages.
+- **A quotation is the source's own words, at the place its citation names**
+  ([[facts#9d494d55]]; [[command-reference]], `quote-check`): what stands in double quotes,
+  « » or a blockquote is verbatim in the cited source — case and words as they are there
+  (a first capital changed is no misquotation), an omission marked by an ellipsis, an
+  insertion by brackets — and its citation gives the page, lines or section; one that no
+  citation governs fails too (`facts#31e0ef48`). `check-links` fails on a quotation that is not, unless
+  `lint/quote-baseline.txt` holds it: the baseline only shrinks (`bin/wiki quote-check
+  --write-baseline` after mending), and a line is never added to pass a new page. **The
+  wiki's own translation is never put in quotation marks**: the source's words are quoted
+  and the English stands unquoted beside them (`lint/quote-marks.json`, `unquoted-gloss`;
+  `facts#31e0ef48`); one in quotation marks is a translation candidate, and fails.
 
 ## Links and namespaces
 
@@ -820,7 +831,7 @@ Full reference: [[command-reference]].
 - **Tickets**: `ticket` (`add`, `list`, `start`, `done`, `drop`, `reopen`)
 - **Ingest queue**: `ingest-queue` (`list`, `wait`, `start`, `done`)
 - **Index, graph, lint**: `build-index`, `build-graph`, `store`, `check-links`, `graph-check`,
-  `graph-query`, `draft-graph-tx`, `linkify-raw`
+  `graph-query`, `draft-graph-tx`, `linkify-raw`, `quote-check`
 - **Search**: `search`, `semantic-search`, `hybrid-search` (the default), `build-embeddings`,
   `connections`, `distance`
 - **Sources**: `extract`, `pdf-render`, `fetch-wiki` (only on the operator's request; so is

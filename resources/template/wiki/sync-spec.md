@@ -219,15 +219,10 @@ holds vacuously. The length is that of TLC's shortest trace.
 
 **Bearing on what exists** (reported, not changed here):
 
-- `copy-standing` reads the connection's head as it is. Given a head past its last mark — a
-  commit half brought in (as the code reads, a reader in another process takes no lock and
-  the replay commits each of a commit's transactions; not shown by a test here), or a step
-  that was killed — a copy of the last mark is answered *behind*, with `:to` naming the
-  head's last transaction, which is no mark's. Nothing calls `copy-standing` for a client
-  yet, so nothing is wrong today. For a route built on it as it is, the cost would be a
-  copy showing half a commit for a while and then a needless refetch: its name matches
-  no mark, so the next answer is *refetch*. `reading` already reads as of the mark
-  (`state`); the route must do the same (`ticket:85772c28`).
+- `copy-standing` read the connection's head as it was. Given a head past its last mark — a
+  commit half brought in, or a step
+  that was killed — a copy of the last mark was answered *behind*, with `:to` naming the
+  head's last transaction, which is no mark's. A route built on it would have shown a copy with half a commit for a while and then a needless refetch. It now answers as of the last mark, as `reading` does (`ticket:85772c28`).
 - *Behind* is only as true as `derivation-version` is kept: of what the generation hashes,
   it is the one part raised by hand. One test holds the rule ([[graph-store]], "What a
   client holds").
@@ -276,9 +271,8 @@ walks where not.
 | `NodesOfRoot` | `CatchUp.serves-head.cfg` | the server sends the nodes asked for from its present, not the tree named | 11 states: a rewind between the root sent and the nodes asked for. |
 | `Converges` | `CatchUp.same-ignores-meta.cfg` | *same* is said of a copy whose root is the present's whatever its schema | a loop: after a change of schema alone the copy is told, for ever, that it is the present. |
 
-What it says of the code: the client's two checks are what keep a copy whole — the server
-is trusted for nothing (`CatchUp.serves-head.verified.cfg`: a server answering from the
-wrong tree costs a fetch, never a mixture) — and the schema is part of what *same* compares.
+What it says of the code: the client's two checks are what keep a copy whole — a server that answers a walk from the
+wrong tree is caught (`CatchUp.serves-head.verified.cfg`: it costs a fetch, never a mixture) — and the schema is part of what *same* compares.
 Not modelled: a walk's levels (one step, as in `Sync.tla`), the threshold past which the
 whole is sent (the server may always send it), and the capability's cut (each cut is a
 server of its own, with trees of its own).
@@ -312,8 +306,7 @@ left to the operator is decided (the author's instruction): there is to be an ou
 
 One design an outbox could take is in weiher-2022-blackbird (see local-first). There every write to the backend goes through one queue of identifiers and verbs, which deduplicates "so only the final version of an object gets sent if there are multiple updates" (source:Blackbird-A-reference-architecture-for-local-first-connected-mobile-apps.md, § Backend communication). That coalescing happens on the device before a write is sent. What this module forbids is the server dropping a write sent again. So the two need not conflict. But a coalesced compare-and-set compares against a different value than either write it replaces, and an addition cannot be coalesced. The operator's ruling: an outbox, when built, starts without coalescing — every write keeps its own id and the value it was compared from, sent oldest first; coalescing may be added later only for successive changes of one attribute, never for additions (the author's instruction).
 
-Not modelled: a write and the copy together (a device sees its own write in its copy only
-after the next sync); the rewinding of a branch that holds a write's commit, since git keeps
+Not modelled: a write and the copy together (the copy is brought along in one step, and a device's copy shows its own write at once); the rewinding of a branch that holds a write's commit, since git keeps
 the commit and the store derives it again.
 
 ## Sources

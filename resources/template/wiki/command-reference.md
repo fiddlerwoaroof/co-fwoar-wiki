@@ -94,6 +94,186 @@ PyYAML, is in pyproject.toml).
   escaped, `[[ref\|label]]`, which the lint and the graph both read as the link it is drawn
   as. The graph reads a page's links from the same tree (`wiki.graph.pipeline/links-in`;
   [[graph-store]], `ticket:f79999f5`, the author's instruction).
+  **It also checks every quotation against the source it cites** (`quote-check`, below): a
+  quotation that is not verbatim at its cited place is a problem unless the baseline
+  (`lint/quote-baseline.txt`) holds it, and one line that is not a problem says how many
+  known findings the baseline still holds (the author's instruction, `ticket:aaae9a2e`).
+- `bin/wiki quote-check [PAGE…] [--all] [--json] [--write-baseline] [--marks]` — whether
+  every quotation of the pages (all of wiki/ without `PAGE`) is in the source it cites, at
+  the place it cites (`wiki.quote-check`; the author's instruction, `ticket:aaae9a2e`). It lists
+  the findings, counts every class, and exits 1 on a finding the baseline does not hold.
+  - **What is a quotation**: a span in double quotes (straight or curly) or « », and a
+    blockquote, of at least 16 characters and 3 words — outside code, mathematics, headings,
+    a link's label and the Sources section. A straight quote after a digit is an inch mark
+    unless a quotation is open; single curly quotes count only where the words are the
+    source's (else they are a gloss or scare quotes).
+  - **What governs it**: the nearest citation of a text — `[[source:…]]`, `[[raw:…]]`, a
+    plain `raw/` path — first in its sentence (after it, then before it), then in its block
+    (a paragraph, a list item, a table row); citations standing together govern together.
+    A place named with no link — `(line 3)`, `(§13.9)`, `(ch. 12 §12.11)`, `(a. 2 ad 3)`,
+    `(00:52:11)`, `¶67`, `at line 29` — is a place in the source the page last cited above
+    it, or in whichever source of the page holds the words there. Of two citations in a
+    block, the one that holds the words at its place governs. A blockquote is governed by
+    the citation in it, else the block before, else the block after. An annotation
+    (`[[ann:…]]`) cites the pages it is anchored to. A bare place is a place in the source
+    its own block linked last before it, and only then in the one cited above; a
+    citation may open with a reference of the work's own or a gloss (`(SOM §8.2; line
+    157)`, `(*an unjust law is no law*; ad 2, line 7)`); a reply named in prose (`ad 2`)
+    and `a footnote` govern what follows them in their sentence. A blockquote's closing
+    `(§17.3)` and its attribution line (`— Author, *Work*, p. 8`) are its citation, not
+    its words; a blockquote that links a page of the wiki and has quotations inside it
+    is the wiki's remark, and only those are checked.
+  - **What is no quotation**: prose between code spans; and a span in quotation marks
+    that is a name — a work's or a chapter's title, a heading named in a citation (`§
+    "Title"`) — is verified where the source has it and is otherwise the class `title`,
+    which does not fail.
+  - **The places it can resolve**: `page N` / `pages a–b` / `p.` / `pp.` (the extraction's
+    `--- page N ---` markers), `line N` / `lines a–b` (the file's lines), `/ N /` (a printed
+    page's mark in the text; a page beside the cited one is left unchecked, since such
+    marks do not always run in the text's order), `¶N` (a paragraph that begins `N.`, or a
+    heading `¶ N`), `§N.N`, `§ "Title"`, `chapter introduction` (Markdown headings: a
+    section runs to the next heading of its level), `a. N co./ad N/s.c./arg.` (an article
+    of a question and its part), a transcript's time marks (`00:26:06`; `00:53`, read as
+    minutes and seconds or as hours and minutes), and a footnote (`note 65`, `footnote 2`,
+    `a footnote`: Markdown's `[^n]`, or a note numbered at a page's foot). A section that
+    bears a number runs to the next numbered heading, so it holds its sub-headings even
+    where they stand at its own level. **A citation that lists places (`¶35, ¶43`;
+    `00:26:06, 00:38:23`) is right if the words stand at any of them**, and a footnote's
+    words are also at the place of the paragraph that refers to it. Any other place is
+    kept as text and not checked.
+  - **What is compared**: only what rendering changes is set aside — white space, line
+    breaks, a word hyphenated at a line's end (joined, or its hyphen kept: both are tried),
+    an OCR's spacing, the glyphs of quotes and dashes, ligatures and the digraphs æ and œ,
+    Markdown and HTML markup, page markers and an edition's line numbers set in the text
+    (`[430a1]`). **Never case, never a word.** An ellipsis, a bracketed insertion or
+    mathematics in a quotation divides it into parts, which must stand in their order
+    (brackets and braces that are the source's own are compared first as they stand).
+    **What an extraction sets inside a sentence is not its words**: a page break with its
+    running head and number, a figure's caption, a footnote's mark and a page's footnotes,
+    a transcript's time mark, a link's address. A quotation found in pieces on either
+    side of one is found, and the record says what stood between (`across`); words left
+    out between two such marks are still words left out.
+  - **The classes**: `verbatim-at-place`; `verbatim-no-place` (the citation names none);
+    `verbatim-place-unchecked` (a place it cannot resolve); `wrong-place` (in the cited
+    source, elsewhere: the right place is given); `other-source` (in another source the
+    page cites); `near-match` (the cited source has it with a difference, given word by
+    word and named: `initial-capital`, `case-or-punctuation`, `source-apparatus`, `words`;
+    and `extraction-damage` — the same words but for what the extraction did to them, a
+    ligature read as another sign (`!e` for `The`) or a hyphen kept inside a word — which
+    is listed and **does not fail**; a capital besides is still `initial-capital`).
+    **A first capital silently changed is no misquotation** (the operator's ruling,
+    `facts#31e0ef48`): `initial-capital` is listed and does not fail, in either direction
+    and with extraction damage besides; any other difference of case or punctuation
+    fails. The
+    words with another capital at the cited place are that near match, not a
+    `wrong-place` or an `other-source` for a lower-case occurrence elsewhere;
+    `translation-candidate` (an English span whose cited passage is in another language —
+    the language is detected at the cited place); `translation-marked`; `not-found` (with
+    the nearest passage where there is one); `unreadable` (the cited file has no text here
+    and no extraction: never "not found"); `uncheckable-citation` (governed by a fact or a
+    federated page); `no-citation-found` and `no-citation` (nothing governs it; the first
+    where a source of the page has the words, with the place to cite); `title` (above). **The lint fails on
+    `wrong-place`, `other-source`, `near-match`, `translation-candidate`, `not-found`, and
+    — a quotation no citation governs (`facts#31e0ef48`) — `no-citation` and
+    `no-citation-found`**; those that stood when the ruling was made are in the baseline.
+  - **The baseline** (`lint/quote-baseline.txt`, committed): one line per failing finding —
+    page, a hash of the span as compared and of its citation, class, the span's beginning.
+    `--write-baseline` writes it from the present findings; a line goes when its quotation
+    is mended (a change to the span or to its citation is a new finding), and none is added
+    by hand. `check-links` says how many it holds and how many are no longer found.
+  - **How a translation is marked is the operator's ruling, and data**:
+    `libs/wiki/resources/wiki/quote-marks.json` lists candidate marks (`--marks` prints
+    them) and chooses none; a knowledge base's `lint/quote-marks.json`, `{"chosen": ["<id>"]}`,
+    puts one in force, and a span so marked is `translation-marked`. **This knowledge base's
+    is `unquoted-gloss`** (`facts#31e0ef48`): the source's words quoted, the wiki's own
+    English unquoted beside them — `"quod non possit in pluribus esse" (that it cannot be
+    in many)`. That mark is nothing to recognise, so the wiki's own English of a Latin
+    passage left in quotation marks is still a `translation-candidate`, and fails.
+  - A page is named by its ref or its path; one that does not exist is an error, not an
+    empty list, and names given as one argument are split.
+  - `--json` prints one record per span (page, line, kind, span, scope, citation, class,
+    evidence — the found place, or the nearest text and the difference —, hash); `--all`
+    lists the verbatim ones too. An extraction is OCR or a converter's text, so a finding
+    is a thing to look at, not a proof of error. (`wiki.quotes`, the frame harness's check
+    of what a world proposes, is the older and looser check: letters only, any cited
+    extraction, no place.)
+- `bin/wiki claims [PAGE…] [--json] [--count] [--uncited-listings]` — the cited claims of the pages (all of
+  wiki/ without `PAGE`) as units to check by reading (`wiki.claim-units`;
+  the author's instruction, `ticket:aaae9a2e`). `quote-check` compares a quotation with its
+  source; a claim — a sentence that asserts something and cites a source without quoting
+  it — can only be read against it, so this command reads nothing and asks no model: it
+  lists what there is to read.
+  - **A unit** is one sentence with one of its citations: the page and line, the sentence,
+    the citation, the source's file, the place cited and the source's text at that place
+    (at most 60 lines or 6,000 characters of each place; a place named by its lines comes
+    with 3 lines on either side; a saved web page's place is given both in the page and
+    in its extraction, since a page cites either). A sentence that cites three sources is
+    three units. The
+    sentences of its block that cite nothing are given with the unit that governs them:
+    those before a cited sentence with it, those after the block's last citation with
+    that. A unit whose sentence is its quotation and fewer than five words of its own is
+    marked (`only-quotation`).
+  - **How a citation and its place are read** is `quote-check`'s, by the same code
+    (`cited-blocks`, `locator`, `place-lines`): a place named with no link is a place in
+    the source last cited. A fact is placed at its line of the journal, an annotation at
+    its file. What differs here, because a unit is read and not compared:
+    - a sentence does not end at an abbreviation's full stop (`St.`, `cf.`, `e.g.`, `q.`,
+      `a.`, `vol.`, an initial; `art.`, `lib.`, `ad.` and the like before a Roman numeral
+      or a link);
+    - a place `locator` does not read is read where the citation names no other: a range
+      in the link's label (`[[raw:x.md|x.md:159-201]]`), a span of printed pages
+      (`/ 5–7 /`), a book and its numbered paragraph (`XXII.34–35`: paragraphs 34–35 of
+      the file that is book XXII);
+    - a time mark that stands more than once in a transcript gives every paragraph that
+      bears it;
+    - **a bare place right after a link to another wiki page is that work's**
+      (`[[rerum-novarum]] ¶52`, `([[aquinas-st-i-ii-q95]], a. 2)`: at most 30 characters
+      between the link and the place): it is read in the source last cited only where
+      that source is one the linked page lists; else in the linked page's text where its
+      Sources list one; else the unit is `place-unresolved` and names no file.
+  - **A list item or a table row that cites nothing** takes the citation of the line that
+    introduces its list or table (the citations of that line's last sentence, or its last
+    citation where it ends with a colon), else of a line right after the list that is a
+    citation and fewer than six words of its own (`inherits`). Nothing but a blank line
+    may stand between them; a heading ends it. Such a unit needs three words, not eight.
+  - **A unit's status**: `placed` (the source's text there is given); `no-place` (the
+    citation names none: the whole source is the place); `place-unresolved` (it names one
+    this source is not marked in — an article, a heading in words, a page of a source
+    with no page marks); `unreadable` (a PDF with no extraction, a folder, a fact or a
+    federated page that is not there).
+  - **A block that cites nothing** (a paragraph, a list item, a table row of at least
+    eight words) is one unit of kind `uncited`, standing on the texts the page's Sources
+    section lists; it names one file only where that section lists one text (a raw file and its
+    extraction are one). **It is given somewhere to look** (`candidates`): the passages of
+    those texts that share most of its words — a rare word counting for more — the best
+    passage of each of the three best texts, or the three best passages of one text
+    (at most 30 lines or 2,500 characters each; none where the words shared say nothing,
+    as an English page's on a Latin text), and the two facts the page lists that share
+    most.
+  - **A unit's class** (`class`) is what the program can tell without reading.
+    `framing` is the wiki's own synthesis, which asserts nothing of one place of a
+    source: the page's lead paragraph (the first before its first section), anything
+    under a heading `See also` or `Related …`, a sentence about the page or the wiki
+    itself (`This page …`, `the wiki`, `is treated on [[…]]`), and a sentence that links wiki pages,
+    cites no text and compares or relates them (`compare`, `cf.`, `unlike`, `parallels`,
+    `whereas`, `builds on`, `continuous with`, `presupposes` …) — a block is framing where
+    at least half its sentences are; so is any block that links wiki pages and cites
+    nothing in a section headed for how the page stands to others (`How it stands to …`,
+    `Relation to …`, `Comparison …`, `Parallels`, `Connections`, `In this wiki`).
+    `listing` is a sentence `Listed in [[list]] under *Section* (saved DATE)`: it is
+    always a unit of its own and is checked here (`listing`), against the entry of the
+    list's source — the text named as the list's page is — that is this page's by an
+    address the page gives, else by its title: its number, whether the date, the section
+    and a title given `as "…"` are the entry's (`ok`, `problems`), and whether the
+    sentence cites the list's source (`cited`). Everything else is `claim`.
+  - Blockquotes are quotations, not claims, and nothing in code, a heading or the Sources
+    section is listed. It prints each unit and then the counts — all, by status, by kind
+    of source (`source`, `raw`, `facts`, `ann`, a federated namespace, `uncited`,
+    `listing`) and by class; `--count` prints only those, `--json` the units,
+    `--uncited-listings` the listings that are as their list has them and do not cite its
+    source (page, line, the list's file, the entry's number), which a script can mend.
+  - A source that is not UTF-8 is read as Windows-1252 (a spreadsheet's export) where
+    its head holds no control character; `quote-check` reads it so too.
 - `bin/wiki linkify-raw [--write]` — convert plain `raw/<path>` citations in wiki/ to
   `[[raw:...]]` links (skips code and existing links; only where the target exists). It
   changes a text in place and so finds code by position — fenced blocks first, by the
