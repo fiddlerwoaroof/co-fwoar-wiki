@@ -874,7 +874,8 @@ the stereotype; a frame's version is the transaction that last changed it
 
 - `./serve.sh [port]` (= `bin/wiki serve [port] [--viewer DIR]`) — the viewer server
   (default port 8788). The viewer's files come from `--viewer`, `<root>/viewer`, or the copy
-  inside the jar. **It checks capabilities**: without a token a visitor can only read
+  inside the jar. It listens on every interface (`0.0.0.0`) unless told one: `--host IP`
+  (`--host 127.0.0.1`: this machine only), else `$WIKI_BIND` (`ticket:9adb8810`). **It checks capabilities**: without a token a visitor can only read
   (`--anonymous OPS|none`, `--no-auth`). The operator mints a token with `bin/wiki cap mint`
   and opens the viewer once at `/#cap=<token>`; API and MCP clients send it as
   `Authorization: Bearer <token>`. It starts an **nREPL server** on 127.0.0.1 (port in
@@ -974,7 +975,10 @@ the stereotype; a frame's version is the transaction that last changed it
   proxying `/mcp`). See [[wiki-remote]].
 - `bin/wiki share REF [--mode page|viewer] [--depth N] [--without REFS] [--expires WHEN]
   [--note TEXT] [--base URL]`,
-  `share --list`, `share --revoke NAME` — a share link `/s/<five-words>/` to a wiki,
+  `share --list`, `share --revoke NAME`, `share --reissue NAME` — a share link
+  `/s/<name>/` (two random words and 26 random letters and digits: 130 bits,
+  `facts#654ae35d`; `--list` marks a share made with five words `SHORT NAME`, and
+  `--reissue` gives it a long name, the old link no longer found) to a wiki,
   `source:`, `raw:` or federated page: rendered standalone (`page`), or the sub-wiki within N
   links of it in the full viewer under `/s/<name>/…`, cut down to those pages. The links followed
   are to wiki pages, `source:` pages and `raw:` files that are text (so a page's citations and a
@@ -985,7 +989,10 @@ the stereotype; a frame's version is the transaction that last changed it
   viewer's **⤴ share** button (needs the `share` operation). `serve --share-port N` opens a
   localhost listener that serves only share links, for a tunnel the operator runs
   (`--share-base URL` records its address; `--share-tunnel tailscale|cloudflared` runs the
-  tunnel itself — only the operator starts a tunnel). The name is the permission — never
+  tunnel itself — only the operator starts a tunnel; `--share-proxy-header NAME` says
+  which header a proxy on this machine puts the visitor's address in, for the limit on
+  guessing names: 20 misses in ten minutes from one source are answered 429 for ten
+  more, [[clojure-backend]]). The name is the permission — never
   print, log or commit one (`.wiki-shares` is hidden and gitignored).
   `GET /s/<name>/api/sitemap` lists everything a share serves, each entry hashed from the
   response itself, for the edge mirror to pull.
@@ -1153,7 +1160,12 @@ the stereotype; a frame's version is the transaction that last changed it
   server's (default 18788) and the share listener's and the Worker's follow it (+1, +2;
   `EDGE_E2E_SHARE_PORT`, `EDGE_E2E_WORKER_PORT` name one alone), so two checkouts run it at
   once — `EDGE_E2E_PORT=18840 scripts/build-edge.sh --test` — and it refuses to start on a
-  port something already listens on (`ticket:7c118ec0`, the author's instruction).
+  port something already listens on (`ticket:7c118ec0`, the author's instruction). `--test`
+  first fuzzes the Worker's token check against the JVM's — `clojure -M:test -m
+  wiki.cap-fuzz [--seed N] [--count N] [--out FILE] [--keep DIR]`, or `--suite` for its
+  tests; `CAP_FUZZ_COUNT` (default 20000) and `CAP_FUZZ_SEED` (default a new one, printed)
+  say how much and which ([[share-edge-mirror]], "The two checks are fuzzed against each
+  other").
 - `test/ui/run.sh` (`UI_E2E_ENGINE=datahike`: with Datahike behind the graph, [[graph-store]]) — the [[moldable-ui]] end-to-end test: this knowledge base's server on
   a spare port and headless Chrome driven over the DevTools protocol (`test/ui/e2e.mjs`,
   no dependencies) through the UIs — presentations, translators, state, accepting an

@@ -22,7 +22,8 @@
   (:require [co.fwoar.moldable.routes :as routes]
             [wiki.edge.lists :as lists]
             [wiki.edge.macaroon :as macaroon]
-            [wiki.edge.query :as query]))
+            [wiki.edge.query :as query]
+            [wiki.headers :as headers]))
 
 (def ^:private chunk-size
   "Files fetched per alarm: each costs a fetch and an R2 put, and a Worker
@@ -40,14 +41,17 @@
   ([status x headers]
    (js/Response. (js/JSON.stringify (clj->js x))
                  #js {:status status
+                      ;; (wiki.headers: JSON's type is never guessed, and it runs nothing)
                       :headers (clj->js (merge {"Content-Type" "application/json; charset=utf-8"
                                                 "Cache-Control" "no-store, no-transform"}
+                                               (headers/guard {:type "application/json"})
                                                headers))})))
 
 (defn- text-response [status text]
   (js/Response. text #js {:status status
-                          :headers #js {"Content-Type" "text/plain; charset=utf-8"
-                                        "Cache-Control" "no-store, no-transform"}}))
+                          :headers (clj->js (merge {"Content-Type" "text/plain; charset=utf-8"
+                                                    "Cache-Control" "no-store, no-transform"}
+                                                   (headers/guard {:type "text/plain"})))}))
 
 (defn- hex [buf]
   (.join (.map (js/Array.from (js/Uint8Array. buf)) #(.padStart (.toString % 16) 2 "0")) ""))
@@ -167,13 +171,19 @@
   [env storage name sm]
   (let [manifest (js-obj)
         _ (doseq [e (.-entries sm)]
-            (aset manifest (.-path e) #js {:sha256 (.-sha256 e) :type (.-type e)}))
+            ;; (`file`: the laptop says it is a file of the knowledge base, not the viewer's)
+            (aset manifest (.-path e) (if (true? (.-file e))
+                                        #js {:sha256 (.-sha256 e) :type (.-type e) :file true}
+                                        #js {:sha256 (.-sha256 e) :type (.-type e)})))
         listed (set (map #(.-sha256 %) (.-entries sm)))
         have   (set (or (await (.get storage "have")) #js []))]
     (await (.put (.-BUCKET env) (meta-key name)
                  (js/JSON.stringify #js {:generation (.-generation sm) :mode (.-mode sm)
                                          :root (.-root sm) :before (.-before sm)
                                          :pages (.-pages sm) :manifest manifest
+                                         ;; the hashes of the frame's own inline scripts, as
+                                         ;; the laptop took them (wiki.headers): a page's policy
+                                         :scripts (.-scripts sm)
                                          :synced (.toISOString (js/Date.))})
                  #js {:httpMetadata #js {:contentType "application/json"}}))
     (await (delete-keys env (for [sha have :when (not (listed sha))] (blob-key name sha))))
@@ -262,22 +272,39 @@
 ;; ----------------------------------------------------------------- serving
 
 (def ^:private sealed
-  {"Referrer-Policy" "no-referrer"
-   "X-Robots-Tag" "noindex, nofollow"})
+  (merge {"Referrer-Policy" "no-referrer"
+          "X-Robots-Tag" "noindex, nofollow"}
+         (:nosniff headers/policy)))
+
+(defn- guarded
+  "What a kept file tells a browser of how far to trust it (ticket:9adb8810) — the
+  laptop's own policy, from the one definition both read (wiki.headers): a page of the
+  viewer runs the viewer's scripts and the frame's own inline ones, by the hashes the
+  laptop took of the frame and sent with the sitemap (`scripts` of meta.json; a mirror
+  made before there were any allows no inline script until it is synced again); a file
+  of the knowledge base that is a document is sandboxed; JSON and text run nothing.
+  No hash is ever taken here from the page kept: the script a page's Markdown wrote
+  stands in it beside the frame's."
+  [meta entry]
+  (headers/answer {:type    (.-type entry)
+                   :file?   (true? (.-file entry))
+                   :scripts (let [s (.-scripts meta)] (when (array? s) (filterv string? (js->clj s))))}))
 
 (defn- redirect [location]
   (js/Response. nil #js {:status 302 :headers (clj->js (assoc sealed "Location" location))}))
 
-(defn- ^:async serve-blob [env request name entry]
+(defn- ^:async serve-blob [env request name meta entry]
   (let [etag (str "\"" (.-sha256 entry) "\"")]
     (if (= etag (.get (.-headers request) "If-None-Match"))
-      (js/Response. nil #js {:status 304 :headers (clj->js (assoc sealed "ETag" etag))})
+      (js/Response. nil #js {:status 304 :headers (clj->js (merge sealed (guarded meta entry) {"ETag" etag}))})
       (if-let [obj (await (.get (.-BUCKET env) (blob-key name (.-sha256 entry))))]
         (js/Response. (when-not (= "HEAD" (.-method request)) (.-body obj))
                       #js {:status 200
-                           :headers (clj->js (merge sealed {"Content-Type" (.-type entry)
-                                                            "ETag" etag
-                                                            "Cache-Control" "no-cache, no-transform"}))})
+                           :headers (clj->js (merge sealed
+                                                    {"Content-Type" (.-type entry)
+                                                     "ETag" etag
+                                                     "Cache-Control" "no-cache, no-transform"}
+                                                    (guarded meta entry)))})
         (text-response 404 "not found")))))
 
 (defn- http-date [iso]
@@ -384,14 +411,14 @@
             entry    #(aget manifest %)]
         (cond
           (and (= rest "") (= "page" (.-mode meta)))
-          (if-let [e (entry "")] (await (serve-blob env request name e)) (text-response 404 "not found"))
+          (if-let [e (entry "")] (await (serve-blob env request name meta e)) (text-response 404 "not found"))
 
           (= rest "") (redirect (str "/s/" name "/" (encode-path (.-root meta))))
           (.startsWith rest "api/") (await (serve-api env request name rest meta))
           (= "page" (.-mode meta)) (text-response 404 "not found")
-          (entry rest) (await (serve-blob env request name (entry rest)))
+          (entry rest) (await (serve-blob env request name meta (entry rest)))
           ;; the viewer's shell, for any route; the viewer renders the page itself
-          (and (spa-path? rest) (entry "index")) (await (serve-blob env request name (entry "index")))
+          (and (spa-path? rest) (entry "index")) (await (serve-blob env request name meta (entry "index")))
           :else (text-response 404 "not found"))))))
 
 (defn- ^:async read-json [request]

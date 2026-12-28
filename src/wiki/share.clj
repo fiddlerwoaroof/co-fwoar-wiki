@@ -6,9 +6,12 @@
               [--note TEXT] [--base URL]
     share --list
     share --revoke NAME
+    share --reissue NAME
 
-  prints a link, <base>/s/<name>/, where <name> is five random words
-  (plum-otter-lantern-quince-waltz). The name is the permission: whoever has
+  prints a link, <base>/s/<name>/, where <name> is two random words and
+  twenty-six random letters and digits (plum-otter-k3v9…): 130 bits from the
+  system's generator, in the letters and digits alone (`new-name`). The name is
+  the permission: whoever has
   the link can read what it covers, with no sign-in, and nothing else. Behind
   the name is a capability token (wiki.cap) carrying `allow read`, a `ref`
   caveat naming exactly the pages covered and, with --expires, a time limit;
@@ -60,9 +63,10 @@
             [wiki.render :as render]
             [wiki.search :as search]
             [wiki.text :as text])
-  (:import (java.nio.file Files)
+  (:import (java.nio.charset StandardCharsets)
+           (java.nio.file Files)
            (java.nio.file.attribute PosixFilePermissions)
-           (java.security SecureRandom)))
+           (java.security MessageDigest SecureRandom)))
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
 
@@ -245,12 +249,42 @@ tulip tumble turnip turtle twig umbrella velvet violet waffle wagon walnut walru
 wicker willow window wombat woodpile wren yarrow zephyr zither"
                   #"\s+"))))
 
+(def name-shape
+  "What a new name is made of: `:words` words of the list (`:word-count` of them),
+  then `:suffix-length` characters of `:suffix-alphabet` — lower-case letters and
+  digits less the look-alikes l, o, 0 and 1 — joined by hyphens. Only the suffix
+  is counted on: 32^26 = 2^130 names, whatever the words. The words are there so
+  that a link can be told from another at a glance; they are no part of the secret."
+  {:words 2
+   :word-count (count words)
+   :suffix-alphabet "abcdefghijkmnpqrstuvwxyz23456789"
+   :suffix-length 26})
+
+(defonce ^:private rng (delay (SecureRandom.)))
+
 (defn- new-name
-  "Five words chosen at random: over 39 bits, which holds against guessing over
-  a network (each guess is a request) though it would not against offline search."
-  []
-  (let [rng (SecureRandom.)]
-    (str/join "-" (repeatedly 5 #(nth words (.nextInt rng (count words)))))))
+  "A name of `name-shape`, every choice drawn from `random` — the system's
+  generator (java.security.SecureRandom) — by nextInt(bound), which is uniform
+  for any bound (it draws again instead of reducing modulo it): at least 128 bits,
+  so a name cannot be found by trying, over a network or otherwise."
+  ([] (new-name @rng))
+  ([^SecureRandom random]
+   (let [{:keys [suffix-alphabet suffix-length] n :words} name-shape
+         pick (fn [coll] (nth coll (.nextInt random (int (count coll)))))]
+     (str/join "-" (conj (vec (repeatedly n #(pick words)))
+                         (apply str (repeatedly suffix-length #(pick suffix-alphabet))))))))
+
+(defn long-name?
+  "Is `name` of the shape names are made in now (`name-shape`)? One that is not was
+  made when a name was five words — under 40 bits — or written by hand: it still
+  works, and `share --reissue` gives its share a new one."
+  [name]
+  (let [{:keys [suffix-alphabet suffix-length] n :words} name-shape
+        parts (str/split (str name) #"-" -1)]
+    (and (= (inc n) (count parts))
+         (every? #(re-matches #"[a-z]+" %) (butlast parts))
+         (= suffix-length (count (last parts)))
+         (every? (set suffix-alphabet) (last parts)))))
 
 (defn- store-file ^java.io.File [] (nss/file ".wiki-shares"))
 
@@ -271,13 +305,27 @@ wicker willow window wombat woodpile wren yarrow zephyr zither"
     (try (Files/setPosixFilePermissions (.toPath f) (PosixFilePermissions/fromString "rw-------"))
          (catch UnsupportedOperationException _ nil))))
 
+(defn- digest ^bytes [^String s]
+  (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s StandardCharsets/UTF_8)))
+
+(defn- same?
+  "Are two digests equal — compared whole, in time that does not depend on where
+  they differ (MessageDigest/isEqual)?"
+  [^bytes a ^bytes b]
+  (MessageDigest/isEqual a b))
+
 (defn token-for
   "The token text behind the last part of a share address: a recorded name, or a
-  token given directly."
+  token given directly. A name is looked for by its SHA-256, against that of every
+  name recorded — each compared whole and none skipped — so how long the answer
+  takes says nothing of how much of a name was right, nor of where in the file it
+  was found."
   [name-or-token]
   (if (str/starts-with? name-or-token "wk1_")
     name-or-token
-    (get (shares) name-or-token)))
+    (let [want (digest name-or-token)]
+      (reduce (fn [found [n t]] (if (same? want (digest n)) t found))
+              nil (shares)))))
 
 ;; -------------------------------------------------------- the standalone page
 
@@ -374,10 +422,14 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
         a-eids  (set (map first (d/q '[:find ?s :where [?s :attr/ident] (not [?s :attr/sensitive true])] db)))
         vocab   (into t-eids a-eids)
         nodes   (into allowed vocab)
+        ;; the facts of a sensitive attribute are in no cut-down graph (wiki.restricted:
+        ;; they are read only in the whole graph, under their own operation)
+        hide    (restricted/sensitive-attrs db)
         ref?    (set (for [[a m] (:schema db) :when (= :db.type/ref (:db/valueType m))] a))]
     (d/from-datoms (filter (fn [dt]
                              (let [e (:e dt) a (:a dt)]
                                (and (nodes e)
+                                    (not (hide a))
                                     (or (allowed e)
                                         (and (t-eids e) (= "type" (namespace a)))
                                         (and (a-eids e) (= "attr" (namespace a))))
@@ -581,6 +633,18 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
     {"name" name "path" (str "/s/" name "/") "base" (base-url base)
      "mode" mode "pages" pages "until" (some-> until str)}))
 
+(defn reissue!
+  "Give the share named `old` a new name (`new-name`) and forget the old one -> the
+  new name. The token behind it is the same — what the share covers, its expiry
+  and its note do not change — so only the address does: the old link is not
+  found from now on."
+  [old]
+  (let [m (shares)
+        t (or (get m old) (fail "no share named '" old "' (see share --list)"))
+        n (first (remove m (repeatedly new-name)))]
+    (save-shares! (assoc (dissoc m old) n t))
+    n))
+
 (defn- notify-edge!
   "Tell the share edge mirror, when one is set up (wiki.edge), and wait: the
   command exits right after."
@@ -594,8 +658,8 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
 
 (def cli-spec
   "Structured CLI specification for `wiki share`."
-  {:doc "a link, named in five words, to one wiki page or to the sub-wiki within N links of it"
-   :usage "REF [--mode page|viewer] [--depth N] [--without REFS] [--expires WHEN] [--note TEXT] [--base URL] | --list | --revoke NAME"
+  {:doc "a link, under a random name, to one wiki page or to the sub-wiki within N links of it"
+   :usage "REF [--mode page|viewer] [--depth N] [--without REFS] [--expires WHEN] [--note TEXT] [--base URL] | --list | --revoke NAME | --reissue NAME"
    :positionals [{:name "REF" :doc "page ref to share"}]
    :options [{:long "--mode" :arg "page|viewer" :doc "share single page or viewer sub-wiki"}
              {:long "--depth" :arg "N" :type :long :default 0 :doc "link hop depth"}
@@ -603,8 +667,9 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
              {:long "--expires" :arg "WHEN" :doc "expiry interval or ISO instant"}
              {:long "--note" :arg "TEXT" :doc "human-readable note"}
              {:long "--base" :arg "URL" :doc "public base URL"}
-             {:long "--list" :doc "list active share links"}
-             {:long "--revoke" :arg "NAME" :doc "revoke a share link by name"}]})
+             {:long "--list" :doc "list active share links (one made with a short name says so)"}
+             {:long "--revoke" :arg "NAME" :doc "revoke a share link by name"}
+             {:long "--reissue" :arg "NAME" :doc "give a share a new, long name; the old link stops working"}]})
 
 (defn run
   "The share command (see `cli-spec`). -> exit code."
@@ -617,8 +682,19 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
        (cond
          (opts "--list")
          (do (doseq [[n t] (sort (shares))]
-               (println (str (base-url (opts "--base")) "/s/" n "/  " (describe t))))
+               (println (str (base-url (opts "--base")) "/s/" n "/  " (describe t)
+                             (when-not (long-name? n) " — SHORT NAME (share --reissue gives it a long one)"))))
              0)
+
+         (opts "--reissue")
+         (let [old (last (remove #(= "" %) (str/split (opts "--reissue") #"/")))
+               n   (reissue! old)]
+           (binding [*out* *err*]
+             (println "the share has a new name; its old link is no longer found:"))
+           (println (str (base-url (opts "--base")) "/s/" n "/"))
+           (notify-edge! old "revoke")
+           (notify-edge! n "sync")
+           0)
 
          (opts "--revoke")
          (let [n (last (remove #(= "" %) (str/split (opts "--revoke") #"/")))

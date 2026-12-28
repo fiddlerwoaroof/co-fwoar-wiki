@@ -378,8 +378,12 @@
 (defn execute-tool
   "Run a tool call and return a text result for the model (read-only). Every read
   is bounded by the caller's capability: `may-read?` per page, `may-graph?` for a
-  graph query (which can't be filtered), `may-embed?` for semantic search."
-  [name arguments {:keys [per-doc-chars delegate draft-ref may-read? may-graph? may-embed?]
+  graph query (which can't be filtered), `may-embed?` for semantic search. A graph
+  query is answered from the graph the caller is given — `whole-graph`, (fn []) -> the
+  snapshot as its capability reads it (wiki.server/graph-of: without the sensitive facts
+  and the Ask runs its token does not open), less what no model reads — and only the
+  operator's own command line, which gives none, from the graph's file."
+  [name arguments {:keys [per-doc-chars delegate draft-ref may-read? may-graph? may-embed? whole-graph]
                    :or {may-read? (constantly true) may-graph? true may-embed? true}}]
   (case name
     "ask_gemma"
@@ -448,7 +452,9 @@
         (not may-graph?) "error: this capability does not allow querying the whole graph"
         :else
         (graph/query-text q (mapv str (cond (nil? inputs) [] (sequential? inputs) inputs :else [inputs])) 60
-                          may-read? (graph-for-a-model))))
+                          may-read? (if whole-graph
+                                      (restricted/to-a-model (:db (whole-graph)))
+                                      (graph-for-a-model)))))
 
     (str "error: unknown tool '" name "'")))
 
@@ -643,7 +649,8 @@
   The caller's authority bounds every read the engine makes on its behalf — the
   seeds, the catalog, and the model's tools: :may-read? (ref -> bool), :may-graph?
   and :may-embed? (default: everything, for the operator's own CLI; the server
-  passes what the request's capability allows).
+  passes what the request's capability allows), and :whole-graph, (fn []) -> the graph
+  as that capability reads it, which the model's graph queries are answered from.
 
   Every run is recorded (wiki.ask-runs): its question, the model, the answer and each
   tool call, written whole when it ends, as local state laid over the graph. :via
@@ -660,7 +667,7 @@
   "The Query itself (`ask`), unrecorded."
   [question {:keys [api-base api-key model provider top per-doc-chars max-tokens temperature max-tool-steps
                     use-tools use-schema prefer-wiki draft prior-model instruction extra-body
-                    delegate allowed-tools draft-ref may-read? may-graph? may-embed?]
+                    delegate allowed-tools draft-ref may-read? may-graph? may-embed? whole-graph]
              :or {top 8 per-doc-chars default-read-chars max-tokens 8192 temperature 0.2
                   max-tool-steps 4 use-tools true use-schema true prefer-wiki true
                   may-read? (constantly true) may-graph? true may-embed? true}}
@@ -697,7 +704,8 @@
                    :tools-enabled use-tools :extra-body extra-body
                    :tools-spec (build-tools delegate review? allowed-tools)
                    :delegate delegate :review? review? :draft-ref draft-ref
-                   :may-read? may-read? :may-graph? may-graph? :may-embed? may-embed?}
+                   :may-read? may-read? :may-graph? may-graph? :may-embed? may-embed?
+                   :whole-graph whole-graph}
                   [{"role" "system" "content" (render-system schema review?)}
                    {"role" "user" "content" (if review?
                                                (render-review-prompt question candidates draft prior-model instruction draft-ref)

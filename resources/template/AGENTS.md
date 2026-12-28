@@ -701,7 +701,10 @@ a graph attribute they query.
   arrival, on load or on a first click — but a page's summary is written lazily when the
   page is served (the operator's decision, [[facts#b6278581]]; [[viewer]]), except by a
   server started for a test, which is given `WIKI_SUMMARIES=off`: a script that starts a
-  wiki server for tests sets it. A command that would ask a model asks only one it was
+  wiki server for tests sets it. **A test's server listens on this machine only**: a
+  script that starts `wiki serve` for tests passes `--host 127.0.0.1` itself (`serve`
+  otherwise listens on every interface), and a test that starts one in its own process
+  gives `:ip "127.0.0.1"` ([[clojure-backend]]). A command that would ask a model asks only one it was
   given by name (`draft-graph-tx` without `--model` lists its targets). A new backend is a new plugin
   registering `co.fwoar.moldable.models/provider!`, never a branch in the Ask engine.
 - **A plugin is `plugins/<name>.clj` (server), `.cljs` (browser) or `.cljc` (both)**, loaded at
@@ -753,8 +756,22 @@ a graph attribute they query.
   (`co.fwoar.moldable.progress/workflow!`: steps, what each awaits, what follows by itself)
   and drawn by the `:workflow` view from a source of what is known of its steps; work going
   on is a followed source (POST `<api>/follow`), never polling written for one effect.
-- A new server route names the operation it needs in `wiki.server/operation`; every read by
-  a client-supplied ref goes through `wiki.namespaces/readable-file`.
+- **A new server route is a row of `wiki.access/routes` first** ([[clojure-backend]], "Every
+  address is a row of one table"; [[facts#cd28c3dd]]): the operation it needs, with what
+  context, and what it asks besides. An address with no row is refused, and
+  `test/wiki/access_test.clj` asks every row as every kind of token. Every read by a
+  client-supplied ref goes through `wiki.namespaces/readable-file`, and **no file is served
+  because it is on disk**: only one a namespace's ref designates, as a read of that ref.
+  Pages are public by default ([[facts#208410e8]]); what is not a page keeps its operation
+  (`wiki.restricted`), and a restricted kind is a row there.
+- **What an answer tells a browser of how far to trust it is `wiki.headers`' to say**
+  (portable: `nosniff`, the viewer's Content-Security-Policy, the sandbox of a
+  knowledge-base file; [[clojure-backend]], "What a browser may run"): the server and the
+  share edge mirror's Worker both answer by it, and neither writes a policy of its own.
+  `script-src` holds the origin's own files and the hashes of the frame's inline scripts,
+  never `'unsafe-inline'` or `'unsafe-eval'`; the hashes are taken by the server from the
+  frame alone and sent to the mirror with the sitemap, never taken from a page that was
+  drawn.
 - **The full Datahike and UI suites run only on main** ([[facts#daa8c423]]): on a ticket's or an
   integration branch run the subsets the change bears on (`UI_E2E_ONLY="part,part"
   test/ui/run.sh`; on Datahike, the namespaces or tests it touches), and say which and why.

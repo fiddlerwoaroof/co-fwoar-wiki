@@ -613,7 +613,7 @@ The web's rules carry over to every port:
   writes (reply, annotate, save, upload) is POSTed to the server, with the operation its route
   needs. With no connection it is queued in an outbox and shown as pending. (Not built:
   the apps read only. What an outbox needs for a write to be applied once and never lost
-  silently is specified in [[sync-spec]], the author's instruction.)
+  silently is specified in [[sync-spec]], the author's instruction. The operator's decisions for it — an outbox in time, a refused write kept as a draft, a queued write refused with the one it waits on — are stated there, the author's instruction.)
 
 ## What is the wiki's, not the library's
 

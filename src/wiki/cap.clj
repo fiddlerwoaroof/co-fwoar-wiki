@@ -37,7 +37,7 @@
     before <instant>        the time is before this (ISO-8601, e.g. 2026-12-31T00:00:00Z)
     note <text>             always holds; a label for humans
 
-  Operations (see wiki.server for which route needs which):
+  Operations (wiki.access/routes says which address needs which):
 
     read      view pages, files, listings, the model list
     embed     use the embedding server (semantic search queries)

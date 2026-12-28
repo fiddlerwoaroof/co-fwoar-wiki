@@ -201,7 +201,7 @@ holds vacuously. The length is that of TLC's shortest trace.
   (`db.json`) does. Either the copy is held by name (then a store made again under another
   schema repairs to nothing fetched, and the fast path's difference is in named form too),
   or the summaries cover the numbers (then such a remake is a whole fetch). Both pass;
-  which is the operator's (review item `6cace760`).
+  the operator chose the copy by name (the author's instruction), as the sync was built.
 - *Judge an answer by what it says, not by what is awaited.* A client that takes an answer
   only in the phase that waits for it stops converging as soon as its timeouts are shorter
   than the round trip — whether the repair is one exchange or two: the guard drops a single
@@ -308,10 +308,9 @@ applying a write and recording its id are one step, so the conclusion is stronge
 record is kept": the id is in the same commit as the write it names, or a crash between the
 two applies it twice. The outbox is assumed durable — a device that restarts still has its
 queue and its ids; a device that loses them loses the writes, and nothing here shows it. What it
-leaves to the operator: whether there is to be an outbox, and what a device does with a
-write that was refused (review item `d02936be`); how long ids are remembered (`74283857`).
+left to the operator is decided (the author's instruction): there is to be an outbox in time, not now — the email-like model (the author's instruction) means one, and "no outbox yet" (the author's instruction) stands until the operator asks for it; a write the server refuses is kept on the device as a draft to redo, with the reason shown, and is never dropped; a second write may be queued on a first not yet answered, and if the first is refused the second is refused with it and both are kept as drafts (this last is the operator's decision for the device: the model itself applies an addition whatever came before it). Ids are remembered for good, in the commit of the write they name (the author's instruction).
 
-One design an outbox could take is in weiher-2022-blackbird (see local-first). There every write to the backend goes through one queue of identifiers and verbs, which deduplicates "so only the final version of an object gets sent if there are multiple updates" (source:Blackbird-A-reference-architecture-for-local-first-connected-mobile-apps.md, § Backend communication). That coalescing happens on the device before a write is sent. What this module forbids is the server dropping a write sent again. So the two need not conflict. But a coalesced compare-and-set compares against a different value than either write it replaces, and an addition cannot be coalesced. Whether an outbox coalesces at all is left to the operator with the outbox itself.
+One design an outbox could take is in weiher-2022-blackbird (see local-first). There every write to the backend goes through one queue of identifiers and verbs, which deduplicates "so only the final version of an object gets sent if there are multiple updates" (source:Blackbird-A-reference-architecture-for-local-first-connected-mobile-apps.md, § Backend communication). That coalescing happens on the device before a write is sent. What this module forbids is the server dropping a write sent again. So the two need not conflict. But a coalesced compare-and-set compares against a different value than either write it replaces, and an addition cannot be coalesced. The operator's ruling: an outbox, when built, starts without coalescing — every write keeps its own id and the value it was compared from, sent oldest first; coalescing may be added later only for successive changes of one attribute, never for additions (the author's instruction).
 
 Not modelled: a write and the copy together (a device sees its own write in its copy only
 after the next sync); the rewinding of a branch that holds a write's commit, since git keeps

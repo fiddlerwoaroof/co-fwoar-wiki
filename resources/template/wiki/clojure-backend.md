@@ -89,11 +89,24 @@ holder can hand on a narrower token without asking the server.
 | `act write=wiki/a.md,stage=b,…` | the request says what it does and to what (`:act`, `:ref`), and that pair is listed; one that names no act is refused. What a world's plan is made into, applying it: its steps' acts and nothing else, never a path outside wiki/ (`wiki.frame-write/caveats`; frame-store-harness-for-llm-agents, the author's instruction) |
 | `note …`, `mode …` | labels; always hold (`mode` is a share's `page` or `viewer`, or a pairing token's `device <ops>`) |
 
-An unknown caveat fails closed. The operations, and the routes that need them:
+An unknown caveat fails closed, and so does a caveat of more than one line. **One text
+names one token** (`co.fwoar.moldable.cap/decode`): after the prefix, base64url and nothing
+else (padded, if at all, as its length asks); UTF-8 with nothing malformed; one JSON object
+with nothing before or after it and no control character in it; `i` and `s` strings, `c` an
+array of strings, none with half a surrogate pair; and a signature is pairs of
+**lower-case** hexadecimal digits, as the keeper writes one — the same bytes in upper
+case are no signature (they used to be found authentic, by the server and the Worker
+alike: a token had as many texts as its signature has letters, and whatever names a
+token by its text named one of them), and a token whose signature is written otherwise
+is not narrowed either (`attenuate`), since the narrowed token's signature would be
+written anew and found sound. Anything else is no token, and `decode` never throws. The edge Worker reads tokens
+with code of its own, and a differential fuzzer holds the two readings to each other
+(`clojure -M:test -m wiki.cap-fuzz`; [[share-edge-mirror]], "The two checks are fuzzed
+against each other", the author's instruction). The operations, and the routes that need them:
 
 | Operation | Needed for |
 |---|---|
-| `read` | every GET: pages, files, listings, page source, the model list, `/api/search`, `/api/graph`, `/api/neighbours` (what is like a document, from the committed vectors: nothing is embedded — [[moldable-ui]], `ticket:e48e9848`, the author's instruction); over every namespace, also the POSTs that only read the graph (`/api/ui-applicable`, `/api/ui-attributes`, `/api/ui-draft`); and the drawings that are posted for, cut down to the reader as a GET's is (`/api/ui-panes`, `/api/ui-records`, and `/api/ui-view` — one view's data, or a port's pane of it, `ticket:c9519085`, `ticket:aec13c06`, [[moldable-ui]]) |
+| `read` | every GET that reads the knowledge base: pages, the files a ref designates, listings, page source, the model list, `/api/search`, `/api/graph`, `/api/neighbours` (what is like a document, from the committed vectors: nothing is embedded — [[moldable-ui]], `ticket:e48e9848`, the author's instruction); over every namespace, also the POSTs that only read the graph (`/api/ui-applicable`, `/api/ui-attributes`, `/api/ui-draft`); and the drawings that are posted for, cut down to the reader as a GET's is (`/api/ui-panes`, `/api/ui-records`, and `/api/ui-view` — one view's data, or a port's pane of it, `ticket:c9519085`, `ticket:aec13c06`, [[moldable-ui]]) |
 | `fetch` | fetching a federated page that is not cached yet |
 | `embed` | `/api/embed-query`, and the semantic side of `/api/search` |
 | `ask` | `/api/ask`, `/api/ui-prompt`, `/api/ui-explain` (the `model` caveat applies); and reading the recorded Ask runs and their tool calls, wherever the graph is read — a token without it is given the graph without them ([[viewer]], "Every run is recorded"; the author's instruction) |
@@ -124,6 +137,235 @@ it does when the embedder is down; `ask/retrieve` records why in its result's me
 knowledge base: `mcp` alone reads nothing; `mcp,read` reads pages and the graph but cannot
 ask; `ns raw` hides wiki pages and the graph; a page-limited (`ref`) token is refused at
 `/mcp`, as at every route that serves everything.
+
+### Every address is a row of one table
+
+**The server's policy is declared once, in `wiki.access/routes`, and the server asks it
+before it does anything for a request** (`wiki.server/gate!`; `ticket:9adb8810`,
+the author's instruction). A row names an address (its method and path — exact, a prefix or a
+pattern — or the class of thing it is), the operation it needs (`:needs`), what the
+operation is asked with (`:ctx`: the model named, the namespace of the ref saved, that the
+token is spent) and what the route asks besides as it reads (`:then`: read of the whole
+graph; a read of each ref it touches; `change` of the token narrowed to one object; that
+its answer is made from the graph cut down to the reader). **An address with no row is
+refused**: an unknown POST is a 404, and a GET that no row names is answered only as one
+of three classes, each a row too —
+
+- **`:viewer-file`**: a file of the viewer's own (scripts, styles, typefaces; a theme's).
+  Open to anyone: it holds no content.
+- **`:file`**: a file of the knowledge base **that a ref of a namespace designates**
+  (`/wiki/<ref>.md`, `/raw/…`, `/sources/…`, `/annotations/…`, a cached federated page, a
+  journal's month, `index.md`). The path is turned into its ref
+  (`wiki.namespaces/ref-for-path`), the ref must designate that very file for a read
+  (`wiki.namespaces/readable-file`), and the request is asked a read *of that ref*
+  (`may-read-plain?`). **No file is served because it is on disk.** `graph/db.json`,
+  `search-index.json`, `models.json`, `graph/stage.json`, a transaction file, the schema,
+  `embeddings/`, `ui/`, `scratch/`, `libs/`, `plugins/` and `deps.edn` have no address at
+  all — to any token; what a client needs of them it asks a route for (`/graph.json`,
+  `/api/search`, `/api/models`, `/api/ui`), which answers under the request's authority.
+- **`:page`**: an address the viewer shows. The frame is open (signing in happens in it);
+  the page is drawn only for a request that may `read`, from what it may read.
+
+Before this the last branch of the GET handler served any file under the root that was not
+hidden, after one `read` check for the whole request. `GET /graph/db.json` therefore gave a
+visitor with no token the Ask runs, their tool calls, the shared lists and the peers that
+`GET /graph.json` withholds, and gave a token that may not read the whole graph the whole
+graph; `/models.json` gave the addresses of the operator's model servers; the program's
+source, a world's log and the stage were readable too.
+
+What a request is asked by how it came is in the same namespace (`transports`): over Iroh
+nothing is anonymous, and but for pairing a request's token must allow `read`; the share
+listener answers share links by GET and nothing else. A share link is one row: its name
+stands for its token, which alone is asked ([[share-edge-mirror]]).
+
+**Pages are public by default; only what is restricted blocks `read`**
+(the author's instruction). The table has two switches (`wiki.access/defaults`), set as the
+operator decided:
+
+| Switch | Set to | The other setting |
+|---|---|---|
+| `:anonymous` | `"read"`: a visitor with no token reads pages and what the viewer needs to draw them (`serve --anonymous OPS` widens it for one server) | `"none"` (`serve --anonymous none`): a visitor is given the viewer's own files and the empty frame, and nothing of the knowledge base — every reading route answers 403, a file 404 |
+| `:ns-binds-plain-reads` | `false`: a token's `ns` caveat narrows edits, every read the MCP tools and Ask make, and what a page is drawn from (`/api/markdown`, the page's view) — not a plain read by address: a file, a folder's listing, a page's source, the catalog | `true`: a plain read is asked with its namespace too. A token kept to `ns wiki` is then refused `/raw/…` and `/sources/…` files (404), `/api/raw-ls`, `/api/source-ls`, another namespace's `/api/page-src` and the federated pages (403), and the catalog and backlinks of everything (403: they are for `ns *`) |
+
+What is public is the pages. What is not a page stays behind its operation, each said in
+one place: a kind of object that asks an operation of its own is a row of
+`wiki.restricted/needs` (an Ask run `ask`; a shared list, a peer `share`), and **every
+gate asks `wiki.restricted/operation` of a ref before it asks `read`** — so a restricted
+page, when there is such a thing, is one more row there and is closed at every address at
+once. The catalog and the backlinks are made for each request from the graph as it may
+read it (`serve-derived`), and name nothing of a restricted kind the request may not read.
+
+**Sensitive attributes.** Plain `read` does not open them. The facts of an attribute the
+schema marks `:graph/sensitive` (money) are read only in the whole graph and only under
+`wiki.restricted/sensitive`, the operation `share` — that of who decides what others are
+given; `wiki.access/graph` says it beside the other things of the graph that ask an
+operation of their own (the Ask runs `ask`, the sharing `share`), and a test holds the two
+namespaces to each other. **Which operation opens them was chosen with this change and is
+the operator's to confirm**: none had been named. A reader of the whole
+graph without it (a visitor, a token `allow read`) is given the graph without those facts
+(`wiki.restricted/without`: `/graph.json`, `/api/graph`, `/api/sync`, every drawing), and
+a graph cut down to pages — a share's, a confined reader's, a world's
+(`wiki.share/cut-down`) — never holds them. Before, a share's `graph.json` and a visitor's
+`/graph.json` both held the prices of the pages they covered; only the attribute's own
+entity was left out.
+
+**One cut, at the database a request is given** (`wiki.server/graph-of`). Whatever
+reads the graph for a request reads the snapshot that one function gives it, and no
+other: the snapshot less what asks an operation the request's token does not allow
+(`wiki.restricted/readable`: the Ask runs without `ask`; the shared lists and peers, and
+the facts of the sensitive attributes, without `share`), and — for a reader whose
+capability does not open every namespace — cut down to the pages it reads
+(`wiki.share/readable-db`). The cut is of datoms, so nothing made of them can forget it:
+a query (`q`, `execute`, `cells`, `render`, `options` of `/api/graph`), `/graph.json`,
+`/api/sync`, a UI drawn or its pane tree, records or one view (`/api/ui/…`,
+`/api/ui-panes`, `/api/ui-records`, `/api/ui-view`), the designer's working copy
+(`/api/ui-draft`, `/api/ui-attributes`, `/api/ui-applicable`), the page as it arrives
+and the ```` ```datalog ```` blocks in it, the catalog, the backlinks, the search view,
+the MCP tools, and a model's `graph_query` inside Ask. **To a reader without the
+operation a sensitive attribute has no facts**: a count, a sum, a maximum, a
+comparison, a `not`, `missing?`, `get-else`, a sort or a join over one answers exactly
+as it would of an attribute nobody ever asserted (the test asks each question twice,
+once of an attribute that does not exist, and compares the answers byte for byte). The
+attribute's own entity — its name, that it is sensitive — stays: the schema is not a
+secret. The same holds of the restricted kinds: no join through a page that a run
+read, no `:entity/isa`, no reverse reference and no error message reaches an Ask run or
+a shared list, because the entities and every reference to them are not there.
+
+Three things were read past the cut before it was made in one place:
+
+- **the graph as it was** (`:ui/as-of`: `/ui/inspect?as-of==…`, and the same state sent
+  to `/api/ui/inspect`, `/api/ui-panes`, `/api/ui-view`): for a reader of the whole graph
+  the past was handed over uncut, so a visitor with no token was given the prices, the
+  Ask runs and the shared lists of any moment the store keeps — by a query typed into
+  the inspector. The past is now cut by `graph-of` as the present is;
+- **a change's comparison** (`POST /api/change`): a change that does not match says what
+  the object holds (409), and compared in the whole snapshot — a token with `change`
+  and without `share` was told a sensitive attribute's value by guessing wrong. The
+  comparison is now made in the request's graph, and a sensitive attribute is changed
+  only under the operation that reads it (403 before anything is compared);
+- **a model's query inside Ask** (`POST /api/ask`, the MCP `ask_wiki` tool): the
+  engine's `graph_query` read `graph/db.json` itself, so a token with `read,ask` could
+  have a model query the prices and say them. The engine is now given the request's
+  graph (`:whole-graph`) and answers a model's queries from it, less what no model
+  reads (`wiki.restricted/to-a-model`); only the operator's own command line, which
+  gives none, reads the file.
+
+`wiki.server` loads the snapshot in four functions named for what they do with it —
+`present-snapshot` (asked for only to be given to `graph-of`), `shares-graph` (a share
+link's graph: `wiki.share/scoped-db`, which never holds a sensitive fact or anything
+restricted), `acted-on` (the graph an engine acts on — a world's plan checked or
+applied, a world retried, a task run — never what an answer is made from) and
+`graph-version` — and a test reads the source for it: a new route that hands a request
+the snapshot any other way fails `the-snapshot-is-handed-to-a-request-in-one-place`.
+What is *not* behind this cut, and why: a general view still leaves a sensitive
+attribute out for everyone, the owner included (`pull`, `entity-facts`, the history
+view: money stays off pages); `wiki ask` and the frame harness run from the command
+line read the whole graph as the operator; and the counts in the snapshot's `stats`
+are the uncut build's (how many datoms, not what they say).
+
+**The matrix.** `test/wiki/access_test.clj` starts a server on a free port over a
+knowledge base made for the test (`wiki init` in a temporary directory, with invented Ask
+runs, a shared list and peer, a model registry, uploads and code) and asks **every row as
+every kind of token** — none; the owner's; each operation alone and with `read`; the `ns`,
+`model`, `ref` (a share's token sent as Bearer), `confine` (a world's), `act` (a plan's),
+`before`, `once` and `endpoint` caveats; a revoked, a forged and a made-up token; a paired
+device, its token from another endpoint, an unpaired endpoint and the owner's token over
+Iroh; the share listener — 75 rows by 52 kinds, 3,900 answers, each compared with what
+the row says (allowed, refused 401/403, or not found). What a route would do beyond
+answering is put aside for it (no model asked, nothing fetched or written). The matrix
+is run again under the other setting of each switch, every row is asked under a share
+link, and a list of files that are on disk and designated by no ref is asked with the
+owner's token (all 404). `-Dwiki.access.dump=FILE` writes the matrix as JSON. The
+test's server listens on 127.0.0.1 only (`start!`'s `:ip`; `wiki serve --host IP`, else
+`$WIKI_BIND`, says the same to `wiki serve`, which otherwise listens on every interface,
+as it always has).
+
+**A token that is dead is no token.** One that has expired, was revoked, was forged or
+is none of this server's is answered no more openly than a request with no token, at any
+address and under either setting of `:anonymous` (the matrix compares the two for every
+row). As a Bearer it is refused (401, or 403 where it has expired) even where a visitor
+reads. In the session cookie it counts as no cookie — the browser is signed out, and
+reads as a visitor does; before, only a revoked cookie did, and an expired one was
+refused every page while `GET /api/session` listed every operation as its own.
+`GET /api/session` now says an expired token may do nothing. **Nor is one traded for a
+session**: `POST /api/session` gives a cookie only for a token that holds now — signed by
+this server, not revoked, not expired (it used to check the first two only, and set the
+cookie for an expired token).
+
+**What the table says only as rows, tested for what is given.** Beside the matrix
+(statuses), `test/wiki/access_test.clj` asks for what a request must not be given, by
+name, and reads the answers: a share's token — as a Bearer, as the session cookie, traded
+at sign-in — over the main listener, at every row and at the addresses of a page, an
+upload, a source, the graph and the Ask runs its share does not cover (it is given none
+of them: a share's token is asked only at its share's address); any token, the owner's
+included, at the share listener (every row but a share link's is 403, 404 or 405; inside
+a share link only the share; an address that climbs out of one is not found). `HEAD`
+answers every address as `GET` does, with the same policy and no body; `OPTIONS` and any
+method the table does not name answer 405 with no body, no `Allow` and no
+`Access-Control-*` header. The `Moldable-Scope` header only narrows: the token is
+attenuated to the object it names, so a token kept to one object is refused another by
+naming it, one without `change` gains none, the body cannot name another object than the
+scope, and on a read the header opens nothing.
+
+### What a browser may run
+
+**Every answer says how far a browser may trust it** (`wiki.server/guarded`). **The
+policy is data, in one portable namespace, `wiki.headers`** (`policy`; `guard`, `file`,
+`viewer-policy`), which the server and the share edge mirror's Worker both answer by —
+the Worker has no copy of it ([[share-edge-mirror]], "Serving"):
+
+- `X-Content-Type-Options: nosniff` on everything: a file's type is never guessed from
+  its content.
+- **A page of the viewer carries a Content-Security-Policy**: scripts only from the
+  server's own files (`script-src 'self'`) and the frame's own inline ones **by their
+  SHA-256** (the import map in `viewer/index.html`; in a share, the one line that sets its
+  base) — never `'unsafe-inline'`, and `script-src-attr 'none'`. Raw HTML is CommonMark's
+  and is still parsed and drawn (the specification's tests are untouched): a `<script>` or
+  an `onerror=` written in a page's Markdown, in a cached federated page or in anything a
+  drawing carries is in the document and **does not run**. **The policy is the only
+  thing between a page's raw HTML and the viewer's origin** — the Markdown engine
+  removes nothing — so no document goes out without it: a test walks the route table
+  (`every-html-answer-carries-the-policy`: every row, with and without a token, by GET,
+  HEAD and its own method, at the server's address, under a share and at the share
+  listener, and the addresses no row names) and fails on an HTML, SVG or XML answer
+  that has no policy, or one that would let an inline script run. Nothing is fetched from or sent
+  to another origin (`default-src 'self'`, `connect-src 'self'`, `object-src 'none'`,
+  `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'self'`); images may come from
+  anywhere, since pages show them; inline styles are allowed (the editor and the drawings
+  write them). Hashes, not nonces: a share's pages are kept byte for byte by its mirror,
+  and a nonce would change every answer.
+- **A file of the knowledge base that is a document of its own — HTML, SVG, XML — is
+  answered sandboxed** (`Content-Security-Policy: sandbox; default-src 'none'; …`): opened
+  at its own address it has an origin of its own and runs no script, so an upload cannot
+  act as the viewer (its cookie, its capability). The viewer already shows such a file in
+  a sandboxed frame, and an SVG in an `<img>` runs nothing either way. **Under a share
+  link too**: a raw file a share covers is answered so at `/s/<name>/raw/…` (it was not —
+  a covered HTML file had the viewer's policy there, a covered SVG none).
+- **A file of the knowledge base of a script's type is answered as text**
+  (`text/plain`, with `nosniff`): the viewer's policy allows the origin's own files as
+  scripts (`script-src 'self'`), and the knowledge base's files are at the same origin,
+  so an uploaded `raw/x.js` named by a `<script src>` in a page's Markdown would have
+  run as the viewer. The viewer's own scripts and a plugin's bundle (`/plugins/<name>.js`,
+  a row of its own) are still scripts.
+- JSON and text answers carry `default-src 'none'`.
+
+While the viewer's script is being worked on (`WIKI_UI_DEV`, a watching compiler's output,
+which evaluates code and talks to the compiler) the viewer's policy is sent as
+`Content-Security-Policy-Report-Only` — reported, never loosened: nothing puts
+`'unsafe-inline'` or `'unsafe-eval'` in `script-src`, and what `viewer-policy` is handed
+as hashes is put in only where it is a hash (`'sha256-…'`); `access_test` asks every page
+of the viewer for an enforced policy whose `script-src` is `'self'` and hashes alone. The
+share edge mirror answers a share's pages from its own store, by the same definition
+([[share-edge-mirror]]): the hashes are the frame's as the server took them, sent with
+the share's sitemap.
+
+**An address with no extension is one the viewer shows.** With `--anonymous none` a
+visitor who asks for a raw file that has no extension (`/raw/x/sniff`) is answered 200
+and `text/html` — the viewer's **empty frame**, under the viewer's policy, the same an
+address with no file behind it gets, and nothing of the file (a visitor must be able to
+load the viewer to sign in); a file with an extension is 404 for that visitor. To one who
+may read it the file's bytes are answered as `application/octet-stream` with `nosniff`,
+never as HTML, whatever they hold.
 
 A request presents a token in an `Authorization: Bearer` header or the session cookie.
 One with no token gets the **anonymous capability**, which is `read` by default:
@@ -278,11 +520,76 @@ it finishes.
 
 `bin/wiki share REF` makes a link to part of the wiki that needs no sign-in
 (the author's instruction, the author's instruction, the author's instruction). The link is `/s/<name>/`, where the name
-is five random words (`plum-otter-lantern-quince-waltz`) and **is the permission**. Behind
+is two random words and twenty-six random letters and digits (`plum-otter-k3v9…`, 130 bits:
+below) and **is the permission**. Behind
 it is a capability token carrying `allow read`, a `ref` caveat listing exactly the pages
 covered, a `mode` and, with `--expires`, a time limit; names and tokens are kept in the
 hidden, never-served `.wiki-shares`. `share --list` shows the shares, `share --revoke NAME`
-withdraws one at once.
+withdraws one at once, and `share --reissue NAME` gives one a new name.
+
+**A share's name is its secret, and asking tells whether a name is live** (known, and
+not closed): a live share's address answers (302 to its first page, then 200) and any
+other name is not found, so a name can be tried. No uniform answer is possible — the
+share must work for whoever holds the link, which is all a bearer secret is. What holds
+it is the name's size, and names are long (`facts#654ae35d`: "Share names should be
+longer"). A name that is no longer live — revoked, expired, never made — answers alike
+at every address under it (404, the same headers and body:
+`a-share-that-is-gone-answers-as-one-that-never-was`), so a guesser learns nothing of
+what once was.
+
+**A new name holds 130 bits** (`wiki.share/name-shape`, `new-name`): two words of a list
+of some 250, then 26 characters of an alphabet of 32 — the lower-case letters and the
+digits less the look-alikes `l`, `o`, `0` and `1` — joined by hyphens, 44 characters at
+most. Only the 26 characters are counted on: $32^{26} = 2^{5 \cdot 26} = 2^{130} \ge 2^{128}$
+names, whatever the words (which add some 16 bits and are there so that one link can be
+told from another at a glance, in a list or a history). Every choice is drawn from
+`java.security.SecureRandom` by `nextInt(bound)`, which is uniform for any bound — it
+draws again where a remainder would favour some values — so nothing is reduced modulo
+anything by hand. The words alone, as names were made before, were five of the list: a
+little over 39 bits, enough only against guessing at the rate one server answers. The
+long form was chosen over more words (128 bits is seventeen of them, well over a hundred
+characters) and over letters and digits alone (nothing to tell two links apart by): it
+needs no escaping in an address and stays under 60 characters. The edge mirror never
+makes a name. `a-new-name-holds-128-bits-of-the-systems-generator` holds all of this.
+
+**A share made before keeps its name and goes on working**: nothing is renamed or
+issued again by the program. `share --list` marks each such share `SHORT NAME` (it is
+printed to the operator's terminal, as the names are; nothing is logged), and `share
+--reissue NAME` gives one a long name — the token behind it is the same, so what it
+covers, its expiry and its note do not change; only the address does, the old link is
+not found from then on, and the edge mirror is told to drop the old name's copy and
+pull the new one. Whoever had the old link must be sent the new one. There is no page
+that lists the share links (the viewer only makes one, from a page's share button), so
+the marker has no UI to appear in: the list is the command's.
+
+**Guessing is limited whatever a name's length** (`wiki.share-limit`,
+`guessing-names-is-limited-by-source`). A request for a name that is no live share is a
+miss, counted by its source; a source that makes 20 within ten minutes is answered
+`429` with `Retry-After` for the next ten — whatever name it asks, none looked up, so a
+blocked source learns nothing by going on. Reading a live share is never counted,
+however many files it takes, and a source goes on reading the shares it had already
+opened while it is blocked (the digests of their names are kept with it), so a reader
+behind an address someone else got blocked is not cut off from what they were reading —
+though a share they had not yet opened waits out the block. The table is in memory, lost
+when the server stops, and bounded (4,096 sources, eight opened names each; what has
+lapsed is dropped first, then the longest unseen). **A source is the socket's peer** —
+an IPv6 address as its /64. A peer on this machine is a proxy, a tunnel or the operator,
+and is a source only where the server was told the header its proxy puts the visitor's
+address in: `serve --share-tunnel cloudflared` means `CF-Connecting-IP` (Cloudflare
+sets it itself, over whatever a client sent), `--share-proxy-header NAME` names
+another. Told none, a request from this machine is not limited: every visitor behind a
+proxy the server knows nothing of would be one source, and one of them could shut the
+rest out. A header is never believed from a peer that is not this machine, and
+`X-Forwarded-For` — which a client can write — never unless it is the header named. So
+**a tunnel the operator runs by hand needs `--share-proxy-header`, or there is no
+limit behind it**. With five-word names and one address, 20 guesses in ten minutes are
+under 3,000 a day against $2^{39}/n$.
+
+**A name is looked for in constant work** (`wiki.share/token-for`,
+`a-name-is-looked-for-in-constant-work`): the SHA-256 of the name asked for is compared
+with that of every name recorded, each whole (`MessageDigest/isEqual`) and none
+skipped, so how long an answer takes says nothing of how much of a name was right or
+where in the file it stood.
 
 `REF` is a wiki page, or a `source:`, `raw:` or cached federated page (the author's instruction).
 There are two modes:
@@ -959,5 +1266,6 @@ a forth library").
 
 ## Sources
 
+- `facts#654ae35d` (the operator: share names should be longer — `ticket:9adb8810`)
 - the author's instruction (operator: shadow-cljs in the REPL's JVM; `(cljs!)` and `(cljs-stop!)` in dev/user.clj, described in [[plugins]])
 - [[facts#f9185601]] (this documentation came with the tool)

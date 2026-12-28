@@ -62,7 +62,12 @@ Only the share is pulled, never the whole wiki (the author's instruction).
   directory, or the jar's `viewer/` entries).
 
 Each entry is hashed from the very response the share listener gives for that path, so the
-Worker can verify each fetched file against the sitemap. `generation` is a hash of the entries
+Worker can verify each fetched file against the sitemap. An entry that is a file of the
+knowledge base (a covered page's own file: `wiki/…md`, a raw file) says so (`"file": true`),
+and the sitemap carries `scripts`, the SHA-256 hashes of the frame's own inline scripts under
+this share — what the mirror needs to answer with the server's policy (Serving, below;
+`ticket:9adb8810`). Both are part of what `generation` is a hash of, so a mirror made before
+them syncs again. `generation` is a hash of the entries
 and the share's mode, root and expiry, so it changes exactly when something the share serves
 does. A covered page's route is answered with its own entry; `index` serves every other viewer
 route. (Per-page shells were once left out, since rendering one could start summary
@@ -159,8 +164,9 @@ the rest), drawn by the server:
 (the author's instruction)
 
 ```
-shares/<name>/meta.json       generation, mode, root, before, pages, and the manifest
-                              (path → {sha256, type})
+shares/<name>/meta.json       generation, mode, root, before, pages, scripts (the frame's
+                              inline scripts' hashes), and the manifest
+                              (path → {sha256, type, file})
 shares/<name>/blobs/<sha256>  file contents
 ```
 
@@ -187,7 +193,8 @@ carried across deletions). The Worker checks `before` from `meta.json` on every 
   (`wiki.cap`'s scheme: `sig0 = HMAC(root, id)`, `sig(n) = HMAC(sig(n-1), caveat n)`), requires a
   `share` caveat naming the notified share and a `before` caveat still in the future, and rejects
   any other unknown caveat. Only the Worker checks these tokens, so `wiki.cap` needed no new
-  caveats.
+  caveats. It reads a token's text and a caveat as `wiki.cap` does, which a fuzzer holds it
+  to (below).
 - A leaked base lets someone trigger re-syncs and nothing more: it opens nothing on the laptop.
 - The Worker pulls only from `ORIGIN`, fixed in its configuration, never from an address named
   in a request. `ORIGIN` can be the share hostname itself, with the Worker attached by a
@@ -202,6 +209,119 @@ carried across deletions). The Worker checks `before` from `meta.json` on every 
 
 Notifications fire on `share` (create, from the CLI or the viewer's share button), `share
 --revoke`, on server start, and after each rebuild for **every** live share.
+
+### The two checks are fuzzed against each other
+
+(the author's instruction, `ticket:9adb8810`)
+
+A token is read in two places by two programs: the JVM (`wiki.cap`, over
+`co.fwoar.moldable.cap`) and the Worker (`wiki.edge.macaroon`, with WebCrypto). Nothing
+is shared between them but the description of a token, so a **differential fuzzer** holds
+them to each other: `test/wiki/cap_fuzz.clj` (namespace `wiki.cap-fuzz`) generates a corpus,
+asks the JVM's own functions about every case, has the compiled Worker asked the same in
+node (`test/edge/cap-fuzz.mjs` calls `edge/dist/worker.js`; it decides nothing), and
+compares. Neither check is written again for it.
+
+```
+scripts/build-edge.sh                                  # the Worker, once (and after changing it)
+clojure -M:test -m wiki.cap-fuzz --seed 7 --count 250000 [--out report.json] [--keep DIR]
+clojure -M:test -m wiki.cap-fuzz --suite               # what it found, and a short run
+```
+
+A seed makes the same corpus again, byte for byte (the generator signs with ids of its
+own; `sound?` holds its chain to the keeper's); a run with no `--seed` prints the one it
+took. It exits 1 on any disagreement, printing each kind with the smallest case seen.
+`--keep DIR` leaves the corpus and the Worker's verdicts there. 250,000 cases take about
+three and a half minutes.
+
+**The corpus.** Three cases in five are tokens: one as the keeper mints it — a
+notification as `wiki.edge/notify!` makes one, the base narrowed by any caveats the wiki
+writes (every kind: `allow` over the operations, `ns`, `model`, `ref`, `confine`, `act`,
+`mode`, `before`, `note`, `endpoint`, `once`, `share`), a token narrowed from a revoked
+base, one the root minted apart from the base, one signed by the root over the base's id,
+one from another secret — and then, seven times in ten, damaged: its signature's text (14
+ways: a digit changed, cut, an odd character, a sign, capitals, another script's digits, a
+space), its caveats (reordered, repeated with and without a signature, dropped, edited, an
+unknown one signed, one with Unicode or a line break in it signed, thousands of them or
+one of 60 kB), its JSON (30 ways: `c` missing, null, an object, a string; a key twice;
+text after it; a byte-order mark; an escape for a character; a control character; half a
+surrogate pair; nesting 3,000 deep …), its bytes (not UTF-8) and its text (cut, another
+prefix, padding right and wrong, the other base64 alphabet, white space, unused bits).
+The other two in five are single caveats: `allow` and `note` with every character some
+reader takes for white space around the kind and the items, `before` in thirty
+spellings of an instant at, one millisecond either side of, and far from the case's time.
+
+**What is compared** is what both claim to decide: what a text decodes to (`decode`
+on both sides: the id, the caveats, the signature, or nothing); whether the chain is
+whole (`wiki.cap/authentic?`; the Worker's `narrowed` from its base); whether one caveat
+holds (`wiki.cap/permits?` of a token carrying it alone, asked as the operation `sync` at
+the case's time; the Worker's `holds?`). The Worker's `check` is held to its own pieces
+(it allows only what decodes, is narrowed and whose caveats all hold, and refuses beyond
+that only for want of a `share` or a `before`), and a sound notification must be allowed.
+
+**Where the two are meant to differ** the generator says so of the case, and the
+difference counts as intended only in the direction named:
+
+| Scope | The difference |
+|---|---|
+| `not-from-base` | the Worker knows one token, its sync base, and takes only what was narrowed from it; the JVM takes anything its root signed |
+| `revoked` | the JVM reads `.wiki-revoked`; the Worker has no revocations. A sync base revoked on the laptop is still good at the Worker until `SYNC_BASE` is replaced |
+| `share-caveat` | `share NAME` is the Worker's caveat; `wiki.cap` refuses it as any unknown caveat |
+| `jvm-only-kind` | `ns`, `model`, `ref`, `confine`, `act`, `mode`, `endpoint`, `once` are `wiki.cap`'s; the Worker refuses each as unknown |
+| `before-sub-ms` | the Worker's clock and its reading of an instant are in milliseconds, the JVM's in nanoseconds: within one millisecond of an expiry the Worker refuses first |
+| `before-form` | an instant written otherwise than the keeper writes one (`yyyy-MM-ddTHH:mm:ss[.fraction]Z`): the Worker refuses it; the JVM reads what `java.time` reads — an offset for `Z`, lower case, a leap second, `24:00:00`, a year of more than four digits |
+| `parser-depth` | JSON nested thousands deep in a key neither reads: where the JVM's reader runs out of stack the token is refused; the Worker's reads it |
+
+In every one the side that differs **refuses**. Anything else is a disagreement.
+
+**What it found**, on the code as it was (seed 9028810, 100,000 cases): 79,225 agreed,
+12,749 differed as intended, and **8,026 disagreed**, in 39 of the 108 kinds of case —
+2,432 texts the JVM decoded and the Worker did not, 712 the other way, 528 decoded to
+two different tokens, 1,350 signatures the JVM took and the Worker refused, 1,400 caveats
+the JVM held and the Worker refused, 1,592 the other way, and 12 on which the JVM's
+`decode` threw. The same corpus now: 87,364 agreed, 12,636 as intended, none disagreed;
+and none in 250,000 more of the same seed.
+
+| Finding | Before | Now |
+|---|---|---|
+| Text after a token's JSON (any text; a second token) | the JVM read the token, and found it authentic; the Worker refused | no token to either: one text names one token |
+| `c` missing, null, `{}` or `""` | a token with no caveats to the JVM; refused by the Worker | no token |
+| A control character in a JSON string, unescaped | read by the JVM | no token |
+| A byte-order mark; white space inside the base64, the standard alphabet's `+` `/`, padding one short | read by the Worker (`TextDecoder`, `atob`) | no token |
+| Bytes that are not UTF-8 | each put its own number of U+FFFD in the string: two tokens from one text | no token |
+| Half a surrogate pair in a caveat | signed as `?` by the JVM and as U+FFFD by the Worker: authentic to one only | no token |
+| JSON nested 3,000 deep | the JVM's `decode` threw `StackOverflowError`, which nothing caught | refused |
+| A signature with an odd character, a sign (`+a` for `0a`), another script's digits, a trailing line break | authentic to the JVM (`Integer/parseInt`, pairs) | refused: pairs of hexadecimal digits only |
+| A caveat of two lines (`note a⏎b`, `allow⏎sync`) | held by the JVM, which will not mint one | never holds |
+| White space of JavaScript's but not Java's (U+00A0, U+FEFF …) after a kind or an item, and the reverse (U+001C–U+001F) | `allow sync` held by one and not the other | the Worker reads a caveat as the JVM does, character for character |
+| An instant `Date.parse` reads and `Instant/parse` does not (a date alone, no zone, `1/1/2099`, 30 February, no seconds, ten digits of fraction, a NUL after it) | held by the Worker | refused |
+
+Every fix refuses more, with one exception: an operation followed by U+001C–U+001F
+(`allow sync␟`) now holds in the Worker as it always did on the JVM, since the Worker's
+reading of a caveat is the JVM's spelled out (`kind-and-argument`, `trim`). None of this
+opened anything: a token that one side misread still needed a whole chain from the root or
+the base. What it closes is one token having many texts, and the two programs meaning
+different tokens by one text. Each finding is kept as the smallest case that shows it
+(`wiki.cap-fuzz-test/regressions`, 40 cases: 32 failed before, 2 are what the two
+agreed on and should not have — a signature in upper-case hex, which both found
+authentic and both now refuse, a signature being read only as the keeper writes it
+(`ticket:9adb8810`; [[clojure-backend]]) — and the other 6 are sound
+tokens and instants that must go on being allowed) — the JVM's half runs
+with the JVM's tests (`wiki.backend-test`, `the-token-checks-are-fuzzed`), the Worker's
+half and a short run (4,000 cases, a fixed seed) wherever the compiled Worker is there
+and no older than its source, and `scripts/build-edge.sh --test` runs the suite with the
+Worker's half required, then 20,000 cases on a new seed (`CAP_FUZZ_COUNT`,
+`CAP_FUZZ_SEED`).
+
+**Left as they are, for the operator to decide** (both sides agree on each, so the fuzzer
+is silent): a token still has more than one text — keys in any order, a key twice (the
+last wins), keys neither reads, a character as an escape, spaces between JSON's tokens,
+capitals in the signature, unused bits in the last base64 character, right padding —
+which matters only if something ever keys on a token's text and not its id; the JVM
+reads instants the keeper never writes (the `before-form` row); and revoking the sync
+base does not reach the Worker. The shared lists' own reading of a grant
+(`wiki.edge.lists/role`: its `before` is still `Date.parse`) is the Worker's alone — the
+JVM never checks a list's link — so it is outside what is compared.
 
 ### An unchanged share costs nothing
 
@@ -277,8 +397,69 @@ Otherwise:
 - any other viewer route: the `index` shell.
 
 Responses carry the share listener's `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`.
+
+**What the mirror answers tells a browser what the server's answer does** (`ticket:9adb8810`,
+the author's instruction; [[clojure-backend]], "What a browser may run"). The policy is one
+definition, the portable `wiki.headers` (`libs/wiki/src/wiki/headers.cljc`: the policy as
+data, `guard`, `file`, `viewer-policy`), compiled into the Worker and called by the server —
+the Worker holds no text of a policy of its own (a list's page aside, which is not the
+viewer's). Everything it answers has `X-Content-Type-Options: nosniff`; a page of the viewer
+(a covered page drawn, the `index` shell, a page share's page) has the viewer's
+Content-Security-Policy, equal to the server's for the same address to the byte; a covered
+raw file that is HTML, SVG or XML is sandboxed, and one of a script's type is text; JSON and
+text — a blob, the fixed answers, the Worker's own search and graph answers, a 404 — carry
+`default-src 'none'`. What is passed through to the laptop keeps the laptop's headers.
+
+**The hashes come from the server, never from the page kept.** The policy allows the
+frame's own inline scripts (the import map; the line that sets the share's base) by their
+SHA-256. The mirror keeps each page as the server drew it, and in that HTML a `<script>` the
+page's Markdown wrote stands beside the frame's: a Worker that hashed the inline scripts of
+what it serves would allow exactly the script the policy is there to stop. So the server
+takes the hashes of the frame alone, before any page is drawn into it
+(`wiki.server/shell-script-hashes`, under the share's base), and sends them once in the
+sitemap (`scripts`); the Worker keeps them in `meta.json` and puts them in the policy —
+only what is a hash source (`'sha256-…'`) is put in, whatever `meta.json` holds. Which
+entries are the knowledge base's files it is told the same way (`file`), not left to guess
+from a path. A mirror synced before the sitemap carried them allows no inline script until
+it syncs again (the page still reads: scripts enhance, they do not draw); the new fields
+change every share's generation, so the next notification — the server's start notifies
+all — brings them.
 Visitors are let in by the presence of `meta.json`: as on the laptop, the name is the
 permission. A recipient can no longer narrow a link themselves.
+
+### Guessing a name
+
+A share's name is its secret, and since `facts#654ae35d` a new one holds 130 bits
+([[clojure-backend]], "A share's name is its secret"): the laptop makes it, the Worker
+never does, and the Worker takes any name of `[A-Za-z0-9_-]` up to 4,096 characters, so
+the longer names needed no change here. A share made before keeps its five-word name
+until the operator reissues it (`bin/wiki share --reissue NAME`), which tells the
+mirror to drop the old name's copy (a `revoke`) and pull the new one (a `sync`); if the
+Worker cannot be reached then, the command says so and `bin/wiki edge notify OLD
+--revoke` is run again later — until it is, the mirror still answers the old name.
+
+What the mirror does about guesses:
+
+- **The lookup is one read of R2 by key** (`shares/<name>/meta.json`): the Worker
+  compares no name with another, so there is no comparison of its own whose time could
+  tell a prefix.
+- **A name not mirrored is passed through to the laptop**, so a wrong guess made at the
+  mirror is a miss at the laptop, counted by the laptop's limit (`wiki.share-limit`) — as
+  whose, depends on the header the laptop was told. Behind Cloudflare's tunnel that is
+  `CF-Connecting-IP`; that a Worker's pass-through in the same zone carries the
+  visitor's address there, and not Cloudflare's own, is Cloudflare's documented
+  behaviour and **has not been checked on the deployed mirror**. If it carried one
+  address for every visitor, a guesser could get the mirror's pass-through blocked for
+  ten minutes at a time: shares already mirrored are served from R2 and are not
+  affected, and the mirror's own pulls of a share it has pulled before go on (a source
+  keeps reading what it had opened), but a new share's first pull would wait.
+- **Nothing in the Worker limits the rate.** It has no state shared between requests
+  but R2 and the Durable Objects, and counting misses in either would cost a write for
+  every guess. Cloudflare offers two things, and both are configuration the operator
+  makes, not code: a **rate limiting rule** on the zone (Security → WAF: requests to
+  `/s/*` answered 404, counted by address, blocked for a period), which needs no change
+  to the Worker; and the Workers **Rate Limiting binding**, which would need a new
+  binding in `wrangler.toml` and is not used. Neither is set up by this repository.
 
 ## Shared lists
 
@@ -389,7 +570,7 @@ the fetch handler and the `ShareSync` Durable Object class (Cloudflare wants a J
 and calls into the compiled code; `edge/wrangler.toml` binds R2 (`BUCKET`), the objects
 (`SHARES`, SQLite-backed) and `ORIGIN`, with one secret, `SYNC_BASE`.
 
-**Test:** `test/edge/run.sh` (its three ports from the environment — `EDGE_E2E_PORT` and the two after it, default 18788–18790, `ticket:7c118ec0`, the author's instruction, [[command-reference]]; 58 checks, and `test/edge/browser.mjs`: the share read in
+**Test:** `test/edge/run.sh` (its three ports from the environment — `EDGE_E2E_PORT` and the two after it, default 18788–18790, `ticket:7c118ec0`, the author's instruction, [[command-reference]]; 71 checks, and `test/edge/browser.mjs`: the share read in
 headless Chrome from the laptop and, with the laptop stopped, from the mirror — a page shown
 by its view as it arrived, a link followed asking only for the next page's address, back, the
 index, the share's home, and *Similar pages* drawn from `neighbours.json` naming only what the share covers; skipped where there is no Chrome) runs a throwaway knowledge base (its vectors written by hand, `test/edge/embeddings.mjs`: nothing is embedded) and the real server with a share
@@ -399,7 +580,17 @@ the laptop byte for byte, 304s, no-op resyncs, an edited page re-pulled and its 
 search, graph queries and all four renders matching the laptop's (`test/edge/same-json.mjs`;
 Datalog result sets compared unordered, since the JVM and JavaScript iterate them
 differently), serving, searching and querying with the laptop stopped, and revocation (the JVM-minted token checked by the Worker). It
+covers the policy (`ticket:9adb8810`): `alpha`'s Markdown holds a `<script>` and an `onerror=`
+handler; the mirror's `Content-Security-Policy` for a page, the index shell and a page share
+equals the laptop's, `test/edge/policy.mjs` checks that it allows every inline script of the
+frame by hash and not the page's, every answer has `nosniff`, a raw HTML file shared by name
+is sandboxed and a raw script is text by both, the policy is still sent with the laptop
+stopped, and in Chrome the script and the handler are in the document and did not run — from
+the laptop and from the mirror (before the Worker sent the policy, both ran at the mirror's
+address). It
 does not exercise Cloudflare itself; that was checked by the deploy (see the status above).
+`scripts/build-edge.sh --test` first fuzzes the Worker's token check against the JVM's
+(`clojure -M:test -m wiki.cap-fuzz`, above), which needs no port.
 
 ## Slices
 
@@ -446,7 +637,8 @@ does not exercise Cloudflare itself; that was checked by the deploy (see the sta
   inbound route, needs a JVM implementation that doesn't exist; Worker–object calls already use
   Cloudflare's native RPC.
 - **A shared `.cljc` macaroon library:** the Worker's check is ClojureScript only; the end-to-end
-  test checks it against tokens minted and narrowed by the JVM `wiki.cap`.
+  test checks it against tokens minted and narrowed by the JVM `wiki.cap`, and the fuzzer
+  holds the two to each other on every text (Notification and auth).
 
 ## Open questions
 
@@ -467,7 +659,15 @@ does not exercise Cloudflare itself; that was checked by the deploy (see the sta
   Worker's pulls), which the protocol otherwise does without.
 - Durable Object and R2 limits on the operator's Cloudflare plan.
 - raw/ files listed explicitly in a share are pulled like any other entry, including LFS PDFs.
+- The files of a list's page (`edge/dist/public/l/`) are served by Cloudflare as they are,
+  not by the Worker: they carry no `nosniff` of the Worker's. The page itself has a policy
+  of its own (Shared lists).
+- A stylesheet among a share's covered raw files could still be named by a page's Markdown
+  (`style-src 'self'`): styles are not scripts, and the policy allows the origin's own.
+- The deployed Worker must be deployed again (`scripts/build-edge.sh`, wrangler) to send the
+  policy: until then the mirror answers as before.
 
 ## Sources
 
+- `facts#654ae35d` (operator: share names should be longer)
 - [[facts#f9185601]] (this documentation came with the tool)
