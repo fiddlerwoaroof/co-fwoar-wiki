@@ -1112,8 +1112,16 @@ the stereotype; a frame's version is the transaction that last changed it
   Each library published is then rejoined (the author's instruction): a merge commit on the
   current branch, its tree the branch's own and its second parent the commit published,
   with git subtree's trailers (`git-subtree-dir`, `-mainline`, `-split`). It records when,
-  and from which commit here, the library was split off, and `git subtree split` walks
-  only the commits after it (`libs/peg`: 38 s before, a quarter of a second after). It is
+  and from which commit here, the library was split off, and the split begins there
+  (`scripts/split-lib.sh NAME [REV]`, the author's instruction): what `git subtree split` does —
+  a commit for each one here that changes the library, its tree `libs/NAME`, its parents'
+  commits as parents, git subtree's rule for skipping one — walking only the commits since,
+  with no recursion. Its ids are git subtree's as of the last split and the same on every run
+  after, not those git subtree would give over the whole history; a parent older than the
+  rejoin is taken as the newest commit of the published history with its tree. (`git subtree
+  split` itself, which this replaced, recursed through every commit before the rejoin that a
+  merged branch reached: some six minutes a library; the split now takes under a second.)
+  A library never rejoined is split by git subtree itself. A rejoin is
   made by `commit-tree` and `update-ref` against the old head, so it needs no clean
   checkout and leaves what is staged or changed alone; none is made twice for one
   published commit, nor where what is published is not the library as it is here.
