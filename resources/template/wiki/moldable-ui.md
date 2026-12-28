@@ -3050,10 +3050,22 @@ means). The browser's `co.fwoar.moldable.follow` keeps one stream for the page's
 `sync!` subscribes what a drawing follows and lets go of what it no longer shows; as another
 address is about to be shown (`follow/leave!`, a hook of `dom/leaving!`) what the drawing
 being left followed is let go of, and the stream stays. Each event is handed by its key to
-the views that follow it. A stream that the server ends is opened again at once; one that
-drops once it is open, after a wait that doubles from a second to thirty; one refused as it
-is opened, or a subscription refused (404, 403), leaves its views saying they are not
-followed. Each opening has a token of its own, so an event that comes late on a stream let
+the views that follow it. A stream that the server ends once it is open is opened again
+at once. One that is lost — the connection gone, whether before it opened or after (Safari
+says "Fetch API cannot load … due to access control checks"), or the server unable to
+answer (a 5xx), or one ended before it opened — is opened again after a wait of *full
+jitter*: drawn evenly from $[0, 1\,\mathrm{s} \cdot 2^n)$, the bound capped at thirty
+seconds, $n$ the tries since a stream last opened, which go back to nought when one does
+(`progress/stream-lost`, `progress/reopen-wait`; the author's instruction: "reconnect, with
+exponential backoff + jitter"). Every page a server streams to loses
+it together when the server restarts or the network goes; a wait drawn from the whole of
+the bound brings them back spread over it rather than in waves at each doubling, and the
+doubling bound still asks a server that is down long only rarely. Meanwhile the views stay
+as they were drawn, and say nothing. Only a refusal turns the sources off: a stream the
+server refused as it was opened (400, 401, 403, 404, 410: `progress/stream-refused`, as
+for the requests against a stream — `sse/follow!` gives `on-error` the status where the
+server answered one), or a subscription refused (404, 403), leaves its views saying they
+are not followed. Each opening has a token of its own, so an event that comes late on a stream let
 go of is not drawn. A share link has no stream: its `/api/` answers 403, and its views say
 so. The native apps do the same through the core ([[moldable-native]]).
 

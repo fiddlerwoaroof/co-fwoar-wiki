@@ -34,6 +34,7 @@
             [wiki.graph.commands :as graph]
             [wiki.graph.store-command :as store-command]
             [wiki.graph.draft :as draft]
+            [wiki.graph.engine :as engine]
             [wiki.graph.stage :as stage]
             [wiki.journal :as journal]
             [wiki.lint :as lint]
@@ -188,8 +189,14 @@
     (when (.isDirectory nss/*root*)
       (plugin/ensure-loaded!))
     (let [cmds (plugin/commands)
-          spec (get cmds cmd)]
+          spec (get cmds cmd)
+          ;; which engine holds the graph (GRAPH_STORE, wiki.graph.engine): a value that
+          ;; names none is refused before anything is run
+          bad  (engine/check!)]
       (cond
+        bad
+        (do (binding [*out* *err*] (println (str "wiki: " bad))) 2)
+
         ;; top-level help: print generated command list without initializing an empty directory
         (contains? #{"--help" "-h"} cmd)
         (do (print (usage)) (flush) 0)

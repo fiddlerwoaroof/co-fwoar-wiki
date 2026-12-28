@@ -28,16 +28,18 @@
 (def working-tree "The commit named by what the overlay lays over a store." "working-tree")
 
 ;; A connection that writes nothing: what the ledger and the layer transact is laid over
-;; the value it began with.
-(deftype Laid [state]
+;; the value it began with. Where asked (`laid`'s `keep?`), what was laid is kept, in order
+;; (`said`): laid again over the same value it makes the same one (`again`).
+(deftype Laid [state said]
   clojure.lang.IDeref
   (deref [_] @state)
   co.fwoar.moldable.db.Connection
   (-transact! [_ tx-data]
     (let [before @state
-          after  (d/db-with before tx-data)
+          [after ops] (if said (d/with-worked before tx-data) [(d/db-with before tx-data) nil])
           tx     (:max-tx after)]
       (reset! state after)
+      (when said (swap! said conj [:tx (vec ops)]))
       {:db-before before
        :db-after  after
        ;; (what it asserted; read only where someone asks)
@@ -49,11 +51,29 @@
           after  (schema/with before schema tx-data)
           tx     (:max-tx after)]
       (reset! state after)
+      (when said (swap! said conj [:schema schema (vec tx-data)]))
       {:db-before before
        :db-after  after
        :tx-data   (if (= tx (:max-tx before)) () (filter #(= tx (:tx %)) (d/datoms after :eavt)))})))
 
-(defn laid "A connection over `db` that writes nothing." [db] (Laid. (atom db)))
+(defn laid
+  "A connection over `db` that writes nothing; with `keep?`, one that keeps what it was given
+  (`said`)."
+  ([db] (laid db false))
+  ([db keep?] (Laid. (atom db) (when keep? (atom [])))))
+
+(defn said "What a connection made by `laid` with `keep?` was given, in order." [^Laid conn] (some-> (.-said conn) deref))
+
+(defn again
+  "`db` with `said` (what a `laid` connection was given, `over`'s :said) laid over it once
+  more: over the value it was first laid over, the same value — the same numbers — without
+  deriving anything again."
+  [db said]
+  (reduce (fn [db [kind & args]]
+            (case kind
+              :tx     (d/db-with db (first args))
+              :schema (schema/with db (first args) (second args))))
+          db said))
 
 (defn- git [& args]
   ;; (no optional locks: a `git status` that refreshes the index would make another
@@ -124,11 +144,11 @@
   "`db` with the rest of this checkout laid over it: the entries of `line` it has not
   applied, the transaction files not committed, and the difference of the files as they are
   (`txs`, the pipeline's transactions of the working tree) from what it holds.
-  -> {:db :entries n :asserted n :retracted n :removed n :warnings [strings]}; :db is `db`
-  itself where nothing differs. A store whose ledger has diverged from the line is an error,
+  -> {:db :entries n :asserted n :retracted n :removed n :warnings [strings] :said (what
+  was laid, in order: `again`)}; :db is `db` itself where nothing differs. A store whose ledger has diverged from the line is an error,
   as it is for the ledger."
   [db {:keys [schema namespaces line txs]}]
-  (let [conn (laid db)
+  (let [conn (laid db true)
         {:keys [entries texts]} (uncommitted line)
         done (ledger/catch-up! conn {:schema schema :namespaces namespaces :line (into (vec line) entries) :texts texts})
         diff (layer/advance! conn {:schema schema :namespaces namespaces :txs txs :commit working-tree})
@@ -140,7 +160,8 @@
      :asserted  (:asserted diff)
      :retracted (:retracted diff)
      :removed   (:removed diff)
-     :warnings  (into (vec (:warnings done)) (:warnings diff))}))
+     :warnings  (into (vec (:warnings done)) (:warnings diff))
+     :said      (said conn)}))
 
 (defn provisional?
   "Is the entity or transaction number `n` of a value laid over `base` the overlay's own,

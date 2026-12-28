@@ -288,16 +288,16 @@ PyYAML, is in pyproject.toml).
   as a clause, `[(wiki/search ?q) [[?path ?score]]]` (or `(wiki/search ?q ?n)`), joinable on
   `:node/path` — hits the caller may not read are dropped. The viewer's /graph explorer
   (on the server, `GET /api/graph`) grants it too.
-  **The past** ([[graph-store]], "Time travel"; a store that keeps its history, named by
-  `WIKI_GRAPH_STORE`): `--as-of REV|DATE` runs the query (or `--facts`, `--neighbors`) over the
+  **The past** ([[graph-store]], "Time travel"; read from the checkout's own store, under
+  `GRAPH_STORE=datahike` — "One switch"): `--as-of REV|DATE` runs the query (or `--facts`, `--neighbors`) over the
   graph as it was at a commit, a day (its end, UTC) or a time, saying on stderr which commit
   of the store's that came to; `--since REV|DATE` over only what was asserted after it and
   still holds (both together: a window). `--history REF…` lists what the graph has said of
   each ref — attribute, value, the commit and transaction file that asserted it, what
   retracted it, and the fact's reference; `--said REFERENCE…` resolves references to facts
   (`said:COMMIT/ATTR/REF#VALUE`) in the store, or over the snapshot where there is none (the
-  present only). Without such a store each says so and exits 1: the graph built from the
-  files (datascript) holds only the present.
+  present only). Without a store — `GRAPH_STORE=datascript`, or a clone that has none yet —
+  each says so and exits 1: the graph built from the files holds only the present.
   `node scripts/graph.cjs query|check|snapshot` is the same store compiled to node.
 - `bin/wiki graph-check [--json] [--only ID,…] [--refs] [--strict] [-n N]` — the graph health
   report (see [[graph-store]]).
@@ -1476,7 +1476,8 @@ the stereotype; a frame's version is the transaction that last changed it
   tests; `CAP_FUZZ_COUNT` (default 20000) and `CAP_FUZZ_SEED` (default a new one, printed)
   say how much and which ([[share-edge-mirror]], "The two checks are fuzzed against each
   other").
-- `test/ui/run.sh` (`UI_E2E_ENGINE=datahike`: with Datahike behind the graph, [[graph-store]]) — the [[moldable-ui]] end-to-end test: this knowledge base's server on
+- `test/ui/run.sh` (`GRAPH_STORE=datascript`: with the graph folded from the files; unset or
+  `datahike`, the checkout's store serves it — [[graph-store]], "One switch") — the [[moldable-ui]] end-to-end test: this knowledge base's server on
   a spare port and headless Chrome driven over the DevTools protocol (`test/ui/e2e.mjs`,
   no dependencies) through the UIs — presentations, translators, state, accepting an
   argument, the inspector, and the designer from a new document to a saved file. Host-only

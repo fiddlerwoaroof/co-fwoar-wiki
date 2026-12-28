@@ -7,21 +7,11 @@
             [wiki.namespaces :as nss]))
 
 (defn load-db
-  "The snapshot's db, or nil when graph/db.json is missing."
+  "The present's db, or nil when graph/db.json is missing: as the server reads it
+  (wiki.graph.present/snapshot) — with GRAPH_STORE=datahike the store's value, the rest laid
+  over; else the file in memory."
   []
-  (let [f (nss/file "graph" "db.json")]
-    (when (.exists f)
-      (let [snap (json/read-str (slurp f))]
-        (if (= "replay" (get snap "form"))
-          (:db (g/build-db {:schema     (get snap "schema")
-                            :namespaces (get snap "namespaces")
-                            :pipeline   (get snap "pipeline")
-                            :llm-files  (for [f (get snap "llm_files")]
-                                          {:file (get f "file") :data (get f "data")
-                                           :committed (get f "committed")})}))
-          ;; a node-written snapshot carries no set settings; drop nils so
-          ;; datascript's defaults apply
-          (d/from-serializable (into {} (remove (comp nil? val)) (get snap "db"))))))))
+  (:db ((requiring-resolve 'wiki.graph.present/snapshot))))
 
 (defn edges
   "Every ref-valued edge between nodes as [from-ref \":attr\" to-ref] — typed LLM

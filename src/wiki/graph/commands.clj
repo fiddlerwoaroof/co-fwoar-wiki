@@ -64,7 +64,7 @@
              {:long "--test-presets" :doc "verify all preset queries succeed"}
              {:long "--facts" :doc "show LLM facts about one or more refs"}
              {:long "--neighbors" :doc "show graph neighbours of seed refs"}
-             {:long "--as-of" :arg "REV|DATE" :doc "the graph as it was at a commit or a date (a store with history: WIKI_GRAPH_STORE)"}
+             {:long "--as-of" :arg "REV|DATE" :doc "the graph as it was at a commit or a date (read from the checkout's store: GRAPH_STORE=datahike)"}
              {:long "--since" :arg "REV|DATE" :doc "only what was asserted after a commit or a date and still holds (a store with history)"}
              {:long "--history" :doc "what the graph has said of a ref over time, each with its reference (a store with history)"}
              {:long "--said" :doc "resolve a reference to a fact (said:COMMIT/ATTR/REF#VALUE): the store's history, else the present snapshot"}]})
@@ -174,7 +174,7 @@
                                 (said/local (snapshot) r))
                               (catch Exception e (fail 1 (ex-message e))))]
                 (cond
-                  (nil? held) (fail 1 r ": not said here" (when-not (temporal/kept?) " (only the present is here, and a graph built from the files records no commits: a store with history resolves it — WIKI_GRAPH_STORE)"))
+                  (nil? held) (fail 1 r ": not said here" (when-not (temporal/kept?) " (only the present is here, and a graph built from the files records no commits: the checkout's store resolves it — GRAPH_STORE=datahike)"))
                   (:json o) (println (to-json held))
                   :else (println (str (:reference held) "\t" (if (false? (:held held)) (str "retracted by " (some-> held :retracted :commit (subs 0 8))) "holds"))))))
       :list (doseq [p g/presets]

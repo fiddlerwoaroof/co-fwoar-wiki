@@ -227,7 +227,14 @@ graph's files. An address writes a ref's `:` as it is, never `%3A` ([[facts#bd34
 - **JVM code reaches the database through `co.fwoar.moldable.db`, never `datascript.*`**
   ([[graph-store]]): another engine can stand behind it. A change to it, or to how the graph is
   built or queried, is also tested on Datahike (`clojure -M:test:datahike -m wiki.on-datahike
-  test`; `UI_E2E_ENGINE=datahike test/ui/run.sh`).
+  test`; `GRAPH_STORE=datahike test/ui/run.sh`, and `GRAPH_STORE=datascript` beside it).
+- **Which engine holds the graph is one switch, `GRAPH_STORE`** (`datahike` | `datascript`,
+  `wiki.graph.engine`; [[facts#f39c8e0f]]): nothing else chooses it, and any other value is
+  refused before anything runs. **Under `datahike` one store serves the present and the
+  past** ([[facts#dc62f59f]]): the server serves the checkout's store's value, laid over,
+  never `graph/db.json` loaded into a second engine, and the past is read from the same
+  store; under `datascript` no store is opened, the graph is folded from the files and the
+  past is refused.
 - **A Datahike store holds commits only, one branch of it for each git branch**
   ([[graph-store]], "A store per branch"). What is not committed is laid over a reading
   (`wiki.graph.branches/reading`, `wiki.graph.overlay`), never transacted. **Commits reach a
@@ -235,7 +242,7 @@ graph's files. An address writes a ref's `:` as it is, never `%3A` ([[facts#bd34
   that reads the snapshot, the git hooks `scripts/git-rules.sh` adds beside git-lfs's; and
   `wiki store forward` and `wiki store bring`, by hand) — the replay along the line, never a
   rebuild from the files; **the server never applies**: it lays its writes over the store
-  and serves the snapshot it has meanwhile. **A store is made only when asked**
+  and serves the value it has meanwhile. **A store is made only when asked**
   (`build-index --make`, which `scripts/init.sh` runs, or `wiki store forward`): it is a
   replay of the whole history; the hooks and every other command fold the graph from the
   files meanwhile. A command that reads `graph/db.json` says so (`:graph? true` in its

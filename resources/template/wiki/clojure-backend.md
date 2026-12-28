@@ -32,8 +32,14 @@ base, so that a single binary can be run in any directory laid out as one
   the browser's bundles: datascript there needs its own sorted set, whose place Datahike's
   takes on the JVM. The libraries do not depend on it. `build-index` applies what is
   pending to the clone's store (`wiki.graph.present`) and writes `graph/db.json` from it,
-  datascript's form, which the server loads as before; nothing rebuilds the graph from the
-  files but `build-graph --from-files` and a directory that can have no store.
+  datascript's form, for the browser, node, the native core and a share's mirror; the server
+  serves the store's value itself and reads the past from the same store. Nothing rebuilds
+  the graph from the files but `build-graph --from-files` and a directory that has no store.
+- **One switch, `GRAPH_STORE`** (`wiki.graph.engine`; [[graph-store]], "One switch";
+  the author's instruction): `datahike`, the default where Datahike is on the classpath, is the
+  above; `datascript` opens no store and folds the graph from the files, in memory, with no
+  past. Anything else is refused by `wiki.main` and `(go)` before anything runs. It is read
+  from `wiki.env`, so it can go in `.env`.
 
 **The jar now carries the viewer.** `clojure -T:build uber` copies `viewer/` into the
 jar, and `serve` takes the viewer's files from `--viewer DIR`,

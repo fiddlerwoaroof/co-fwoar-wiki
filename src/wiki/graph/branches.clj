@@ -577,6 +577,8 @@
   from that git does not hold (the ingest queue) and what the program itself derives (the
   moldable UI, a change to the deriving code) are not the store's commits.
   -> {:db
+      :value   the store's value `db` is laid over (`db` itself where nothing is): it
+               keeps the history, which is read for the past (wiki.graph.temporal)
       :base    {:name (whose store) :git commit :how :head | :commit | :as-of}
       :identity (of the base: `identity`)
       :overlay nil, or what was laid over: {:entries :asserted :retracted :removed :warnings}
@@ -605,10 +607,10 @@
                     (stopped store branch db commit @basics))]
          (cond
            stop
-           {:db db :base base :identity (identity store db) :overlay nil :stopped-at stop}
+           {:db db :value db :base base :identity (identity store db) :overlay nil :stopped-at stop}
 
            (not (and overlay? (or (not= commit head) (and always? (not= :as-of how)) (overlay/dirty?))))
-           {:db db :base base :identity (when (not= :as-of how) (identity store db)) :overlay nil}
+           {:db db :value db :base base :identity (when (not= :as-of how) (identity store db)) :overlay nil}
 
            (= :as-of how)
            (fail "the store's commit of " (subs commit 0 8) " is no longer kept, and nothing can be laid "
@@ -616,7 +618,7 @@
 
            :else
            (let [laid (overlay/over db @inputs)]
-             {:db (:db laid) :base base :identity (identity store db)
+             {:db (:db laid) :value db :base base :identity (identity store db)
               :overlay (when-not (identical? db (:db laid)) (dissoc laid :db))})))))))
 
 ;; ------------------------------------------------------------------------- for clients

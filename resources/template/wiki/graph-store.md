@@ -655,8 +655,9 @@ for what both have (the author's instruction).
 **Datahike behind it** is `co.fwoar.moldable.db.datahike`. The library does not depend on
 Datahike; the program runs with it (`ticket:eb90c844`): `org.replikativ/datahike` is in the
 repository's `:deps`, beside datascript, and the aliases that name it (`:datahike`,
-`:run-tests`) name the same version. The graph's store is a Datahike database on disk; the graph a command
-reads is exported from it to datascript's form, as before. A store on disk with its branches and commits is beside it
+`:run-tests`) name the same version. The graph's store is a Datahike database on disk; under
+`GRAPH_STORE=datahike` ("One switch", below) the server serves its value and reads the past
+from it, and what leaves the JVM (`graph/db.json`) is exported from it to datascript's form. A store on disk with its branches and commits is beside it
 (`co.fwoar.moldable.db.datahike-versions`: a branch cut from a commit, a commit read as a
 value, a value as of a transaction, the garbage collected before a date), and is how the
 wiki reaches Datahike's versioning ("A store per branch", below). This knowledge
@@ -689,10 +690,64 @@ both are on the classpath and neither is left out.
 ```
 clojure -M:test:datahike -m wiki.on-datahike test        # the JVM tests on Datahike
 clojure -M:test:datahike -m wiki.on-datahike <command>   # any command of the wiki's
-UI_E2E_ENGINE=datahike test/ui/run.sh                    # the browser's tests
+GRAPH_STORE=datahike test/ui/run.sh                      # the browser's tests, the store serving
+GRAPH_STORE=datascript test/ui/run.sh                    # the same, the graph folded from the files
 ```
 
+`wiki.on-datahike` is a test harness and nothing more: it says `GRAPH_STORE=datahike` and puts
+Datahike, in memory, behind every graph a test makes for itself too (`use-memory!`: a fold, a
+test's own graph, a snapshot loaded), so that each comes out as on datascript. Which engine
+the program runs on is [the one switch](#one-switch-graph_store).
+
 What still reads differently there is in datahike-trial.
+
+## One switch: GRAPH_STORE
+
+Which engine holds the graph on the JVM is one value, read from the environment when asked
+(`wiki.graph.engine`; `ticket:df7bc9d9`, the author's instruction, the author's instruction):
+
+| `GRAPH_STORE` | the present | the past |
+|---|---|---|
+| `datahike` | the checkout's store (`.git/wiki-store`, its branch for the branch checked out): its value at the commit checked out, the rest laid over (`db-with`) and read through a filter that leaves out the store's bookkeeping as `graph/db.json` cuts it — what the server serves | the same store, the value the present is laid over (`wiki.graph.temporal`) |
+| `datascript` | folded from the files, kept in `graph/db.json` and read into datascript in memory; no store is opened, applied or made | refused, saying why |
+
+- **Unset, it is `datahike`** where Datahike is on the classpath (this repository's `deps.edn`
+  names it), else `datascript` — the operator's choice (the author's instruction). Datahike is the default because it is what a clone with a store
+  has always done: the commands and the git hooks keep bringing the store on, and the past
+  can be read. A default of `datascript` would leave every store behind its git line
+  unasked, to be caught up later in one long replay.
+- **Any other value is refused**: `wiki` names the two values it may have and runs nothing;
+  `(go)` in the REPL throws. So is `datahike` where Datahike is not on the
+  classpath.
+- **It can go in `.env`**, which `bin/wiki` and `(load-env!)` read under the process's own
+  environment: `GRAPH_STORE=datascript` there, and the server, the commands and the hooks of
+  that checkout fold the graph from the files. `(env! {"GRAPH_STORE" "datascript"})` and a
+  restart switch a running REPL's server. The server says which it is when it starts.
+- **A clone with no store yet**, under `datahike`, folds the graph from the files until one is
+  made (`build-index --make`): a store is made only when asked.
+- **Switching is a new snapshot.** The engine is in what `graph/db.json` is made from
+  (`"engine"`, "The graph a command reads"), so the first command after a switch writes it
+  again.
+- **The present is read from the store in under a second, and derived only by what writes
+  `graph/db.json`.** The writer (`build-index`, a hook, any command that finds the file not
+  the present) lays the working tree over the store's value and writes, beside the stores
+  (`<store place>/laid/<checkout>.edn`, outside the working tree), what that came to: the
+  store's commit, the transactions laid over it as the engine worked them out (by number,
+  `co.fwoar.moldable.db/with-worked`), and which transactions a portable side reads. Any
+  other process — the server's first request, after another wrote the file — opens the store
+  at that commit, lays those transactions over it again (`wiki.graph.overlay/again`: the
+  same value, the same numbers) and reads it through the filter (`co.fwoar.moldable.db/filtered`):
+  no page derived, no datom walked. On this knowledge base (2026-12-28) that is 0.2–0.4 s
+  against 22 s for deriving it again; held, 1 ms. Where the file says it was read so and the
+  laid file does not match (another `built`, a commit the store no longer has), the file is
+  read into memory instead.
+- **A process loads Datahike's code only where it is asked to**: the server does as it starts
+  (and reads the present then, in the background); a command that had nothing to apply
+  reads `graph/db.json` into memory, because loading Datahike's code (some 8–20 s) costs more
+  than reading the file (about a second).
+- The engine behind the graphs a test makes in memory (`co.fwoar.moldable.db`'s `*connect*`
+  and `*open*`) is not this switch: it stays datascript, and `wiki.on-datahike` changes it for
+  the tests.
 
 ## The ledger: a transaction file is applied once
 
@@ -1377,12 +1432,13 @@ and nothing pretends to answer from the present.
   derived after them. A commit whose transactions are not together — applied again under a
   name it was given later — is as of its last. A commit is named by seven characters or
   more.
-- **Which store**: `WIKI_GRAPH_STORE` names a directory of Datahike's file backend (Datahike
-  is on the program's classpath). It is a seam: the store per branch
-  (`ticket:2f328988`) takes its place. It is only read: a name with no store behind it is
-  refused, never made; a checkout's store is made and caught up by `wiki store forward`. A
-  connection is opened for each read and let go at once (about a millisecond), so what
-  another process wrote since is seen. The commands are in [[command-reference]]
+- **Which store**: the checkout's own, under `GRAPH_STORE=datahike` ("One switch"): the value
+  of its branch that the present is laid over (`wiki.graph.present/past`), so one store serves
+  the present and the past (the author's instruction). The server reads the one it serves; a
+  command reads it from the store (`wiki.graph.branches/reading`, nothing laid over). It is
+  only read: a clone with no store is refused, never given one (`build-index --make` makes
+  it). Under `GRAPH_STORE=datascript` the past is refused. (The trial's `WIKI_GRAPH_STORE`,
+  which named another directory, is gone.) The commands are in [[command-reference]]
   (`graph-query --as-of`, `--since`, `--history`, `--said`).
 - **Only the server reads the past.** The browser, node, the edge Worker and the native core
   hold a snapshot of the present (datascript's); they see the past by asking the server.
@@ -1798,7 +1854,8 @@ is only ever made from git's history (the author's instruction).
   time (a page edited again is another state; so is `index.md`, a page the graph reads); the
   ingest queue's files (`"local"`); the program (`"program"`: the classpath's entries under
   `wiki/` and `co/fwoar/` — a directory's files by size and time, a jar by its own — and the
-  knowledge base's `plugins/`); and which store (`"store"`: its place and its stores' ids).
+  knowledge base's `plugins/`); which store (`"store"`: its place and its stores' ids); and
+  which engine (`"engine"`: `GRAPH_STORE`'s, "One switch").
   It records too where it was read from, the store's identity — the git commit, transaction
   and generation a client's copy is named by — and whether it is the whole of the present.
   `--again` derives and reads everything again.
@@ -1823,7 +1880,12 @@ is only ever made from git's history (the author's instruction).
 - **The server never applies.** What it writes (a save, an annotation, a filed answer, an
   upload it commits) reaches the snapshot by its debounced rebuild: the store read with the
   rest laid over, `graph/db.json` written, and every request answered from the snapshot it
-  has until the new one is there. So no page read waits on a run that holds the store's
+  has until the new one is there. **What it serves is the store's value itself** (under
+  `GRAPH_STORE=datahike`; `wiki.graph.present/snapshot`), laid over and cut as the file is,
+  never the file loaded into a second engine: the reading its rebuild made, or, where another
+  process (a command, a hook) wrote `graph/db.json`, the store read again. A command that has
+  just written the file reads the same value (`wiki.graph.store/load-db`); one that found the
+  file the present already reads the file. So no page read waits on a run that holds the store's
   lock, however long; the commits are applied by the commands and the hooks, in their own
   processes. A server started where `graph/db.json` is not the present reads it again at
   once, in the background.
@@ -1840,10 +1902,10 @@ is only ever made from git's history (the author's instruction).
   one whole file. Git commands the program runs to read take no optional locks
   (`--no-optional-locks`), so a `git status` of the graph's never makes another session's
   `git add` fail on `index.lock`.
-- **Where there can be no store** — a directory that is not a git repository, or whose
-  history has no graph yet (what `wiki init` makes), or a classpath without Datahike (a test
-  alias that leaves it out) — the graph is folded from the files, `wiki.graph.core/build-db`
-  as before; `graph/db.json` says so (`"from": "files"`).
+- **Where there is no store to read** — `GRAPH_STORE=datascript`, a directory that is not a
+  git repository, or whose history has no graph yet (what `wiki init` makes) — the graph is
+  folded from the files, `wiki.graph.core/build-db` as before; `graph/db.json` says so
+  (`"from": "files"`, and why).
 - **A store that cannot be read is said, never taken for none.** The graph is folded from the
   files meanwhile, but the snapshot records the error and the store's place (`"read_error"`,
   `"store_place"`), is never the whole of the present (the next command tries again), and
@@ -1868,9 +1930,11 @@ is only ever made from git's history (the author's instruction).
   Datahike commit and generation (`:tx/store-commit`, `:tx/generation`) are left out: a
   client names its copy by the snapshot's `identity`, the same name the store answers a copy
   by ("What a client holds"). It still keeps more than a fold does — the commits the
-  History view and `said:` references read. The server and the browser draw the same HTML
-  from it, on both engines (`test/ui/run.sh`, which fails where the clone has a store and the
-  graph was folded).
+  History view and `said:` references read. The server serves the store's value cut the same
+  way (`served-value`: read through a filter, nothing copied or written), so it holds
+  the datoms the file holds and the server and the browser draw the same HTML, under either
+  value of `GRAPH_STORE` (`test/ui/run.sh`, which fails where the clone has a store,
+  `GRAPH_STORE=datahike`, and the graph was folded).
 
 ### Measured
 

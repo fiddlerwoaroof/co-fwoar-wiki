@@ -211,6 +211,7 @@
             [wiki.graph.commands :as graph]
             [wiki.graph.derived :as derived]
             [wiki.graph.present :as present]
+            [wiki.graph.engine :as engine]
             [wiki.graph.temporal :as temporal]
             [wiki.forms :as forms]
             [wiki.headers :as headers]
@@ -3042,6 +3043,15 @@
                   "; anything else needs a token (wiki cap mint)")
              "capabilities: OFF (--no-auth) — every request may do everything"))
   (when (:enabled @auth) (cap/secret)) ; create the secret now, not on the first request
+  ;; which engine holds the graph (GRAPH_STORE, wiki.graph.engine)
+  (println (if (engine/datahike?)
+             (str "graph: GRAPH_STORE=datahike — the present and the past from the checkout's store"
+                  (when-not (present/store-made?) " (none made yet: folded from the files; bin/wiki build-index --make makes it)"))
+             "graph: GRAPH_STORE=datascript — folded from the files, in memory; no past"))
+  ;; (the present read now, in the background — under datahike, Datahike's code loaded and
+  ;; the store's value read — so that the first request finds it read; only its version
+  ;; is asked for here)
+  (future (try (graph-version) (catch Exception _ nil)))
   (when nrepl?
     (println (str "nREPL server on 127.0.0.1:" (start-nrepl! nrepl-port) " (port in .nrepl-port)")))
   ;; a summary written or reviewed is a graph fact: rebuild, as after any write

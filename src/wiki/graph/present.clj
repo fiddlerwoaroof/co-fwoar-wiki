@@ -17,24 +17,29 @@
      bringing the store on is not waited for unless asked (`:wait?`): what it has not
      applied yet is laid over instead.
   2. **Read it** (`rebuild!`): the store's value at the checkout's commit, the working tree
-     laid over it, exported as graph/db.json — datascript's form, which every side reads: the
-     server, the browser, the edge Worker, the native core, node (facts#cb1182d3: they hold
-     the present, and ask the server for the past).
+     laid over it, exported as graph/db.json — datascript's form, which the portable sides
+     read: the browser, the edge Worker, the native core, node (facts#cb1182d3: they hold
+     the present, and ask the server for the past). The JVM serves the store's value itself
+     (`snapshot`), cut as the file is: one store serves the present and the past
+     (facts#dc62f59f).
 
   `ensure!` does both only where graph/db.json is not already the present: what it was made
   from — the commit checked out, and what of the working tree the graph is derived from —
   is recorded in it, and asked of git again (`key-now`) before anything is opened.
 
-  **Where there is no store to read** — Datahike not on the classpath, a directory that is
-  not a git repository or has no graph in its history yet (a knowledge base `wiki init`
-  just made) — the graph is folded from the files (wiki.graph.core/build-db), as it was
-  built before there were stores."
+  **Where there is no store to read** — GRAPH_STORE=datascript (wiki.graph.engine, the one
+  switch), a directory that is not a git repository or has no graph in its history yet (a
+  knowledge base `wiki init` just made) — the graph is folded from the files
+  (wiki.graph.core/build-db), as it was built before there were stores, and graph/db.json
+  is read into memory."
   (:require [clojure.data.json :as json]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.java.shell :as sh]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
             [wiki.graph.core :as g]
+            [wiki.graph.engine :as engine]
             [wiki.graph.overlay :as overlay]
             [wiki.env :as env]
             [wiki.log]
@@ -69,11 +74,6 @@
   :debug; wiki.log)."
   [f]
   (wiki.log/quietly :warn (f)))
-
-(defn datahike?
-  "Is Datahike on the classpath (the store can be read)?"
-  []
-  (boolean (io/resource "datahike/api.cljc")))
 
 (defn head
   "The commit checked out, or nil (not a git repository, or no commit yet)."
@@ -153,14 +153,15 @@
   "Which store a snapshot is read from, asked without opening it: its place and the ids
   of the stores there (a store made again has another)."
   []
-  (if-let [p (store-place)]
+  (if-let [p (when (engine/datahike?) (store-place))]
     (str (.getAbsolutePath p) " " (str/join "," (sort (for [^File f (or (.listFiles p) [])
                                                             :when (and (.isDirectory f) (re-matches #"[0-9a-f-]{36}" (.getName f)))]
                                                         (.getName f)))))
     ""))
 
 (defn key-now
-  "What graph/db.json would be made from now: {\"head\" (the commit checked out) \"status\"
+  "What graph/db.json would be made from now: {\"engine\" (GRAPH_STORE's: wiki.graph.engine)
+  \"head\" (the commit checked out) \"status\"
   (a hash of what git says of the working tree where the graph is derived from, with the
   size and time of each file it names: a file edited again is another state) \"local\"
   (`local-state`: what the graph is derived from that git does not hold) \"program\"
@@ -170,7 +171,8 @@
   (when-let [h (head)]
     (let [{:keys [exit out]} (apply git* "status" "--porcelain=v1" "-z" "--untracked-files=all" "--" (overlay/derived-from))]
       (when (zero? exit)
-        {"head"    h
+        {"engine"  (engine/named)
+         "head"    h
          "status"  (sha1 (str out
                               (str/join "\n" (for [entry (str/split out #"\u0000")
                                                    :when (> (count entry) 3)
@@ -180,7 +182,7 @@
          "program" (program-identity)
          "store"   (sha1 (store-identity))}))))
 
-(def key-names "What `key-now` names." ["head" "status" "local" "program" "store"])
+(def key-names "What `key-now` names." ["engine" "head" "status" "local" "program" "store"])
 
 ;; ------------------------------------------------------------------------ the snapshot
 
@@ -223,16 +225,9 @@
   generation (a client names its copy by present.identity)."
   #{:tx/store-commit :tx/generation})
 
-(defn portable
-  "`db` (datascript's) cut to what a portable side reads of it: every fact that stands, and of
-  the transactions only those it is asked about — one that asserted a fact that stands, or
-  that one refers to (:tx/amends), or that names the pages a judgment was made on
-  (:tx/basis, which the staleness check reads), and the transaction before each of them
-  that names a commit (a fact's commit is its transaction's, or that of the last before it
-  that names one: wiki.graph.said/commit-of), and a file's own after the refs it minted. The
-  rest — marks, superseded and derived transactions — is the store's bookkeeping, read by
-  the server for the past. What only the store reads of a transaction (`store-only`) is
-  left out."
+(defn- kept-txs
+  "The transactions of `db` (either engine's) a portable side reads (`portable`): a set of
+  their ids. Walks every datom."
   [db]
   (let [datoms  (d/datoms db :eavt)
         schema  (:schema db)
@@ -260,27 +255,71 @@
                       :when x]
                   x)
         kept    (into kept anchors)]
-    (d/from-datoms (filter (fn [{:keys [e a]}] (or (not (tx? e)) (and (kept e) (not (store-only a))))) datoms)
-                   schema)))
+    kept))
+
+(def ^:private engine-own
+  "Where the ids of what Datahike keeps for itself begin (its schema's entities): above any
+  transaction's, never cut (co.fwoar.moldable.db.datahike)."
+  2000000000)
+
+(defn- shown
+  "What a portable side reads, of a graph whose transactions `kept` are (`kept-txs`): a
+  predicate of a datom — every fact, and of the transactions only those kept, less what only
+  the store reads of them."
+  ([kept] (shown kept nil))
+  ([kept top]
+   ;; (`top`: the last transaction of the value read; one laid over it later — the server's
+   ;; own writes — is read whole)
+   (fn [{:keys [e a]}] (or (< e tx0) (>= e engine-own) (and top (> e top))
+                           (and (contains? kept e) (not (store-only a)))))))
+
+(defn portable
+  "`db` (datascript's) cut to what a portable side reads of it: every fact that stands, and of
+  the transactions only those it is asked about — one that asserted a fact that stands, or
+  that one refers to (:tx/amends), or that names the pages a judgment was made on
+  (:tx/basis, which the staleness check reads), and the transaction before each of them
+  that names a commit (a fact's commit is its transaction's, or that of the last before it
+  that names one: wiki.graph.said/commit-of), and a file's own after the refs it minted. The
+  rest — marks, superseded and derived transactions — is the store's bookkeeping, read by
+  the server for the past. What only the store reads of a transaction (`store-only`) is
+  left out."
+  ([db] (portable db (kept-txs db)))
+  ([db kept]
+   (d/from-datoms (filter (shown kept) (d/datoms db :eavt)) (:schema db))))
+
+(defn served-value
+  "A value read from the store with the rest laid over (Datahike's), read as `portable` cuts
+  a snapshot: through a filter that leaves out the store's bookkeeping
+  (co.fwoar.moldable.db/filtered), nothing copied — so the JVM serves the datoms
+  graph/db.json holds, and the server draws what the browser, the native core and a share's
+  mirror draw from the file. `kept` is `kept-txs`'s answer."
+  [db kept]
+  (d/filtered db (shown kept (:max-tx db))))
+
+(defn- stats-of
+  "What graph/db.json says of the graph it holds (\"stats\")."
+  [db warnings]
+  (let [s (g/stats db)
+        n (fn [q] (or (d/q q db) 0))]
+    {"datoms"       (:datoms s)
+     "nodes"        (:nodes s)
+     "wiki_pages"   (:wiki-pages s)
+     "typed_pages"  (:typed-pages s)
+     "pipeline_txs" (n '[:find (count ?t) . :where [?t :tx/source "pipeline"]])
+     "llm_txs"      (n '[:find (count ?t) . :where [?t :tx/source "llm"] [?t :tx/file]])
+     "warnings"     (count warnings)}))
 
 (defn write!
   "Write graph/db.json: {present, built, schema, stats, db} — `present` first, what it was
-  made from (`key-now`, where it came from, and whether it is the whole of the present:
-  `complete`), so that it can be asked without reading the rest. Written beside and moved
-  over: a reader never sees half of it, and two writers leave one whole file. -> {:stats
-  :db (the value, in memory)}"
-  [db {:keys [schema present warnings]}]
-  (let [;; (in memory, datascript's: what is written, and what is answered)
-        db    (portable (if (instance? co.fwoar.moldable.db.Database db) (d/from-datoms (d/datoms db :eavt) (:schema db)) db))
-        s     (g/stats db)
-        n     (fn [q] (or (d/q q db) 0))
-        stats {"datoms"       (:datoms s)
-               "nodes"        (:nodes s)
-               "wiki_pages"   (:wiki-pages s)
-               "typed_pages"  (:typed-pages s)
-               "pipeline_txs" (n '[:find (count ?t) . :where [?t :tx/source "pipeline"]])
-               "llm_txs"      (n '[:find (count ?t) . :where [?t :tx/source "llm"] [?t :tx/file]])
-               "warnings"     (count warnings)}
+  made from (`key-now`, where it came from, whether it is the whole of the present:
+  `complete`, and when it was written: `built`), so that it can be asked without reading
+  the rest. Written beside and moved over: a reader never sees half of it, and two writers
+  leave one whole file. -> {:stats :built :db (what was written: datascript's, in memory)}"
+  [db {:keys [schema present warnings kept]}]
+  (let [;; (in memory, datascript's: what is written)
+        db    (if kept (portable db kept) (portable db))
+        stats (stats-of db warnings)
+        built (str (.truncatedTo (Instant/now) ChronoUnit/MILLIS))
         f     (snapshot-file)
         _     (io/make-parents f)
         ;; (a file of this write's own: two writers of one process — the server's cleanup
@@ -288,14 +327,14 @@
         ;; finds it gone)
         tmp   (java.io.File/createTempFile (str ".db.json." (.pid (java.lang.ProcessHandle/current)) ".") ".tmp" (.getParentFile f))]
     (with-open [w (io/writer tmp :encoding "UTF-8")]
-      (json/write {"present" present
-                   "built"   (str (.truncatedTo (Instant/now) ChronoUnit/MILLIS))
+      (json/write {"present" (assoc present "built" built)
+                   "built"   built
                    "schema"  schema
                    "stats"   stats
                    "db"      (d/serializable db)}
                   w :escape-unicode false :escape-slash false))
     (move-over! tmp f)
-    {:stats stats :db db}))
+    {:stats stats :built built :db db}))
 
 ;; ------------------------------------------------------------------------- the store
 
@@ -304,12 +343,14 @@
   never answer: past this it is taken for one that cannot be read."
   60000)
 
+(def ^:private datascript-why "GRAPH_STORE=datascript: there is no store, the graph is folded from the files")
+
 (defn- open-store
-  "The clone's store, made where there is none when `create?`. nil without Datahike or a
-  git repository. Throws where it does not open in `*open-timeout-ms*` (a store that is not
+  "The clone's store, made where there is none when `create?`. nil under
+  GRAPH_STORE=datascript or outside a git repository. Throws where it does not open in `*open-timeout-ms*` (a store that is not
   being made: making one takes the lock, which another's run may hold)."
   [create?]
-  (when (and (datahike?) (head))
+  (when (and (engine/datahike?) (head))
     (let [open (store-fn 'wiki.graph.branches/open)
           ;; (opened first as it is)
           had  (future (quietly #(open {})))
@@ -331,7 +372,7 @@
 (defn- no-store?
   "Can there be no store here to read the graph from? Then it is folded from the files."
   []
-  (or (not (datahike?)) (nil? (head)) (not (has-graph?))))
+  (or (not (engine/datahike?)) (nil? (head)) (not (has-graph?))))
 
 (defn apply!
   "Apply what is pending to the store of the branch checked out (see the namespace): the
@@ -342,9 +383,9 @@
   -> {:applied [commits] :rewound :conflicts [...] :busy? :tidy :skipped (why nothing was
   tried) :error (what failed: the graph is then read with the rest laid over)}"
   [{:keys [wait? make? recheck] :or {make? false}}]
-  (let [branch ((store-fn 'wiki.graph.branches/current-branch))]
+  (let [branch (when (engine/datahike?) ((store-fn 'wiki.graph.branches/current-branch)))]
     (cond
-      (not (datahike?)) {:skipped "Datahike is not on the classpath"}
+      (not (engine/datahike?)) {:skipped datascript-why}
       (nil? (head))     {:skipped "not a git repository, or no commit yet"}
       (nil? branch)     {:skipped "no branch is checked out (a commit is): nothing is applied, the rest is laid over"}
       (not (has-graph?)) {:skipped "nothing on this line has a graph yet"}
@@ -402,7 +443,8 @@
   "Call `f` with the graph as this checkout has it: the store's value with the rest laid
   over it, or the fold where no store reaches the checkout — while the store is open (a
   value of it is read from the disk as it is asked). -> what `f` answers. `f` is given
-  {:db :warnings :from (\"store\" | \"files\") :identity (the store's: what a client's copy
+  {:db :past (read from the store: the value `db` is laid over, which keeps the history)
+  :warnings :from (\"store\" | \"files\") :identity (the store's: what a client's copy
   is named by) :overlay? :stopped-at (a merge whose sides conflict: nothing after the
   store's commit is laid over) :why (where folded)}"
   [{:keys [schema namespaces]} f]
@@ -412,7 +454,7 @@
                 (binding [*out* *err*]
                   (println (str "wiki: the store at " (store-place) " could not be read (" read-error "): folded from the files"))))
         store (when-not read-error store)
-        why   (cond (not (datahike?)) "Datahike is not on the classpath"
+        why   (cond (not (engine/datahike?)) datascript-why
                     (nil? (head))     "not a git repository, or no commit yet"
                     read-error        "the store could not be read"
                     (nil? store)      "the clone has no store yet")]
@@ -428,6 +470,10 @@
         (if (:read-error r)
           (f (assoc (fold schema namespaces) :from "files" :why "the store could not be read" :read-error (:read-error r)))
         (f {:db         (:db r)
+            :past       (:value r)
+            :said       (vec (:said (:overlay r)))
+            :store      (some-> (:identity r) :store)
+            :store-commit (some-> (:identity r) :commit)
             :from       "store"
             :identity   (some-> (:identity r) (select-keys [:git :tx :generation]))
             :base       (:git (:base r))
@@ -438,10 +484,47 @@
              read-error (assoc :read-error read-error))))
       (finally (close-store store)))))
 
+(defonce ^:private served
+  ;; the present this process read from the store, by the graph/db.json it wrote of it
+  (atom nil))
+
+(defn laid-file
+  "What this checkout's graph/db.json was read as from the store (`rebuild!`): the store and
+  its commit the present is laid over, what was laid over it (wiki.graph.overlay/again), the
+  transactions a portable side reads, and the stats — so that the present is read again from
+  the store in a moment, without deriving anything. Beside the stores (`store-place`, in
+  `laid/`), one per checkout (named by its root): never in the working tree, whose state it
+  would change. nil outside a git repository."
+  ^File []
+  (when-let [p (store-place)]
+    (io/file p "laid" (str (sha1 (str (.getCanonicalFile (io/file (str nss/*root*))))) ".edn"))))
+
+(defn- write-laid!
+  "Write `laid-file` (beside it and moved over, as graph/db.json is)."
+  [m]
+  (when-let [f (laid-file)]
+   (io/make-parents f)
+   (let [tmp (File/createTempFile (str ".db.laid." (.pid (java.lang.ProcessHandle/current)) ".") ".tmp" (.getParentFile f))]
+    (binding [*print-length* nil *print-level* nil *print-meta* false *print-namespace-maps* false]
+      (spit tmp (pr-str m) :encoding "UTF-8"))
+    (move-over! tmp f))))
+
+(defn- read-laid
+  "What `laid-file` says, or nil (none, or unreadable)."
+  []
+  (let [f (laid-file)]
+    (when (and f (.isFile f))
+      (try (edn/read-string {:readers *data-readers* :default (fn [_ v] v)} (slurp f :encoding "UTF-8"))
+           (catch Exception _ nil)))))
+
 (defn rebuild!
   "Read the present (`read-present`) and write it to graph/db.json. `applied` is what
-  `apply!` said, recorded with it. -> {:stats :warnings :present :stopped-at :db}, :db the
-  value written, in memory (datascript's: it outlives the store's being open)."
+  `apply!` said, recorded with it. -> {:stats :warnings :present :stopped-at :db}. :db is the
+  present as this process serves it (`snapshot`): read from the store, the store's value
+  with the rest laid over, read through the filter that cuts its bookkeeping
+  (`served-value`), which stays readable when the store is closed; folded, the datascript
+  value written. Read from the store, what it was read as is written beside it
+  (`laid-file`)."
   ([] (rebuild! {}))
   ([{:keys [applied]}]
    (let [k          (key-now)
@@ -470,8 +553,130 @@
                            (:read-error r) (assoc "read_error" (:read-error r) "store_place" (str (store-place)))
                            (:error applied) (assoc "apply_error" (:error applied))
                            (:stopped-at r) (assoc "stopped_at" (:commit (:stopped-at r))))
-              {:keys [stats db]} (write! (:db r) {:schema schema :present present :warnings (:warnings r)})]
-          {:stats stats :warnings (:warnings r) :present present :db db :stopped-at (:stopped-at r)}))))))
+              store?     (= "store" (:from r))
+              kept       (when store? (kept-txs (:db r)))
+              value      (if store? (served-value (:db r) kept) (:db r))
+              {:keys [stats built db]} (write! (:db r) {:schema schema :present present :warnings (:warnings r) :kept kept})
+              value      (if store? value db)
+              present    (assoc present "built" built)]
+          (when (and store? (:store-commit r))
+            (write-laid! {:built built :store (:store r) :store-commit (:store-commit r)
+                          :said (:said r) :kept kept :stats stats}))
+          (reset! served {:root (str nss/*root*) :db value :past (:past r) :built built :stats stats
+                          :schema schema :present present})
+          {:stats stats :warnings (:warnings r) :present present :db value :stopped-at (:stopped-at r)}))))))
+
+(defn- file-snapshot
+  "graph/db.json read into memory (datascript's, or what co.fwoar.moldable.db/*open* makes
+  of it) -> {:db :built :stats :schema :present}. A snapshot node wrote as a replay (\"form\":
+  \"replay\") is built from what it holds."
+  [^File f]
+  (let [snap (json/read-str (slurp f))]
+    {:db      (if (= "replay" (get snap "form"))
+                (:db (g/build-db {:schema     (get snap "schema")
+                                  :namespaces (get snap "namespaces")
+                                  :pipeline   (get snap "pipeline")
+                                  :llm-files  (for [f (get snap "llm_files")]
+                                                {:file (get f "file") :data (get f "data")
+                                                 :committed (get f "committed")})}))
+                ;; (a node-written snapshot carries no set settings: nils dropped, so that
+                ;; datascript's defaults apply)
+                (d/from-serializable (into {} (remove (comp nil? val)) (get snap "db"))))
+     :built   (get snap "built")
+     :stats   (get snap "stats")
+     :schema  (get snap "schema")
+     :present (get snap "present")}))
+
+(defn- held
+  "The present this process read when it wrote graph/db.json as it is now, or read since
+  (`snapshot`), or nil."
+  [had]
+  (let [s @served]
+    (when (and s had (= (str nss/*root*) (:root s)) (= (get had "built") (get-in s [:present "built"])))
+      (dissoc s :root))))
+
+(defn- from-store
+  "The present graph/db.json was read as from the store, read from it again: the store's
+  value at the commit `laid-file` names, what was laid over it laid again, read through the
+  filter (`served-value`) — nothing derived, and no datom walked. nil where that cannot be:
+  no such file, or one of another graph/db.json, or a store or commit that is gone (the file
+  is read then)."
+  [had]
+  (locking served
+    (or (held had)
+        (let [{:keys [built store said kept stats] :as l} (read-laid)]
+          (when (and l (= built (get had "built")) (:store-commit l))
+            (when-let [h (open-store false)]
+              (try
+                (when (= (str (:id h)) (str store))
+                  (when-let [base (quietly #((store-fn 'co.fwoar.moldable.db.datahike-versions/at)
+                                             h (java.util.UUID/fromString (str (:store-commit l)))))]
+                    (let [s {:db      (served-value (overlay/again base said) (set kept))
+                             :past    base
+                             :built   built
+                             :stats   stats
+                             :schema  (read-json "graph" "schema.json")
+                             :present had}]
+                      (reset! served (assoc s :root (str nss/*root*)))
+                      s)))
+                (finally (close-store h)))))))))
+
+(defn snapshot
+  "The present as the JVM reads it -> {:db :built :stats :schema :present}, nil without
+  graph/db.json (wiki.web/load-snapshot caches it by the file's version; the commands read
+  it through wiki.graph.store/load-db). With GRAPH_STORE=datahike, where the file was read
+  from the store, it is **the store's own value** with the rest laid over and its
+  bookkeeping filtered out (`served-value`): this process's reading when it wrote the file,
+  else read again from the store as the file says it was read (`from-store`: under a second,
+  nothing derived) — never the file loaded into a second engine. Otherwise —
+  GRAPH_STORE=datascript, a graph folded for want of a store, or one whose store's commit is
+  gone — the file read into memory.
+
+  **Datahike is loaded only where it is asked for** (`load?`: the server, which loads it as
+  it starts): loading its code takes some twenty seconds in a process that has not, against
+  a second or two to read the file, so a command that has not loaded it (nothing to apply)
+  reads the file."
+  ([] (snapshot {}))
+  ([{:keys [load?]}]
+   (let [f (snapshot-file)]
+     (when (.isFile f)
+       (let [had (recorded)]
+         (or (held had)
+             (when (and (engine/datahike?) (= "store" (get had "from"))
+                        (or load? (some? (find-ns 'datahike.api))))
+               (from-store had))
+             (file-snapshot f)))))))
+
+(defn store-made?
+  "Has the clone a store (GRAPH_STORE=datahike, and one made in `store-place`)? Asked
+  without opening it."
+  []
+  (boolean (and (engine/datahike?) (head) (re-find #" [0-9a-f-]{36}" (store-identity)))))
+
+(defn past
+  "The store's value that the present is laid over, which keeps the history: the one the
+  present is read from (`snapshot`), else read from the store of the checkout's line
+  (wiki.graph.branches/reading, nothing laid over) -> a value, or an error saying why there
+  is none: GRAPH_STORE=datascript, no store yet, none reaching the checkout. Only the past
+  is read from it (wiki.graph.temporal)."
+  []
+  (let [fail (fn [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))]
+    (cond
+      (not (engine/datahike?))
+      (fail "there is no store with history here: GRAPH_STORE=datascript holds only the present, "
+            "folded from the files (GRAPH_STORE=datahike reads the past from the checkout's store)")
+
+      (not (store-made?))
+      (fail "there is no store with history here: the clone has no store yet "
+            "(bin/wiki build-index --make makes it, by a replay of the graph's history)")
+
+      :else
+      (or (:past (snapshot))
+          (let [store (open-store false)]
+            (try
+              (or (when store (:value (quietly #((store-fn 'wiki.graph.branches/reading) store {:overlay? false}))))
+                  (fail "there is no store with history here: no store of " (store-place) " reaches this checkout"))
+              (finally (close-store store))))))))
 
 (defn current?
   "Is graph/db.json the whole of the present: made from what the checkout has now, with
@@ -497,7 +702,7 @@
     (when-not quiet?
       (when rewound (println (str "wiki: the store was put back at " (subs (str (:commit rewound)) 0 8) " (" (:from rewound) "'s)")))
       (when (seq applied) (println (str "wiki: " (count applied) " commit(s) applied to the graph's store")))
-      (when (and skipped (not (#{"Datahike is not on the classpath" "not asked"} skipped))) (println (str "wiki: " skipped)))
+      (when (and skipped (not (#{datascript-why "not asked"} skipped))) (println (str "wiki: " skipped)))
       (doseq [{n :name kept :kept} (:swept tidy)]
         (println (str "wiki: the store of " n " (its git branch is gone) is retired as " (subs (str kept) 1))))
       (when-let [e (:error tidy)] (println (str "wiki: the store was written, but tidying it failed: " e))))))

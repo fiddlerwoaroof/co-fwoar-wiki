@@ -16,16 +16,14 @@
   and the native core's snapshot — is a present: they see the past only by asking the
   server. A reader is cut down as of then by the same token as now.
 
-  **Which store.** `*store*`, a connection, where one is bound; else the store
-  WIKI_GRAPH_STORE names (a directory of Datahike's file backend, history kept), which
-  needs Datahike on the classpath (the :datahike alias). The store per branch
-  (ticket:2f328988) is to take the place of the variable."
+  **Which store.** The checkout's own, with GRAPH_STORE=datahike (wiki.graph.engine): the
+  value of its branch that the present is laid over (wiki.graph.present/past), so one store
+  serves the present and the past. With GRAPH_STORE=datascript there is none, and the past
+  is refused. A test binds `*store*` to a connection of its own."
   (:require [clojure.data.json :as json]
             [clojure.java.shell :as sh]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
-            [wiki.env :as env]
-            [wiki.graph.core :as g]
             [wiki.graph.ledger :as ledger]
             [wiki.graph.said :as said]
             [wiki.namespaces :as nss]))
@@ -35,45 +33,23 @@
 ;; ----------------------------------------------------------------------- the store
 
 (def ^:dynamic *store*
-  "A connection to the store with history to read the past from, or nil (then
-  WIKI_GRAPH_STORE)."
+  "A connection to read the past from in place of the checkout's store: a test's. nil (as
+  it is but in a test): the checkout's store (`present`)."
   nil)
 
 (defn kept?
-  "Is a store with history named here (bound, or WIKI_GRAPH_STORE)? Says nothing of
+  "Is there a store with history to read the past from: one bound (`*store*`), or, with
+  GRAPH_STORE=datahike, the clone's (wiki.graph.present/store-made?)? Says nothing of
   whether it can be opened."
   []
-  (boolean (or *store* (not-empty (env/get "WIKI_GRAPH_STORE")))))
-
-(defn- open
-  "The present value of the store in `dir`, read once: a store that is not there is
-  refused, never made (the store is made, and caught up, by others: ticket:7d4565a9). A
-  connection is opened for each read and let go at once (about a millisecond), so what
-  another process has written since is seen; nothing here writes."
-  [dir]
-  (let [need   (fn [sym] (try (requiring-resolve sym)
-                              (catch Exception _
-                                (fail "WIKI_GRAPH_STORE names a store, and Datahike is not on the classpath "
-                                      "(run with the :datahike alias)"))))
-        exists (need 'datahike.api/database-exists?)
-        path   (.getCanonicalPath (java.io.File. ^String dir))
-        ;; (the file backend wants an id: one the path names, the same each time)
-        config {:store {:backend :file :path path :id (java.util.UUID/nameUUIDFromBytes (.getBytes path "UTF-8"))}
-                :keep-history? true :schema-flexibility :read}]
-    (when-not (and (.isDirectory (java.io.File. path)) (exists config))
-      (fail "WIKI_GRAPH_STORE names no store: there is none at " path))
-    (let [conn ((need 'co.fwoar.moldable.db.datahike/connect) config
-                (:ds (g/vocabulary (json/read-str (slurp (nss/file "graph" "schema.json"))))))]
-      (try @conn (finally ((need 'co.fwoar.moldable.db.datahike/release) conn))))))
+  (boolean (or *store* ((requiring-resolve 'wiki.graph.present/store-made?)))))
 
 (defn present
-  "The store's present value, refused where there is none or it keeps no history."
+  "The store's present value, which the past is read from: the one the present is laid over
+  (wiki.graph.present/past — the same store, the checkout's branch of it), or `*store*`'s.
+  Refused where there is none, or it keeps no history."
   []
-  (let [dir (not-empty (env/get "WIKI_GRAPH_STORE"))
-        db  (cond *store* @*store*
-                  dir     (open dir)
-                  :else   (fail "there is no store with history here: the graph is built from the files "
-                                "(datascript), which hold only the present (WIKI_GRAPH_STORE names a Datahike store)"))]
+  (let [db (if *store* @*store* ((requiring-resolve 'wiki.graph.present/past)))]
     (when-not (d/history? db) (fail "the store keeps no history (made without :keep-history?)"))
     db))
 

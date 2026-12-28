@@ -14,12 +14,12 @@
   map key is its name, sets and seqs are arrays."
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
-            [co.fwoar.moldable.db :as d]
             [wiki.ask :as ask]
             [wiki.embeddings :as embeddings]
             [wiki.embed :as e]
             [wiki.graph.api :as api]
             [wiki.graph.derived :as derived]
+            [wiki.graph.present :as present]
             [wiki.namespaces :as nss]
             [wiki.search :as search]
             [wiki.views :as views]))
@@ -112,19 +112,14 @@
   api/->json)
 
 (defn load-snapshot
-  "graph/db.json -> {:db :built :stats :schema :present}, once per version of the file
-  (:present, what the snapshot is of: its \"head\" the commit)."
+  "The present the server serves -> {:db :built :stats :schema :present}, once per version
+  of graph/db.json (:present, what it is of: its \"head\" the commit). With
+  GRAPH_STORE=datahike it is the store's value with the rest laid over, read from the
+  store; else the file in memory (wiki.graph.present/snapshot)."
   []
   (let [f (nss/file "graph" "db.json")]
     (when (.exists f)
-      (ask/cached :graph-snapshot f
-                  (fn []
-                    (let [snap (json/read-str (slurp f))]
-                      {:db     (d/from-serializable (get snap "db"))
-                       :built  (get snap "built")
-                       :stats  (get snap "stats")
-                       :schema (get snap "schema")
-                       :present (get snap "present")}))))))
+      (ask/cached :graph-snapshot f #(present/snapshot {:load? true})))))
 
 (defn graph-call
   "Run one of the viewer's graph functions over `snapshot` -> a JSON-ready result
