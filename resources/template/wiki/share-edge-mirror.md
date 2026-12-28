@@ -159,6 +159,32 @@ the rest), drawn by the server:
   still asked of the token on every request. A request for a file there went from 36 ms to
   1–2 ms.
 
+### No trace of a link that leads outside
+
+**A share serves nothing of a link to what it does not cover but the link's words**
+(the author's instruction, `ticket:6466423d`): `[[gamma]]` is served as `gamma`,
+`[[gamma|the third one]]` as `the third one`, `[the third](/gamma)` as `the third`, and an
+annotation's mark not at all — its note is not shared, so highlights do not show in a
+share. A reference a reader is given is one that opens what it names
+(the author's instruction); before, such a link was drawn as one to a missing page, and led to
+the share's index.
+
+`wiki.page-links/without` does it to the Markdown, so everything made from a page's words
+is without them alike: the page drawn, its file (`?source=true`: not the file's own bytes
+where something was left out), `index.md`, the summaries and any other text in
+`graph.json`, the page's description, and the terms of `search.json` (counted again over
+the words as served, so a page is not found by the name of one outside). A share of one
+page, shown standalone, holds only itself. What is a link is what the Markdown engine
+reads as one; in code, `[[…]]` is changed only where it names something that is there, so
+a shell's `[[ -f x ]]` stands. A cached federated page's wikitext is not gone over.
+
+**A page's JSON holds the list of its links** (`Accept: application/json`, `"links"`):
+each page it links to that the reader's graph holds, with the address that opens it — under
+the share's own address in a share. It is made from `:node/links-to` for each reader and
+never stored. `test/edge/links-open.mjs` follows every address in it with no other
+authority; the mirror answers as the laptop does, with no work of its own: it is sent
+pages already without the links.
+
 ### R2, namespaced by share
 
 (the author's instruction)

@@ -185,7 +185,7 @@ mirror's Worker both ask it):
 |---|---|
 | the viewer's page | `Accept` naming `text/html`; `*/*`; no `Accept` |
 | the file itself — a raw file's bytes, an extraction's text, a page's Markdown | `Accept` naming its type (any text also as `text/plain`); or `?source=true`, whatever `Accept` says |
-| what the graph says of it, as JSON (`{"ref", "says": {attribute: [values]}}`), from the graph as the request may read it | `Accept: application/json` |
+| what the graph says of it, as JSON (`{"ref", "says": {attribute: [values]}, "links": {ref: address}}` — `links`, what the page links to that the reader may open, each with its address: [[share-edge-mirror]], *No trace of a link that leads outside*), from the graph as the request may read it | `Accept: application/json` |
 
 Of the forms wanted alike the page is given, so a browser, a link's previewer and the
 mirror's own pulls, which take anything, get the page; an image or a stylesheet named by a

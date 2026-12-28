@@ -792,6 +792,11 @@
               (contains? frame "shell") (assoc "shell" (frame-for-page (get frame "shell") ui))))
           (catch Exception _ nil))))))))
 
+(def ^:private ^:dynamic *covered*
+  "Inside a share, the pages it covers: a page's file is then served without a trace of a
+  link to any other (wiki.share/file-of)."
+  nil)
+
 (defn render-shell
   "The SPA shell (the viewer's index.html) with per-page Open Graph tags and, for a
   wiki page, its rendered article, so crawlers, curl and no-JS readers see real
@@ -823,6 +828,10 @@
         wiki? (and content? page? (summaries/wiki-ref? ref))
         _     (when (and wiki? seed?) (summaries/ensure-async! ref))
         row   (when wiki? (summaries/get-summary ref))
+        ;; (in a share, less any trace of a link to what it does not cover)
+        row   (if (and *covered* (string? (get row "summary")))
+                (update row "summary" (partial share/words-of *covered*))
+                row)
         [title desc og-type]
         (cond
           (= ref "index") ["llm·wiki" site "website"]
@@ -838,7 +847,8 @@
         ;; a page's view: of a wiki page, or of whatever else has one (a source)
         ;; (for what is not a page, the frame's own parts: no page is looked for by that name)
         regions (when (and content? page-view) (try (page-view (if page? ref "")) (catch Exception _ nil)))
-        article (when (and wiki? (not (seq (get regions "article"))))
+        ;; (not in a share: this reads the file itself, with its links to what is not covered)
+        article (when (and wiki? (not *covered*) (not (seq (get regions "article"))))
                   (try (render/html-for-ref ref snapshot) (catch Exception _ nil)))]
     (cond
       ;; drawn, and its text was at hand (a file that is not text has no view)
@@ -2011,7 +2021,11 @@
   "A ref's file as it is answered (`as-an-upload`), or nil where it has none."
   [ref request]
   (when-let [f (ref-file ref)]
-    (as-an-upload (serve-file f (or (nss/resolve-rel ref) (.getName f)) request))))
+    (as-an-upload
+     (if-let [words (when *covered* (share/file-of *covered* ref))]
+       ;; (what it leaves out is the share's to say, not the file's time: no 304 by that)
+       {:status 200 :headers {"Content-Type" (content-type (.getName f))} :body words}
+       (serve-file f (or (nss/resolve-rel ref) (.getName f)) request)))))
 
 (defn- form-of
   "Which form of `ref` a request asks for (wiki.forms/choose); `may-read?` is its
@@ -2028,13 +2042,13 @@
   what the graph says of it — `snapshot`, as the request may read it — or nil where the
   page is what is asked for. By the one check a view of it makes (`may-read?`): what may
   not be read is not told from what is not there."
-  [ref request may-read? snapshot]
+  [ref request may-read? snapshot base]
   (let [form (form-of ref request may-read?)]
     (when-not (= :page form)
       (-> (or (when (may-read? ref)
                 (if (= :file form)
                   (file-form ref request)
-                  (some->> (forms/said (:db (snapshot)) ref) (respond-json 200))))
+                  (some->> (forms/said (:db (snapshot)) ref base) (respond-json 200))))
               {:status 404 :headers {"Content-Type" "text/plain; charset=utf-8"} :body "File not found"})
           (update :headers merge forms/vary)))))
 
@@ -2065,7 +2079,7 @@
         (when-let [row (and (nss/spa-path? rel) (not (some #{".."} parts)) (access/class-row :page))]
           (let [content? (may? (:content row))
                 ref      (if (= rel "") "index" rel)]
-            (or (when-let [other (another-form ref request (fn [ref] (and content? (@reads ref))) #(reader-snapshot request))]
+            (or (when-let [other (another-form ref request (fn [ref] (and content? (@reads ref))) #(reader-snapshot request) nil)]
                   ;; the viewer fetched a page's markdown: seed its summary, so a
                   ;; later direct hit has a description for its link preview
                   (when (and (= 200 (:status other)) (summaries/wiki-ref? ref))
@@ -2151,6 +2165,7 @@
   Nothing else exists."
   ([path request pages base] (scoped-get path request pages base (set pages)))
   ([path request pages base may-read?]
+  (binding [*covered* pages]
   (let [rel   (str/replace path #"^/+" "")
         parts (str/split rel #"/" -1)
         small (shares-graph pages)
@@ -2159,7 +2174,7 @@
         ;; down to those pages
         text  (fn [ref]
                 (cond (= "index" ref) (:body (share/scoped-data pages "index.md"))
-                      (may-read? ref) (ui-store/file-text ref)))
+                      (may-read? ref) (some->> (ui-store/file-text ref) (share/words-of pages))))
         ;; a visitor to a share never starts a model call: the page's summary is
         ;; used if it exists, and is not generated (seed? false) if it does not.
         ;; The page arrives drawn by its view, as everywhere (the mirror keeps it so)
@@ -2203,7 +2218,7 @@
       ;; the file of a page it covers, or what its graph says of it, at the page's own
       ;; address — as everywhere (wiki.forms), by the share's token
       (and (some #{rel} pages) (not= :page (form-of rel request may-read?)))
-      (another-form rel request may-read? (constantly small))
+      (another-form rel request may-read? (constantly small) base)
       ;; the file of what it does not cover is not there, nor told from what is not
       (and (= "true" (query-param request "source")) (nss/spa-path? rel)) not-found
       ;; …and a raw file's by the path a framed document's links have
@@ -2225,7 +2240,7 @@
       ;; arrives — as its mirror answers an address not in its sitemap, so the two say
       ;; the same, and nothing of what the share does not cover (facts#4742a609)
       (nss/spa-path? rel) (if (or (= rel "index") (some #{rel} pages)) (shell true) (shell true "index"))
-      :else not-found))))
+      :else not-found)))))
 
 (defn- themed-rels
   "The paths of every file the themes have (wiki.plugin/assets!), as the viewer serves them."

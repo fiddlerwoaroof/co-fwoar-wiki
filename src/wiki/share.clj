@@ -56,10 +56,12 @@
             [wiki.cap :as cap]
             [wiki.cli :as cli]
             [wiki.edge :as edge]
+            [wiki.fold :as fold]
             [wiki.graph.derived :as derived]
             [wiki.graph.pipeline :as pipeline]
             [wiki.namespaces :as nss]
             [wiki.neighbours :as neighbours]
+            [wiki.page-links :as page-links]
             [wiki.render :as render]
             [wiki.search :as search]
             [wiki.text :as text])
@@ -197,6 +199,27 @@
                   (-> item (str/replace "%2C" ",") (str/replace "%25" "%"))))]
     (when (seq lists)
       (filter (fn [r] (every? #(some #{r} %) (rest lists))) (first lists)))))
+
+(defn opens
+  "What a share of `pages` holds a reference to -> (fn [ref]): the pages it covers, and
+  its own index."
+  [pages]
+  (let [keep (set pages)] (fn [ref] (or (= "index" ref) (contains? keep ref)))))
+
+(defn words-of
+  "Markdown as a share of `pages` serves it, drawn or as a file: without a trace of a link
+  to anything it does not cover (wiki.page-links; facts#31de73e6)."
+  [pages text]
+  (page-links/without text (opens pages) shareable?))
+
+(defn file-of
+  "The text of a covered page's file, as the share serves it, where that is not the file
+  as it is -> a string; nil for what is no Markdown, or needs no change."
+  [pages ref]
+  (when (markdown? ref)
+    (let [src (text/read-text (page-file ref))
+          out (words-of pages src)]
+      (when-not (= src out) out))))
 
 (defn mode
   "How the share behind a token is shown: \"page\" (one page, standalone) or
@@ -360,7 +383,7 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
   (let [src (text/read-text (page-file ref))]
     (document (title-for ref)
               (str (if (markdown? ref)
-                     (render/render-markdown src (fn [_target label] label))
+                     (render/render-markdown (words-of [ref] src) (fn [_target label] label))
                      (str "<pre style=\"white-space:pre-wrap\">" (escape src) "</pre>"))
                    "<footer>Shared from a personal wiki. This link shows only this page.</footer>"))))
 
@@ -403,7 +426,7 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
                                           (some-> (level (lines j)) (<= (level l))) false
                                           :else (recur (inc j)))))
                     :else false)))]
-    (str (str/join "\n\n" (map lines (filter kept? (range (count lines))))) "\n")))
+    (words-of pages (str (str/join "\n\n" (map lines (filter kept? (range (count lines))))) "\n"))))
 
 (defn cut-down
   "`db` holding only what is said about covered pages, and only their relations
@@ -453,6 +476,13 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
           ;; (what asks an operation of its own is never covered — an Ask run, a peer:
           ;; wiki.restricted, facts#10c781c7)
           (let [small (cut-down (:db snapshot) (remove restricted/operation pages))
+                ;; what it says in words (a summary) names no page outside the share
+                small (d/from-datoms (map (fn [dt]
+                                            (if (and (string? (:v dt)) (str/includes? (:v dt) "[["))
+                                              {:e (:e dt) :a (:a dt) :v (words-of pages (:v dt)) :tx (:tx dt)}
+                                              dt))
+                                          (d/datoms small :eavt))
+                                     (:schema small))
                 ;; its version is what it holds: the same share after a rebuild that
                 ;; did not touch it is the same graph, and its mirror need not pull it
                 built (content-version small)
@@ -485,6 +515,12 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
     (let [{:keys [db built stats schema]} (scoped-db pages snapshot)]
       (write-json {"built" built "schema" schema "stats" stats "db" (d/serializable db)}))))
 
+(defn- written-at
+  "When each covered page's file was last written: the terms a share is searched by are
+  taken from the words it serves (`file-of`), so they are as old as those."
+  [pages]
+  (mapv (fn [ref] (if-let [rel (rel-of ref)] (.lastModified (nss/file rel)) 0)) pages))
+
 (defn- scoped-search-data
   "The search index cut down to `pages`, in search-index.json's shape: the
   covered documents (with their refs) and their postings, and the corpus
@@ -499,8 +535,21 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
           docs  (into (sorted-map) (for [[path doc] (get idx "docs") :when (keep (ref path))]
                                      [path (assoc (select-keys doc ["title" "len"]) "ref" (ref path))]))
           kept  (fn [plist] (into (sorted-map) (filter #(contains? docs (key %))) plist))
-          terms (into (sorted-map) (for [[term plist] (get idx "postings")
-                                         :let [mine (kept plist)]
+          ;; a page served without some of its links is found by the words it is served
+          ;; with: the name of a page outside the share is no term of it
+          served (into {} (for [[path doc] docs
+                                :let [words (file-of pages (get doc "ref"))]
+                                :when words]
+                            [path (frequencies (fold/tokenize words))]))
+          docs  (reduce-kv (fn [m path counts] (assoc-in m [path "len"] (reduce + (vals counts)))) docs served)
+          again (reduce-kv (fn [m path counts]
+                             (reduce-kv (fn [m term n] (assoc-in m [term path] n)) m counts))
+                           {} served)
+          postings (merge-with merge
+                               (into {} (for [[term plist] (get idx "postings")] [term (apply dissoc (kept plist) (keys served))]))
+                               again)
+          terms (into (sorted-map) (for [[term plist] postings
+                                         :let [mine (into (sorted-map) plist)]
                                          :when (seq mine)]
                                      [term mine]))
           n     (count docs)]
@@ -524,7 +573,7 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
   does; once per set of pages and version of the index. nil without an index."
   [pages]
   (let [f (nss/file "search-index.json")
-        k [(vec pages) (.lastModified f)]]
+        k [(vec pages) (.lastModified f) (written-at pages)]]
     (or (get @scoped-indexes k)
         (when-let [data (scoped-search-data pages)]
           (let [idx (assoc data :vocab (vec (sort (keys (get data "postings")))))]
@@ -572,7 +621,8 @@ footer{font:0.8rem ui-sans-serif,system-ui,sans-serif;color:#777;margin-top:3rem
       (when (.isFile f)
         (let [k [rel (vec pages) (.lastModified f)
                  ;; which of them the graph joins already is the graph's to say
-                 (when (= rel "neighbours.json") (.lastModified (nss/file "graph" "db.json")))]]
+                 (when (= rel "neighbours.json") (.lastModified (nss/file "graph" "db.json")))
+                 (when (= rel "search.json") (written-at pages))]]
           (when-let [body (or (get @scoped-cache k)
                               (when-let [b (build pages)]
                                 ;; keep only current versions, and not without bound

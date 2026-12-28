@@ -444,26 +444,79 @@
                     (catch Exception e (println "failed:" (str e)) 1)))]
     {:exit exit :out (str out)}))
 
+(defn document-words
+  "How many words the text documents of a task hold in the workspace `ws`: what decides
+  whether one world can be given them. (One with no text of its own, a PDF, counts none:
+  the harness gives a world its extraction or its pages.)"
+  [ws documents]
+  (reduce + 0
+          (for [d documents
+                :let [[ns ref] (str/split d #":" 2)
+                      f (io/file ws (get {"raw" "raw" "source" "sources"} ns ns) (str ref))]
+                :when (and (.isFile f) (re-find #"(?i)\.(md|markdown|txt|text|org|rst)$" (str ref)))]
+            (count (re-seq #"\S+" (slurp f))))))
+
+(defn- apply-world!
+  "A world's plan applied as `harness-ingest` applies it: dry, then for good, then the
+  index. -> did it apply?"
+  [step! world]
+  (step! "frame" "write" world)
+  (let [w (step! "frame" "write" world "--apply")]
+    (step! "build-index" "--quiet")
+    (zero? (:exit w))))
+
+(defn- ingest-whole
+  "One world (or the chosen of `frames`) given the documents whole."
+  [step! {:keys [model text documents frames max-steps]}]
+  (let [r (apply step! "frame" "orchestrate" text "--model" model "--frames" (str (or frames 1))
+                 "--max-steps" (str (or max-steps 12))
+                 (mapcat (fn [d] ["--data" d]) documents))
+        world (last (re-seq #"frame:task-[0-9a-f]+/[A-Za-z0-9_.-]+" (:out r)))]
+    (cond (not (zero? (:exit r))) "entry failed"
+          (nil? world) "entry chose no world"
+          (apply-world! step! world) "finished"
+          :else "apply failed")))
+
+(defn- ingest-in-parts
+  "The documents a part at a time, as the harness takes what is too long for one world
+  (`frame work`, wiki.frame-work): the work begun, then each part's world run and applied
+  before the next is run, so that a part is planned over the pages the ones before it
+  left. A part that fails is passed over; the status says how many were applied."
+  [step! {:keys [model text documents max-steps]}]
+  (let [title (let [l (str/trim (first (str/split-lines (str/trim text))))] (subs l 0 (min 120 (count l))))
+        b     (apply step! "frame" "work" "begin" title (mapcat (fn [d] ["--data" d]) documents))
+        [_ work n] (re-find #"(frame:work-[0-9a-f]+): (\d+) part" (:out b))]
+    (if (nil? work)
+      "entry failed"
+      (let [n    (parse-long n)
+            done (count
+                  (filter (fn [i]
+                            (let [r (step! "frame" "work" "run" work (str i) "--model" model
+                                           "--max-steps" (str (or max-steps 12)))
+                                  world (second (re-find (re-pattern (str "part " i ": (frame:task-\\S+): ")) (:out r)))]
+                              ;; (a world left incomplete is not recorded, and nothing of it is applied)
+                              (boolean (and world (re-find #"(?m)^  recorded in " (:out r))
+                                            (apply-world! step! world)))))
+                          (range 1 (inc n))))]
+        (cond (= done n) "finished"
+              (zero? done) "no part applied"
+              :else (str done " of " n " parts applied"))))))
+
 (defn harness-ingest
   "The frame harness on an ingest: entry (`frame orchestrate`, one frame tried unless
   `frames` says more), then apply (`frame write`, dry and then for good: every proposal
   the harness itself does not refuse — no session stands between), then the index.
+  Documents of more words than one world is given (wiki.frame-work/default-bound) are
+  ingested a part at a time, as the harness's own rule for them is: before, each request
+  carried them whole, and one alone could pass the cap.
   -> {:status :steps [{:command :exit :out}]}."
-  [{:keys [ws model text documents frames max-steps]}]
+  [{:keys [ws documents] :as opts}]
   (let [steps (atom [])
         step! (fn [& args] (let [r (apply wiki! ws args)] (swap! steps conj (assoc r :command (vec args))) r))
+        long? (> (document-words ws documents) @(requiring-resolve 'wiki.frame-work/default-bound))
         status (try
                  (step! "build-index" "--quiet")
-                 (let [r (apply step! "frame" "orchestrate" text "--model" model "--frames" (str (or frames 1))
-                                "--max-steps" (str (or max-steps 12))
-                                (mapcat (fn [d] ["--data" d]) documents))
-                       world (last (re-seq #"frame:task-[0-9a-f]+/[A-Za-z0-9_.-]+" (:out r)))]
-                   (cond (not (zero? (:exit r))) "entry failed"
-                         (nil? world) "entry chose no world"
-                         :else (do (step! "frame" "write" world)
-                                   (let [w (step! "frame" "write" world "--apply")]
-                                     (step! "build-index" "--quiet")
-                                     (if (zero? (:exit w)) "finished" "apply failed")))))
+                 ((if long? ingest-in-parts ingest-whole) step! opts)
                  (catch clojure.lang.ExceptionInfo e
                    (if (:bench/budget (ex-data e)) (str "budget: " (:bench/budget (ex-data e))) (throw e))))]
     {:status status :steps @steps}))

@@ -429,11 +429,16 @@ verdict's 0 of 10 was the scoring rule's doing.
 
 ### What a rerun needs
 
-- **A budget and a meter from the operator.** On the charged meter 400,000 would have
+- **A budget and a meter from the operator.** Given: 1,000,000 tokens a run on the charged
+  meter (the author's instruction). In the first round 400,000 on that meter would have
   stopped 4 of the 40 runs; on the raw meter it stopped 27.
-- **The harness's ingest entry given documents it can hold.** A request that carries a
-  whole document of several hundred thousand tokens is refused under any cap near this
-  one; that is a matter for the stereotype, not for the benchmark.
+- **The harness's ingest entry given documents it can hold.** Done since: documents of
+  more than 12,000 words together (`wiki.frame-work/default-bound`) are ingested a part at
+  a time, as the harness takes any document too long for one world (`frame work`;
+  frame-store-harness-for-llm-agents, *A work ingested in parts*). Each part's world is
+  applied before the next is run; one left incomplete is passed over, and the run's status
+  says how many were applied. Of the ten drawn ingests eight are that long. The plain
+  agent is given the same documents and reads them as it chooses.
 - **A mode for the bugs.** `report` with the determined verdict is decidable on 4 of the
   10 drawn bugs; `--with-failing-test` makes the strict verdict fair on all of them and
   measures a narrower thing.

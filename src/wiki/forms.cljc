@@ -14,7 +14,8 @@
   Accept decides (facts#089bfdc6). The server (wiki.server) and the share edge mirror's
   Worker (wiki.edge.worker) both ask it, so a share reads the same from either."
   (:require [clojure.string :as str]
-            [co.fwoar.moldable.db :as d]))
+            [co.fwoar.moldable.db :as d]
+            [wiki.views :as views]))
 
 (def source-query
   "What an address ends with to ask for the file: also how a share's sitemap names the
@@ -92,8 +93,11 @@
 
 (defn said
   "What `db` — the graph as the request may read it — says of `ref` -> {\"ref\" \"says\"
-  {attribute [value …]}}, an entity as its ref; nil where it says nothing."
-  [db ref]
+  {attribute [value …]} \"links\" {ref address}}, an entity as its ref; nil where it says
+  nothing. \"links\" is the page's list of references (facts#f0fae971): each thing its text
+  links to that this graph holds, with the address that opens it for this reader — under
+  `base`, a share's (\"/s/<name>\"), or none."
+  [db ref base]
   (when-let [e (when db (d/entid db [:node/ref (str ref)]))]
     (let [refs (set (for [[a m] (:schema db) :when (= :db.type/ref (:db/valueType m))] a))
           name-of (fn [a] (if (keyword? a) (subs (str a) 1) (str a)))
@@ -105,4 +109,9 @@
                     (for [[a ds] (group-by :a (d/datoms db :eavt e))
                           :let [vs (sort-by str (remove nil? (map (fn [dt] (value a (:v dt))) ds)))]
                           :when (seq vs)]
-                      [(name-of a) (vec vs)]))})))
+                      [(name-of a) (vec vs)]))
+       "links" (into (sorted-map)
+                     (for [{v :v} (d/datoms db :eavt e :node/links-to)
+                           :let [to (d/entity db v)]
+                           :when (and (:node/ref to) (:node/exists to))]
+                       [(:node/ref to) (str base (views/href (:node/ref to)))]))})))

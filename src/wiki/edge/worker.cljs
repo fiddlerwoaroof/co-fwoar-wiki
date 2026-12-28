@@ -24,7 +24,8 @@
             [wiki.edge.macaroon :as macaroon]
             [wiki.edge.query :as query]
             [wiki.forms :as forms]
-            [wiki.headers :as headers]))
+            [wiki.headers :as headers]
+            [wiki.namespaces :as nss]))
 
 (def ^:private chunk-size
   "Files fetched per alarm: each costs a fetch and an R2 put, and a Worker
@@ -404,8 +405,9 @@
   "What the share's graph says of `ref` (wiki.forms/said), or not found."
   [env request name meta ref]
   (let [snapshot (when (aget (.-manifest meta) "graph.json")
-                   (await (query/load-blob env name (.-manifest meta) "graph.json" query/prepare-graph)))]
-    (if-let [said (forms/said (:db snapshot) ref)]
+                   (await (query/load-blob env name (.-manifest meta) "graph.json" query/prepare-graph)))
+        names    (await (query/load-blob env name (.-manifest meta) "namespaces.json" query/prepare-namespaces))]
+    (if-let [said (binding [nss/*namespaces* names] (forms/said (:db snapshot) ref (str "/s/" name)))]
       (head-or request (json-response 200 said sealed))
       (text-response 404 "not found"))))
 

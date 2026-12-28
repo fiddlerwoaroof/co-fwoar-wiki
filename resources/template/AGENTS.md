@@ -677,7 +677,10 @@ a graph attribute they query.
   it may read. **A share link
   shows pages by the same views**: each covered page's own address serves the shell with the
   page drawn, read under the share token's authority and nothing else, and that HTML is what
-  the edge mirror keeps and what a link followed inside a share asks for ([[share-edge-mirror]]). A page arrives whole in the server's first render, which the viewer adopts — it
+  the edge mirror keeps and what a link followed inside a share asks for ([[share-edge-mirror]]).
+  **A share serves no trace of a link to what it does not cover** ([[facts#31de73e6]]): only
+  the link's words, drawn and in the Markdown — any text a share serves goes through
+  `wiki.share/words-of`, and a reference a response holds opens what it names. A page arrives whole in the server's first render, which the viewer adopts — it
   does not ask for the drawing again. **A view that replaces a hand-written one reproduces
   it**: same markup, same behaviour, held to the same browser checks, until the operator
   says to change something; and a default the operator sees is not switched without asking.
