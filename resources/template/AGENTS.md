@@ -646,8 +646,9 @@ a graph attribute they query.
   grammar (`co.fwoar.peg`: patterns as data, matched at an index), and plain string code does the
   rest — neither can read differently on the JVM and in JavaScript, as `\s`, `.`, `$` and
   `clojure.string/trim` do. A new construct adds its rules to its own namespace's grammar.
-  **Where the engine and `marked` (the reference `markdown-check` compares it with; the viewer
-  no longer loads it) read a text differently, CommonMark decides**:
+  **Where the engine and a reference read a text differently — commonmark-java, which
+  `markdown-check` compares it with, or commonmark.js and micromark, which the fuzzer does
+  (`test/markdown/fuzz.mjs`: it finds bugs and is never a score) — CommonMark decides**:
   a difference that brings a page closer to CommonMark stands; one that takes it further is a
   fault in the engine. (What the specifications leave to a renderer — a link's attributes, a
   heading's id, footnote markup — follows what the viewer has always drawn.)

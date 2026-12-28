@@ -305,8 +305,15 @@ the stereotype; a frame's version is the transaction that last changed it
   which files the serious and fatal fixes as review items and stages an upgrade record
   (`upgrade:<world>/<from>-<to>`). It needs a store with history, as the pin is read in the
   past (frame-store-harness-for-llm-agents, the author's instruction, `ticket:29cd28f4`).
-- `bin/wiki frame write WORLD [--apply] [--record] [--skip STEP|REF]… [--corrected-by VWORLD]` — what a world's frame proposes,
-  written as it proposed it: the apply phase's deterministic part (the author's instruction). Each
+- `bin/wiki frame write WORLD [--apply] [--record] [--skip STEP|REF]… [--corrected-by VWORLD] [--check]` — what a world's frame proposes,
+  written as it proposed it: the apply phase's deterministic part (the author's instruction).
+  `--check` is the apply view's Check by hand, asking no model: the plan checked as of now
+  with its verification's corrections and recorded (staged), then printed as recorded — a
+  world applied in part has its steps done kept done and what is left recorded as the next
+  steps of the same plan. In a world applied in part the steps done or skipped are listed
+  as recorded ("done already"), never checked again as new steps, and neither applied nor
+  recorded again. A verification's review items have step ids of their own,
+  `verified-<its task>-<slot>#<n>`. Each
   filled slot that says what it `makes` is written its way: new pages to `wiki/<ref>.md`
   (never over a page that exists), exact edits of wiki/ pages (each `old` text found once,
   the edits of one page in order), the graph's judgments staged (the schema's attributes

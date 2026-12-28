@@ -136,6 +136,8 @@
                (catch Exception e
                  (binding [*out* *err*] (println (str "task run " (get r "id") ": not recorded — " (ex-message e)))))))))))
 
+(declare ordered)
+
 (defn- launch!
   "A job begun in the background over the record `rec` (status running): `work` (fn [emit])
   does it and answers what it came to — {:choice :ref}, and :stopped (a stop) where it
@@ -173,7 +175,9 @@
         (try
           (let [{:keys [choice ref stopped]} (work (fn [ev] (event! job ev) (staged! job)))]
             (if stopped
-              (let [st (merge {"stage" (stage (get @(:run job) "events"))} stopped)]
+              (let [st (if (contains? stopped "stage")
+                         (ordered stopped)
+                         (apply array-map "stage" (stage (get @(:run job) "events")) (mapcat identity stopped)))]
                 (event! job {"type" "stopped" "text" (str "stopped: " (or (get st "why") (stop-txt st)))})
                 (end! "stopped" {"stopped" st "error" (or (get st "why") (stop-txt st)) "choice" choice
                                  "world" (or ref (get @(:run job) "world"))}))
@@ -184,7 +188,7 @@
                   st  (stop-of e)]
               (if (#{"provider" "cancel"} (get st "kind"))
                 ;; (a provider's refusal, or a cancel: stopped where it stood, to be resumed)
-                (let [st (assoc st "stage" (stage (get @(:run job) "events")))]
+                (let [st (ordered st "stage" (stage (get @(:run job) "events")))]
                   (event! job {"type" "stopped" "text" (str "stopped: " (stop-txt st))})
                   (end! "stopped" {"stopped" st "error" (stop-txt st)}))
                 (do (event! job {"type" "error" "message" msg "text" (str "error: " msg)})

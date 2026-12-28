@@ -387,8 +387,9 @@
   run stops just before apply, for confirmation; ticket:251c2ca3): the world chosen
   (`world`) verified (`verify!`, asking `model`), then its plan checked and recorded
   with the verification's corrections (wiki.frame-write/check!), so what is shown next
-  is the plan, ready to approve. Each reading is `db` with what was staged since `n0`
-  (the stage's size when the run began) laid over. `emit` is told each part as it ends.
+  is the plan, ready to approve. Each reading is `db` with what was staged since `mark`
+  (wiki.graph.stage/mark, taken when `db` was read) laid over — never a count of what was
+  staged: another session's stage commit shortens the stage meanwhile. `emit` is told each part as it ends.
   -> {:verification ref :check (check!'s)}.
 
   A verification that reached no verdict is no pass (ticket:408609db): its provider refused
@@ -396,11 +397,11 @@
   for a resume (wiki.frame-resume): -> {:verification ref :stopped (a stop, wiki.frame/stop-of's,
   \"kind\" verification where nothing else stopped it)}, told as \"stopped\". `stop?` is asked
   first: a run halted already verifies nothing."
-  [{:keys [conn model world db token base n0 emit stop?] :or {emit (fn [_]) stop? (fn [] nil)}}]
+  [{:keys [conn model world db token base mark emit stop?] :or {emit (fn [_]) stop? (fn [] nil)}}]
   (let [world  (strip-ref world)
-        now    #(:db ((requiring-resolve 'wiki.frame/laid-over) db (vec (drop (or n0 0) (stage/items)))))
+        now    #(:db ((requiring-resolve 'wiki.frame/laid-over) db (stage/since (or mark []))))
         stop!  (fn [vref st]
-                 (let [st (assoc st "stage" "verifying" "world" world)]
+                 (let [st ((requiring-resolve 'wiki.frame/ordered) st "stage" "verifying" "world" world)]
                    (emit {"type" "stopped" "stopped" st "ref" world
                           "text" (str "stopped before the plan was checked: " ((requiring-resolve 'wiki.frame/stop-text) st))})
                    {:verification vref :stopped st}))]
@@ -418,10 +419,14 @@
                                    (when-let [o (seq (get rec "mandatory_open"))] (str " (mandatory " (str/join ", " o) " open)")))}))
           (let [chk ((requiring-resolve 'wiki.frame-write/check!) (now) world)]
             (emit {"type" "checked" "ref" world
-                   "text" (str "the plan of " world ": " (or (get chk "steps") 0) " step(s)"
-                               (let [n (get chk "not_to_be_done" 0)] (when (pos? n) (str ", " n " not to be done")))
-                               (when-let [d (get chk "done")] (when (pos? d) (str "; " d " done already, before it stopped")))
-                               " — approve it to apply")})
+                   "text" (if (= "applied" (get chk "checked"))
+                            ;; nothing left to plan: every step is done or skipped already
+                            (str "the plan of " world ": nothing is left to apply — every step is done or skipped; "
+                                 (get chk "validators" 0) " post-apply validator(s) run, " (get chk "violated" 0) " violated")
+                            (str "the plan of " world ": " (or (get chk "steps") 0) " step(s)"
+                                 (let [n (get chk "not_to_be_done" 0)] (when (pos? n) (str ", " n " not to be done")))
+                                 (when-let [d (get chk "done")] (when (pos? d) (str "; " d " done already, before it stopped")))
+                                 " — approve it to apply"))})
             {:verification (:instance v) :check chk}))))))
 
 (defn summary

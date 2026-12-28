@@ -263,6 +263,16 @@
   (let [made (into (set made-already) (keep #(when (and (= "page" (:kind %)) (empty? (:problems %))) (:ref %)) steps))]
     (mapv (fn [s] (if-let [bad (seq (dangling s made))] (update s :problems (fnil conj []) (dangling-problem bad)) s)) steps)))
 
+(defn- verified-id
+  "The id of a step a verification `vref` adds to the world's plan (its review item `id`,
+  `<slot>#<n>` of the verifying world): `verified-<its task>-<slot>#<n>`, never the id of
+  a step of the world's own — the world's review_items#1 and its verification's once were
+  one record, so a resumed world's applied review item settled the verification's
+  (the Summa's resume; ticket:0c0ebf86), and one verification's never another's."
+  [vref id]
+  (let [task (second (re-find #"^frame:task-([^/]+)/" (str vref)))]
+    (str "verified-" (or task (str/replace (strip-ref vref) #"[^A-Za-z0-9_-]" "-")) "-" id)))
+
 (defn plan
   "What `frame write` would do for the world `ref`, in the graph `db` -> {:frame map
   :steps [step]}; each step's :problems, when there are any, keep it from being done.
@@ -300,7 +310,13 @@
                                   (graph-steps db inst (get by "graph") skip)
                                   (review-steps db inst (get by "review") skip)
                                   (source-steps db inst (get by "source") skip)
-                                  (when vref (review-steps db vref vrev skip))
+                                  ;; the verification's review items, by ids of their own: a step id of
+                                  ;; the world's (`<slot>#<n>`, no world named) skips the world's step
+                                  ;; only, never the verification's of the same slot and place
+                                  (when vref
+                                    (->> (review-steps db vref vrev (set (remove #(and (str/includes? % "#") (not (str/includes? % "/"))) skip)))
+                                         (map #(assoc % :id (verified-id vref (:id %))))
+                                         (remove #(contains? skip (:id %)))))
                                   (map #(assoc % :id (subs (str (:item %)) (inc (count inst)))) (promote/steps db fr skip)))]
                     (assoc s :world inst)))
              [])}))
@@ -635,6 +651,29 @@
                  "not_to_be_done" (count (remove #(empty? (:problems %)) steps))}
           (applied? rec) (assoc "done" (count (filter #(= "done" (:outcome %)) rec))))))))
 
+(defn check-cli
+  "`frame write WORLD --check`: the apply view's Check (`check!`) from the command line, over
+  graph/db.json (the graph and the stage as the command began), asking no model — a run's plan checked again from
+  its fills, with its verification's corrections (the Summa's resume recorded 0 steps;
+  ticket:0c0ebf86). Prints what it came to and the plan as recorded."
+  [world]
+  (let [world (strip-ref world)
+        db    (or (store/load-db) (fail "graph/db.json missing — run: wiki build-index"))
+        mark  (stage/mark)
+        chk   (check! db world)
+        db'   (:db (frame/laid-over db (stage/since mark)))
+        rec   (recorded db' world)]
+    (println (str world ": " (if (= "applied" (get chk "checked"))
+                               (str "nothing is left to apply; " (get chk "validators" 0) " post-apply validator(s) run, "
+                                    (get chk "violated" 0) " violated (staged)")
+                               (str (get chk "steps") " step(s) recorded as the plan, " (get chk "not_to_be_done" 0) " not to be done"
+                                    (when-let [d (get chk "done")] (str "; " d " done already")) " (staged)"))))
+    (when-let [v (verified-by db' world)] (println (str "corrected by " v)))
+    (doseq [{:keys [id outcome problems does]} rec]
+      (println (str "- [" id "] " outcome (when does (str ": " does))
+                    (apply str (for [p problems] (str "\n    NOT DONE: " p))))))
+    0))
+
 (defn apply-recorded!
   "The apply view's Apply (POST /api/frame-apply): the plan of `world` as it was recorded
   and decided on, applied. The capability is made of the recorded steps accepted — their
@@ -710,13 +749,21 @@
         skip (set (map strip-ref skip))
         {:keys [frame steps notes]} (plan db0 world {:skip skip :corrected-by corrected-by})
         inst (get frame "ref")
+        ;; what applying settled already (a world applied in part, resumed: ticket:0c0ebf86)
+        ;; is said as it was recorded, and neither applied nor recorded again: its old text
+        ;; is gone from the page, being applied, so checked now it would read NOT DONE
+        outcome (into {} (keep #(when (settled-outcomes (:outcome %)) [(:id %) (:outcome %)])) (recorded db0 inst))
+        settled (filterv #(outcome (:id %)) steps)
+        steps (filterv #(not (outcome (:id %))) steps)
         bad (count (remove #(empty? (:problems %)) steps))
         {cvs :caveats :keys [acts uncovered]} (caveats inst steps)]
     (println (str inst ": " (count steps) " step(s)" (when (pos? bad) (str ", " bad " not to be done"))
+                  (when (seq settled) (str ", besides " (count settled) " applied or skipped already"))
                   (when (seq skip) (str ", " (count skip) " left out by --skip"))
                   (if apply? "" " — a dry run: --apply does it")))
     (when-let [p (get frame "pin")] (println (frame/pin-text p)))
     (doseq [n notes] (println (str "note: " n)))
+    (doseq [s settled] (println (str "- [" (:id s) "] " (describe-head s) " — " (outcome (:id s)) " already, as recorded")))
     (doseq [s steps] (println (str "- " (describe-step s))))
     (when (empty? steps)
       (println "nothing to write: no slot of this frame says what it makes (:slot/makes), or none is filled"))
@@ -728,10 +775,10 @@
     ;; the apply view's Check takes them), and worked out before anything is written — a
     ;; plan worked out after its own writing finds each step's work there already
     (when (and record? (not apply?))
-      (let [n (stage/add! (plan-tx db0 inst (:steps (plan db0 inst {:corrected-by (or corrected-by (verified-by db0 inst))})) (head-commit)))]
+      (let [n (stage/add! (plan-tx db0 inst (:steps (plan db0 inst {:skip (set (keys outcome)) :corrected-by (or corrected-by (verified-by db0 inst))})) (head-commit)))]
         (println (str "recorded the plan on the stage (" n " statement(s) staged): the apply view shows it"))))
     (when apply?
-      (let [all (when record? (:steps (plan db0 inst {:corrected-by (or corrected-by (verified-by db0 inst))})))
+      (let [all (when record? (:steps (plan db0 inst {:skip (set (keys outcome)) :corrected-by (or corrected-by (verified-by db0 inst))})))
             {:keys [done refused] :as out} (apply-steps! steps (mint cvs))]
         (doseq [[s why] refused] (println (str "  refused: [" (:id s) "] " why)))
         (println (str "done: " (count done) " step(s)."))

@@ -1135,13 +1135,13 @@
                          {:task (str "Resume " world) :source world :model model :world-model wm :via "viewer"
                           :work (fn [emit]
                                   (emit {"type" "begun" "text" (str world " resumed (" wm "), asking " (str/join ", " (:open p)))})
-                                  (let [n0 (count (stage/items))
+                                  (let [mark (stage/mark)
                                         r  ((requiring-resolve 'wiki.frame-resume/resume-world!)
                                             {:world world :conn (or wconn conn) :model wm :db ((:db opts)) :token token :base base :on-event emit})
                                         r  (if-let [s (get-in r [:world "stopped"])]
                                              {:stopped (assoc s "stage" "worlds" "world" world)}
                                              (verify/up-to-approval! {:conn (or wconn conn) :model wm :world world :token token :base base
-                                                                      :db ((:db opts)) :n0 n0 :emit emit}))]
+                                                                      :db ((:db opts)) :mark mark :emit emit}))]
                                     (cond-> {:choice "resumed" :ref world} (:stopped r) (assoc :stopped (:stopped r)))))
                           :on-end (fn [_] (reindex!))}))]
             (cond
@@ -1202,7 +1202,7 @@
                   out   (task-runs/start!
                          {:task task :source source :item (when item (str "ingest:" item)) :model model :world-model wm :via "viewer"
                           :work (fn [emit]
-                                  (let [n0   (count (stage/items))
+                                  (let [mark (stage/mark)
                                         docs (if (seq source)
                                                [(frame/doc-for source {:log #(emit {"type" "extract" "text" %})})]
                                                [])]
@@ -1216,7 +1216,7 @@
                                       ;; reached no verdict — says so, and waits for a resume)
                                       (if-let [world (:ref out)]
                                         (let [r (verify/up-to-approval! {:conn (or wconn conn) :model wm :world world :token token :base base
-                                                                         :db (:db (web/load-snapshot)) :n0 n0 :emit emit
+                                                                         :db (:db (web/load-snapshot)) :mark mark :emit emit
                                                                          :stop? (constantly (:halt out))})]
                                           (cond-> out (:stopped r) (assoc :stopped (:stopped r))))
                                         out))))

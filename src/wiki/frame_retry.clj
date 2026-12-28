@@ -330,12 +330,12 @@
     (loop [k 1 from from rounds []]
       (let [r     (retry! (assoc opts :world world :from from :db (now) :stage? true))
             _     (swap! staged into (:tx r))
-            n0    (count (stage/items))
+            mark  (stage/mark)
             v     (verify/verify! {:conn conn :model model :world world :db (now) :token (:token opts) :base (:base opts)
                                    :max-steps (or (:max-steps opts) 12)})
             vref  (:instance v)
             ;; the verifying world's frame, as it was staged, laid over what follows
-            _     (swap! staged into (drop n0 (stage/items)))
+            _     (swap! staged into (stage/since mark))
             _     (swap! staged into (note-verified! r vref))
             db'   (now)
             ok    (settled? db' world vref)

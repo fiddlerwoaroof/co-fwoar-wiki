@@ -85,6 +85,22 @@
         (let [l (.lock ch)]
           (try (f) (finally (.release l))))))))
 
+(defn mark
+  "What is staged now, to ask later what was staged since (`since`)."
+  []
+  (vec (remove meta? (items))))
+
+(defn since
+  "What is staged now that was not when `mark` was taken (`mark`'s), in its order: each
+  item of `mark` still staged accounted for once, whatever its place. Never a count of
+  items: another session's `commit!` files its own items and leaves the stage shorter
+  meanwhile, and a count then drops what was staged since (the Summa's resume recorded a
+  plan of 0 steps so, its new fills and its verification dropped; ticket:0c0ebf86)."
+  [mark]
+  (let [left (volatile! (frequencies mark))]
+    (vec (remove (fn [x] (when (pos? (get @left x 0)) (vswap! left update x dec) true))
+                 (remove meta? (items))))))
+
 (defn add!
   "Stage tx-data (JSON-shaped items): appended to what is staged. Nothing is checked
   here; a reading reports what it could not apply, as for any transaction file. `cites`

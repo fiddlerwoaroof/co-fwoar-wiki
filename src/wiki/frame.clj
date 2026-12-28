@@ -3857,6 +3857,14 @@
                           (str "; incomplete: mandatory " (str/join ", " o) " open"))
                         (when-let [e (get-in r [:world "error"])] (str "; error: " e)))))}))
 
+(defn ordered
+  "The map `m` in its order with the keys and values `kvs` after it (a key of `m` among
+  them takes the new value, in its new place), as an array map of any size: what pyjson
+  writes in order. A stop is six keys and more are said of it as it goes up; assoc or merge
+  past eight makes a hash map, which pyjson refuses (the Summa's resume; ticket:0c0ebf86)."
+  [m & kvs]
+  (apply array-map (concat (mapcat identity (apply dissoc m (take-nth 2 kvs))) kvs)))
+
 (defn no-world-to-judge
   "Where no world of `runs` may be judged (`judgeable?`), the stop of the run: why, and each
   world's state -> a stop, or nil where one may be. `halt` the stop that ended the run."
@@ -4079,7 +4087,8 @@
                     :options [{:long "--apply" :key :apply :doc "do it (without it, say what would be done and what is wrong)"}
                               {:long "--record" :key :record :doc "stage the plan's record (each step a plan-step: what it does, its acts, its checks) for the apply view; with --apply, what applying came to on each step"}
                               {:long "--skip" :key :skip :arg "STEP|REF" :repeat true :doc "leave out a step, by its id (slot#n, as the plan prints it in brackets) or by the ref a proposal would write (repeatable): the capability it is applied under is narrower by its acts"}
-                              {:long "--corrected-by" :key :corrected-by :arg "VWORLD" :doc "a verification of WORLD (frame verify): its corrections taken in the proposals' text before they are checked and written, each checked again, and its review items filed with the rest"}]}]
+                              {:long "--corrected-by" :key :corrected-by :arg "VWORLD" :doc "a verification of WORLD (frame verify): its corrections taken in the proposals' text before they are checked and written, each checked again, and its review items filed with the rest"}
+                              {:long "--check" :key :check :doc "the apply view's Check, by hand, asking no model: the plan checked as of now with its verification's corrections and recorded (staged) — a world applied in part has the steps not done recorded as the next of the same plan, those done kept done — then the plan printed as recorded"}]}]
     ["retry"       {:doc "restart a world in place from what its verification found (ticket:aa09dd2d): each fault, placed on the slot and item it is on, and each check of its frame that fails, said to the world as instructions (wiki.frame-instructions); those slots reopened, their fills kept as superseded; the world's own conversation taken up again with the instructions verbatim; it fills them again, each fill checked; staged, the retry recorded on the world (<world>/~retry-<n>); then verified again, and retried from that verification while it leaves a fault no correction settles, up to --limit rounds (3 retries of a world in all). Without --model nothing is asked: the instructions and the slots it would reopen are printed"
                     :positionals [{:name "WORLD" :required true :doc "the world's frame (a frame: ref)"}]
                     :options [{:long "--from" :key :from :arg "VWORLD" :doc "the verification to restart from (frame verify's; the newest that found something, unless given)"}
@@ -4106,8 +4115,10 @@
        ((requiring-resolve 'wiki.frame-cleanup/run) (first pos) {:dry-run? (boolean (:dry-run opts)) :fact (:fact opts)})
 
        "write"
-       ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :record? (boolean (:record opts)) :skip (:skip opts)
-                                                              :corrected-by (:corrected-by opts)})
+       (if (:check opts)
+         ((requiring-resolve 'wiki.frame-write/check-cli) (first pos))
+         ((requiring-resolve 'wiki.frame-write/run) (first pos) {:apply? (boolean (:apply opts)) :record? (boolean (:record opts)) :skip (:skip opts)
+                                                                :corrected-by (:corrected-by opts)}))
 
        "retry"
        ((requiring-resolve 'wiki.frame-retry/run) (first pos)

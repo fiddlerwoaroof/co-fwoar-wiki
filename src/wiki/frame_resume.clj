@@ -87,7 +87,7 @@
      "at" (log-time world)}
     (get rec "stopped") (get rec "stopped")
     (and (get rec "error") (not (true? (get rec "complete"))))
-    (assoc (frame/stop-of (get rec "error")) "at" (log-time world) "derived" true)
+    (frame/ordered (frame/stop-of (get rec "error")) "at" (log-time world) "derived" true)
     :else nil))
 
 (defn- days-since [at]
@@ -281,7 +281,7 @@
   [run {:keys [conn model world-conn world-model token base db emit max-steps] :or {max-steps 12}}]
   (let [wconn  (or world-conn conn)
         wm     (or world-model model)
-        n0     (count (stage/items))
+        mark   (stage/mark)
         halt   (atom nil)
         chosen (chose run)
         worlds (if chosen [chosen] (run-worlds run))]
@@ -291,7 +291,7 @@
             out  (frame/orchestrate {:conn conn :model model :world-conn wconn :world-model wm :task (get run "task")
                                      :docs docs :token token :base base :on-event emit :db (db)})]
         (if-let [w (:ref out)]
-          (let [r (verify/up-to-approval! {:conn wconn :model wm :world w :token token :base base :db (db) :n0 n0 :emit emit
+          (let [r (verify/up-to-approval! {:conn wconn :model wm :world w :token token :base base :db (db) :mark mark :emit emit
                                            :stop? (constantly (:halt out))})]
             (cond-> {:choice (:choice out) :ref w} (:stopped r) (assoc :stopped (:stopped r))))
           {:stopped (:stopped out)}))
@@ -312,7 +312,7 @@
         (let [runs (mapv #(logged-run (db) %) worlds)
               stop (frame/no-world-to-judge runs @halt)]
           (if stop
-            {:stopped (cond-> stop chosen (assoc "world" chosen))}
+            {:stopped (cond-> stop chosen (frame/ordered "world" chosen))}
             (let [ref (or chosen
                           (let [[id _ task] (frame/world-log (first worlds))
                                 docs (mapv #(frame/doc-for % {:db (db)}) (or (get task "docs") (get task "data") []))]
@@ -321,7 +321,7 @@
                                                   :frames (mapv :st runs) :picked-why "resumed"
                                                   :runs (filterv frame/judgeable? runs) :all runs
                                                   :id id :dir (io/file (frame/scratch) "tasks" id) :emit! emit}))))
-                  r   (verify/up-to-approval! {:conn wconn :model wm :world ref :token token :base base :db (db) :n0 n0 :emit emit})]
+                  r   (verify/up-to-approval! {:conn wconn :model wm :world ref :token token :base base :db (db) :mark mark :emit emit})]
               (cond-> {:choice (subs ref (inc (str/last-index-of ref "/"))) :ref ref}
                 (:stopped r) (assoc :stopped (:stopped r))))))))))
 
