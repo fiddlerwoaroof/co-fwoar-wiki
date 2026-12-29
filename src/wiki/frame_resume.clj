@@ -120,6 +120,7 @@
         state (cond retired "retired"
                     (nil? rec) "unknown"
                     live? "live"
+                    (true? (get rec "probe_lost")) "probe-lost"
                     stop (if (> (days-since (get stop "at")) dormant-days) "dormant" "stopped")
                     (true? (get rec "complete")) "completed"
                     :else "incomplete")]

@@ -1298,7 +1298,11 @@
                    (some-> upload (get "paths") first nss/ref-for-path)
                    "")
         model  (text/strip (str (get req "model" "")))
-        wm     (or (not-empty (text/strip (str (get req "world_model" "")))) model)]
+        wm     (or (not-empty (text/strip (str (get req "world_model" "")))) model)
+        dm     (let [d (not-empty (text/strip (str (get req "draft_model" ""))))]
+                 (when (and d (not= d model) (not= d wm)) d))
+        probe? (boolean (get req "probe"))
+        ps?    (boolean (get req "per_slot"))]
     (cond
       (= "" task) (respond-json 400 {"error" "say what the task is"})
       (and item (nil? upload)) (respond-json 404 {"error" (str "no upload ingest:" item " in the ingest queue")})
@@ -1311,14 +1315,17 @@
       :else
       (do
         (when (not= wm model) (authorize! request "ask" {:model wm}))
+        (when (and dm (not= dm model) (not= dm wm)) (authorize! request "ask" {:model dm}))
         (when item (authorize! request "ingest" nil))
         (when (seq source)
           (authorize! request "read" {:ns (:name (first (nss/split-ref source))) :ref source}))
-        (let [conns (try [(frame/connection model) (if (= wm model) nil (frame/connection wm))]
+        (let [conns (try [(frame/connection model)
+                          (if (= wm model) nil (frame/connection wm))
+                          (when dm (frame/connection dm))]
                          (catch clojure.lang.ExceptionInfo e e))]
           (if (instance? Throwable conns)
             (respond-json 400 {"error" (ex-message conns)})
-            (let [[conn wconn] conns
+            (let [[conn wconn dconn] conns
                   token (presented-token request)
                   ;; what the request says of itself in every check its token's narrowed
                   ;; worlds make (a paired device's token names its endpoint; ticket:51aba31c)
@@ -1331,8 +1338,13 @@
                                                [(frame/doc-for source {:log #(emit {"type" "extract" "text" %})})]
                                                [])]
                                     (emit {"type" "begun" "text" (str "the orchestrator asks " model
-                                                                      (when (not= wm model) (str ", the worlds " wm)))})
-                                    (let [out (frame/orchestrate {:conn conn :model model :world-conn (or wconn conn) :world-model wm
+                                                                      (when (not= wm model) (str ", the worlds " wm))
+                                                                      (when dm (str ", draft " dm))
+                                                                      (when probe? ", probe")
+                                                                      (when ps? ", per-slot"))})
+                                    (let [out (frame/orchestrate {:conn conn :draft-conn dconn :model model :draft-model dm
+                                                                  :world-conn (or wconn conn) :world-model wm
+                                                                  :probe? probe? :per-slot? ps?
                                                                   :task task :docs docs :token token :base base :on-event emit})]
                                       ;; then up to the approval, and no further (facts#2615f5f4): the world
                                       ;; chosen verified and its plan checked, for the operator to approve

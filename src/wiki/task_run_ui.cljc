@@ -44,17 +44,17 @@
 
 (m/extend-table!
  {:effects
-  {:run-task {:doc "begin a task run through the frame harness, and follow it" :arity 5}}
+  {:run-task {:doc "begin a task run through the frame harness, and follow it" :arity 8}}
   :commands
   ;; the task, the document it is given, an upload (one of the ingest queue's pending, or
-  ;; files attached in place: filed for ingest first, under `ingest`) and the model are
-  ;; values: asked for by the view that accepts the command (components/task-runner.edn),
-  ;; or in a sheet; the model is asked for through the view of its kind, shown before
-  ;; anything is asked
+  ;; files attached in place: filed for ingest first, under `ingest`), the model, optional
+  ;; draft model, and boolean probe / per-slot flags are values: asked for by the view
+  ;; that accepts the command (components/task-runner.edn), or in a sheet; both models are
+  ;; asked for through the view of kind "model", shown before anything is asked
   {:run-task {:doc "Run a task through the frame harness"
               :args [[:task :any "text"] [:source :any "document"] [:item :any "upload"] [:files :any "files"]
-                     [:model :any "model"]]
-              :do [[:run-task :task :source :item :files :model]] :ops ["ask"] :sheet true}}})
+                     [:model :any "model"] [:draft-model :any "optional-model"] [:probe :any "boolean"] [:per-slot :any "boolean"]]
+              :do [[:run-task :task :source :item :files :model :draft-model :probe :per-slot]] :ops ["ask"] :sheet true}}})
 
 (def event-columns "The columns of a run's events, as the live relation has them." ["n" "type" "text" "ref" "holds"])
 

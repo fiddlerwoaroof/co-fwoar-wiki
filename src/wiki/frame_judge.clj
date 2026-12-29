@@ -185,8 +185,19 @@
         tied      (top ranking)
         rank-of   (into {} (map (juxt :stem identity)) ranking)
         base      {:ranking ranking :summaries summaries}]
-    (if (= 1 (count worlds))
+    (cond
+      (= 1 (count worlds))
       (merge base {:choice (:stem (first worlds)) :why "the only world" :runner-up nil :overruled nil})
+
+      (= 1 (count tied))
+      (let [winner (first tied)
+            runner (:stem (second ranking))]
+        (merge base {:choice winner
+                     :why (str "sole top-ranked world by the fixed order (" (keys-text (:keys (rank-of winner))) ")")
+                     :runner-up runner
+                     :overruled nil}))
+
+      :else
       (let [sp      @frame/spec
             listed  (apply str (for [{:keys [stem st world]} worlds]
                                  (frame/fill-in (get sp "judge_world") {:stem stem :summary (frame/summary-md st world)})))

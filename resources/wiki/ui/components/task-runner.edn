@@ -15,16 +15,23 @@
  :accepts :run-task
  :title   "Run a task"
  :props   {:button {:type :string :default "Run" :doc "the button's text"}}
- :args    {:task :written :source :given :item :picked :files :attached :model :chosen}
- :sources {:written  {:from :task :relation :value}
-           :given    {:from :document :relation :value}
-           :picked   {:from :upload :relation :value}
-           :attached {:from :files :relation :value}
-           :chosen   {:from :model :relation :value}}
+ :args    {:task :written :source :given :item :picked :files :attached :model :chosen
+           :draft-model :draft-chosen :probe :probe-chosen :per-slot :slot-chosen}
+ :sources {:written      {:from :task :relation :value}
+           :given        {:from :document :relation :value}
+           :picked       {:from :upload :relation :value}
+           :attached     {:from :files :relation :value}
+           :chosen       {:from :model :relation :value}
+           :draft-chosen {:from :draft-model :relation :value}
+           :probe-chosen {:from :probe :relation :value}
+           :slot-chosen  {:from :per-slot :relation :value}}
  :layout  [:stack {:class "ui-task-runner"}
            [:field {:as :task :label "task" :lines 3 :placeholder "what is to be done: Ingest this recipe…"}]
            [:acceptor {:type "document" :as :document}]
            [:acceptor {:type "upload" :as :upload}]
            [:acceptor {:type "files" :as :files}]
-           [:acceptor {:type "model" :as :model}]
+           [:acceptor {:type "model" :as :model :label "model"}]
+           [:acceptor {:type "optional-model" :as :draft-model :label "draft model (pick, tie-breaking judge, non-synthesis)"}]
+           [:acceptor {:type "boolean" :as :probe :label "probe (judge before synthesis)"}]
+           [:acceptor {:type "boolean" :as :per-slot :label "per-slot mode"}]
            [:button {:command [:run-task] :label [:prop :button]}]]}

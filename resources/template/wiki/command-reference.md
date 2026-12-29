@@ -395,8 +395,13 @@ the stereotype; a frame's version is the transaction that last changed it
   `data_namespace`, `data_suffix`, `task_mentions` or `task_lacks` (the task's words), `mentions` or `lacks` (the task's words or the first 1500 characters of any of its documents — frontmatter, title, opening — so a recipe given to "Ingest this" is still a recipe; ticket:430d5c61); a kind not known fails.
   It writes nothing: a document of raw/ that is not text is gated by the `source:` ref of its
   extraction, made or not.
-- `bin/wiki frame run STEREOTYPE "TASK" --model ID [--data DOC]… [--max-steps N]` — one
+- `bin/wiki frame run STEREOTYPE "TASK" --model ID [--draft-model ID] [--per-slot] [--data DOC]… [--max-steps N]` — one
   world: the stereotype's slots filled for the task, by the model named, which must be given.
+  With `--draft-model`, non-synthesis slots (those with `:slot/tier` `"draft"`, or without
+  `:slot/makes` when unset) are asked of the draft model, recorded on `:frame/draft-model`
+  and shown by `frame show`. With `--per-slot`, each slot is asked as a self-contained
+  question over the shared cached prefix and the settled frame state (`slot_traces`),
+  avoiding the chat formulation (the author's instruction, the author's instruction).
   It is refused when one of the stereotype's gates fails. The world is one conversation that
   is only added to: the task and its documents (`source:`, `raw:` or wiki refs, paths
   under the knowledge base, or a world's frame, `frame:task-<id>/<stem>`, shown as `frame
@@ -434,18 +439,25 @@ the stereotype; a frame's version is the transaction that last changed it
   each request read from the cache and wrote to it) and `.md` (for reading). Picking the
   candidates, judging the worlds and making the edits are for the session that runs it
   (the author's instruction, the author's instruction, the author's instruction).
-- `bin/wiki frame orchestrate "TASK" --model ID [--world-model ID] [--data DOC]… [--frames N]
-  [--frame ID]… [--max-steps N]` — the same three steps done by a model: of the stereotypes whose gates
+- `bin/wiki frame orchestrate "TASK" --model ID [--world-model ID] [--draft-model ID] [--probe]
+  [--per-slot] [--data DOC]… [--frames N] [--frame ID]… [--max-steps N]` — the same three steps done by a model: of the stereotypes whose gates
   pass, the orchestrator's model picks the most relevant (at most N), or `--frame` names the
   first worlds' stereotypes instead (each must pass its gates; nothing is picked) — the way
   to test a switch, a world started where it does not fit (`--frame ingest-source` with a
-  recipe for data: the world switches to `ingest-recipe` in place and goes on); a world of
-  each is run
+  recipe for data: the world switches to `ingest-recipe` in place and goes on); `pick` and
+  `judge` receive a bounded task brief (`render-task-brief`) rather than full document text;
+  a world of each is run
   (the first alone, the rest once its first request is answered, so they find the cache
-  warm), and the worlds are judged. They are ranked by a fixed order over their summary
+  warm), and the worlds are judged. With `--draft-model`, `pick`, tie-breaking `judge`, and
+  non-synthesis slots use the draft model (recorded on `:frame/draft-model`). With `--probe`
+  (when trying more than one frame), candidate worlds pause before main-tier synthesis slots
+  (filed on disk so mid-probe stops remain resumable), are judged once, losers are recorded
+  as lost at probe, and only the winner resumes to complete synthesis. With `--per-slot`,
+  worlds run in per-slot non-chat mode. They are ranked by a fixed order over their summary
   frames: no unexcused fatal violation, then fewer mandatory slots open, then a lower cost
-  of the next steps, then fewer displaced defaults. The model chooses among the worlds tied
-  at the top and writes why. A choice below the top is overruled, and the note says so. The
+  of the next steps, then fewer displaced defaults. When one world stands alone at the top,
+  the judge chooses it deterministically without calling a model; on a tie, the model
+  chooses among those tied at the top and writes why. A choice below the top is overruled, and the note says so. The
   verdicts are staged on the instances, each with its summary frame (`:frame/summary`), and
   it prints the chosen frame's ref (the author's instruction;
   frame-store-harness-for-llm-agents, "The judge's order is fixed"). A world that

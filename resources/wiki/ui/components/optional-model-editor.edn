@@ -1,0 +1,13 @@
+;; An optional model (such as a draft model): offers "same as model" (empty) first,
+;; followed by every available model in the registry, remembered under its own key
+;; ("draft-model") so choosing a draft model never overwrites the main "ask-model".
+{:doc     "an optional model to ask: empty (same as main model), or one the registry lists"
+ :edits   "optional-model"
+ :title   "Optional model"
+ :props   {:value {:type :string :doc "the model id, or empty for none"}}
+ :value   :chosen
+ :sources {:models {:from :registry :relation :optional-models}
+           :chosen {:from :model :relation :value}}
+ :layout  [:stack
+           [:model-registry {:as :registry}]
+           [:menu {:as :model :source :models :label "model" :remember "draft-model"}]]}

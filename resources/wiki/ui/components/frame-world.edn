@@ -14,7 +14,8 @@
  :order    10
  :props    {:object {:type :object :required true :doc "a world's frame (an instance)"}}
  :example  {:object "frame:task-example/example-ingest-work"}
- :sources  {:model   {:query [:find ?m . :in $ ?f :where [?f :frame/model ?m]] :inputs [[:prop :object]]}
+ :sources  {:model       {:query [:find ?m . :in $ ?f :where [?f :frame/model ?m]] :inputs [[:prop :object]]}
+            :draft-model {:query [:find ?m . :in $ ?f :where [?f :frame/draft-model ?m]] :inputs [[:prop :object]]}
             :verdict {:query [:find ?v . :in $ ?f :where [?f :frame/verdict ?v]] :inputs [[:prop :object]]}
             :why     {:query [:find ?w :in $ ?f :where [?f :frame/why ?w]] :inputs [[:prop :object]]}
             :applied {:query [:find ?a :in $ ?f :where [?f :frame/applied ?a]] :inputs [[:prop :object]]}
@@ -65,7 +66,8 @@
  :layout   [:stack
             [:summary
              [:stat {:source :verdict :label "verdict"}]
-             [:stat {:source :model :label "model"}]]
+             [:stat {:source :model :label "model"}]
+             [:stat {:source :draft-model :label "draft model"}]]
             [:list {:source :why :title "Why"}]
             [:list {:source :applied :title "Applied"}]
             [:table {:source :task :title "The task"}]

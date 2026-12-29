@@ -1528,6 +1528,10 @@
     ":graph/layer": "llm",
     ":graph/doc": "The model a world asked to fill an instance frame (a models.json id)."
   },
+  ":frame/draft-model": {
+    ":graph/layer": "llm",
+    ":graph/doc": "The fast/cheap model a world used for non-synthesis slots (a models.json id), when --draft-model was given."
+  },
   ":frame/pinned-to": {
     ":graph/layer": "llm",
     ":graph/doc": "Of a world's frame: the commit its stereotype was read at — the commit of the transaction that last changed the stereotype's chain, its version (facts#79dc517b; ticket:8d2ad4f4). What the frame inherits is read as of this commit, from a store that keeps its history, not from the stereotype as it is now; where the past cannot be read here, or the store's stereotype then is not the version pinned (:frame/pinned-version), it is read live and the reading says so. None where the stereotype was not committed when the world ran."
@@ -1785,6 +1789,14 @@
   ":slot/cost": {
     ":graph/layer": "llm",
     ":graph/doc": "Of a slot: what it costs to fill, 0-9: among slots alike in the agenda's earlier keys, the cheaper is asked first. Unset, the slot is unranked and comes after those that say one. Inherited like every slot attribute."
+  },
+  ":slot/tier": {
+    ":graph/layer": "llm",
+    ":graph/values": [
+      "draft",
+      "main"
+    ],
+    ":graph/doc": "Of a slot: which model tier fills it when --draft-model is given (draft or main), and whether --probe pauses before it (main). Unset, any slot with :slot/makes is main and all others are draft. Inherited through :frame/prototype like every slot attribute."
   },
   ":slot/after": {
     ":db/cardinality": ":db.cardinality/many",

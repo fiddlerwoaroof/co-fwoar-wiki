@@ -1470,6 +1470,10 @@
    :needs #{:models}
    :provides {:models   {:doc "the models available, as the registry lists them: id, label, role" :columns ["id" "label" "role"]
                          :rows (fn [{:keys [models]} _ _] (mapv #(vec (take 3 %)) (or (models) [])))}
+              :optional-models {:doc "same as :models, headed by an empty choice (use the main model)" :columns ["id" "label" "role"]
+                                :rows (fn [{:keys [models]} _ _]
+                                        (into [["" "same as model" ""]]
+                                              (map #(vec (take 3 %)) (or (models) []))))}
               :default  {:doc "the model the registry names as its default, where it can be asked" :columns ["id"]
                          :rows (fn [{:keys [models]} _ _]
                                  (vec (for [[id _ _ default?] (or (models) []) :when default?] [id])))}

@@ -1,0 +1,12 @@
+;; A boolean option (false -> "no", true -> "yes"): used wherever a command asks for a
+;; boolean value (such as probe or per-slot mode on run-task), in acceptors, sheets, and
+;; native ports.
+{:doc     "a boolean choice (no / yes)"
+ :edits   "boolean"
+ :title   "Boolean"
+ :props   {:value {:type :string :doc "false or true"}}
+ :value   :chosen
+ :sources {:choices {:query [:find ?v ?label :in $ [[?v ?label] ...] :where [(some? ?v)]]
+                     :inputs [[[false "no"] [true "yes"]]]}
+           :chosen  {:from :choice :relation :value}}
+ :layout  [:menu {:as :choice :source :choices}]}

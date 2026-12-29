@@ -128,8 +128,11 @@
 ;; finished run marks it ready (wiki.task-runs, POST /api/run-task). What could not be
 ;; begun rejects, so that what the box holds is kept.
 (client/effect! "run-task"
-                (fn [[task source item files model] at]
+                (fn [[task source item files model draft-model probe per-slot] at]
                   (let [task   (str/trim (value-text task)) model (str/trim (value-text model))
+                        dm     (let [d (str/trim (value-text draft-model))] (when (and (seq d) (not= d model)) d))
+                        probe? (or (true? probe) (= "true" (str/trim (value-text probe))))
+                        ps?    (or (true? per-slot) (= "true" (str/trim (value-text per-slot))))
                         item   (str/trim (value-text item))
                         live   (client/files-given at :files (value-text files))
                         held   (when live (client/files-held live))
@@ -138,7 +141,10 @@
                         run!   (fn [item]
                                  (-> (dom/post-json (str js/WIKI_BASE "/api/run-task")
                                                     (cond-> {:task task :source (str/trim (value-text source)) :model model}
-                                                      (seq item) (assoc :item item)))
+                                                      (seq item) (assoc :item item)
+                                                      (seq dm)   (assoc :draft_model dm)
+                                                      probe?     (assoc :probe true)
+                                                      ps?        (assoc :per_slot true)))
                                      (.then (fn [out] (follow! (get out "id")) out))))]
                     (cond
                       (str/blank? task)  (refuse "say what the task is first")

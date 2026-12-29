@@ -609,8 +609,12 @@
   62: the UIs `coverage`, `works` and `plans`, the view `work-parts`, the components
   :coverage-report, :coverage-documents and :plan-collisions and the capabilities
   :source-coverage and :collisions are entities of the graph (ticket e8f60ae6).
-  63: 60 to 62 together, as main has them since the branch of 61 and 62 was merged."
-  63)
+  63: 60 to 62 together, as main has them since the branch of 61 and 62 was merged.
+  64: frame-efficiency (facts#8c312a93, facts#0c788e10): :frame/draft-model and :slot/tier
+  in the schema, :optional-models on :model-registry, optional-model-editor and
+  boolean-editor views, updated frame-world and task-runner views, and run-task command
+  taking draft-model, probe, and per-slot."
+  64)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

@@ -278,6 +278,7 @@
                             "mandatory" (first (sattr n :slot/mandatory))
                             "critical" (first (sattr n :slot/critical))
                             "cost" (first (sattr n :slot/cost))
+                            "tier" (first (sattr n :slot/tier))
                             ;; the slots it is asked after (names; its own, else inherited)
                             "after" (not-empty (sattrs n :slot/after))
                             ;; its own and inherited, by name, then its proposal prototype's
@@ -303,6 +304,7 @@
               (remove (comp nil? second))
               {"id" (id-of ref) "ref" ref "kind" kind
                "title" (one :frame/title) "doc" (one :frame/doc)
+               "model" (one :frame/model) "draft_model" (one :frame/draft-model)
                "applies" (when (or (one :frame/applies) (seq gates))
                            (cond-> {}
                              (one :frame/applies) (assoc "text" (one :frame/applies))
@@ -868,7 +870,9 @@
                   [":frame/order" order]
                   [":frame/prototype" (when prototype (lookup (frame-ref (id-of prototype))))]])]
           (concat
-           (map-indexed (fn [i {:strs [name question shape default marker reads makes evidence order mandatory critical cost after]}]
+           (map-indexed (fn [i {:strs [name question shape default marker reads makes evidence order mandatory critical cost tier after]}]
+                         (when (and (some? tier) (not (#{"draft" "main"} tier)))
+                           (fail "stereotype '" id "', slot " name ": tier is \"draft\" or \"main\", not " (pr-str tier)))
                          (ordered-map
                                (remove (comp nil? second))
                                [[":node/ref" (str ref "/" name)] [":slot/of" (lookup ref)] [":slot/name" name]
@@ -880,6 +884,7 @@
                                 [":slot/reads" (when (seq reads) (vec reads))] [":slot/makes" makes]
                                 [":slot/evidence" evidence]
                                 [":slot/mandatory" mandatory] [":slot/critical" critical] [":slot/cost" cost]
+                                [":slot/tier" tier]
                                 [":slot/after" (when (seq after) (vec after))]]))
                        slots)
            (mapcat (fn [{:strs [name validators]}]
@@ -1127,6 +1132,52 @@
                       (fill-in (get sp "data_header") {:ref ref}))
                     text "\n"))))))
 
+(def ^:private brief-doc-chars
+  "Maximum characters of a single document included in `render-task-brief` for
+  orchestrator selection (`pick`) and tie-breaking (`judge`)."
+  2000)
+
+(defn- doc-outline
+  "A compact structural summary of a long document for `render-task-brief`: word and
+  line counts, plus page count for PDF extractions with `--- page N ---` markers or
+  top-level `#`/`##` Markdown headings (a PDF extraction without page markers or plain
+  text without Markdown headings falls back to word and line counts)."
+  [text]
+  (let [lines    (str/split-lines text)
+        words    (count (re-seq #"\S+" text))
+        pages    (count (re-seq #"(?m)^---\s*page\s+\d+\s*---$" text))
+        headings (when (zero? pages)
+                   (->> lines
+                        (filter #(re-matches #"^#{1,2}\s+\S.*" %))
+                        (take 12)
+                        vec))]
+    (str "(" words " words, " (count lines) " lines"
+         (when (pos? pages) (str ", " pages " pages"))
+         ")"
+         (when (seq headings)
+           (str "\nHeadings:\n" (str/join "\n" (map #(str "- " %) headings)))))))
+
+(defn render-task-brief
+  "A bounded rendering of the task and its documents for orchestrator `pick` and
+  `judge` calls, so large documents never blow up selection/judging prompts. Short
+  documents (at most `max-chars` characters) are included verbatim; longer ones show
+  their size, outline/headings, and opening excerpt."
+  ([task docs] (render-task-brief task docs brief-doc-chars))
+  ([task docs max-chars]
+   (let [sp @spec]
+     (apply str (fill-in (get sp "task_header") {:task task})
+            (for [{:keys [ref raw text image]} docs]
+              (if image
+                (fill-in (get sp "data_image_header") {:ref ref})
+                (let [hdr (if raw
+                            (fill-in (get sp "data_extracted_header") {:ref ref :raw raw})
+                            (fill-in (get sp "data_header") {:ref ref}))]
+                  (if (<= (count (str text)) max-chars)
+                    (str hdr text "\n")
+                    (str hdr (doc-outline text) "\n\n"
+                         (subs text 0 max-chars)
+                         "\n… [truncated for selection/judging; full document is given to the world]\n")))))))))
+
 (def loop-tools
   "The names of a world's own tools as the harness's model loop gives them (`tools`),
   under the keys its messages name them by ({fill_tool} &c. in frame.json): what a
@@ -1174,6 +1225,48 @@
       {"role" "user" "content" (conj (update data (dec (count data)) assoc "cache_control" breakpoint)
                                      {"type" "text" "text" stereotype-text "cache_control" breakpoint}
                                      {"type" "text" "text" first-question})}])))
+
+(defn render-settled-fills
+  "A compact, byte-stable rendering of the fills settled so far (and pages already
+  read), for per-slot non-chat execution ([[facts#8c312a93]], [[facts#0c788e10]]):
+  each slot sees the frame's validated state rather than an ever-growing chat
+  transcript of earlier tool chatter. The mode-specific guidance lives here so the
+  shared `system_prompt` stays accurate and byte-identical across both modes."
+  ([rec] (render-settled-fills rec nil))
+  ([rec instance]
+   (let [fills (get rec "fills")
+         reads (distinct (keep #(get % "ref") (get rec "reads")))]
+     (str "# Frame state so far (per-slot mode)\n\n"
+          "Each slot is asked as a self-contained question over the task data, the stereotype, "
+          "and the validated fills settled so far (not an open-ended chat): earlier slots' "
+          "reads and tool chatter are not carried forward, so read any page you need for this slot.\n\n"
+          (when instance (str "Frame: `" instance "`\n\n"))
+          (apply str
+                 (for [{:strs [slot status value basis]} fills]
+                   (str "## `" slot "` (" (or status "inferred") ")\n"
+                        (when (seq basis) (str "Basis: " (str/join ", " basis) "\n"))
+                        (if (string? value) value (canonical value))
+                        "\n\n")))
+          (when (seq reads)
+            (str "Pages already read in earlier slots: " (str/join ", " reads) "\n"))))))
+
+(declare world-st slot-question)
+
+(defn slot-messages
+  "The self-contained messages for asking one slot `slot` in non-chat mode: the shared
+  cached prefix (system prompt, task data + images, stereotype), then the settled frame
+  state so far (closed by a cache breakpoint), then this slot's question."
+  [w i slot]
+  (let [{:keys [task-text images record instance]} w
+        data    (into [{"type" "text" "text" task-text}] (map image-part (vec images)))
+        settled (render-settled-fills @record instance)
+        q       (slot-question w i slot)]
+    [{"role" "system" "content" (get @spec "system_prompt")}
+     {"role" "user"
+      "content" (cond-> (conj (update data (dec (count data)) assoc "cache_control" breakpoint)
+                              {"type" "text" "text" (render-stereotype (world-st w)) "cache_control" breakpoint})
+                  settled (conj {"type" "text" "text" settled "cache_control" breakpoint})
+                  true    (conj {"type" "text" "text" q}))}]))
 
 (defn- tool-name [t] (get-in t ["function" "name"]))
 
@@ -2277,6 +2370,18 @@
   (let [done (settled-slots rec)]
     (first (keep-indexed (fn [i s] (when-not (done (get s "name")) [i s])) (agenda st)))))
 
+(defn synthesis-slot?
+  "Is `slot` a main-tier (synthesis) slot? If the stereotype declares `:slot/tier`
+  (\"main\" or \"draft\"), that decides; otherwise any slot with `:slot/makes` (page,
+  edit, addition, promotion, source, etc.) is main-tier and all other slots are draft.
+  No slot names are hard-coded here: a stereotype controls its own tiering via the
+  graph schema."
+  [slot]
+  (case (get slot "tier")
+    "main"  true
+    "draft" false
+    (boolean (seq (get slot "makes")))))
+
 (defn slot-question
   "The question about `slot`, the `i`th the agenda asks, as the world is asked it."
   [w i slot]
@@ -3249,112 +3354,161 @@
   `checkpoint` (fn [messages]), where given, is told the conversation each time a slot is
   done with, so that a run the server stops in the middle of can be taken up again.
   `frozen` (the world's :frozen), slots whose proposals were applied: never patched, and a
-  world with any is never switched."
-  [w {:keys [conn max-steps on-first-call on-event messages stop? checkpoint]
-      :or {max-steps 12 on-first-call (fn []) on-event (fn [_]) stop? (fn [] nil) checkpoint (fn [_])}}]
+  world with any is never switched.
+
+  In `:per-slot? true` mode, each slot is asked from a self-contained `slot-messages`
+  request; the shared prefix (system prompt, task data, stereotype) is stored once under
+  `\"slot_prefix\"`, and each slot's own settled-state note, question, and turns are
+  stored under `\"slot_traces\"` (avoiding repeating the document per slot), while
+  `\"messages\"` keeps a flattened run archive (one system message plus each slot's
+  question, assistant turns, and tool results)."
+  [w {:keys [conn draft-conn max-steps on-first-call on-event messages stop? stop-before checkpoint per-slot?]
+      :or {max-steps 12 on-first-call (fn []) on-event (fn [_]) stop? (fn [] nil) checkpoint (fn [_]) per-slot? false}}]
   (let [{:keys [task-text images record frozen]} w
+        ;; Per-slot non-chat execution (facts#8c312a93, facts#0c788e10): when enabled
+        ;; (`:per-slot? true` / `--per-slot`), each slot is asked as a self-contained
+        ;; question over the shared cached prefix + settled frame state, discarding
+        ;; earlier tool chatter while keeping per-slot traces in `slot_traces`.
+        isolated? (boolean per-slot?)
         ;; (each step told with what the slot holds now, as staged: slot-holds)
         told!    (fn [action slot-name extra]
                    (on-event (slot-event w action slot-name (merge {"holds" (slot-holds w action slot-name)} extra))))
-        asked    (atom (boolean (seq messages)))
+        asked    (atom (boolean (and (seq messages) (not (get @record "probed")))))
+        _        (when (get @record "probed") (swap! record dissoc "probed"))
+        ;; Full archived log of the run (one system message + every slot's turns) for
+        ;; human inspection, checkpointing, and backward-compatible tooling.
         messages (atom (if (seq messages)
                          (vec messages)
                          (first-messages task-text (vec images) (render-stereotype (world-st w)) (or (opening-question w) ""))))
         first?   (atom true)
         ;; a switch in the last turn: the next slot is asked though it is the agenda's first
         resumed  (atom false)
-        ask!     (fn [slot-name]
+        ask!     (fn [slot req-msgs]
                    (when-let [st (or (stop?) (*stop*))]
                      (throw (ex-info (str "stopped: " (stop-text st)) {::stop st})))
-                   (let [{:keys [message usage]}
-                         (try (call-model conn @messages)
+                   (let [slot-name (get slot "name")
+                         draft?    (boolean (and draft-conn (not (synthesis-slot? slot))))
+                         use-conn  (if draft? draft-conn conn)
+                         {:keys [message usage]}
+                         (try (call-model use-conn @req-msgs)
                               (finally (when @first? (reset! first? false) (on-first-call))))]
-                     (swap! messages conj message)
-                     (swap! record update "calls" conj (assoc usage "slot" slot-name))
+                     (swap! req-msgs conj message)
+                     (when (not= req-msgs messages) (swap! messages conj message))
+                     (swap! record update "calls" conj
+                            (cond-> (assoc usage "slot" slot-name)
+                              draft-conn (assoc "tier" (if draft? "draft" "main"))))
                      message))]
     (try
       (loop []
         (when-let [[i slot] (next-slot (world-st w) @record)]
-          (let [slot-name (get slot "name")]
-            (when (and (not @asked) (or (pos? i) @resumed)) (swap! messages conj {"role" "user" "content" (slot-question w i slot)}))
-            (reset! asked false)
-            (reset! resumed false)
-            (loop [step 1]
-              (let [message (ask! slot-name)
-                    calls   (get message "tool_calls")
-                    filled  (atom false)
-                    switched (atom false)
-                    fresh   (atom false)
-                    ;; the images this turn asked to see, given after its tool results
-                    seen    (atom [])]
-                (doseq [call calls
-                        :let [name (tool-name call) args (arguments call)
-                              result
-                              (case name
-                                "fill_slot"
-                                (cond
-                                  @switched (get @spec "switched_this_turn")
-                                  @filled "error: this slot is filled already; the harness will ask the next one"
-                                  :else
-                                  (let [kept (count (get-in @record ["pending" "items"]))
-                                        {:keys [result filled? more?]} (fill-slot! w args step)]
-                                    (when filled? (reset! filled true) (told! "filled" slot-name nil))
-                                    ;; (an item kept: the items this call added, as they will be staged)
-                                    (when more? (reset! fresh true)
-                                      (told! "item" slot-name
-                                             {"holds" (cond-> {"items" (items-shown slot (drop kept (get-in @record ["pending" "items"])))}
-                                                        (get slot "makes") (assoc "makes" (get slot "makes")))}))
-                                    result))
-                                "patch_slot" (if (contains? (set frozen) (str (get args "slot")))
-                                               (fill-in (get @spec "resume_frozen") {:slot (str (get args "slot"))})
-                                               (let [{:keys [result patched?]} (patch-slot! w args step)]
-                                                 (when patched? (told! "patched" (str (get args "slot")) nil))
-                                                 result))
-                                "excuse" (let [{:keys [result excused?]} (excuse! w args)]
-                                           (when excused? (told! "excused" (str (or (get args "slot") slot-name)) nil))
-                                           result)
-                                ;; a switch re-points the frame: the slot asked now ends,
-                                ;; and the next is the new frame's, asked in this conversation
-                                "switch_frame" (if (seq frozen)
-                                                 (fill-in (get @spec "resume_frozen") {:slot "any"})
-                                                 (let [{:keys [result switched?]} (switch-world! w args)]
-                                                 (when switched?
-                                                   (reset! filled true) (reset! switched true) (reset! resumed true)
-                                                   (told! "switched" slot-name {"to" (get (world-st w) "ref")}))
-                                                 result))
-                                (let [{:keys [result image]} (world-read! w name args {:images? (not (false? (:images conn)))
-                                                                                       :slot slot-name})]
-                                  (when image (swap! seen conj image))
-                                  result))]]
-                  (swap! messages conj {"role" "tool" "tool_call_id" (get call "id") "name" name "content" result}))
-                ;; a tool's answer carries text only (OpenAI's shape): the images follow it
-                (when (seq @seen)
-                  (swap! messages conj
+          (if (and stop-before (stop-before slot))
+            (swap! record assoc "probed" true)
+            (let [slot-name (get slot "name")
+                  q-text    (slot-question w i slot)
+                  _         (when (and (not @asked) (or (pos? i) @resumed))
+                              (swap! messages conj {"role" "user" "content" q-text}))
+                  ;; In per-slot mode, each slot starts from a fresh frame-state prompt
+                  ;; (shared cached prefix + settled fills + this slot's question) so
+                  ;; earlier slots' tool chatter is never re-sent as chat history.
+                  req-msgs  (if isolated?
+                              (atom (slot-messages w i slot))
+                              messages)
+                  _         (when (and isolated? (nil? (get @record "slot_prefix")))
+                              (let [[sys usr] @req-msgs]
+                                (swap! record assoc "slot_prefix"
+                                       [sys (update usr "content" #(vec (drop-last 2 %)))])))
+                  slot-trace (fn []
+                               {"settled"  (render-settled-fills @record (:instance w))
+                                "question" q-text
+                                "turns"    (vec (drop 2 @req-msgs))})
+                  add-msg!  (fn [m]
+                              (swap! req-msgs conj m)
+                              (when (not= req-msgs messages) (swap! messages conj m)))]
+              (reset! asked false)
+              (reset! resumed false)
+              (loop [step 1]
+                (let [message (ask! slot req-msgs)
+                      calls   (get message "tool_calls")
+                      filled  (atom false)
+                      switched (atom false)
+                      fresh   (atom false)
+                      ;; the images this turn asked to see, given after its tool results
+                      seen    (atom [])]
+                  (doseq [call calls
+                          :let [name (tool-name call) args (arguments call)
+                                result
+                                (case name
+                                  "fill_slot"
+                                  (cond
+                                    @switched (get @spec "switched_this_turn")
+                                    @filled "error: this slot is filled already; the harness will ask the next one"
+                                    :else
+                                    (let [kept   (count (get-in @record ["pending" "items"]))
+                                          {:keys [result filled? more?]} (fill-slot! w args step)]
+                                      (when filled?
+                                        (reset! filled true)
+                                        (told! "filled" slot-name nil))
+                                      ;; (an item kept: the items this call added, as they will be staged)
+                                      (when more? (reset! fresh true)
+                                        (told! "item" slot-name
+                                               {"holds" (cond-> {"items" (items-shown slot (drop kept (get-in @record ["pending" "items"])))}
+                                                          (get slot "makes") (assoc "makes" (get slot "makes")))}))
+                                      result))
+                                  "patch_slot" (if (contains? (set frozen) (str (get args "slot")))
+                                                 (fill-in (get @spec "resume_frozen") {:slot (str (get args "slot"))})
+                                                 (let [{:keys [result patched?]} (patch-slot! w args step)]
+                                                   (when patched? (told! "patched" (str (get args "slot")) nil))
+                                                   result))
+                                  "excuse" (let [{:keys [result excused?]} (excuse! w args)]
+                                             (when excused? (told! "excused" (str (or (get args "slot") slot-name)) nil))
+                                             result)
+                                  ;; a switch re-points the frame: the slot asked now ends,
+                                  ;; and the next is the new frame's, asked in this conversation
+                                  "switch_frame" (if (seq frozen)
+                                                   (fill-in (get @spec "resume_frozen") {:slot "any"})
+                                                   (let [{:keys [result switched?]} (switch-world! w args)]
+                                                     (when switched?
+                                                       (reset! filled true) (reset! switched true) (reset! resumed true)
+                                                       (told! "switched" slot-name {"to" (get (world-st w) "ref")}))
+                                                     result))
+                                  (let [{:keys [result image]} (world-read! w name args {:images? (not (false? (:images conn)))
+                                                                                         :slot slot-name})]
+                                    (when image (swap! seen conj image))
+                                    result))]]
+                    (add-msg! {"role" "tool" "tool_call_id" (get call "id") "name" name "content" result}))
+                  ;; a tool's answer carries text only (OpenAI's shape): the images follow it
+                  (when (seq @seen)
+                    (add-msg!
+                     {"role" "user"
+                      "content" (vec (mapcat (fn [[what url]]
+                                               [{"type" "text" "text" (fill-in (get @spec "image_note") {:what what})}
+                                                (image-part url)])
+                                             @seen))}))
+                  (cond
+                    @filled (do (when isolated?
+                                  (swap! record assoc-in ["slot_traces" slot-name] (slot-trace)))
+                                (checkpoint @messages))
+                    ;; an item recorded: the next has steps of its own
+                    @fresh (recur 1)
+                    (>= step max-steps) (do (give-up-slot! w max-steps step)
+                                            (when isolated?
+                                              (swap! record assoc-in ["slot_traces" slot-name] (slot-trace)))
+                                            (checkpoint @messages))
+                    :else
+                    ;; reads go on unprompted; a turn that called nothing is reminded,
+                    ;; and the last step is said
+                    (let [last? (= step (dec max-steps))]
+                      (when (or last? (empty? calls))
+                        (add-msg!
                          {"role" "user"
-                          "content" (vec (mapcat (fn [[what url]]
-                                                   [{"type" "text" "text" (fill-in (get @spec "image_note") {:what what})}
-                                                    (image-part url)])
-                                                 @seen))}))
-                (cond
-                  @filled (checkpoint @messages)
-                  ;; an item recorded: the next has steps of its own
-                  @fresh (recur 1)
-                  (>= step max-steps) (do (give-up-slot! w max-steps step) (checkpoint @messages))
-                  :else
-                  ;; reads go on unprompted; a turn that called nothing is reminded,
-                  ;; and the last step is said
-                  (let [last? (= step (dec max-steps))]
-                    (when (or last? (empty? calls))
-                      (swap! messages conj
-                             {"role" "user"
-                              "content" (say w (if last? "exhausted" "nag") {:name slot-name})}))
-                    (recur (inc step))))))
-            (recur))))
+                          "content" (say w (if last? "exhausted" "nag") {:name slot-name})}))
+                      (recur (inc step))))))
+              (recur)))))
       (catch Exception e
         ;; (stopped, not finished: why, and whether it passes)
         (let [st (stop-of e)]
           (swap! record assoc "error" (or (get st "error") (ex-message e) (str e)) "stopped" st))))
-    (assoc (finish-world! w) "messages" @messages)))
+    (assoc (if (get @record "probed") @record (finish-world! w)) "messages" @messages)))
 
 ;; -------------------------------------------------------------------- a task
 
@@ -3584,14 +3738,17 @@
           [":task/data" (when (seq docs) (mapv lookup (mapcat #(keep % [:ref :raw]) docs)))]])])
 
 (defn instance-tx
-  "A world's frame as tx-data: an instance of `st` for the task, filled by `model`,
-  pinned to the stereotype as it read it (`pin-of`, unless `pin` is given)."
-  ([instance st id model] (instance-tx instance st id model (pin-of st)))
-  ([instance st id model {:strs [commit version]}]
+  "A world's frame as tx-data: an instance of `st` for the task, filled by `model` (and
+  optionally `draft-model` for non-synthesis slots), pinned to the stereotype as it read
+  it (`pin-of`, unless `pin` is given)."
+  ([instance st id model] (instance-tx instance st id model (pin-of st) nil))
+  ([instance st id model pin] (instance-tx instance st id model pin nil))
+  ([instance st id model {:strs [commit version]} draft-model]
    [(ordered-map
      (remove (comp nil? second))
      [[":node/ref" instance] [":frame/kind" "instance"] [":frame/prototype" (lookup (get st "ref"))]
       [":frame/task" (lookup (str "task:" id))] [":frame/model" (str model)]
+      [":frame/draft-model" (when (seq (str draft-model)) (str draft-model))]
       [":frame/title" (str (get st "title") " — a world's frame")]
       [":frame/pinned-to" commit] [":frame/pinned-version" version]])]))
 
@@ -3603,10 +3760,11 @@
   `frame:task-<id>/<stem>`, its reading of `db` under the authority `authorize` gives
   for it ((fn [instance task-id data-refs]) -> wiki.cap/authority of its token), the task and its
   frame — pinned to the stereotype as it read it — laid over that reading, and its
-  record begun. `model` is who fills it (a models.json id, or the agent elsewhere).
+  record begun. `model` is who fills it (a models.json id, or the agent elsewhere), and
+  optional `draft-model` is recorded on `:frame/draft-model` when tiered.
   -> the world (see `run-world`), with :id :dir :stem :opening (the opening's tx-data)
   and :pin."
-  [{:keys [st task docs model db authorize]}]
+  [{:keys [st task docs model draft-model db authorize]}]
   (let [task-text (render-task task docs)
         id        (task-id task-text)
         dir       (io/file (scratch) "tasks" id)
@@ -3619,14 +3777,15 @@
         authority (authorize instance id (mapv :ref docs))
         rd        (reading (or db (snapshot)) (dissoc authority :id))
         pin       (pin-of st)
-        opening   (into (task-tx id task docs) (instance-tx instance st id model pin))
+        opening   (into (task-tx id task docs) (instance-tx instance st id model pin draft-model))
         warnings  (transact! rd opening)]
     {:st st :proto (atom st) :task task :docs docs :task-text task-text :images (vec (keep :image docs))
-     :id id :dir dir :stem stem :instance instance :reading rd :opening opening :pin pin :model model
+     :id id :dir dir :stem stem :instance instance :reading rd :opening opening :pin pin :model model :draft-model draft-model
      :record (atom (cond-> {"world" (get st "id") "fills" [] "open" [] "reads" [] "saw" [] "scripts" []
                             "calls" [] "staged" [] "instance" instance "token_id" (:id authority)
                             "pin" (if (get pin "commit") (assoc pin "reading" "pin")
                                       (assoc pin "reading" "live" "why" uncommitted))}
+                     (seq (str draft-model)) (assoc "draft_model" (str draft-model))
                      (seq warnings) (assoc "warnings" warnings)))}))
 
 (defn file-world!
@@ -3682,20 +3841,50 @@
   the record so far, its conversation, \"running\" and this process), so that a world the
   server stopped in the middle of is stopped, not lost, and can be resumed
   (wiki.frame-resume). `stop?` is run-world's."
-  [{:keys [conn model st task docs max-steps on-first-call db stage? token base carry on-event stop? around-fill]
-    :or {max-steps 12 on-first-call (fn []) stage? true on-event (fn [_]) stop? (fn [] nil)}}]
+  [{:keys [conn draft-conn model draft-model st task docs max-steps on-first-call db stage? token base carry on-event stop? stop-before around-fill per-slot?]
+    :or {max-steps 12 on-first-call (fn []) stage? true on-event (fn [_]) stop? (fn [] nil) per-slot? false}}]
   ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
   (plugin/ensure-loaded!)
-  (let [w   (cond-> (open-world {:st st :task task :docs docs :model model :db db
+  (let [w   (cond-> (open-world {:st st :task task :docs docs :model model :draft-model draft-model :db db
                                  :authorize (fn [instance id data] (cap/authority (world-token token instance id data) base))})
               around-fill (assoc :around-fill around-fill))
         _   (on-event {"type" "world" "world" (:stem w) "instance" (:instance w) "stereotype" (get st "ref")
                        "text" (str "world " (:stem w) " begun, of " (get st "ref"))})
         _   (when carry (carry-over! w carry))
         rec (if conn
-              (run-world w {:conn conn :max-steps max-steps :on-first-call on-first-call :on-event on-event
-                            :stop? stop? :checkpoint #(checkpoint! w %)})
+              (run-world w {:conn conn :draft-conn draft-conn :max-steps max-steps :on-first-call on-first-call
+                            :on-event on-event :stop? stop? :stop-before stop-before :per-slot? per-slot?
+                            :checkpoint #(checkpoint! w %)})
               (do (on-first-call) (assoc (finish-world! w) "not_run" true)))]
+    (if (get rec "probed")
+      ;; A probed world is checkpointed as running (with its pid and opening tx-data),
+      ;; never marked stopped while live — so the resume UI never offers an in-flight
+      ;; probe, while a mid-probe server crash is detected by dead pid and resumed
+      ;; cleanly (including staging its opening statements).
+      (checkpoint! w (get rec "messages"))
+      (do (when stage? (stage/add! (into (:opening w) (get rec "staged"))))
+          (file-world! w rec)))
+    (cond-> {:dir (:dir w) :id (:id w) :stem (:stem w) :world rec :instance (:instance w) :st (world-st w)}
+      (get rec "probed") (assoc :w w))))
+
+(defn finalize-probed!
+  "Finish, stage, and file a probed world: when `conn` is supplied, resume and complete
+  the winning probed world; otherwise record the losing world with its probe-loss reason
+  (so it reads as \"lost at probe\", not as a failed or resumable world)."
+  [{:keys [w world]} {:keys [conn draft-conn max-steps on-event stop? stage? per-slot? lost-to]
+                      :or {max-steps 12 on-event (fn [_]) stop? (fn [] nil) stage? true per-slot? false}}]
+  (let [rec (if conn
+              (do (swap! (:record w) dissoc "stopped")
+                  (run-world w {:conn conn :draft-conn draft-conn :max-steps max-steps :on-event on-event
+                                :messages (get world "messages") :stop? stop? :per-slot? per-slot?
+                                :checkpoint #(checkpoint! w %)}))
+              (-> (finish-world! w)
+                  (assoc "messages" (get world "messages")
+                         "probe_lost" true
+                         "stopped" {"kind" "probe" "passes" "no"
+                                    "error" (if lost-to
+                                              (str "lost at probe: " lost-to " was chosen to complete synthesis")
+                                              "stopped at probe")})))]
     (when stage? (stage/add! (into (:opening w) (get rec "staged"))))
     (file-world! w rec)
     {:dir (:dir w) :id (:id w) :stem (:stem w) :world rec :instance (:instance w) :st (world-st w)}))
@@ -3839,12 +4028,13 @@
   (`halts-run?`) stops every other world of the run at its next request. Where no world is
   left to judge, the run stops: -> {:dir :id :stopped (the stop, with the worlds' states)
   :runs} and no choice (\"stopped\", an event, says so)."
-  [{:keys [conn model world-conn world-model task docs n max-steps log db start on-event token base]
-    :or {n 3 max-steps 12 log (fn [_])}}]
+  [{:keys [conn draft-conn model draft-model world-conn world-model task docs n max-steps log db start on-event token base probe? per-slot?]
+    :or {n 3 max-steps 12 log (fn [_]) per-slot? false}}]
   (plugin/ensure-loaded!)
   (let [emit!      (or on-event (printed-event log))
         db         (or db (snapshot))
-        task-text  (render-task task docs)
+        brief-text (render-task-brief task docs)
+        orch-conn  (or draft-conn conn)
         candidates (filterv #(:applies? (applies % task docs)) (entry-stereotypes db))
         _          (when (empty? candidates) (fail "no stereotype's gates pass for this task (see frame candidates)"))
         {:keys [frames] picked-why :why}
@@ -3853,36 +4043,72 @@
             (when-let [no (seq (remove by-id (map id-of start)))]
               (fail "not a candidate for this task (not an entry stereotype, or its gates fail): " (str/join ", " no)))
             {:frames (mapv (comp by-id id-of) (distinct start)) :why "named by --frame, not picked"})
-          (pick {:conn conn :task-text task-text :candidates candidates :n n}))
+          (pick {:conn orch-conn :task-text brief-text :candidates candidates :n n}))
         _          (emit! {"type" "pick" "frames" (mapv #(get % "id") frames) "why" picked-why
                                "text" (str "picked " (str/join ", " (map #(get % "id") frames)) ": " picked-why)})
+        probing?   (boolean (and probe? (> (count frames) 1)))
         ;; (a stop that ends the whole run: the first world refused for good stops the rest)
         halt       (atom nil)
         go         (fn [st on-first]
-                     (future (let [r   (run-task {:conn world-conn :model world-model :st st :task task :docs docs
-                                                  :max-steps max-steps :on-first-call on-first :db db
-                                                  :on-event emit! :token token :base base :stop? #(deref halt)})
+                     (future (let [r   (run-task (cond-> {:conn world-conn :draft-conn draft-conn :model world-model
+                                                          :draft-model draft-model
+                                                          :st st :task task :docs docs
+                                                          :max-steps max-steps :on-first-call on-first :db db
+                                                          :on-event emit! :token token :base base :stop? #(deref halt)
+                                                          :per-slot? per-slot?}
+                                                   probing? (assoc :stop-before synthesis-slot?)))
                                    fin (or (:st r) st)
                                    stop (get-in r [:world "stopped"])
                                    _    (when (and stop (halts-run? stop) (not= "run" (get stop "by")))
                                           (compare-and-set! halt nil (assoc stop "by" "run" "world" (:instance r))))
                                    filled (count (filter (set (slot-names fin)) (map #(get % "slot") (get-in r [:world "fills"]))))]
-                               (emit! (world-done-event r fin filled))
+                               (when-not (get-in r [:world "probed"])
+                                 (emit! (world-done-event r fin filled)))
                                (assoc r :st fin))))
         warm       (promise)
         first-w    (go (first frames) #(deliver warm true))
         _          (deref warm)
         ;; a world that switched went on in the stereotype it switched to: it is a world
         ;; of that one now, and no other world is started for it (ticket:5ab01786)
-        runs       (into [@first-w] (map deref (doall (for [st (rest frames)] (go st (fn []))))))
+        raw-runs   (into [@first-w] (map deref (doall (for [st (rest frames)] (go st (fn []))))))
+        [runs probe-verdict]
+        (if (and probing? (some #(get-in % [:world "probed"]) raw-runs))
+          (let [live (filterv #(nil? (get-in % [:world "stopped"])) raw-runs)]
+            (if (empty? live)
+              [(mapv #(if (:w %) (finalize-probed! % {}) %) raw-runs) nil]
+              (let [;; Scope probe judging to the diagnostic slots the probe stage was
+                    ;; allowed to fill, so stereotypes with more main-tier synthesis slots
+                    ;; are not penalized by their shape.
+                    probe-st (fn [st] (update st "slots" #(vec (remove synthesis-slot? %))))
+                    v        (judge {:conn orch-conn :task-text brief-text
+                                     :worlds (for [r live] {:stem (:stem r) :st (probe-st (:st r)) :world (:world r)})})
+                    winner (:choice v)
+                    done-runs
+                    (mapv (fn [r]
+                            (if-not (:w r)
+                              r
+                              (let [done (if (= (:stem r) winner)
+                                           (finalize-probed! r {:conn world-conn :draft-conn draft-conn
+                                                                :max-steps max-steps :on-event emit!
+                                                                :stop? #(deref halt) :per-slot? per-slot?})
+                                           (finalize-probed! r {:lost-to winner}))
+                                    fin  (:st done)
+                                    filled (count (filter (set (slot-names fin))
+                                                          (map #(get % "slot") (get-in done [:world "fills"]))))]
+                                (emit! (world-done-event done fin filled))
+                                done)))
+                          raw-runs)]
+                [done-runs v])))
+          [raw-runs nil])
         id         (:id (first runs))
         dir        (:dir (first runs))]
     (if-let [stopped (no-world-to-judge runs @halt)]
       (do (emit! {"type" "stopped" "task" id "stopped" stopped "text" (str "stopped: " (get stopped "why"))})
           {:dir dir :id id :stopped stopped :picked frames :runs runs})
       ;; (a stop that halted the run is passed on: what follows asks nothing of that provider)
-      (cond-> (choose! {:conn conn :model model :world-model world-model :task-text task-text :frames frames :picked-why picked-why
-                        :runs (filterv judgeable? runs) :all runs :id id :dir dir :emit! emit!})
+      (cond-> (choose! {:conn orch-conn :model model :world-model world-model :task-text brief-text :frames frames :picked-why picked-why
+                        :runs (filterv judgeable? runs) :all runs :id id :dir dir :emit! emit!
+                        :probe-verdict probe-verdict})
         @halt (assoc :halt @halt)))))
 
 (defn judgeable?
@@ -3946,18 +4172,32 @@
 (defn choose!
   "Judge the worlds `runs` (those that may be: `judgeable?`) and file the judgment: the
   verdicts staged on each world's frame, the judgment beside the worlds' logs, the choice
-  told (\"chosen\"). `all`, every world of the run, is named in the judgment's file.
+  told (\"chosen\"). `all`, every world of the run, is named in the judgment's file. When
+  `probe-verdict` is given (two-stage probe mode already judged the candidates and only
+  the winner completed synthesis), it is reused without asking the judge model a second
+  time, with the winner's final summary frame updated.
   -> {:dir :id :choice :ref :picked :verdict}."
-  [{:keys [conn model world-model task-text frames picked-why runs all id dir emit!]}]
+  [{:keys [conn model world-model task-text frames picked-why runs all id dir emit! probe-verdict]}]
   (let [all        (or all runs)
-        verdict    (judge {:conn conn :task-text task-text
-                           :worlds (for [r runs] {:stem (:stem r) :st (:st r) :world (:world r)})})
+        verdict    (if (and probe-verdict (= 1 (count runs)) (= (:choice probe-verdict) (:stem (first runs))))
+                     (let [w        (first runs)
+                           rec-sum  (requiring-resolve 'wiki.frame-judge/record-summary)
+                           rank-w   (requiring-resolve 'wiki.frame-judge/rank-worlds)
+                           summaries (into {} (for [r all] [(:stem r) (rec-sum (:st r) (:world r))]))
+                           ranking   (rank-w (for [r all] {:stem (:stem r) :summary (summaries (:stem r))}))]
+                       (assoc probe-verdict
+                              :summaries summaries
+                              :ranking ranking
+                              :why (str "chosen at probe (" (:why probe-verdict) ") and completed synthesis")))
+                     (judge {:conn conn :task-text task-text
+                             :worlds (for [r runs] {:stem (:stem r) :st (:st r) :world (:world r)})}))
         chosen     (first (filter #(= (:choice verdict) (:stem %)) runs))
-        ref        (:instance chosen)]
+        ref        (:instance chosen)
+        scored     (if probe-verdict all runs)]
     ;; the verdicts are facts about the worlds' frames, staged beside them, each with
     ;; the summary frame it was ranked by (`frame judge TASK` ranks them again)
     (stage/add! ((requiring-resolve 'wiki.frame-judge/verdict-tx)
-                 (for [r runs] {:stem (:stem r) :instance (:instance r)}) verdict))
+                 (for [r scored] {:stem (:stem r) :instance (:instance r)}) verdict))
     (spit (io/file dir (str "judgment-" (:choice verdict) ".json"))
           (with-out-str (json/pprint {"task" id "orchestrator" model "world_model" world-model
                                       "picked" (mapv #(get % "id") frames) "picked_why" picked-why
@@ -4048,6 +4288,9 @@
     (render-stereotype fr)
     (str "# " (get fr "ref") " — " (get fr "title") "\n\n"
          "An instance of " (get fr "prototype")
+         (when-let [m (get fr "model")]
+           (str ", filled by " m
+                (when-let [dm (get fr "draft_model")] (str " (draft model: " dm ")"))))
          (when-let [{:strs [file commit]} (get fr "changed_in")]
            (str "; last changed by " file (when commit (str " at " (subs commit 0 (min 8 (count commit)))))))
          ".\n"
@@ -4093,6 +4336,9 @@
                     :positionals [{:name "TASK" :required true :doc "what the task is, in words"}]
                     :options [{:long "--model" :key :model :arg "ID" :doc "the orchestrator's model, which picks and judges (a models.json id); required"}
                               {:long "--world-model" :key :world-model :arg "ID" :doc "the model the worlds ask (the orchestrator's unless given)"}
+                              {:long "--draft-model" :key :draft-model :arg "ID" :doc "fast/cheap model for pick, tie-breaking judge, and non-synthesis slots (a models.json id; recorded on :frame/draft-model)"}
+                              {:long "--probe" :key :probe :doc "two-stage trial dives when trying multiple frames: run only diagnostic slots first, judge early, and finish synthesis slots only on the winner"}
+                              {:long "--per-slot" :key :per-slot :doc "non-chat per-slot Q&A mode: ask each slot from the shared cached prefix plus settled frame state, discarding earlier slots' tool chatter"}
                               {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about (repeatable)"}
                               {:long "--frames" :key :frames :arg "N" :type :long :default 3 :doc "how many frames to try at most"}
                               {:long "--frame" :key :frame :arg "ID" :repeat true :doc "start a world of this stereotype instead of picking (repeatable; each must pass its gates): a world that finds it does not fit switches in place and goes on in the stereotype it switches to"}
@@ -4101,6 +4347,8 @@
                     :positionals [{:name "STEREOTYPE" :required true :doc "the frame to try (a stereotype id)"}
                                   {:name "TASK" :required true :doc "what the task is, in words"}]
                     :options [{:long "--model" :key :model :arg "ID" :doc "the model the world asks (a models.json id); required"}
+                              {:long "--draft-model" :key :draft-model :arg "ID" :doc "fast/cheap model for non-synthesis slots (metadata, triage, discovery)"}
+                              {:long "--per-slot" :key :per-slot :doc "non-chat per-slot Q&A mode: ask each slot from the shared cached prefix plus settled frame state, discarding earlier slots' tool chatter"}
                               {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about: a source:, raw: or wiki ref, a world's frame (frame:task-…/…, which the world may then read), a promotion sent back with the operator's critique (review:<id>, for the generalizer), or a path (repeatable)"}
                               {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
     ["refine"      {:doc "take up a refinement proposed for a world (SEM-15): its stereotype's refinement link to TO must hold over its fills; a world of TO on the same task is begun with the world's fills carried over (each slot TO has by the same name, checked again by TO's validators: a fatal violation leaves the slot open), staged, and the world marked :frame/refined-to it. Without --model no model is asked: the new world is begun and filed, its other slots open"
@@ -4326,10 +4574,14 @@
        "orchestrate"
        (let [model (:model opts)
              wm    (or (:world-model opts) model)
+             dm    (:draft-model opts)
              conn  (connection model)
              wconn (if (= wm model) conn (connection wm))
+             dconn (when dm (connection dm))
              log   #(binding [*out* *err*] (println %))
-             {:keys [ref]} (orchestrate {:conn conn :model model :world-conn wconn :world-model wm
+             {:keys [ref]} (orchestrate {:conn conn :draft-conn dconn :model model :draft-model dm
+                                         :world-conn wconn :world-model wm
+                                         :probe? (boolean (:probe opts)) :per-slot? (boolean (:per-slot opts))
                                          :task (first pos) :docs (mapv #(doc-for % {:log log}) (:data opts))
                                          :n (max 1 (:frames opts)) :max-steps (:max-steps opts)
                                          :start (seq (:frame opts)) :on-event (printed-event log)})]
@@ -4339,15 +4591,18 @@
        "run"
        (let [[sid task] pos
              model (:model opts)
+             dm    (:draft-model opts)
              st    (stereotype (snapshot) sid)
              conn  (connection model)
+             dconn (when dm (connection dm))
              docs  (mapv #(doc-for % {:log (fn [m] (binding [*out* *err*] (println m)))}) (:data opts))
              {:keys [applies? gates]} (applies st task docs)
              _     (when-not applies?
                      (fail "stereotype '" sid "' does not apply to this task: its gate "
                            (str/join ", " (for [[g ok] gates :when (not ok)] (json/write-str g))) " fails"))
-             {:keys [dir stem world instance] fin :st} (run-task {:conn conn :model model :st st :task task :docs docs
-                                                                      :max-steps (:max-steps opts)})
+             {:keys [dir stem world instance] fin :st} (run-task {:conn conn :draft-conn dconn :model model :draft-model dm
+                                                                  :st st :task task :docs docs
+                                                                  :max-steps (:max-steps opts) :per-slot? (boolean (:per-slot opts))})
              calls (get world "calls")
              tot   #(reduce + (map (fn [c] (get c % 0)) calls))]
          (println (str instance ": "
