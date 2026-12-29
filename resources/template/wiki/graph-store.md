@@ -98,8 +98,8 @@ commit. `derivation-version` is 9 for it.
 
 **Snapshot.** **`graph/db.json`** is datascript's `serializable` form of the graph plus
 stats, which the server, the CLI and every portable side load with `from-serializable`. It
-is read from the graph's store, where each commit was applied once ("The graph a command
-reads", below); it is no longer built from the files. The fold that built it — the schema,
+is read from the graph's store, where each commit was applied once (*The graph a command
+reads*, below); it is no longer built from the files. The fold that built it — the schema,
 then the pipeline transactions, then the LLM transactions in filename order — is still
 there, for a directory that can have no store, and as `bin/wiki build-graph --from-files`
 (`node scripts/graph.cjs snapshot` does the same), to compare with. LLM
@@ -726,7 +726,7 @@ Which engine holds the graph on the JVM is one value, read from the environment 
 - **A clone with no store yet**, under `datahike`, folds the graph from the files until one is
   made (`build-index --make`): a store is made only when asked.
 - **Switching is a new snapshot.** The engine is in what `graph/db.json` is made from
-  (`"engine"`, "The graph a command reads"), so the first command after a switch writes it
+  (`"engine"`, *The graph a command reads*), so the first command after a switch writes it
   again.
 - **The present is read from the store in under a second, and derived only by what writes
   `graph/db.json`.** The writer (`build-index`, a hook, any command that finds the file not
@@ -754,7 +754,7 @@ Which engine holds the graph on the JVM is one value, read from the environment 
 For a store that lasts, the LLM layer is not rebuilt: each file of `graph/llm/` is applied
 once, and the store records which it has (`wiki.graph.ledger`, `ticket:83c70d7e`,
 the author's instruction, the author's instruction). It is how `build-index` applies `graph/llm/` since
-the rebuild was retired (`ticket:eb90c844`; "The graph a command reads").
+the rebuild was retired (`ticket:eb90c844`; *The graph a command reads*).
 
 - **The line** is the history of `graph/llm/` along `git log --first-parent`, oldest first: an
   entry for each file a commit added, changed or deleted, read from git and never from the
@@ -940,7 +940,7 @@ Which store a checkout reads is decided by its branch, and what is not committed
 without being written (`wiki.graph.branches`, `wiki.graph.overlay`, `ticket:2f328988`,
 the author's instruction, the author's instruction). The commands and the server read the graph this way
 (`ticket:eb90c844`): `wiki.graph.present` calls `reading` and writes what it reads to
-`graph/db.json` ("The graph a command reads", below).
+`graph/db.json` (*The graph a command reads*, below).
 
 - **One store for a clone, a branch of it for each git branch.** The store is a directory
   named by its id under `wiki-store/` in the repository's own `.git` — the one its worktrees
@@ -1030,8 +1030,8 @@ the author's instruction, the author's instruction). The commands and the server
   again from the disk, git says where the checkout is and what its line is, and each
   candidate store's ledger is compared with the line. That is paid on every reading, so
   nothing reads for each request: what is read is kept in `graph/db.json`, with what it was
-  read from, and read again only when HEAD or the working tree changes ("The graph a command
-  reads").
+  read from, and read again only when HEAD or the working tree changes (*The graph a command
+  reads*).
 - **An overlay's numbers are provisional.** An entity or transaction it makes is numbered
   after the store's last, and may be numbered otherwise once committed and applied
   (`provisional?`). What names a reading is always the store's commit under it.
@@ -1272,8 +1272,8 @@ into the branch — and branches waiting together go in one after another, teste
 the author's instruction. Where several of them filed transactions saying different things of
 one page, one transaction filed after the merges settles it, as
 `0407-summaries-settled-after-merges` did for four pages' summaries.) It runs unasked: `build-index`, every command that reads the graph and
-the git hooks apply what is pending by `along!` (`ticket:eb90c844`; "The graph a command
-reads"), so a merge's conflict is reported by the first of them after the merge.
+the git hooks apply what is pending by `along!` (`ticket:eb90c844`; *The graph a command
+reads*), so a merge's conflict is reported by the first of them after the merge.
 
 - **A merge into main is applied in main's order.** The merge commit brings the branch's
   transaction files to main's first-parent line, the files of one commit by name, after
@@ -1369,7 +1369,7 @@ reads"), so a merge's conflict is reported by the first of them after the merge.
   holds the store's lock, and transacts inside `write!`. The lock is held in the process too, for the whole
   run: a reader in the same process that asks for the store's connection while a run brings
   it on waits for the run to end. So the server never calls it: it lays its writes over the
-  store and serves the snapshot it has meanwhile ("The graph a command reads").
+  store and serves the snapshot it has meanwhile (*The graph a command reads*).
 - **A step stopped halfway is done again, not taken for a rewritten line.** Applying a
   commit is several transactions — the ledger's entries, the files' difference, the mark —
   and Datahike commits each, so a process killed between them leaves the head past its last

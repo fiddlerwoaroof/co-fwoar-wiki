@@ -100,6 +100,10 @@ file tools answer only inside the workspace.
 `graph/types.json`), `models.json` and `plugins/`, and for the harness today's stereotypes
 as one transaction, made of every statement the transaction files make of a stereotype frame
 and nothing of a task's worlds or a page. Both contestants work on the content as it was.
+The workspace is given the `before` commit's own vectors out of this repository's git-lfs
+store (`embeddings/*.npy`); a run whose vectors are not in the store is refused before a
+model is asked, naming the `git lfs fetch` that brings them. Runs before this was so had
+git-lfs's pointers there, and the harness's search answered them by words alone.
 
 **The contestants**:
 
