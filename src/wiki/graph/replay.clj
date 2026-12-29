@@ -616,8 +616,10 @@
   taking draft-model, probe, and per-slot.
   65: offline writes (facts#a9415859, facts#1052b9ae, facts#b551bd06): :moldable/draft
   in the schema, and the outbox's views (outbox, outbox-conflict, outbox-draft-chooser,
-  outbox-settle, outbox-unmade) among the framework's own, with 64 as main has it."
-  65)
+  outbox-settle, outbox-unmade) among the framework's own, with 64 as main has it.
+  66: the components :folder, :raw-frame and :source-title need :opens (the path back
+  through a file's folders is links to those the reader can open; facts#31de73e6)."
+  66)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

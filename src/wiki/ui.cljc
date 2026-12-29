@@ -1098,15 +1098,18 @@
    :render (fn [ctx props children] (:html (anchored ctx props children)))})
 
 (defn- crumbs-data
-  "The ancestor links of a file or folder: [{\"ref\" \"href\" \"title\" ...} ...]."
-  ([prefix root segs] (crumbs-data prefix root segs nil))
-  ([prefix root segs present]
-   (let [link (fn [ref title]
-                (cond-> {"ref" ref "href" (views/href ref) "title" title}
-                  present (assoc "presentation" (present ref title))))]
-     (vec (cons (assoc (link prefix root) "href" (str "/" prefix))
-                (for [i (range (dec (count segs)))]
-                  (link (str prefix (str/join "/" (take (inc i) segs))) (nth segs i))))))))
+  "The ancestors of a file or folder, each a link where the reader can open it:
+  [{\"ref\" \"href\" \"title\" ...} ...]. `opens` is the :opens capability (nil: all of
+  them); one it does not hold (a folder, in a share) is its name alone: {\"title\"}."
+  [prefix root segs present opens]
+  (let [link (fn [ref href title]
+               (if (or (nil? opens) (opens href))
+                 {"ref" ref "href" href "title" title "presentation" (present ref title)}
+                 {"title" title}))]
+    (vec (cons (link prefix (str "/" prefix) root)
+               (for [i (range (dec (count segs)))
+                     :let [ref (str prefix (str/join "/" (take (inc i) segs)))]]
+                 (link ref (views/href ref) (nth segs i)))))))
 
 (defn- crumbs-html
   "The path back through a file's or a folder's folders, drawn from `crumbs-data`
@@ -1115,7 +1118,9 @@
   (str "<nav class=\"raw-crumbs mono\">"
        (str/join "<span class=\"sep\">/</span>"
                  (concat (for [{:strs [href title presentation]} crumbs]
-                           (str "<a class=\"wl\" href=\"" (esc href) "\"" (pres-attrs-str presentation) ">" (esc title) "</a>"))
+                           (if href
+                             (str "<a class=\"wl\" href=\"" (esc href) "\"" (pres-attrs-str presentation) ">" (esc title) "</a>")
+                             (str "<span>" (esc title) "</span>")))
                          (when (some? leaf)
                            [(str "<span>" (esc leaf) "</span>")])))
        "</nav>"))
@@ -1124,8 +1129,8 @@
   {:kind :control
    :doc "a folder of sources or of raw files, as the viewer lists it: the path back, its name as the title, and a link to each thing in it, folders first"
    :props {:object {:type :object :required true :doc "the folder: a source: or raw: ref, or [:state slot] for the one a slot holds"}}
-   :needs #{:listing :wiki-meta}
-   :prepare (fn [{:keys [listing wiki-meta]} {:keys [object]} _]
+   :needs #{:listing :wiki-meta :opens}
+   :prepare (fn [{:keys [listing wiki-meta opens]} {:keys [object]} _]
               (let [raw?    (str/starts-with? (str object) "raw:")
                     prefix  (if raw? "raw:" "source:")
                     root    (if raw? "raw" "sources")
@@ -1140,7 +1145,7 @@
                 (if (nil? held)
                   {"waiting" ["listing"]}
                   (cond-> {"title"   (str (or (last segs) root) "/")
-                           "crumbs"  (crumbs-data prefix root segs present)
+                           "crumbs"  (crumbs-data prefix root segs present opens)
                            "entries" (vec (for [{:keys [name dir]} held]
                                             (assoc (link (str prefix (str/join "/" (conj segs name))) (str name (when dir "/")))
                                                    "dir" (boolean dir))))}
@@ -1522,14 +1527,14 @@
   {:kind :control
    :doc "a raw file that is not text, as the viewer shows it: the path back, and the file itself in a frame — a PDF in the browser's own viewer, a web page sandboxed"
    :props {:object {:type :object :required true :doc "the raw file: a raw: ref, or [:state slot] for the one a slot holds"}}
-   :needs #{:wiki-meta}
+   :needs #{:wiki-meta :opens}
    ;; what a port needs to draw it itself: the path back, the file's address on the
    ;; server and what kind of file it is (a PDF a port draws natively)
-   :prepare (fn [{:keys [wiki-meta]} {:keys [object]} _]
+   :prepare (fn [{:keys [wiki-meta opens]} {:keys [object]} _]
               (let [path (str/replace (str object) #"^raw:" "")
                     segs (vec (remove str/blank? (str/split path #"/")))]
                 {"ref"    (str object)
-                 "crumbs" (crumbs-data "raw:" "raw" segs (or (:present wiki-meta) default-present))
+                 "crumbs" (crumbs-data "raw:" "raw" segs (or (:present wiki-meta) default-present) opens)
                  "leaf"   (last segs)
                  "title"  (str (last segs))
                  "path"   (str "/raw/" (str/join "/" (map views/url-encode segs)))
@@ -1546,15 +1551,15 @@
   {:kind :control
    :doc "the head of a source's or a raw file's page, as the viewer shows it: the path back through its folders, and its name as the title (a source: its whole name, and the path only for one in a folder; a raw file: its last part)"
    :props {:object {:type :object :required true :doc "the source or raw file: a ref, or [:state slot] for the one a slot holds"}}
-   :needs #{:wiki-meta}
-   :prepare (fn [{:keys [wiki-meta]} {:keys [object]} _]
+   :needs #{:wiki-meta :opens}
+   :prepare (fn [{:keys [wiki-meta opens]} {:keys [object]} _]
               (let [raw?   (str/starts-with? (str object) "raw:")
                     prefix (if raw? "raw:" "source:")
                     name   (subs (str object) (count prefix))
                     segs   (vec (remove str/blank? (str/split name #"/")))]
                 (cond-> {"title" (if raw? (str (last segs)) name)}
                   (or raw? (str/includes? name "/"))
-                  (assoc "crumbs" (crumbs-data prefix (if raw? "raw" "sources") segs (or (:present wiki-meta) default-present))
+                  (assoc "crumbs" (crumbs-data prefix (if raw? "raw" "sources") segs (or (:present wiki-meta) default-present) opens)
                          "leaf"   (last segs)))))
    :html (fn [{:strs [title crumbs leaf]} _ _ _]
            (str (when crumbs (crumbs-html crumbs leaf))

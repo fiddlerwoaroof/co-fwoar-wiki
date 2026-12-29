@@ -222,6 +222,7 @@
             [wiki.graph.stage :as stage]
             [wiki.graph.commands :as graph]
             [wiki.graph.derived :as derived]
+            [wiki.graph.pipeline :as pipeline]
             [wiki.graph.present :as present]
             [wiki.graph.engine :as engine]
             [wiki.graph.temporal :as temporal]
@@ -2065,6 +2066,18 @@
                    :type (when (and accept (not source?) (may-read? ref))
                            (get-in (file-form ref request) [:headers "Content-Type"]))})))
 
+(defn- text-form
+  "What wiki.forms/said is given of a ref's file -> {:source :linked}: its text as
+  `file-form` answers it, nil for a file that is not text; and, for the index and the
+  journals, whose links the graph does not hold, the refs that text links to."
+  [ref]
+  (when-let [f (ref-file ref)]
+    (when (str/starts-with? (content-type (.getName f)) "text/")
+      (let [source (or (when *covered* (share/file-of *covered* ref)) (text/read-text f))]
+        (cond-> {:source source}
+          (or (nss/specials ref) (nss/journals (first (str/split ref #":" 2))))
+          (assoc :linked (pipeline/links-in source)))))))
+
 (defn- another-form
   "What is answered at a ref's address in place of the viewer's page: the ref's file, or
   what the graph says of it — `snapshot`, as the request may read it — or nil where the
@@ -2076,7 +2089,7 @@
       (-> (or (when (may-read? ref)
                 (if (= :file form)
                   (file-form ref request)
-                  (some->> (forms/said (:db (snapshot)) ref base) (respond-json 200))))
+                  (some->> (forms/said (:db (snapshot)) ref base (text-form ref)) (respond-json 200))))
               {:status 404 :headers {"Content-Type" "text/plain; charset=utf-8"} :body "File not found"})
           (update :headers merge forms/vary)))))
 

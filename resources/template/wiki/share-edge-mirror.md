@@ -180,10 +180,19 @@ a shell's `[[ -f x ]]` stands. A cached federated page's wikitext is not gone ov
 
 **A page's JSON holds the list of its links** (`Accept: application/json`, `"links"`):
 each page it links to that the reader's graph holds, with the address that opens it — under
-the share's own address in a share. It is made from `:node/links-to` for each reader and
-never stored. `test/edge/links-open.mjs` follows every address in it with no other
+the share's own address in a share. It is made from `:node/links-to` and
+`:node/cites` (what the page's Sources name) for each reader and never stored; the index's and the journals', which the graph does not hold, are read from
+their text. Beside it `"source"` is the page's Markdown as this reader is given it
+(the author's instruction): in a share, already without the links that lead outside, so that every
+link in it is in `"links"`. (A fact's address there is its
+own, `/facts%23<id>`: what follows a `#` is never sent to a server.) `test/edge/links-open.mjs` follows every address in it with no other
 authority; the mirror answers as the laptop does, with no work of its own: it is sent
 pages already without the links.
+
+**The path back through a source's folders** (*sources / gratian-decretum / …*) is links
+only to the folders the reader can open: a share serves none, so there it is their names
+as plain words. The components that draw it (`:source-title`, `:raw-frame`, `:folder`) ask
+the capability `:opens`, as the frame's links do.
 
 ### R2, namespaced by share
 

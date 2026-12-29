@@ -91,27 +91,45 @@
         :page
         (some (fn [[form q]] (when (= q best) form)) scored)))))
 
+(defn- address
+  "The address that opens `ref` itself to a program: the viewer's, but a fact's own
+  (`/facts%23<id>`) — what follows a # is never sent, and /facts#<id> is the journal."
+  [ref]
+  (if-let [[_ id] (re-matches #"facts#(.+)" ref)]
+    (str "/facts%23" id)
+    (views/href ref)))
+
 (defn said
   "What `db` — the graph as the request may read it — says of `ref` -> {\"ref\" \"says\"
-  {attribute [value …]} \"links\" {ref address}}, an entity as its ref; nil where it says
-  nothing. \"links\" is the page's list of references (facts#f0fae971): each thing its text
+  {attribute [value …]} \"source\" text \"links\" {ref address}}, an entity as its ref; nil
+  where it says nothing. \"links\" is the page's list of references (facts#f0fae971): each thing its text
   links to that this graph holds, with the address that opens it for this reader — under
-  `base`, a share's (\"/s/<name>\"), or none."
-  [db ref base]
+  `base`, a share's (\"/s/<name>\"), or none.
+
+    :source  the text of the ref's file as this reader is given it (in a share, a link to
+             what it does not cover is its words alone: facts#31de73e6); left out where the
+             file is not text, or there is none
+    :linked  the refs that text links to, where the graph does not say (the index and the
+             journals: :node/links-to and :node/cites are a page's)"
+  [db ref base & [{:keys [source linked]}]]
   (when-let [e (when db (d/entid db [:node/ref (str ref)]))]
     (let [refs (set (for [[a m] (:schema db) :when (= :db.type/ref (:db/valueType m))] a))
           name-of (fn [a] (if (keyword? a) (subs (str a) 1) (str a)))
           value (fn [a v] (cond (refs a)     (:node/ref (d/entity db v))
                                 (keyword? v) (name-of v)
                                 :else        v))]
-      {"ref"  (str ref)
-       "says" (into (sorted-map)
-                    (for [[a ds] (group-by :a (d/datoms db :eavt e))
-                          :let [vs (sort-by str (remove nil? (map (fn [dt] (value a (:v dt))) ds)))]
-                          :when (seq vs)]
-                      [(name-of a) (vec vs)]))
-       "links" (into (sorted-map)
-                     (for [{v :v} (d/datoms db :eavt e :node/links-to)
-                           :let [to (d/entity db v)]
-                           :when (and (:node/ref to) (:node/exists to))]
-                       [(:node/ref to) (str base (views/href (:node/ref to)))]))})))
+      (cond-> {"ref"  (str ref)
+               "says" (into (sorted-map)
+                            (for [[a ds] (group-by :a (d/datoms db :eavt e))
+                                  :let [vs (sort-by str (remove nil? (map (fn [dt] (value a (:v dt))) ds)))]
+                                  :when (seq vs)]
+                              [(name-of a) (vec vs)]))
+               "links" (into (sorted-map)
+                             (for [v (concat (map :v (d/datoms db :eavt e :node/links-to))
+                                             ;; (what it links to under its Sources)
+                                             (map :v (d/datoms db :eavt e :node/cites))
+                                             (keep (fn [r] (d/entid db [:node/ref r])) linked))
+                                   :let [to (d/entity db v)]
+                                   :when (and (:node/ref to) (:node/exists to))]
+                               [(:node/ref to) (str base (address (:node/ref to)))]))}
+        source (assoc "source" source)))))

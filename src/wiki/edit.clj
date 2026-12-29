@@ -568,13 +568,15 @@
           heading (text/strip (if (seq title) title (str/replace ref "-" " ")))
           bullet (str "- [[facts#" id "]] — " prov
                       (when (and (seq question) (not refine?)) (str "; question: “" question "”")))
-          answer (text/strip answer)]
+          answer (text/strip answer)
+          ;; (a model asked for a page often writes its title too: that one is the page's)
+          titled (if (re-find #"^#\s+\S" answer) answer (str "# " heading "\n\n" answer))]
       ;; the answer often already ends with its own Sources section: append the
       ;; provenance bullet under it rather than adding a second one
       (writes/step! f)
       (spit f (if (re-find #"(?mU)^#{2,}\s+Sources\s*$" answer)
-                (str "# " heading "\n\n" answer "\n" bullet "\n")
-                (str "# " heading "\n\n" answer "\n\n## Sources\n\n" bullet "\n")))
+                (str titled "\n" bullet "\n")
+                (str titled "\n\n## Sources\n\n" bullet "\n")))
       (writes/written!) ; (before anything slow: the page is as this left it)
       (let [out (array-map "ok" true "ref" ref "fact" id "mtime" (mtime f) "committed" false "warnings" [])]
         (if (and refine? (git-repo?))

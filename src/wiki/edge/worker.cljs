@@ -402,12 +402,17 @@
       (catch :default _ nil))))
 
 (defn- ^:async serve-said
-  "What the share's graph says of `ref` (wiki.forms/said), or not found."
-  [env request name meta ref]
+  "What the share's graph says of `ref`, with the text of its `file` (its entry in the
+  manifest, or nil) where that is text (wiki.forms/said), or not found."
+  [env request name meta ref file]
   (let [snapshot (when (aget (.-manifest meta) "graph.json")
                    (await (query/load-blob env name (.-manifest meta) "graph.json" query/prepare-graph)))
-        names    (await (query/load-blob env name (.-manifest meta) "namespaces.json" query/prepare-namespaces))]
-    (if-let [said (binding [nss/*namespaces* names] (forms/said (:db snapshot) ref (str "/s/" name)))]
+        names    (await (query/load-blob env name (.-manifest meta) "namespaces.json" query/prepare-namespaces))
+        ^js blob (when (and file (.startsWith (.-type file) "text/"))
+                   (await (.get (.-BUCKET env) (blob-key name (.-sha256 file)))))
+        source   (when blob (await (.text blob)))]
+    (if-let [said (binding [nss/*namespaces* names]
+                    (forms/said (:db snapshot) ref (str "/s/" name) {:source source}))]
       (head-or request (json-response 200 said sealed))
       (text-response 404 "not found"))))
 
@@ -422,7 +427,7 @@
                               :type    (when file (.-type file))})]
     (case form
       :file  (if file (await (serve-blob env request name meta file)) (text-response 404 "not found"))
-      :graph (await (serve-said env request name meta ref))
+      :graph (await (serve-said env request name meta ref file))
       (await (serve-blob env request name meta (entry ref))))))
 
 (defn- ^:async serve-share [env request name rest]
