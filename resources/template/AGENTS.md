@@ -161,6 +161,11 @@ graph's files. An address writes a ref's `:` as it is, never `%3A` ([[facts#bd34
   has structure (HTML, Word, EPUB — saved as `sources/<same basename>.md`), plain text with
   `--- page N ---` markers for a PDF (`.txt`). Mirror raw/'s folders.
 - **Never regenerate an existing `sources/` file**: they are cited by page and line.
+- **A source is formatted for reading** ([[facts#7362a4fa]]): its title and edition at the head,
+  its divisions as headings, a paragraph for each the edition numbers, page or column numbers
+  marked as such, and none of the site's menus or footers. The layout of one already cited is
+  mended only where its words stay as they are and every place the pages cite can still be
+  found (`quote-check` of those pages gives the same before and after).
 - A `|` in a file name breaks `[[ref|label]]`: name the extraction without it and cite the
   raw file as a plain path. Images have no text layer: transcribe by hand and say so.
 - Org files: export with `scripts/org_to_md.sh`. **An org-roam `:ID:` is the ground truth
