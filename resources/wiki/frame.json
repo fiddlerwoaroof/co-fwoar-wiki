@@ -242,6 +242,7 @@
   "script_block": "\n### `{name}`\n\n{doc}\n\nArguments:\n",
   "script_arg": "- `{name}`: {doc}\n",
   "script_missing": "\n### `{name}`\n\nNot available here: nothing registered it. Say so where a slot needs it.\n",
+  "fill_typed": "Fill slot `{name}` of the frame, when the harness asks for it: {question} `value` is the answer as JSON of the schema given, not text holding JSON.",
   "slot_prompt": "Fill slot {n} of {total}, `{name}`: {question}\n\nRead what you need, then call {fill_tool} once with slot \"{name}\".",
   "nag": "The harness is waiting for {fill_tool} with slot \"{name}\". Call it now; use status open if you cannot settle it.",
   "fill_refused": "error: not recorded: {problems}. Read what it needs, then fill again.",

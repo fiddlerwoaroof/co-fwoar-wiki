@@ -1,5 +1,5 @@
 {
-  "_comment": "The types of thing in the graph, and their hierarchy. Each key is a type's name — a value an :entity/type has, a namespace's name for an untyped node, or a presentation type a UI gives a plain value (those descend from `value`). `isa` lists its supertypes; `when` makes it a computed type: a Datalog query, as text, whose first column finds its members (it sees :entity/type and the relations, not other computed types). The pipeline asserts these as :type/* entities; the snapshot derives every node's :entity/isa from them, so a query asks for a kind with [?e :entity/isa \"agent\"], and wiki.ui matches presentation types through the same lattice (a Clojure hierarchy in memory). An :entity/type or a UI's type that is not declared here is reported by the health check and `wiki ui --check`.",
+  "_comment": "The types of thing in the graph, and their hierarchy. Each key is a type's name — a value an :entity/type has, a namespace's name for an untyped node, or a presentation type a UI gives a plain value (those descend from `value`). `isa` lists its supertypes; `when` makes it a computed type: a Datalog query, as text, whose first column finds its members (it sees :entity/type and the relations, not other computed types). The pipeline asserts these as :type/* entities; the snapshot derives every node's :entity/isa from them, so a query asks for a kind with [?e :entity/isa \"agent\"], and wiki.ui matches presentation types through the same lattice (a Clojure hierarchy in memory). An :entity/type or a UI's type that is not declared here is reported by the health check and `wiki ui --check`. A type of a value (under `value`) may say what it holds: `base` (a JSON primitive), `choices` ({value, label}) or `fields` ({name, type, optional, doc}; a type is a name, or a list of one, [page-link]), and `validators` run on every value of it a fill holds (a datalog one is given ?value; a fn one :value). Its JSON Schema, its check and its drawing are made from that (co.fwoar.moldable.value-types).",
   "types": {
     "entity": {
       "doc": "Anything the graph knows by a ref. The root of the entity types."
@@ -200,7 +200,8 @@
       "isa": [
         "value"
       ],
-      "doc": "A word or phrase."
+      "doc": "A word or phrase.",
+      "base": "string"
     },
     "footnote": {
       "isa": [
@@ -212,13 +213,15 @@
       "isa": [
         "value"
       ],
-      "doc": "A number."
+      "doc": "A number.",
+      "base": "number"
     },
     "year": {
       "isa": [
         "number"
       ],
-      "doc": "A year (negative: BC)."
+      "doc": "A year (negative: BC).",
+      "base": "integer"
     },
     "type": {
       "isa": [
@@ -638,6 +641,20 @@
       "doc": "A validator of the frame harness: what a slot's fills (or a frame's) must hold, of one kind — prose for a model to judge, a Datalog query, a script or a function — and graded trivial, serious or fatal (wiki page frame-store-harness-for-llm-agents).",
       "when": "[:find ?v :where [?v :validator/of _]]"
     },
+    "type-field": {
+      "isa": [
+        "record"
+      ],
+      "doc": "A field of a type of a value: its name and what it holds, as a type expression.",
+      "when": "[:find ?f :where [?f :field/of _]]"
+    },
+    "type-choice": {
+      "isa": [
+        "record"
+      ],
+      "doc": "One of the few values a type of a value may be, and how it is shown.",
+      "when": "[:find ?c :where [?c :choice/of _]]"
+    },
     "plan-step": {
       "isa": [
         "record"
@@ -672,6 +689,371 @@
       ],
       "doc": "An object with an address of its own, which Open shows: any node of a namespace (not the store's transactions or the framework's own entities) but a frame of the harness, its slots, their items, its validators and their results, and its tasks, which have none (a link to a page not yet written is one: its address says so).",
       "when": "[:find ?e :where [?e :node/ns _] (not [?e :frame/kind _]) (not [?e :slot/of _]) (not [?e :item/of _]) (not [?e :task/text _]) (not [?e :validator/of _]) (not [?e :validation/of _])]"
+    },
+    "reference": {
+      "isa": [
+        "value"
+      ],
+      "doc": "The name of something in the graph: a ref.",
+      "base": "string"
+    },
+    "existing-page": {
+      "isa": [
+        "reference"
+      ],
+      "doc": "A ref of something there is now.",
+      "validators": [
+        {
+          "name": "there",
+          "kind": "datalog",
+          "grade": "fatal",
+          "message": "names something that is there now",
+          "query": "[:find ?value :in $ ?value :where (not-join [?value] [?p :node/ref ?value] [?p :node/exists true])]"
+        }
+      ]
+    },
+    "page-link": {
+      "isa": [
+        "reference"
+      ],
+      "doc": "A link to a page: one there is, or one the same frame plans or writes.",
+      "validators": [
+        {
+          "name": "there-or-planned",
+          "kind": "datalog",
+          "grade": "fatal",
+          "message": "names a page there is, or one this frame plans",
+          "query": "[:find ?value :in $ % ?w ?value :where (not-join [?value] [?p :node/ref ?value] [?p :node/exists true]) (not-join [?w ?value] [?s :slot/of ?w] [?i :item/of ?s] [?i :item/names ?p] [?p :node/ref ?value] (or-join [?w ?s ?i] [?i :item/role _] (and [?s :slot/name ?n] (slot-attr ?w ?n :slot/makes \"page\" ?from))))]"
+        }
+      ]
+    },
+    "page-name": {
+      "isa": [
+        "reference"
+      ],
+      "doc": "The name of a new page: a lowercase slug."
+    },
+    "markdown": {
+      "isa": [
+        "text"
+      ],
+      "doc": "Text in Markdown."
+    },
+    "page-markdown": {
+      "isa": [
+        "markdown"
+      ],
+      "doc": "Markdown of a wiki page: every page it links to is there, or is one the same frame plans or writes.",
+      "validators": [
+        {
+          "name": "links-there",
+          "kind": "fn",
+          "script": "links-there",
+          "grade": "fatal",
+          "message": "links only to pages there are, or that this frame plans"
+        }
+      ]
+    },
+    "novelty": {
+      "isa": [
+        "text"
+      ],
+      "doc": "Whether the wiki has a source already.",
+      "choices": [
+        {
+          "value": "new",
+          "label": "New to the wiki"
+        },
+        {
+          "value": "update",
+          "label": "In the wiki, with something to add"
+        },
+        {
+          "value": "duplicate",
+          "label": "In the wiki already"
+        }
+      ]
+    },
+    "existing-check": {
+      "isa": [
+        "value"
+      ],
+      "doc": "What the wiki already holds of a source.",
+      "fields": [
+        {
+          "name": "verdict",
+          "type": "novelty"
+        },
+        {
+          "name": "why",
+          "type": "markdown"
+        },
+        {
+          "name": "existing",
+          "type": "[existing-page]",
+          "doc": "pages of this same source",
+          "optional": true
+        },
+        {
+          "name": "related",
+          "type": "[existing-page]",
+          "doc": "pages it bears on",
+          "optional": true
+        }
+      ]
+    },
+    "page-role": {
+      "isa": [
+        "text"
+      ],
+      "doc": "What a planned page is for.",
+      "choices": [
+        {
+          "value": "source",
+          "label": "Source page"
+        },
+        {
+          "value": "concept",
+          "label": "Concept"
+        },
+        {
+          "value": "entity",
+          "label": "Entity"
+        }
+      ]
+    },
+    "planned-page": {
+      "isa": [
+        "value"
+      ],
+      "doc": "A page a frame plans to write.",
+      "fields": [
+        {
+          "name": "ref",
+          "type": "page-name"
+        },
+        {
+          "name": "role",
+          "type": "page-role"
+        },
+        {
+          "name": "why",
+          "type": "markdown"
+        }
+      ]
+    },
+    "work-kind": {
+      "isa": [
+        "text"
+      ],
+      "doc": "What kind of thing a source is.",
+      "choices": [
+        {
+          "value": "work",
+          "label": "Work"
+        },
+        {
+          "value": "recipe",
+          "label": "Recipe"
+        },
+        {
+          "value": "source-page",
+          "label": "Source page"
+        }
+      ]
+    },
+    "work-identity": {
+      "isa": [
+        "value"
+      ],
+      "doc": "What a source is: its title, who wrote it, when, and what it is part of.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "authors",
+          "type": "[text]"
+        },
+        {
+          "name": "year",
+          "type": "year",
+          "optional": true
+        },
+        {
+          "name": "kind",
+          "type": "work-kind"
+        },
+        {
+          "name": "part_of",
+          "type": "text",
+          "optional": true
+        },
+        {
+          "name": "parts",
+          "type": "[text]",
+          "optional": true
+        }
+      ]
+    },
+    "document-part": {
+      "isa": [
+        "value"
+      ],
+      "doc": "A part of a document, and how it is cited.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "cite_as",
+          "type": "text"
+        }
+      ]
+    },
+    "document-structure": {
+      "isa": [
+        "value"
+      ],
+      "doc": "How a document is divided and cited.",
+      "fields": [
+        {
+          "name": "cited_by",
+          "type": "text"
+        },
+        {
+          "name": "parts",
+          "type": "[document-part]"
+        },
+        {
+          "name": "series",
+          "type": "page-link",
+          "optional": true
+        },
+        {
+          "name": "org_ids",
+          "type": "[text]",
+          "optional": true
+        }
+      ]
+    },
+    "proposed-page-text": {
+      "isa": [
+        "value"
+      ],
+      "doc": "A page a frame would write, whole.",
+      "fields": [
+        {
+          "name": "ref",
+          "type": "page-name"
+        },
+        {
+          "name": "markdown",
+          "type": "page-markdown",
+          "doc": "the whole page, from its # title to its ## Sources"
+        }
+      ]
+    },
+    "proposed-edit-text": {
+      "isa": [
+        "value"
+      ],
+      "doc": "An exact edit of a page.",
+      "fields": [
+        {
+          "name": "ref",
+          "type": "existing-page"
+        },
+        {
+          "name": "old",
+          "type": "text",
+          "doc": "the exact text the page holds now, once"
+        },
+        {
+          "name": "new",
+          "type": "page-markdown",
+          "doc": "its replacement"
+        },
+        {
+          "name": "why",
+          "type": "markdown",
+          "optional": true
+        }
+      ]
+    },
+    "question-kind": {
+      "isa": [
+        "text"
+      ],
+      "doc": "What a question for the operator is about.",
+      "choices": [
+        {
+          "value": "gap",
+          "label": "Gap"
+        },
+        {
+          "value": "contradiction",
+          "label": "Contradiction"
+        },
+        {
+          "value": "question",
+          "label": "Question"
+        },
+        {
+          "value": "transcription",
+          "label": "Transcription"
+        },
+        {
+          "value": "unsourced",
+          "label": "Unsourced claim"
+        }
+      ]
+    },
+    "operator-question": {
+      "isa": [
+        "value"
+      ],
+      "doc": "A question for the operator.",
+      "fields": [
+        {
+          "name": "question",
+          "type": "text"
+        },
+        {
+          "name": "kind",
+          "type": "question-kind"
+        },
+        {
+          "name": "about",
+          "type": "[page-link]"
+        },
+        {
+          "name": "detail",
+          "type": "markdown"
+        }
+      ]
+    },
+    "ingest-summary": {
+      "isa": [
+        "value"
+      ],
+      "doc": "What an ingest proposes, in brief.",
+      "fields": [
+        {
+          "name": "proposes",
+          "type": "markdown"
+        },
+        {
+          "name": "open",
+          "type": "[markdown]"
+        },
+        {
+          "name": "doubts",
+          "type": "[markdown]"
+        }
+      ]
     }
   }
 }

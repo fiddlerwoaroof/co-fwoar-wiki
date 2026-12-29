@@ -377,10 +377,19 @@
 
 (declare summary)
 
-(defn verdict-of
-  "A verifying world's verdict as its record holds it (faithful, corrected, doubtful), or nil."
-  [rec]
-  (let [v (fill-of rec "verdict")] (when (map? v) (outcomes (get v "verdict")))))
+(defn unsettled
+  "Why a verifying world's record is no pass, as text, or nil where it is one: it reached
+  no verdict, it left a mandatory slot open (a verdict given over claims never settled says
+  nothing of them), or it checked no claim of a world that proposes text (`text?`)
+  (ticket:4da63d03)."
+  [rec text?]
+  (let [v    (fill-of rec "verdict")
+        open (seq (get rec "mandatory_open"))
+        left (when open (str " (mandatory " (str/join ", " open) " open)"))]
+    (cond
+      (not (and (map? v) (outcomes (get v "verdict")))) (str "left its verdict open" left)
+      open (str "is incomplete" left)
+      (and text? (empty? (items (fill-of rec "claims")))) "checked no claim of what the world proposes")))
 
 (defn up-to-approval!
   "What follows a task's entry phase, up to the operator's approval (facts#2615f5f4: a
@@ -393,7 +402,8 @@
   -> {:verification ref :check (check!'s)}.
 
   A verification that reached no verdict is no pass (ticket:408609db): its provider refused
-  it, or it ended with its verdict open. Then nothing is checked and the run stops, waiting
+  it, it ended with its verdict or another mandatory slot open, or it checked no claim of
+  the text the world proposes (`unsettled`). Then nothing is checked and the run stops, waiting
   for a resume (wiki.frame-resume): -> {:verification ref :stopped (a stop, wiki.frame/stop-of's,
   \"kind\" verification where nothing else stopped it)}, told as \"stopped\". `stop?` is asked
   first: a run halted already verifies nothing."
@@ -411,12 +421,10 @@
             v   (verify! {:conn conn :model model :world world :db (now) :token token :base base})
             rec (:world v)
             _   (emit {"type" "verified" "text" (str (:instance v) ": " (summary rec)) "ref" (:instance v)})]
-        (if-not (verdict-of rec)
+        (if-let [why (unsettled rec (boolean (seq (proposed-in (now) world))))]
           (stop! (:instance v)
                  (or (get rec "stopped")
-                     {"kind" "verification" "passes" "now"
-                      "error" (str (:instance v) " left its verdict open"
-                                   (when-let [o (seq (get rec "mandatory_open"))] (str " (mandatory " (str/join ", " o) " open)")))}))
+                     {"kind" "verification" "passes" "now" "error" (str (:instance v) " " why)}))
           (let [chk ((requiring-resolve 'wiki.frame-write/check!) (now) world)]
             (emit {"type" "checked" "ref" world
                    "text" (if (= "applied" (get chk "checked"))

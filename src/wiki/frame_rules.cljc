@@ -15,6 +15,9 @@
     (open-slot ?f ?name)              a slot nothing in the chain fills
     (slot-order ?f ?name ?o)          a slot's place, its own or inherited; a slot
                                       with none comes last (1000000)
+    (slot-type ?f ?name ?t)           the presentation type its filler is (:slot/type), its
+                                      own, else its prototype's where it gives the slot no
+                                      shape of its own either (another shape is another type)
     (slot-validator ?f ?name ?vn ?v)  a validator ?v of the frame's slot ?name, named
                                       ?vn: the nearest frame's in the chain that has one
                                       of that name on that slot (a sub-stereotype's of
@@ -49,6 +52,8 @@
  [(open-slot ?f ?name) (frame-slot ?f ?name) (not-join [?f ?name] (slot-value ?f ?name ?unused1 ?unused2))]
  [(slot-order ?f ?name ?o) (slot-attr ?f ?name :slot/order ?o ?unused3)]
  [(slot-order ?f ?name ?o) (frame-slot ?f ?name) (not-join [?f ?name] [?s :slot/of ?p] [?s :slot/name ?name] [?s :slot/order _] (frame-chain ?f ?p)) [(ground 1000000) ?o]]
+ [(slot-type ?f ?name ?t) [?s :slot/of ?f] [?s :slot/name ?name] [?s :slot/type ?t]]
+ [(slot-type ?f ?name ?t) [?f :frame/prototype ?p] (slot-type ?p ?name ?t) (not-join [?f ?name] [?s :slot/of ?f] [?s :slot/name ?name] (or [?s :slot/type _] [?s :slot/shape _]))]
  [(slot-validator ?f ?name ?vn ?v) [?s :slot/of ?f] [?s :slot/name ?name] [?v :validator/of ?s] [?v :validator/name ?vn]]
  [(slot-validator ?f ?name ?vn ?v) [?f :frame/prototype ?p] (slot-validator ?p ?name ?vn ?v) (not-join [?f ?name ?vn] [?s :slot/of ?f] [?s :slot/name ?name] [?x :validator/of ?s] [?x :validator/name ?vn])]
  [(frame-validator ?f ?vn ?v) [?v :validator/of ?f] [?v :validator/name ?vn] [?f :frame/kind ?unused5]]

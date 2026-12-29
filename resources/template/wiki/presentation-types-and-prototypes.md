@@ -122,11 +122,52 @@ stereotype staged with `frame import` is a type of that reading at once. A stere
 a new prototype is under the new one at the next reading, with nothing to retract, because
 nothing was stored. A name `types.json` already declares is left as the vocabulary says.
 
+## Types of values: one declaration, a schema, a check and a drawing
+
+A slot used to say what it holds as a line of prose (its `shape`), and what a world gave was
+JSON text, drawn as JSON text. A slot can now say its **presentation type**
+(the author's instruction, the author's instruction; `ticket:247384d5`): `:slot/type`, a type expression —
+a type's name (`existing-check`), or a list of its values (`[planned-page]`).
+
+A type of a value (under `value` in `graph/types.json`) may say what it holds:
+
+- `base`, a JSON primitive, inherited (`page-link` is a `reference`, so it is a string);
+- `choices`, the few values it may be, each with the words it is shown by;
+- `fields`, an object's fields in order, each with the type expression of what it holds;
+- `validators`, run on every value of the type, wherever it is found inside a fill.
+
+The pipeline asserts these as entities (`type:existing-check/verdict`, `type:novelty=new`,
+`type:page-link!there-or-planned`), so what a type holds is a query, and the inspector opens
+each. From that one declaration `co.fwoar.moldable.value-types` makes four things:
+
+- **The JSON Schema.** A world of a stereotype with typed slots is given a tool for each,
+  `fill_<slot>`, whose value is the schema of the slot's type, so the model generates the
+  value by it and not as text holding JSON. A stereotype without typed slots has the tools
+  it always had. Over MCP the slot's description carries the `schema`.
+- **The check.** The built-in validator `of-type` refuses a fill of another structure, naming
+  the path (`[2].role is one of source, concept, entity`), and each type's own validators
+  are run on the values of that type.
+- **The drawing.** `slot-fill`, the view *What it holds* of a slot, draws the fields by name,
+  a choice in words and a ref as a link. It reads old worlds too, since what is stored has
+  not changed. A slot that says no type is drawn by its value's own structure.
+- **The schema as a view of the type** (the author's instruction): a type is an object, `type-def`,
+  with the views *Type* (`type-card`: its fields, choices, checks and the slots that hold it)
+  and *JSON Schema* (`type-schema`). Neither is stored.
+
+**A link to a page there is not is refused as it is given** (the author's instruction). A
+`page-link` names a page there is or one the same frame plans or writes; an `existing-page`
+one there is now; and in `page-markdown` every wiki link is held to the same. (JSON Schema
+cannot say "a page there is", so this is the type's validator, run at the fill, and not a
+part of the schema.) Links into other namespaces are still `check-links`' to find.
+
+A sub-stereotype inherits a slot's type until it gives the slot a type or a shape of its own.
+A view for one type of value presents `slot`, its `:when` asking `(slot-type ?f ?n "…")`.
+
 ## The frame rules, as a rule set
 
 What a frame inherits slot by slot (KR's is-a) is the frame rules (`wiki.frame-rules`):
-`frame-chain`, `frame-attr`, `slot-attr`, `slot-value`, `frame-slot`, `open-slot` and
-`slot-order`. They are one text, read on every side that draws.
+`frame-chain`, `frame-attr`, `slot-attr`, `slot-value`, `slot-type`, `frame-slot`,
+`open-slot` and `slot-order`. They are one text, read on every side that draws.
 
 - **The harness gives them to a world's `graph_query`.**
 - **The wiki registers them as the rule set `:frame`** (`co.fwoar.moldable.graph/rules!`).

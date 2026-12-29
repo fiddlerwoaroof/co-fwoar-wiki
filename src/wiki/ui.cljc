@@ -26,6 +26,7 @@
             [wiki.markdown.wiki :as markdown]
             [wiki.standoff :as standoff]
             [wiki.task-run-ui]
+            [wiki.value-ui]
             [wiki.views :as views]
             [wiki.wikitext :as wikitext]))
 

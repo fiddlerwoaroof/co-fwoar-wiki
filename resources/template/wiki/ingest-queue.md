@@ -98,7 +98,7 @@ run's record and the cleanup's, never written on the upload beside them
 | `running` | its run is going: its worlds, the judge, the verification (`:ingest/stage`) | the run |
 | `waiting` | its run stopped at its checked plan | **the operator: Approve the plan** |
 | `cleaning` | approved and applied: its cleanup is going | the cleanup, by itself |
-| `stopped` | its run stopped — a provider refused it, it was cancelled or interrupted, its verification reached no verdict: where, why, whether that passes, what Resume asks — or its cleanup stopped, or could not begin: where, and what that step said | the operator: Resume (a run), Clean up again (a cleanup) |
+| `stopped` | its run stopped — a provider refused it, it was cancelled or interrupted, its verification reached no verdict, left a mandatory slot open or checked no claim: where, why, whether that passes, what Resume asks — or its cleanup stopped, or could not begin: where, and what that step said | the operator: Resume (a run), Clean up again (a cleanup) |
 | `failed` | its run failed (an error of the harness, not one that passes) — and why | the operator: run it again |
 | `done` | its world cleaned up after, or marked done by hand | — |
 

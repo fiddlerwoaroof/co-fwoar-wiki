@@ -1,0 +1,35 @@
+;; What a slot of a frame holds, read as what it is and not as JSON (ticket:247384d5,
+;; facts#adf77ae0): its value drawn by the type its frame declares for it (:slot/type,
+;; through the frame rules' slot-type) — fields under their names, a choice in words, a
+;; ref a link to its page — and by its own structure where the slot declares none. The
+;; types are read from the graph as co.fwoar.moldable.value-types' queries read them, and
+;; the drawing is Markdown (:typed-value provides it), so every port draws it.
+;;
+;; A view for one type of value is a view of the slots that hold it: :presents :slot, its
+;; :when asking (slot-type ?f ?n "existing-check"), a lower :order.
+{:doc      "what a slot holds, drawn by the type its frame declares for it: fields by name, choices in words, refs as links"
+ :presents :slot
+ :when     [:find ?s . :in $ ?s :where [?s :slot/value _]]
+ :title    "What it holds"
+ :order    1
+ :props    {:object {:type :object :required true :doc "a slot of a frame"}}
+ :example  {:object "frame:task-example/example-ingest-work/pages"}
+ :sources  {:held    {:query [:find ?v :in $ ?s :where [?s :slot/value ?v]] :inputs [[:prop :object]]}
+            :type    {:query [:find ?type :in $ % ?s :where [?s :slot/of ?f] [?s :slot/name ?n] (slot-type ?f ?n ?type)]
+                      :inputs [[:rules :frame] [:prop :object]]}
+            :name    {:query [:find ?n :in $ ?s :where [?s :slot/name ?n]] :inputs [[:prop :object]]}
+            :types   {:query [:find ?name ?base ?doc :where [?t :type/name ?name]
+                              [(get-else $ ?t :type/base "") ?base] [(get-else $ ?t :type/doc "") ?doc]]}
+            :isa     {:query [:find ?name ?super :where [?t :type/name ?name] [?t :type/isa ?super]]}
+            :fields  {:query [:find ?of ?order ?name ?type ?optional ?doc
+                              :where [?f :field/of ?t] [?t :type/name ?of] [?f :field/order ?order] [?f :field/name ?name]
+                              [?f :field/type ?type] [(get-else $ ?f :field/optional false) ?optional] [(get-else $ ?f :field/doc "") ?doc]]}
+            :choices {:query [:find ?of ?order ?value ?label
+                              :where [?c :choice/of ?t] [?t :type/name ?of] [?c :choice/order ?order] [?c :choice/value ?value]
+                              [(get-else $ ?c :choice/label "") ?label]]}
+            :called  {:from :value :relation :called}
+            :drawn   {:from :value :relation :markdown}}
+ :layout   [:stack
+            [:typed-value {:as :value :source :held :name :name :type :type :types :types :isa :isa :fields :fields :choices :choices}]
+            [:heading {:source :called :level 4}]
+            [:markdown {:source :drawn}]]}

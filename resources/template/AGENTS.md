@@ -286,6 +286,13 @@ graph's files. An address writes a ref's `:` as it is, never `%3A` ([[facts#bd34
   and is given a description of the invocation, never its code; a script particular to this
   knowledge base is a plugin's. **A script acts as a capability**: a frame that names one has
   the authority to run it, so it is not held to the world's confinement ([[facts#87706098]]).
+- **What a slot holds is a presentation type, `:slot/type`** ([[facts#e9a72cb3]],
+  [[facts#32d0d086]]; [[presentation-types-and-prototypes]], "Types of values"): a structured
+  value is declared once, in `graph/types.json` (`base`, `choices`, `fields`, `validators`),
+  and its JSON Schema, its check and its drawing are made from that, never written beside it
+  or stored. A new stereotype's structured slots say their types, not a shape in prose; a
+  ref is a `page-link` or an `existing-page`, never plain text; and a check that holds of a
+  kind of value is its type's validator, not one slot's.
 - **The past is read on the JVM only, from a store that keeps its history**
   (`wiki.graph.temporal`; [[graph-store]], "Time travel"): a cut is a commit, never the clock;
   an as-of read is cut down by the same token as a read of now; the portable sides hold the

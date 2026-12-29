@@ -126,6 +126,7 @@
       (cond-> {"slot" (get slot "name") "question" (frame/slot-question w i slot)
                "shape" (get slot "shape")}
         (true? (get slot "mandatory")) (assoc "mandatory" true)
+        (get slot "schema") (assoc "type" (get slot "type") "schema" (get slot "schema"))
         (get slot "makes") (assoc "makes" (get slot "makes"))
         (seq (get slot "reads")) (assoc "reads" (get slot "reads"))
         (some? (get slot "default")) (assoc "default" (get slot "default"))

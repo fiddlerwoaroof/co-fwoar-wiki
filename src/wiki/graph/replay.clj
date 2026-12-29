@@ -618,8 +618,11 @@
   in the schema, and the outbox's views (outbox, outbox-conflict, outbox-draft-chooser,
   outbox-settle, outbox-unmade) among the framework's own, with 64 as main has it.
   66: the components :folder, :raw-frame and :source-title need :opens (the path back
-  through a file's folders is links to those the reader can open; facts#31de73e6)."
-  66)
+  through a file's folders is links to those the reader can open; facts#31de73e6).
+  67: a type of a value says what it holds (:type/base, :field/*, :choice/* and its
+  validators, asserted of graph/types.json; ticket:247384d5), and the views slot-fill,
+  type-card and type-schema with the component :typed-value."
+  67)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

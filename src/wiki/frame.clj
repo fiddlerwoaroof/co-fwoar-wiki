@@ -66,6 +66,7 @@
             [clojure.java.shell :as sh]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
+            [co.fwoar.moldable.value-types :as vt]
             [wiki.restricted :as restricted]
             [wiki.ask :as ask]
             [wiki.cap :as cap]
@@ -237,6 +238,29 @@
                       [] (chain db fe))]
     (not-empty (vec (sort-by (juxt #(or (get % "rank") Long/MAX_VALUE) #(get % "to")) links)))))
 
+(defn value-types
+  "The types of values the graph `db` declares, as data (co.fwoar.moldable.value-types)."
+  [db]
+  (vt/types-of (into {} (for [[k q] vt/queries] [k (d/q q db)]))))
+
+(defn- type-validators
+  "The validators a slot has by the type its fills are (`expr`, ticket:247384d5): that a
+  fill is of its type (\"of-type\": its structure, made from the declaration), and those
+  declared of each type found inside it, run on every value of that type (\"of_type\"
+  names it), called `<type>-<name>`."
+  [db types expr]
+  (let [inside (loop [[t & more] [(:type (vt/expression expr))] seen []]
+                 (cond (nil? t) seen
+                       (some #{t} seen) (recur more seen)
+                       :else (recur (concat more (:isa (get types t))
+                                            (mapcat (fn [n] (map #(:type (vt/expression (:type %))) (:fields (get types n)))) (vt/supertypes types t)))
+                                    (conj seen t))))]
+    (into [(sorted-map "name" "of-type" "kind" "fn" "script" "of-type" "grade" "fatal" "builtin" true
+                       "message" (str "the value is of its type, " expr))]
+          (for [t (sort inside)
+                v (validator-maps db (d/q '[:find ?vn ?v :in $ ?t :where [?ty :type/name ?t] [?v :validator/of ?ty] [?v :validator/name ?vn]] db t))]
+            (assoc v "name" (str t "-" (get v "name")) "of_type" t)))))
+
 (defn frame-map
   "A frame as the harness reads it, every attribute and slot through the frame rules
   (so an instance shows its stereotype's defaults where it has none of its own):
@@ -260,6 +284,8 @@
                                                         db (rules) fe n a)))))
             refof  (fn [e] (:node/ref (d/entity db e)))
             kind   (one :frame/kind)
+            types  (delay (value-types db))
+            typed  (into {} (d/q '[:find ?n ?t :in $ % ?f :where (frame-slot ?f ?n) (slot-type ?f ?n ?t)] db (rules) fe))
             slots  (for [n names
                          :let [[v from] (sattr n :slot/value)
                                own?     (= from fe)
@@ -270,6 +296,9 @@
                             "order" (first (sattr n :slot/order))
                             "question" (first (sattr n :slot/question))
                             "shape" (first (sattr n :slot/shape))
+                            ;; the type its filler is, and the JSON Schema made of it (ticket:247384d5)
+                            "type" (typed n)
+                            "schema" (when-let [t (typed n)] (vt/json-schema @types t))
                             "marker" (first (sattr n :slot/marker))
                             "reads" (not-empty (sattrs n :slot/reads))
                             "makes" (first (sattr n :slot/makes))
@@ -283,10 +312,11 @@
                             "after" (not-empty (sattrs n :slot/after))
                             ;; its own and inherited, by name, then its proposal prototype's
                             ;; that none of them overrides (item-validator)
-                            "validators" (not-empty (validator-maps db (concat (d/q '[:find ?vn ?v :in $ % ?f ?n :where (slot-validator ?f ?n ?vn ?v)]
+                            "validators" (not-empty (into (validator-maps db (concat (d/q '[:find ?vn ?v :in $ % ?f ?n :where (slot-validator ?f ?n ?vn ?v)]
                                                                                     db (rules) fe n)
                                                                                (d/q '[:find ?vn ?v :in $ % ?f ?n :where (item-validator ?f ?n ?vn ?v)]
-                                                                                    db (rules) fe n))))
+                                                                                    db (rules) fe n)))
+                                                     (when-let [t (typed n)] (type-validators db @types t))))
                             ;; a stereotype's own filler is its default; an instance's, a proposal
                             "default" (when (and v (or (not own?) (= kind "stereotype"))) v)
                             "value" (when (and v own? (not= kind "stereotype")) v)
@@ -831,7 +861,7 @@
 
 (defn stereotype-tx
   "A stereotype written as JSON — {\"id\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"}
-  \"evidence\" \"prototype\" \"scripts\" [names] \"phase\" \"order\" \"slots\" [{\"name\" \"question\" \"shape\"
+  \"evidence\" \"prototype\" \"scripts\" [names] \"phase\" \"order\" \"slots\" [{\"name\" \"question\" \"shape\" \"type\"
   \"default\" \"marker\" \"reads\" [fields] \"makes\" \"evidence\" \"order\" \"mandatory\" true|false
   \"critical\" 0-9 \"cost\" 0-9 \"after\" [slot names] \"validators\" [validator]}] \"validators\"
   [validator]} — as tx-data in the LLM layer's form: the frame, then a node for each slot,
@@ -870,7 +900,7 @@
                   [":frame/order" order]
                   [":frame/prototype" (when prototype (lookup (frame-ref (id-of prototype))))]])]
           (concat
-           (map-indexed (fn [i {:strs [name question shape default marker reads makes evidence order mandatory critical cost tier after]}]
+           (map-indexed (fn [i {:strs [name question shape type default marker reads makes evidence order mandatory critical cost tier after]}]
                          (when (and (some? tier) (not (#{"draft" "main"} tier)))
                            (fail "stereotype '" id "', slot " name ": tier is \"draft\" or \"main\", not " (pr-str tier)))
                          (ordered-map
@@ -879,6 +909,7 @@
                                 ;; a sub-stereotype's slot keeps its prototype's place unless it says
                                 ;; one; a slot new to it comes after the prototype's
                                 [":slot/order" (or order (when-not prototype (inc i)))] [":slot/question" question] [":slot/shape" shape]
+                                [":slot/type" type]
                                 [":slot/value" (when (some? default) (if (string? default) default (canonical default)))]
                                 [":slot/marker" marker]
                                 [":slot/reads" (when (seq reads) (vec reads))] [":slot/makes" makes]
@@ -1197,6 +1228,8 @@
   [w k m]
   (fill-in (get @spec k) (merge (tool-names w) m)))
 
+(declare fill-tool-name)
+
 (defn- slot-prompt
   "The question about `slot`, the `i`th the agenda asks; it is called by its number in
   the stereotype's text (which lists the slots in :slot/order, the same for every
@@ -1206,7 +1239,9 @@
   (let [n (inc (count (take-while #(not= (get slot "name") (get % "name")) (get st "slots"))))]
     (str (when (and instance (zero? i))
            (fill-in (get @spec "instance_note") {:instance instance :stereotype (get st "ref")}))
-         (fill-in (get @spec "slot_prompt") (merge names {:n n :total (count (get st "slots"))
+         (fill-in (get @spec "slot_prompt") (merge names (when-let [own (and (= "fill_slot" (:fill_tool names)) (fill-tool-name slot))]
+                                                           {:fill_tool own})
+                                                         {:n n :total (count (get st "slots"))
                                                           :name (get slot "name") :question (get slot "question")})))))
 
 (def ^:private breakpoint {"type" "ephemeral"})
@@ -1271,15 +1306,38 @@
 
 (defn- tool-name [t] (get-in t ["function" "name"]))
 
+(defn- fill-tool-name
+  "The tool that fills `slot` by its type's schema, or nil where it says no type."
+  [slot]
+  (when (get slot "schema") (str "fill_" (get slot "name"))))
+
+(defn- fill-tool-of
+  "fill_slot for one slot, its value's schema its type's; nil where it says no type."
+  [slot]
+  (when-let [n (fill-tool-name slot)]
+    (-> (get @spec "fill_tool")
+        (assoc-in ["function" "name"] n)
+        (assoc-in ["function" "description"] (fill-in (get @spec "fill_typed") {:name (get slot "name") :question (get slot "question")}))
+        (update-in ["function" "parameters" "properties"] #(-> % (dissoc "slot") (assoc "value" (get slot "schema"))))
+        (assoc-in ["function" "parameters" "required"] ["value" "status" "basis"]))))
+
 (defn tools
   "The tools every world has, the same for every slot and every frame, in one order:
   the wiki's read tools, fill_slot, patch_slot, excuse, switch_frame and run_script
   (which runs only what the frame names), so that worlds of different frames share the
-  cache up to the stereotype."
-  []
-  (vec (sort-by tool-name (conj (vec (get @ask/spec "tools"))
-                                 (get @spec "fill_tool") (get @spec "script_tool") (get @spec "view_tool")
-                                 (get @spec "patch_tool") (get @spec "excuse_tool") (get @spec "switch_tool")))))
+  cache up to the stereotype.
+
+  With a stereotype `st` whose slots say their types, a tool besides for each of those,
+  `fill_<slot>`, whose value is the JSON Schema of the slot's type (`fill-tool-of`): the
+  provider generates the fill by it, where fill_slot takes any text. They are the same
+  for every slot asked of one stereotype, so its worlds share the cache; a world of
+  another stereotype does not share its tools."
+  ([] (tools nil))
+  ([st]
+   (vec (sort-by tool-name (into (conj (vec (get @ask/spec "tools"))
+                                       (get @spec "fill_tool") (get @spec "script_tool") (get @spec "view_tool")
+                                       (get @spec "patch_tool") (get @spec "excuse_tool") (get @spec "switch_tool"))
+                                 (keep fill-tool-of (get st "slots")))))))
 
 ;; ------------------------------------------------------------------- a world stopped
 ;;
@@ -1378,9 +1436,9 @@
 
 (defn- call-model
   "One request: -> {:message assistant-message :usage {...}}."
-  [conn messages]
+  [conn messages tools]
   (let [content (StringBuilder.) calls (atom []) usage (atom nil)]
-    (ask/chat-stream (assoc conn :messages messages :tools (tools) :cache-tail true)
+    (ask/chat-stream (assoc conn :messages messages :tools tools :cache-tail true)
                      (fn [[kind payload]]
                        (case kind
                          "content"  (.append content (str payload))
@@ -2005,6 +2063,68 @@
   (let [tx (judgments db w)]
     (if (seq tx) (:db (laid-over db tx)) db)))
 
+(defn- typed-value
+  "A fill of `slot` as its type reads it: a list's value given as one item is that item."
+  [slot value]
+  (if (and (:list? (vt/expression (get slot "type"))) (some? value) (not (sequential? value))) [value] value))
+
+(plugin/validator! "of-type"
+  {:doc "Of a slot that says its type (:slot/type): the fill is of it — its fields, its choices, what each holds (co.fwoar.moldable.value-types/problems)."
+   :run (fn [{:keys [db slot value]}]
+          (if (nil? db)
+            {"outcome" "n/a" "why" "the types are not at hand here"}
+            (let [ps (vt/problems (value-types db) (get slot "type") (typed-value slot value))]
+              (if (seq ps)
+                {"outcome" "violated" "rows" (vec (for [{:keys [path says]} ps] (str/trim (str path " " says))))}
+                {"outcome" "holds"}))))})
+
+(defn- there-or-planned?
+  "Is `ref` a page there is in `db`, or one the world `w` plans or writes?"
+  [db w ref]
+  (boolean
+   (or (d/q '[:find ?p . :in $ ?r :where [?p :node/ref ?r] [?p :node/exists true]] db ref)
+       (when w
+         (d/q '[:find ?p . :in $ % ?w ?r
+                :where [?p :node/ref ?r] [?i :item/names ?p] [?i :item/of ?s] [?s :slot/of ?w]
+                (or-join [?w ?s ?i] [?i :item/role ?role]
+                         (and [?s :slot/name ?n] (slot-attr ?w ?n :slot/makes ?mk ?from) [(= ?mk "page")]))]
+              db (rules) w ref)))))
+
+(plugin/validator! "links-there"
+  {:doc "Of a page's Markdown (the type page-markdown): every wiki page it links to is there, or is one the same frame plans or writes (facts#32d0d086). A link into another namespace, and one to a special page, is the link check's."
+   :run (fn [{:keys [db world value]}]
+          (vec (for [l (:links (pipeline/page-refs value "a page"))
+                     :let [r (first (str/split (str l) #"#"))]
+                     :when (not (or (str/blank? r) (str/includes? r ":") (#{"index" "log" "facts"} r) (there-or-planned? db world r)))]
+                 (str "links to " r ", which is no page and is not planned"))))})
+
+(declare run-validator)
+
+(defn- run-on-type
+  "Run `v`, a validator of the type its \"of_type\" names, on every value of that type (or
+  under it) the fill holds: a datalog one is given ?value, a fn one :value. Its
+  violations are texts, each with where in the fill the value is."
+  [v {:keys [db world slot value] :as ctx}]
+  (if-not (and db world)
+    {"outcome" "n/a" "why" "the graph is not at hand here"}
+    (let [types (value-types db)
+          found (filter #(vt/under? types (:type %) (get v "of_type")) (vt/parts types (get slot "type") (typed-value slot value)))
+          bare  (fn [p] (if (vt/under? types (:type p) "reference") (proposals/strip-ref (:value p)) (:value p)))
+          run   (if (= "datalog" (get v "kind"))
+                  (let [qd (edn/read-string (str (get v "query"))) in (query-in qd)]
+                    (when-let [odd (seq (remove '#{$ % ?w ?slot ?value} in))]
+                      (fail "its query takes " (str/join " " odd) "; a type's validator is given $, %, ?w, ?slot and ?value"))
+                    (fn [x] (apply d/q qd (map {'$ db '% (rules) '?w world '?slot (:slot-entity ctx) '?value x} in))))
+                  (let [{:keys [run]} (get (plugin/validators) (get v "script"))]
+                    (when-not run (fail "no validator function " (get v "script")))
+                    (fn [x] (run (assoc ctx :value x)))))
+          rows  (vec (for [p found
+                           row (sort-by canonical (map #(if (sequential? %) (vec %) %) (run (bare p))))]
+                       (str/trim (str (:path p) " " (if (sequential? row) (str/join " " (map str row)) row)))))]
+      (cond (seq rows)     {"outcome" "violated" "rows" rows}
+            (empty? found) {"outcome" "n/a" "why" (str "it holds no " (get v "of_type"))}
+            :else          {"outcome" "holds"}))))
+
 (defn run-validator
   "Run one deterministic validator `v` (a map, as `frame-map` reads it) over a fill.
   `ctx`: {:db the reading :world the world's frame (an entity) :slot-entity the world's
@@ -2020,6 +2140,8 @@
   (try
     (if (off? v)
       {"outcome" "off" "why" (str "switched off by " (or (get v "from") "its frame"))}
+    (if (get v "of_type")
+      (run-on-type v ctx)
     (if-let [lacks (when (and db world)
                      (seq (remove #(d/q '[:find ?s . :in $ ?w ?n :where [?s :slot/of ?w] [?s :slot/name ?n]] db world %)
                                   (get v "needs"))))]
@@ -2069,7 +2191,7 @@
           item? (on-items ctx (fn [_ _ c] (let [r (run c)] (if (map? r) r (vec r)))))
           :else (let [r (run ctx)] (if (map? r) r (violations r)))))
 
-      {"outcome" "unjudged" "why" "a prose validator: a model's to judge"})))
+      {"outcome" "unjudged" "why" "a prose validator: a model's to judge"}))))
     (catch Exception e {"outcome" "error" "why" (or (ex-message e) (str e))})))
 
 (defn- result [v r]
@@ -2136,11 +2258,17 @@
       db (assoc :db db :world (d/entid db [:node/ref instance])
                 :slot-entity (d/entid db [:node/ref (str instance "/" sn)])))))
 
+(defn- by-type?
+  "Is `v` one a slot has by its type (`type-validators`)?"
+  [v]
+  (or (get v "of_type") (= "of-type" (get v "script"))))
+
 (defn- item-validators
-  "The validators of `slot` run on each item at fill time: its proposal prototype's
-  (and any of its own of that kind)."
+  "The validators of `slot` run on each part of a fill as it comes: its proposal
+  prototype's (and any of its own run on each item) and its type's, so that a part that
+  could never be part of a right fill is refused as it is given."
   [slot]
-  (filterv #(and (per-item? %) (runs-at? % "fill")) (get slot "validators")))
+  (filterv #(and (or (per-item? %) (by-type? %)) (runs-at? % "fill")) (get slot "validators")))
 
 (defn- part-problems
   "What one part of a fill is refused for, item by item: the built-in validators'
@@ -3391,7 +3519,7 @@
                          draft?    (boolean (and draft-conn (not (synthesis-slot? slot))))
                          use-conn  (if draft? draft-conn conn)
                          {:keys [message usage]}
-                         (try (call-model use-conn @req-msgs)
+                         (try (call-model use-conn @req-msgs (tools (world-st w)))
                               (finally (when @first? (reset! first? false) (on-first-call))))]
                      (swap! req-msgs conj message)
                      (when (not= req-msgs messages) (swap! messages conj message))
@@ -3436,7 +3564,11 @@
                       ;; the images this turn asked to see, given after its tool results
                       seen    (atom [])]
                   (doseq [call calls
-                          :let [name (tool-name call) args (arguments call)
+                          :let [called (tool-name call)
+                                ;; a typed slot's own tool: fill_slot, of the slot it names
+                                own    (some #(when (= called (fill-tool-name %)) (get % "name")) (get (world-st w) "slots"))
+                                name   (if own "fill_slot" called)
+                                args   (cond-> (arguments call) own (assoc "slot" own))
                                 result
                                 (case name
                                   "fill_slot"

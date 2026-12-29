@@ -7,13 +7,15 @@
  :order    1
  :props    {:object {:type :object :required true :doc "the frame"}}
  :example  {:object "frame:task-example/example-ingest-work"}
- :sources  {:slots {:query [:find ?order ?slot ?value ?from :in $ % ?f
-                            :where (frame-slot ?f ?slot) (slot-order ?f ?slot ?order) (slot-value ?f ?slot ?value ?from) [?from :frame/kind _]]
+ :sources  {:slots {:query [:find ?s ?from :in $ % ?f
+                            :where (frame-slot ?f ?slot) (slot-value ?f ?slot ?value ?from) [?s :slot/of ?from] [?s :slot/name ?slot]
+                            ;; (what a world proposes is its Proposals view's)
+                            (not-join [?f ?slot] [?f :frame/kind "instance"] (slot-attr ?f ?slot :slot/makes ?makes ?of))]
                     :inputs [[:rules :frame] [:prop :object]]}
             :open  {:query [:find ?order ?slot ?question :in $ % ?f
                             :where (open-slot ?f ?slot) (slot-order ?f ?slot ?order) (slot-attr ?f ?slot :slot/question ?question ?unused1)]
                     :inputs [[:rules :frame] [:prop :object]]}}
  :layout   [:stack
             [:frame-brief {:object [:prop :object]}]
-            [:table {:source :slots :title "Slots: each value, and the frame it is of (its own, or a prototype's default)"}]
+            [:list {:source :slots :view "slot-fill" :title "What it holds, and the frame each is of (its own, or a prototype's default)"}]
             [:table {:source :open :title "Open: what nothing in its chain fills"}]]}

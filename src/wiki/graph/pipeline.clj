@@ -421,6 +421,41 @@
 (defn- truthy [x]
   (not (or (nil? x) (false? x) (= x "") (= x 0))))
 
+(defn types-tx
+  "graph/types.json's \"types\" as the pipeline asserts them: an entity a type, then what a
+  type of a value holds — its fields, its choices and its validators, an entity each
+  (co.fwoar.moldable.value-types)."
+  [types]
+  (vec (concat
+        (for [[n d] (sort-by key (when (map? types) types)) :when (map? d)]
+          (cond-> (array-map ":type/name" n)
+            (seq (get d "isa"))    (assoc ":type/isa" (vec (get d "isa")))
+            (string? (get d "doc")) (assoc ":type/doc" (get d "doc"))
+            (string? (get d "base")) (assoc ":type/base" (get d "base"))
+            (string? (get d "when")) (assoc ":type/when" (get d "when"))))
+        ;; what a type of a value holds (co.fwoar.moldable.value-types): its fields, its
+        ;; choices and its validators, an entity each
+        (for [[n d] (sort-by key (when (map? types) types)) :when (map? d)
+              e (concat
+                 (map-indexed (fn [i {:strs [name type optional doc]}]
+                                (cond-> (array-map ":node/ref" (str "type:" n "/" name) ":field/of" [":type/name" n] ":field/name" name
+                                                   ":field/type" type ":field/order" (inc i))
+                                  (true? optional) (assoc ":field/optional" true)
+                                  (string? doc)    (assoc ":field/doc" doc)))
+                              (get d "fields"))
+                 (map-indexed (fn [i {:strs [value label]}]
+                                (cond-> (array-map ":node/ref" (str "type:" n "=" value) ":choice/of" [":type/name" n]
+                                                   ":choice/value" value ":choice/order" (inc i))
+                                  (string? label) (assoc ":choice/label" label)))
+                              (get d "choices"))
+                 (for [{:strs [name kind grade message query script]} (get d "validators")]
+                   (cond-> (array-map ":node/ref" (str "type:" n "!" name) ":validator/of" [":type/name" n]
+                                      ":validator/name" name ":validator/kind" kind ":validator/grade" grade
+                                      ":validator/message" message)
+                     query  (assoc ":validator/query" query)
+                     script (assoc ":validator/script" script))))]
+          e))))
+
 (defn build
   "-> the pipeline's transactions (JSON-shaped), one per extractor."
   []
@@ -743,15 +778,11 @@
              (vec (concat (filter #(contains? % ":node/ns") es) (remove #(contains? % ":node/ns") es))))])
 
         ;; ---- the type hierarchy: graph/types.json, one entity per type
-        types-tx
+        declared-tx
         (let [f (nss/file "graph" "types.json")
               types (when (.isFile ^File f)
                       (try (get (json/read-str (slurp f)) "types") (catch Exception _ nil)))]
-          (vec (for [[n d] (sort-by key (when (map? types) types)) :when (map? d)]
-                 (cond-> (array-map ":type/name" n)
-                   (seq (get d "isa"))    (assoc ":type/isa" (vec (get d "isa")))
-                   (string? (get d "doc")) (assoc ":type/doc" (get d "doc"))
-                   (string? (get d "when")) (assoc ":type/when" (get d "when"))))))
+          (types-tx types))
 
         ;; ---- git history (wiki/ sources/ annotations/)
         hist   ((or *git-history* git-history) ["wiki" "sources" "annotations"])
@@ -792,7 +823,7 @@
                            ["ask runs" ask-tx]
                            ["task runs" task-run-tx]
                            ["shared lists and peers" peer-tx]
-                           ["types" types-tx]]
+                           ["types" declared-tx]]
                :when (seq tx)]
            (conj (vec tx) (tx-meta label))))))
 

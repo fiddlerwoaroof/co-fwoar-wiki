@@ -21,9 +21,10 @@
             :applied {:query [:find ?a :in $ ?f :where [?f :frame/applied ?a]] :inputs [[:prop :object]]}
             :task    {:query [:find ?t ?text :in $ ?f :where [?f :frame/task ?t] [?t :task/text ?text]] :inputs [[:prop :object]]}
             :data    {:query [:find ?d :in $ ?f :where [?f :frame/task ?t] [?t :task/data ?d]] :inputs [[:prop :object]]}
-            :fills   {:query [:find ?order ?slot ?status ?value :in $ % ?f
-                              :where [?s :slot/of ?f] [?s :slot/name ?slot] [?s :slot/status ?status] [?s :slot/value ?value]
-                              (slot-order ?f ?slot ?order)]
+            :fills   {:query ;; (what it proposes is Proposals': a slot that makes something is left to it)
+                              [:find ?s ?status :in $ % ?f
+                              :where [?s :slot/of ?f] [?s :slot/name ?n] [?s :slot/status ?status] [?s :slot/value _]
+                              (not-join [?f ?n] (slot-attr ?f ?n :slot/makes ?makes ?from))]
                       :inputs [[:rules :frame] [:prop :object]]}
             :basis   {:query [:find ?slot ?b :in $ ?f :where [?s :slot/of ?f] [?s :slot/name ?slot] [?s :slot/basis ?b]]
                       :inputs [[:prop :object]]}
@@ -74,7 +75,7 @@
             [:list {:source :run :title "The run it was tried in"}]
             [:list {:source :upload :title "The upload the run was for"}]
             [:list {:source :data :title "Its data"}]
-            [:table {:source :fills :title "Its fills: status and value"}]
+            [:list {:source :fills :view "slot-fill" :title "What it found"}]
             [:table {:source :basis :title "What each fill rests on"}]
             [:table {:source :switches :title "Switched: from, to, why"}]
             [:table {:source :via :title "The difference pointers its switches followed" :columns ["switch" "pointer" "the difference"]}]

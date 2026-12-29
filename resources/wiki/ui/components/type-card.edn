@@ -1,0 +1,33 @@
+;; A type as what it is: what it is for, what it is a kind of, what a value of it holds
+;; (fields, choices), what every value of it is checked by, and the slots that hold it.
+{:doc      "a type: what it is, its supertypes, what a value of it holds, the checks every value of it meets, and the slots of frames that hold it"
+ :presents :type-def
+ :title    "Type"
+ :order    1
+ :props    {:object {:type :object :required true :doc "a declared type"}}
+ :example  {:object "type:existing-check"}
+ :sources  {:doc     {:query [:find ?d :in $ ?t :where [?t :type/doc ?d]] :inputs [[:prop :object]]}
+            :supers  {:query [:find ?p :in $ ?t :where [?t :type/isa ?n] [?p :type/name ?n]] :inputs [[:prop :object]]}
+            :fields  {:query [:find ?name ?type ?doc ?place :in $ ?t
+                              :where [?f :field/of ?t] [?f :field/order ?order] [(str ?order) ?place] [?f :field/name ?name] [?f :field/type ?type]
+                              [(get-else $ ?f :field/doc "") ?doc]]
+                      :inputs [[:prop :object]]}
+            :choices {:query [:find ?value ?label ?place :in $ ?t
+                              :where [?c :choice/of ?t] [?c :choice/order ?order] [(str ?order) ?place] [?c :choice/value ?value] [(get-else $ ?c :choice/label "") ?label]]
+                      :inputs [[:prop :object]]}
+            :checks  {:query [:find ?message ?grade :in $ ?t
+                              :where [?v :validator/of ?t] [?v :validator/message ?message] [?v :validator/grade ?grade]]
+                      :inputs [[:prop :object]]}
+            :slots   {:query [:find ?s :in $ ?t
+                              :where [?t :type/name ?n] [?s :slot/type ?x] [(str "[" ?n "]") ?many]
+                              [(= ?x ?n) ?one] [(= ?x ?many) ?list] [(or ?one ?list) ?holds] [(true? ?holds)]]
+                      :inputs [[:prop :object]]}}
+;; (a table opens sorted by its last column, a number's largest first: the order the type
+ ;; gives them is last, and text)
+ :layout   [:stack
+            [:text {:source :doc}]
+            [:list {:source :supers :title "A kind of"}]
+            [:table {:source :fields :title "What it holds" :columns ["field" "type" "what it is" "order"]}]
+            [:table {:source :choices :title "One of" :columns ["value" "shown as" "order"]}]
+            [:table {:source :checks :title "What every value of it is checked by" :columns ["it" "grade"]}]
+            [:list {:source :slots :title "Slots that hold it"}]]}
