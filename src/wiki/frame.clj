@@ -1268,17 +1268,19 @@
 
 (defn- assemble-calls
   "Tool calls from a stream's toolcall deltas (by index: an id, a name, the
-  arguments' pieces)."
+  arguments' pieces, and any provider extra_content such as Gemini thought_signature)."
   [deltas]
-  (let [by (reduce (fn [m {:strs [index id function]}]
+  (let [by (reduce (fn [m {:strs [index id function extra_content]}]
                      (let [i (or index 0)]
                        (cond-> (update-in m [i :args] str (get function "arguments" ""))
                          (seq id) (assoc-in [i :id] id)
-                         (seq (get function "name")) (assoc-in [i :name] (get function "name")))))
+                         (seq (get function "name")) (assoc-in [i :name] (get function "name"))
+                         (seq extra_content) (assoc-in [i :extra-content] extra_content))))
                    (sorted-map) deltas)]
-    (vec (for [[i {:keys [id name args]}] by :when name]
-           {"id" (or id (str "call_" i)) "type" "function"
-            "function" {"name" name "arguments" (if (str/blank? args) "{}" args)}}))))
+    (vec (for [[i {:keys [id name args extra-content]}] by :when name]
+           (cond-> {"id" (or id (str "call_" i)) "type" "function"
+                    "function" {"name" name "arguments" (if (str/blank? args) "{}" args)}}
+             (seq extra-content) (assoc "extra_content" extra-content))))))
 
 (defn- call-model
   "One request: -> {:message assistant-message :usage {...}}."

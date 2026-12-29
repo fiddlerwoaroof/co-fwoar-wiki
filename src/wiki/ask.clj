@@ -463,12 +463,13 @@
   [server raw step]
   (let [calls (vec (for [[idx c] (sort-by key server)
                          :when (seq (:name c))]
-                     {"id" (or (not-empty (:id c)) (str "call_" step "_" idx))
-                      "name" (:name c)
-                      "arguments" (or (when (seq (text/strip (:args c)))
-                                        (try (let [a (json/read-str (:args c))] (when (map? a) a))
-                                             (catch Exception _ nil)))
-                                      {})}))]
+                     (cond-> {"id" (or (not-empty (:id c)) (str "call_" step "_" idx))
+                              "name" (:name c)
+                              "arguments" (or (when (seq (text/strip (:args c)))
+                                                (try (let [a (json/read-str (:args c))] (when (map? a) a))
+                                                     (catch Exception _ nil)))
+                                              {})}
+                       (seq (:extra-content c)) (assoc "extra_content" (:extra-content c)))))]
     (if (and (empty? calls) (seq raw))
       (if-let [parsed (parse-gemma-call (apply str raw))]
         [(assoc parsed "id" (str "call_" step "_0"))]
@@ -533,13 +534,15 @@
                    "usage" (vreset! usage payload)
                    "toolcall" (doseq [tc payload]
                                 (let [idx (get tc "index" 0)
-                                      f   (get tc "function")]
+                                      f   (get tc "function")
+                                      ec  (get tc "extra_content")]
                                   (vswap! server update idx
                                           (fn [slot]
                                             (cond-> (or slot {:id "" :name "" :args ""})
                                               (seq (get tc "id"))        (assoc :id (get tc "id"))
                                               (seq (get f "name"))       (assoc :name (get f "name"))
-                                              (seq (get f "arguments"))  (update :args str (get f "arguments")))))))
+                                              (seq (get f "arguments"))  (update :args str (get f "arguments"))
+                                              (seq ec)                   (assoc :extra-content ec))))))
                    (doseq [[channel piece] (route-stream payload router)]
                      (case channel
                        "reasoning" (emit {"type" "reasoning" "text" piece})
@@ -623,9 +626,11 @@
                        (conj messages
                              {"role" "assistant" "content" (not-empty said)
                               "tool_calls" (vec (for [c calls]
-                                                  {"id" (get c "id") "type" "function"
-                                                   "function" {"name" (get c "name")
-                                                               "arguments" (pyjson/default (get c "arguments"))}}))})
+                                                  (cond-> {"id" (get c "id") "type" "function"
+                                                           "function" {"name" (get c "name")
+                                                                       "arguments" (pyjson/default (get c "arguments"))}}
+                                                    (seq (get c "extra_content"))
+                                                    (assoc "extra_content" (get c "extra_content")))))})
                        calls)]
                   (if (> (inc step) hard-cap) ; backstop: a model that never submits or stops
                     (finish!)
