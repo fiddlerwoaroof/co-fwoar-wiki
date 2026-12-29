@@ -13,8 +13,8 @@
             [wiki.devices :as devices]
             [wiki.env :as env]
             [wiki.namespaces :as nss])
-  (:import (com.sun.net.httpserver HttpExchange HttpHandler HttpServer)
-           (computer.iroh EndpointAddr EndpointTicket)
+  (:import (clojure.lang Reflector)
+           (com.sun.net.httpserver HttpExchange HttpHandler HttpServer)
            (java.io File InputStream OutputStream)
            (java.net InetSocketAddress)
            (java.nio.charset StandardCharsets)
@@ -182,8 +182,17 @@
               (.set (.getResponseHeaders ex) "Content-Type" "text/plain; charset=utf-8")
               (copy-body! ex 502 method bs))))))))
 
-(defn- ticket->addr ^EndpointAddr [^String ticket]
-  (try (.endpointAddr (.fromString EndpointTicket/Companion (str/trim ticket)))
+(defn- ticket->addr
+  "The address a ticket names. The Iroh binding is looked up as this is called: it comes with
+  co.fwoar/moldable-native, which a knowledge base that serves only over HTTP does not have,
+  and this namespace is loaded with every command."
+  [^String ticket]
+  (try (-> (Class/forName "computer.iroh.EndpointTicket")
+           (Reflector/getStaticField "Companion")
+           (Reflector/invokeInstanceMethod "fromString" (object-array [(str/trim ticket)]))
+           (Reflector/invokeInstanceMethod "endpointAddr" (object-array 0)))
+       (catch ClassNotFoundException _
+         (throw (ex-info "an endpoint ticket is read by the Iroh binding: add co.fwoar/moldable-native to deps.edn" {:wiki/error true :exit 2})))
        (catch Exception e
          (throw (ex-info (str "invalid endpoint ticket: " (ex-message e)) {:wiki/error true :exit 2})))))
 

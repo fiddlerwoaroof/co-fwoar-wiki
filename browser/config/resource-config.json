@@ -1,0 +1,4 @@
+{"resources": {"includes": [
+  {"pattern": "\\Q\\E(wiki|co/fwoar|plugins|template)/.*\\.(json|edn|md|css|html|txt|clj|cljc)"},
+  {"pattern": "viewer/[^/]*\\.(html|css|svg|png|js)"}],
+ "excludes": [{"pattern": "viewer/ui\\.js"}]}}

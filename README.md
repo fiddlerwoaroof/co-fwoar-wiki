@@ -29,6 +29,7 @@ it at a directory laid out as one.
 | `resources/wiki/` | prompts and tool definitions, as data |
 | `resources/template/` | what `init` makes a directory a knowledge base from: the schema, the graph's vocabulary, the UIs, and the tool's documentation as wiki pages |
 | `resources/viewer/` | the viewer's static files, served from the classpath |
+| `browser/` | the whole program as a static site, for GitHub Pages: compiled to WebAssembly, run in the page |
 
 ## It is built on
 

@@ -58,6 +58,10 @@
  ;; the program runs with its graph's store, Datahike (wiki.graph.present): under :run, not
  ;; :deps, for a build of the browser's code takes :deps (since 0.8 Datahike's sorted set
  ;; is its own, and datascript keeps its own beside it)
- :aliases {:run {:extra-deps {org.replikativ/datahike {:mvn/version "0.8.2033"}
+ :aliases {;; the program as a static site, run by the browser (browser/README.md)
+           :browser {:extra-paths ["browser" "browser/clj"]
+                     :extra-deps {com.github.clj-easy/graal-build-time {:mvn/version "1.0.5"}
+                                  org.ow2.asm/asm-commons {:mvn/version "9.9"}}}
+           :run {:extra-deps {org.replikativ/datahike {:mvn/version "0.8.2033"}
                               datascript/datascript {:mvn/version "1.8.1"}}
                  :main-opts ["-m" "wiki.main"]}}}

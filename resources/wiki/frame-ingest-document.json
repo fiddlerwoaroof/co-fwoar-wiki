@@ -1,0 +1,50 @@
+{
+ "_comment": "An ingest stereotype: a new knowledge base has it (wiki.init, init.json's ingest_stereotypes); `bin/wiki frame import FILE` stages it in one made before.",
+ "id": "ingest-document",
+ "prototype": "ingest-source",
+ "title": "Ingest a document",
+ "doc": "Work a document — a book, a paper, an article, a lecture, a set of notes — into the wiki as general pages: its source page, and the concepts, people, works and topics it bears on, each useful on its own. Its other slots are the ingest's.",
+ "applies": {
+  "text": "A task to ingest a document that is not a recipe: a book or a chapter, a paper, an article, a transcript, notes.",
+  "gates": [
+   {
+    "lacks": [
+     "recipe",
+     "recipes",
+     "dish",
+     "cocktail"
+    ]
+   },
+   {
+    "task_lacks": [
+     "card"
+    ]
+   }
+  ]
+ },
+ "slots": [
+  {
+   "name": "structure", "type": "document-structure",
+   "order": 1.5,
+   "question": "How is the document made: its parts (chapters, sections, lectures, questions and articles), the pages they cite by, and whether it is one of a series or a collection that has other parts in the wiki. An org-roam :ID: names a note for good.",
+   "shape": "{\"parts\": [{\"title\": text, \"cite_as\": text}], \"cited_by\": page or line or heading, \"series\": ref or null, \"org_ids\": [text]}",
+   "after": [
+    "identity"
+   ],
+   "cost": 3
+  },
+  {
+   "name": "already_in_wiki",
+   "after": [
+    "identity",
+    "structure"
+   ]
+  },
+  {
+   "name": "new_pages", "type": "[proposed-page-text]",
+   "question": "Which general pages does the document warrant — concepts, people, works, topics — and what do they say? Write each whole: useful on its own and never a single-topic dump, in the wiki's voice, citing the document by page and every other source it rests on, linking the pages it touches, ending with its Sources. Search for a page before writing one, so as not to duplicate it. Fill this slot a page at a time (more true), reading what each page needs before writing it. Each page's type, category and summary go in the graph slot.",
+   "shape": "[{\"ref\": slug, \"markdown\": the whole page, from its # title to its ## Sources}]",
+   "makes": "page"
+  }
+ ]
+}

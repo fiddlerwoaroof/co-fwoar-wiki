@@ -160,7 +160,7 @@ views, so what Approve led to is shown where the operator approved it.
 
 ### Running an upload
 
-An upload is given to a run in either of two ways. Filed with a model (the upload box's
+An upload is given to a run in one of three ways. Filed with a model (the upload box's
 picker), a run takes it at once (`POST /api/ingest` with `model`; the author's instruction,
 the author's instruction, ticket:251c2ca3): the request names its model, and is `starting` until
 the run begins; a run that could not begin says why on the request (`not_begun`), and it is
@@ -168,10 +168,16 @@ filed again. Or the page `/ui/run-task` gives one to a task (ticket:53cca009,
 the author's instruction): a filed upload — or one whose run failed — picked by its name and files
 (the view `upload-chooser`, of the kind `upload`), or files attached in place, which are
 filed here first, as this page files them (`wiki.ui.upload`), with the task as their note.
+Or it is pointed at where it is shown: the command `run-upload` — in an upload's menu, on
+the button in its view (`ingest-brief`), or by letting the upload go on a model in the list
+of them this page shows — ingests it with that model, asked for where none was pointed at.
+It applies only to an upload nothing has taken, or whose run failed; the run's task is then
+"Ingest" and the upload's name.
 `POST /api/run-task` with `item` needs `ingest` too; it refuses an upload whose run is going,
-waits for approval or was applied. The run's record names the upload (`item`), and its first
-file is the run's document where none is named (frame-store-harness-for-llm-agents,
-"Running a task from the viewer"). The run goes up to its plan's approval and no further.
+waits for approval or was applied. The run's record names the upload (`item`), and the
+run is given every file of it, beside the document where one is named
+(`wiki.ingest/documents`; frame-store-harness-for-llm-agents, "Running a task from the
+viewer"). The run goes up to its plan's approval and no further.
 
 ```
 bin/wiki ingest-queue                    # what is not done, each with where it stands and why

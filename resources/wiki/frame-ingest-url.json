@@ -1,0 +1,51 @@
+{
+ "_comment": "An ingest stereotype: a new knowledge base has it (wiki.init, init.json's ingest_stereotypes); `bin/wiki frame import FILE` stages it in one made before.",
+ "id": "ingest-url",
+ "prototype": "ingest-source",
+ "title": "Ingest a web page given by its address",
+ "doc": "Work a page the operator gave by its URL into the wiki: the fact that it was asked for, its contents saved under sources/, then an ingest of that file as of any source. Nothing is fetched that the operator did not name.",
+ "applies": {
+  "text": "A task that names a URL for the wiki to ingest; the page is fetched only because the operator asked for it.",
+  "gates": [
+   {
+    "data_min": 0
+   },
+   {
+    "task_mentions": [
+     "http",
+     "https",
+     "url",
+     "link",
+     "page at",
+     "website"
+    ]
+   }
+  ]
+ },
+ "slots": [
+  {
+   "name": "request",
+   "order": 0.1,
+   "question": "The operator's request as a fact: the words verbatim, and the URL.",
+   "shape": "{\"fact\": text, \"url\": text}",
+   "marker": "Recorded with bin/wiki append-fact; one line.",
+   "cost": 1
+  },
+  {
+   "name": "saved",
+   "order": 0.2,
+   "question": "Where the fetched contents go under sources/ (a new file, never one already there), and in what form (Markdown from HTML by bin/wiki extract).",
+   "shape": "{\"path\": \"sources/…\", \"format\": text}",
+   "after": [
+    "request"
+   ],
+   "cost": 2
+  },
+  {
+   "name": "identity",
+   "after": [
+    "saved"
+   ]
+  }
+ ]
+}

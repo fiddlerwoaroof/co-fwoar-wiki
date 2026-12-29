@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Wiki</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; flex-direction: column; font: 15px/1.5 system-ui, sans-serif; color-scheme: light dark; }
+  header { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; padding: .4rem .8rem; border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+  header p { margin: 0; flex: 1 1 16rem; }
+  button, input { font: inherit; }
+  button { min-height: 2rem; }
+  iframe { flex: 1; border: 0; width: 100%; }
+  #state { flex: 1; display: grid; place-content: center; text-align: center; padding: 1rem; }
+  dialog { max-width: 28rem; }
+  dialog input { width: 100%; box-sizing: border-box; margin: .3rem 0 .8rem; }
+  [hidden] { display: none !important; }
+</style>
+<header>
+  <p>This wiki runs in your browser. What you change stays on this device.</p>
+  <button id="model">Connect a model…</button>
+  <button id="over">Start over…</button>
+</header>
+<div id="state" role="status">Starting the wiki…</div>
+<iframe id="wiki" title="The wiki" hidden></iframe>
+<dialog id="key" aria-labelledby="key-title">
+  <form method="dialog">
+    <h2 id="key-title">Connect a model</h2>
+    <p>To ask questions and draft pages, give an OpenRouter key. It is kept in this browser and sent only to OpenRouter.</p>
+    <label>OpenRouter key <input name="key" type="password" autocomplete="off"></label>
+    <button value="save">Connect</button> <button value="" formnovalidate>Cancel</button>
+  </form>
+</dialog>
+<dialog id="fresh" aria-labelledby="fresh-title">
+  <form method="dialog">
+    <h2 id="fresh-title">Start over</h2>
+    <p>Every page, file and annotation you added in this browser is removed.</p>
+    <button value="yes">Remove them</button> <button value="" autofocus>Keep them</button>
+  </form>
+</dialog>
+<script src="page.js"></script>
+</html>

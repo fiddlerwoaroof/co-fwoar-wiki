@@ -1,0 +1,348 @@
+{
+ "_comment": "An ingest stereotype (every other ingest-* frame inherits its slots and validators): a new knowledge base has it (wiki.init, init.json's ingest_stereotypes); `bin/wiki frame import FILE` stages it in one made before.",
+ "id": "ingest-source",
+ "title": "Ingest a source",
+ "doc": "Work one document (or a collection of them) into the wiki: what it is, its source page or pages, the general pages it warrants, the existing pages it changes, the graph's judgments, and what it leaves for the operator. The frame holds proposals; a later session judges them and makes the edits.",
+ "applies": {
+  "text": "A task to work a document, or a collection of them, into the wiki: the document is given as the task's data (an extraction under sources/ or a text file under raw/), and the work is its source page, the general pages it warrants, the changes to existing pages and the graph's judgments.",
+  "gates": [
+   {
+    "data_min": 1
+   },
+   {
+    "data_namespace": [
+     "source",
+     "raw"
+    ]
+   }
+  ]
+ },
+ "scripts": [
+  "check-quotes",
+  "extract"
+ ],
+ "differs": [
+  {
+   "to": "ingest-org",
+   "why": "the document is an Org file: its org-roam :ID: may already be a page, which is then updated, not made again"
+  },
+  {
+   "to": "ingest-recipe",
+   "why": "the document is a recipe — a dish, a drink or a sauce, with ingredients and a method (a saved page, a card, a newsletter post): its page goes under Recipes with its :recipe/* record"
+  },
+  {
+   "to": "ingest-table",
+   "why": "the document is tabular data (a CSV or a spreadsheet's rows): its rows become records by a mapping, never a page per row"
+  }
+ ],
+ "validators": [
+  {
+   "name": "update-edits",
+   "kind": "datalog",
+   "grade": "serious",
+   "message": "A verdict of update proposes an edit in page_updates",
+   "query": "[:find ?r :in $ % ?w :where [?a :slot/of ?w] [?a :slot/name \"already_in_wiki\"] [?a :slot/value ?v] [(clojure.string/includes? ?v \"\\\"verdict\\\":\\\"update\\\"\")] [?w :node/ref ?r] (not-join [?w] [?s :slot/of ?w] [?s :slot/name ?n] [?j :item/of ?s] (slot-attr ?w ?n :slot/makes ?mk ?from) [(= ?mk \"edit\")])]",
+   "needs": [
+    "already_in_wiki"
+   ]
+  }
+ ],
+ "slots": [
+  {
+   "name": "identity", "type": "work-identity",
+   "order": 1,
+   "question": "What is the document? Its title, its author or authors, its year, what kind of thing it is, and whether it is one document or part of a larger one (a chapter, an article in a collection, one of a series).",
+   "shape": "{\"title\": text, \"authors\": [name], \"year\": number or null, \"kind\": one of work, recipe, source-page, \"part_of\": ref or title or null, \"parts\": [title] for a collection}",
+   "mandatory": true,
+   "critical": 9,
+   "cost": 1
+  },
+  {
+   "name": "already_in_wiki", "type": "existing-check",
+   "order": 2,
+   "question": "Is this document, or another version of it, already in the wiki, and which pages does it bear on? Search for its title and its authors, and then for each of its subjects and key terms, a search of its own: what a page calls a thing may not be what the document calls it. Read with read_page every page a search returns that may bear on it, including any that says the wiki lacks what this document gives. In existing name the pages that are this document or another version of it; in related, the pages it bears on, each a candidate for page_updates. An org-roam :ID: is the ground truth of a note's identity, not its title.",
+   "shape": "{\"existing\": [ref], \"related\": [ref], \"verdict\": new or update or duplicate, \"why\": text}",
+   "default": {
+    "existing": [],
+    "related": [],
+    "verdict": "new",
+    "why": "nothing found"
+   },
+   "reads": [
+    "existing",
+    "related"
+   ],
+   "after": [
+    "identity"
+   ],
+   "mandatory": true,
+   "critical": 8,
+   "cost": 3
+  },
+  {
+   "name": "planned_pages", "type": "[planned-page]",
+   "order": 2.5,
+   "question": "Which pages will this ingest write? Plan them before writing any: the source page or pages, and each general page the document warrants that the wiki lacks (a concept, a topic, a person, a doctrine, a tool), each a slug no page has. A page that exists already is changed by an edit in page_updates, not planned. The pages written in source_pages and new_pages must be these, and only these.",
+   "shape": "[{\"ref\": slug, \"role\": \"source\" or \"concept\" or \"entity\", \"why\": text}]",
+   "marker": "Every page planned is written, and nothing else is; none of them exists already.",
+   "after": [
+    "already_in_wiki"
+   ],
+   "mandatory": true,
+   "critical": 8,
+   "cost": 2,
+   "validators": [
+    {
+     "name": "planned-category",
+     "kind": "datalog",
+     "grade": "serious",
+     "message": "Each planned page has its place in the index (:node/category)",
+     "query": "[:find ?ref :in $ ?slot :where [?i :item/of ?slot] [?i :item/names ?p] [?p :node/exists true] [?p :node/ref ?ref] (not [?p :node/category _])]",
+     "when": "applied",
+     "needs": [
+      "planned_pages"
+     ]
+    },
+    {
+     "name": "planned-exists",
+     "kind": "datalog",
+     "grade": "fatal",
+     "message": "Each planned page exists once the world is applied",
+     "query": "[:find ?ref :in $ ?slot :where [?i :item/of ?slot] [?i :item/names ?p] [?p :node/ref ?ref] (not [?p :node/exists true])]",
+     "when": "applied",
+     "needs": [
+      "planned_pages"
+     ]
+    },
+    {
+     "name": "planned-new",
+     "kind": "datalog",
+     "grade": "fatal",
+     "message": "A planned page does not exist already: change it with an edit in page_updates instead",
+     "query": "[:find ?ref :in $ ?slot :where [?i :item/of ?slot] [?i :item/names ?p] [?p :node/exists true] [?p :node/ref ?ref]]"
+    },
+    {
+     "name": "planned-source-cites-data",
+     "kind": "datalog",
+     "grade": "serious",
+     "message": "Each planned source page, as written, cites the task's data, or what the world's scripts fetched for it (:frame/fetched), or its extraction",
+     "query": "[:find ?ref :in $ ?w ?slot :where [?w :frame/task ?t] (or-join [?w ?t] [?t :task/data _] [?w :frame/fetched _]) [?i :item/of ?slot] [?i :item/value ?v] [(clojure.string/includes? ?v \"\\\"role\\\":\\\"source\\\"\")] [?i :item/names ?p] [?p :node/exists true] [?p :node/ref ?ref] (not-join [?p ?w ?t] (or-join [?w ?t ?d] [?t :task/data ?d] [?w :frame/fetched ?d]) (or-join [?p ?d] [?p :node/cites ?d] (and [?x :source/extracted-from ?d] [?p :node/cites ?x])))]",
+     "when": "applied",
+     "needs": [
+      "planned_pages"
+     ]
+    },
+    {
+     "name": "verdict-agrees",
+     "kind": "datalog",
+     "grade": "serious",
+     "message": "A page already_in_wiki finds, when its verdict is update, is edited, not planned",
+     "query": "[:find ?ref :in $ ?w ?slot :where [?a :slot/of ?w] [?a :slot/name \"already_in_wiki\"] [?a :slot/value ?v] [(clojure.string/includes? ?v \"\\\"verdict\\\":\\\"update\\\"\")] [?i :item/of ?slot] [?i :item/names ?p] [?p :node/ref ?ref] [(str \"\\\"\" ?ref \"\\\"\") ?quoted] [(clojure.string/includes? ?v ?quoted)]]",
+     "needs": [
+      "already_in_wiki"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "authors",
+   "order": 2.7,
+   "question": "Who wrote the document? Name each author by the ref of their page: a page the wiki has (search for it, and read it), or one planned in planned_pages — a person the wiki lacks is planned there, written in new_pages and judged in the graph slot. Where the document names no author, or its author is unknown, fill this slot with the word anonymous, said explicitly: an empty fill is refused, for a work with no author is an omission, never a judgment. The graph slot's judgment of each source page must then assert :work/author for exactly these authors, or :work/anonymous true.",
+   "shape": "[ref], or the word anonymous",
+   "marker": "Every author the document names is here, by the ref of a page the wiki has or one planned; or the slot says anonymous.",
+   "after": [
+    "identity",
+    "planned_pages"
+   ],
+   "mandatory": true,
+   "critical": 8,
+   "validators": [
+    {
+     "name": "known",
+     "kind": "datalog",
+     "grade": "fatal",
+     "message": "Each author is a page the wiki has, or one this world plans (planned_pages) or proposes — never a bare name; anonymous is the word alone, not in a list",
+     "query": "[:find ?ref :in $ ?w ?slot :where [?i :item/of ?slot] [?i :item/names ?p] [?p :node/ref ?ref] (not [?p :node/exists true]) (not-join [?w ?slot ?p] [?s :slot/of ?w] [(not= ?s ?slot)] [?j :item/of ?s] [?j :item/names ?p])]"
+    },
+    {
+     "name": "named",
+     "kind": "datalog",
+     "grade": "fatal",
+     "message": "The authors slot names an author, or says anonymous: an empty fill is refused (a work with no author is an omission)",
+     "query": "[:find ?r :in $ ?w ?slot :where [?w :node/ref ?r] (not-join [?slot] [?i :item/of ?slot]) (not-join [?slot] [?slot :slot/value ?v] (or [(= ?v \"anonymous\")] [(= ?v \"\\\"anonymous\\\"\")]))]"
+    }
+   ]
+  },
+  {
+   "name": "source_pages", "type": "[proposed-page-text]",
+   "order": 3,
+   "question": "Write the source page: one per document, or one per part when the document is a collection. Each is the whole page, as Markdown: what the document argues or contains, in the wiki's voice, citing the extraction by page or heading, linking the general pages, and ending with its Sources. Quote the document only in its own words.",
+   "shape": "[{\"ref\": slug, \"markdown\": the whole page, from its # title to its ## Sources}]",
+   "default": "One page, with the sections Thesis (or What it is), See also and Sources.",
+   "marker": "Every page ends with a Sources section citing its ground truth.",
+   "makes": "page",
+   "after": [
+    "already_in_wiki",
+    "new_pages",
+    "planned_pages"
+   ],
+   "mandatory": true,
+   "critical": 8,
+   "cost": 8,
+   "validators": [
+    {
+     "name": "cites-data",
+     "kind": "datalog",
+     "grade": "serious",
+     "message": "A source page cites the task's data, or what the world's scripts fetched for it (:frame/fetched), or its extraction",
+     "query": "[:find ?ref :in $ ?w ?slot :where [?w :frame/task ?t] (or-join [?w ?t] [?t :task/data _] [?w :frame/fetched _]) [?i :item/of ?slot] [?i :item/names ?p] [?p :node/ref ?ref] (not-join [?i ?w ?t] (or-join [?w ?t ?d] [?t :task/data ?d] [?w :frame/fetched ?d]) (or-join [?i ?d] [?i :item/cites ?d] (and [?x :source/extracted-from ?d] [?i :item/cites ?x])))]"
+    },
+    {
+     "name": "cites-extraction",
+     "kind": "datalog",
+     "grade": "serious",
+     "message": "A source page cites the extraction of its document (by page or line), not the raw file alone",
+     "query": "[:find ?ref ?xr :in $ ?w ?slot :where [?w :frame/task ?t] [?t :task/data ?d] [?x :source/extracted-from ?d] [?x :node/ref ?xr] [?i :item/of ?slot] [?i :item/names ?p] [?p :node/ref ?ref] (not-join [?i ?d] [?y :source/extracted-from ?d] [?i :item/cites ?y])]"
+    },
+    {
+     "name": "planned-written",
+     "kind": "datalog",
+     "grade": "fatal",
+     "message": "Every planned page is written, in source_pages or new_pages (judged at source_pages, which is asked after new_pages, so a planned source page belongs in source_pages)",
+     "query": "[:find ?ref :in $ % ?w :where [?plan :slot/of ?w] [?plan :slot/name \"planned_pages\"] [?i :item/of ?plan] [?i :item/names ?p] [?p :node/ref ?ref] (not-join [?w ?p] [?s :slot/of ?w] [?s :slot/name ?n] [?j :item/of ?s] [?j :item/names ?p] (slot-attr ?w ?n :slot/makes ?mk ?from) [(= ?mk \"page\")])]",
+     "needs": [
+      "new_pages",
+      "planned_pages"
+     ]
+    },
+    {
+     "name": "quote-the-original",
+     "kind": "prose",
+     "grade": "serious",
+     "message": "Quotations are the source's own words; translations are unquoted",
+     "prose": "A quotation in double quotes is the source's own words in its own language, exactly as extracted (the quotations check looks for each in what the page cites); a translation is the wiki's own, given unquoted — in parentheses or after a colon — and a translated title is never put in quotes."
+    }
+   ]
+  },
+  {
+   "name": "new_pages", "type": "[proposed-page-text]",
+   "order": 4,
+   "question": "Which general pages does the document warrant that the wiki lacks — concepts, topics, people, doctrines, tools — and what do they say? Write each whole: useful on its own, in the wiki's voice, citing every source it rests on (the document by page, and any page or source already in the wiki), linking the pages it touches, ending with its Sources. Search for a page before writing one, so as not to duplicate it. Fill this slot a page at a time (more true), reading what each page needs before writing it. Each page's category and summary go in the graph slot.",
+   "shape": "[{\"ref\": slug, \"markdown\": the whole page, from its # title to its ## Sources}]",
+   "default": [],
+   "makes": "page",
+   "after": [
+    "already_in_wiki",
+    "planned_pages"
+   ],
+   "cost": 8,
+   "validators": [
+    {
+     "name": "nothing-unplanned",
+     "kind": "datalog",
+     "grade": "serious",
+     "message": "Nothing is written that was not planned",
+     "query": "[:find ?ref :in $ % ?w :where [?s :slot/of ?w] [?s :slot/name ?n] (slot-attr ?w ?n :slot/makes ?mk ?from) [(= ?mk \"page\")] [?j :item/of ?s] [?j :item/names ?p] [?p :node/ref ?ref] (not-join [?w ?p] [?plan :slot/of ?w] [?plan :slot/name \"planned_pages\"] [?i :item/of ?plan] [?i :item/names ?p])]",
+     "needs": [
+      "planned_pages"
+     ]
+    },
+    {
+     "name": "quote-the-original",
+     "kind": "prose",
+     "grade": "serious",
+     "message": "Quotations are the source's own words; translations are unquoted",
+     "prose": "A quotation in double quotes is the source's own words in its own language, exactly as extracted (the quotations check looks for each in what the page cites); a translation is the wiki's own, given unquoted — in parentheses or after a colon — and a translated title is never put in quotes."
+    }
+   ]
+  },
+  {
+   "name": "page_updates", "type": "[proposed-edit-text]",
+   "order": 5,
+   "question": "Which existing pages should change, and how? Start from the pages already_in_wiki found related, and any page that says the wiki lacks what this document gives. Read each page before proposing a change to it, and give every change as an exact edit of the page as it stands: a See also link, a citation, a paragraph, a section, lines rewritten.",
+   "shape": "[{\"ref\": ref, \"old\": the exact text the page holds now, once, \"new\": its replacement, \"why\": text}]",
+   "default": [],
+   "reads": [
+    "ref"
+   ],
+   "makes": "edit",
+   "after": [
+    "already_in_wiki"
+   ],
+   "cost": 5,
+   "validators": [
+    {
+     "name": "quote-the-original",
+     "kind": "prose",
+     "grade": "serious",
+     "message": "Quotations are the source's own words; translations are unquoted",
+     "prose": "A quotation in double quotes is the source's own words in its own language, exactly as extracted (the quotations check looks for each in what the page cites); a translation is the wiki's own, given unquoted — in parentheses or after a colon — and a translated title is never put in quotes."
+    }
+   ]
+  },
+  {
+   "name": "graph",
+   "order": 6,
+   "question": "Give the graph's judgments for every new or changed page: its type, its aliases, author and year for a work, what it is about, what it is part of, and any relation it bears to other pages (influenced-by, responds-to, critiques, defends, opposes, broader, member-of), and for each new page its category and summary. The judgment of each source page asserts :work/author for exactly the authors slot's authors, or, where that slot says anonymous, :work/anonymous true and no author: the harness refuses one that differs.",
+   "shape": "[{\"ref\": ref, \":entity/type\": text, \":node/category\": text, \":node/summary\": text, \":entity/aliases\": [text], \":work/author\": [ref], \":work/anonymous\": true where the authors slot says anonymous, \":work/year\": number, \":rel/about\": [ref], \":rel/part-of\": [ref], \"other\": {attribute: [ref]}}]",
+   "makes": "graph",
+   "after": [
+    "authors",
+    "new_pages",
+    "page_updates",
+    "source_pages"
+   ],
+   "mandatory": true,
+   "critical": 6,
+   "cost": 3,
+   "validators": [
+    {
+     "name": "work-authors",
+     "kind": "datalog",
+     "grade": "fatal",
+     "message": "The judgment of each source page asserts :work/author for exactly the authors the authors slot names, or :work/anonymous true where it says anonymous",
+     "query": "[:find ?pr ?why ?xr :in $ ?w :where (or-join [?w ?pr ?why ?xr] (and [?w :node/ref ?pr] (not-join [?w] [?a :slot/of ?w] [?a :slot/name \"authors\"] [?a :slot/value _]) [(ground \"the authors slot is not filled: name the authors, or say anonymous\") ?why] [(ground \"\") ?xr]) (and [?sp :slot/of ?w] [?sp :slot/name \"source_pages\"] [?i :item/of ?sp] [?i :item/names ?p] [?p :node/ref ?pr] [?a :slot/of ?w] [?a :slot/name \"authors\"] [?j :item/of ?a] [?j :item/names ?x] (not [?p :work/author ?x]) [?x :node/ref ?xr] [(ground \"its judgment does not assert :work/author for an author the authors slot names\") ?why]) (and [?sp :slot/of ?w] [?sp :slot/name \"source_pages\"] [?i :item/of ?sp] [?i :item/names ?p] [?p :node/ref ?pr] [?p :work/author ?x] [?a :slot/of ?w] [?a :slot/name \"authors\"] (not-join [?a ?x] [?j :item/of ?a] [?j :item/names ?x]) [?x :node/ref ?xr] [(ground \"its judgment asserts :work/author for one the authors slot does not name\") ?why]) (and [?sp :slot/of ?w] [?sp :slot/name \"source_pages\"] [?i :item/of ?sp] [?i :item/names ?p] [?p :node/ref ?pr] [?a :slot/of ?w] [?a :slot/name \"authors\"] [?a :slot/value ?v] (or [(= ?v \"anonymous\")] [(= ?v \"\\\"anonymous\\\"\")]) (not [?p :work/anonymous true]) [(ground \"the authors slot says anonymous; its judgment does not assert :work/anonymous true\") ?why] [(ground \"\") ?xr]) (and [?sp :slot/of ?w] [?sp :slot/name \"source_pages\"] [?i :item/of ?sp] [?i :item/names ?p] [?p :node/ref ?pr] [?p :work/anonymous true] [?a :slot/of ?w] [?a :slot/name \"authors\"] [?j :item/of ?a] [(ground \"its judgment marks it anonymous, yet the authors slot names authors\") ?why] [(ground \"\") ?xr]))]",
+     "over": "judged"
+    },
+    {
+     "name": "work-year",
+     "kind": "fn",
+     "grade": "serious",
+     "message": "where identity dates the document, a judgment of the work asserts that year as :work/year",
+     "script": "work-year",
+     "needs": [
+      "identity"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "review_items", "type": "[operator-question]",
+   "order": 7,
+   "question": "What does the document leave unsettled that only the operator can settle: a gap, a contradiction with a page, a doubtful transcription, a question? Never guess: say what was found.",
+   "shape": "[{\"question\": text, \"kind\": one of gap, contradiction, question, transcription, unsourced, \"about\": [ref], \"detail\": text}]",
+   "default": [],
+   "makes": "review",
+   "after": [
+    "already_in_wiki"
+   ],
+   "cost": 2
+  },
+  {
+   "name": "summary", "type": "ingest-summary",
+   "order": 8,
+   "question": "For whoever judges this frame against others: what it proposes in a few lines, what it leaves open, and what it is least sure of.",
+   "shape": "{\"proposes\": text, \"open\": [text], \"doubts\": [text]}",
+   "after": [
+    "graph",
+    "new_pages",
+    "page_updates",
+    "review_items",
+    "source_pages"
+   ],
+   "mandatory": true,
+   "critical": 4,
+   "cost": 1
+  }
+ ]
+}

@@ -1299,18 +1299,22 @@
   run of the same task and source still going is not begun again: 409, naming it.
 
   `item`, an upload of the ingest queue (ingest:<id>, filed or one whose run failed; it
-  needs `ingest` too), is the run's item (its record's `item`), and its first file is the
-  source where none is given. Where the upload stands is its run's from then on
+  needs `ingest` too), is the run's item (its record's `item`), and every file of it is
+  given to the worlds (wiki.ingest/documents); the first is the record's source where none
+  is given. A task that names none is to ingest it. Where the upload stands is its run's from then on
   (wiki.ingest/state, facts#605e8b97): nothing is written on the upload — the run stops
   at its checked plan and waits for the operator's approval."
   [request req]
-  (let [task   (text/strip (str (get req "task" "")))
-        item   (not-empty (str/replace (text/strip (str (get req "item" ""))) #"^ingest:" ""))
+  (let [item   (not-empty (str/replace (text/strip (str (get req "item" ""))) #"^ingest:" ""))
         upload (when item (first (filter #(= item (get % "id")) (ingest/requests))))
+        task   (or (not-empty (text/strip (str (get req "task" ""))))
+                   (when upload (str "Ingest " (get upload "name")))
+                   "")
         at     (when upload (ingest/state-of item))
         source (or (not-empty (text/strip (str (get req "source" ""))))
                    (some-> upload (get "paths") first nss/ref-for-path)
                    "")
+        given  (ingest/documents source item)
         model  (text/strip (str (get req "model" "")))
         wm     (or (not-empty (text/strip (str (get req "world_model" "")))) model)
         dm     (let [d (not-empty (text/strip (str (get req "draft_model" ""))))]
@@ -1331,8 +1335,8 @@
         (when (not= wm model) (authorize! request "ask" {:model wm}))
         (when (and dm (not= dm model) (not= dm wm)) (authorize! request "ask" {:model dm}))
         (when item (authorize! request "ingest" nil))
-        (when (seq source)
-          (authorize! request "read" {:ns (:name (first (nss/split-ref source))) :ref source}))
+        (doseq [ref given]
+          (authorize! request "read" {:ns (:name (first (nss/split-ref ref))) :ref ref}))
         (let [conns (try [(frame/connection model)
                           (if (= wm model) nil (frame/connection wm))
                           (when dm (frame/connection dm))]
@@ -1348,9 +1352,7 @@
                          {:task task :source source :item (when item (str "ingest:" item)) :model model :world-model wm :via "viewer"
                           :work (fn [emit]
                                   (let [mark (stage/mark)
-                                        docs (if (seq source)
-                                               [(frame/doc-for source {:log #(emit {"type" "extract" "text" %})})]
-                                               [])]
+                                        docs (mapv #(frame/doc-for % {:log (fn [s] (emit {"type" "extract" "text" s}))}) given)]
                                     (emit {"type" "begun" "text" (str "the orchestrator asks " model
                                                                       (when (not= wm model) (str ", the worlds " wm))
                                                                       (when dm (str ", draft " dm))
@@ -2678,8 +2680,7 @@
                 ;; (the upload stands whatever: a run that may not begin says why, on the
                 ;; upload, and it is filed again)
                 (let [run (try (authorize! request "ask" {:model model})
-                               (json/read-str (:body (run-task! request {"task" (str "Ingest " (get out "name"))
-                                                                        "item" (get out "id") "model" model})))
+                               (json/read-str (:body (run-task! request {"item" (get out "id") "model" model})))
                                (catch clojure.lang.ExceptionInfo e {"error" (ex-message e)}))]
                   (when-let [why (get run "error")]
                     (ingest/not-begun! (get out "id") why)

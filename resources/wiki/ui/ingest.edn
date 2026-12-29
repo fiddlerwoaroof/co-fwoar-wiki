@@ -7,8 +7,11 @@
 ;; while the UI is shown (facts#5e599724, facts#7ac442e1). Where each stands is its
 ;; run's (wiki.ingest/state, facts#605e8b97): its worlds, its plan waiting for your
 ;; approval, its cleanup — and why, where it stopped.
+;;
+;; An upload is run by pointing: let go on a model, that model ingests it; its menu and
+;; the button in its view (ingest-brief) run it too, asking for the model.
 {:ui/title "Ingest"
- :ui/doc   "Drop source files here. They are filed in raw/ under the name you give, committed, and queued for the LLM to ingest. Below, the queue: what waits, what has been ingested, and what was made of each upload's files."
+ :ui/doc   "Drop source files here. They are filed in raw/ under the name you give, committed, and queued for the LLM to ingest: with the model chosen as you upload, or later — drag an upload onto a model, or choose Run its ingest in its menu. Below, the queue: what waits, what has been ingested, and what was made of each upload's files."
  :ui/exemplifies [:upload :ingest-card :ingest-brief]
  :ui/state {:request nil}
  ;; what each slot holds: the views offered for it are those that fit
@@ -20,16 +23,23 @@
            [(get-else $ ?r :ingest/why "") ?why]]
    :follow true}
   :ingested
-  {:query [:find ?r ?done :where [?r :ingest/status "done"] [?r :ingest/done ?done]] :follow true}}
+  {:query [:find ?r ?done :where [?r :ingest/status "done"] [?r :ingest/done ?done]] :follow true}
+  :models {:from :registry :relation :models}}
  :ui/commands
  {:show {:doc "See this upload's files and what was made of them", :args [[:request :entity]], :do [[:set :request :request]]}}
- :ui/translators [{:from :ingest, :gesture :select, :command [:show :object]}]
+ ;; (a model of the registry, as an upload is let go on it)
+ :ui/types {:model {:isa :value}}
+ :ui/translators [{:from :ingest, :gesture :select, :command [:show :object]}
+                  {:from :ingest, :gesture :menu, :command [:run-upload :object], :doc "Ingest it with a model…"}
+                  {:from :ingest, :gesture :drop, :onto :model, :command [:run-upload :object :target], :doc "Ingest it with this model"}]
 
  :ui/layout
  [:stack
+  [:model-registry {:as :registry}]
   [:upload {}]
   [:list-detail
    [:stack
     [:table {:source :waiting, :title "Not done yet: where each stands"}]
+    [:table {:source :models, :presents [:model nil nil], :title "Drop an upload on a model"}]
     [:table {:source :ingested, :title "Ingested"}]]
    [:inspector {:slot :request, :empty "Click an upload to see its files and what has been made of them."}]]]}

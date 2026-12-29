@@ -1,0 +1,62 @@
+{
+ "_comment": "An ingest stereotype: a new knowledge base has it (wiki.init, init.json's ingest_stereotypes); `bin/wiki frame import FILE` stages it in one made before.",
+ "id": "ingest-table",
+ "prototype": "ingest-source",
+ "title": "Ingest tabular data",
+ "doc": "Work a table (a CSV export) into the graph as records, not prose: a mapping graph/records/<name>.json says how rows become entities and what each row names becomes an entity of its own; the wiki gets one page describing the data. New tabular data is a new mapping, never code.",
+ "applies": {
+  "text": "A task to ingest a CSV or other tabular export: rows to become records in the graph.",
+  "gates": [
+   {
+    "data_min": 1
+   },
+   {
+    "mentions": [
+     "csv",
+     "table",
+     "tabular",
+     "spreadsheet",
+     "rows",
+     "records",
+     "export"
+    ]
+   }
+  ]
+ },
+ "slots": [
+  {
+   "name": "columns",
+   "order": 0.5,
+   "question": "The table's columns: for each, what it holds and whether it names something that should be an entity of its own (a producer, a place, a level of a hierarchy).",
+   "shape": "[{\"column\": text, \"holds\": text, \"entity\": type or null}]",
+   "cost": 3
+  },
+  {
+   "name": "mapping",
+   "order": 0.6,
+   "question": "The mapping graph/records/<name>.json: the record's type, each column's attribute, and the entities rows name.",
+   "shape": "JSON of the mapping",
+   "after": [
+    "columns"
+   ],
+   "cost": 6
+  },
+  {
+   "name": "vocabulary",
+   "order": 0.7,
+   "question": "What the schema and the types must gain: each new attribute (layer pipeline; money marked sensitive) and each new type (declared under record, or under the type the entity is).",
+   "shape": "{\"attributes\": {name: {doc, kind}}, \"types\": {name: {isa}}}",
+   "marker": "Money stays off pages and is marked :graph/sensitive.",
+   "after": [
+    "mapping"
+   ],
+   "cost": 4
+  },
+  {
+   "name": "identity",
+   "after": [
+    "vocabulary"
+   ]
+  }
+ ]
+}

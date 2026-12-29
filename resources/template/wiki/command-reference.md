@@ -696,7 +696,7 @@ the stereotype; a frame's version is the transaction that last changed it
   pages stops it, the rest is reported); the run's pages and sources embedded again where
   they changed, after the server's `/v1/models` names the index's model and an unchanged page
   re-embedded keeps its vector (cosine above 0.95; otherwise the index is put back as it was),
-  one cleanup's build at a time; the log's entry; the run's own files (pages, sources, its
+  one cleanup's build at a time — skipped, saying so, where no embedding server is named; the log's entry; the run's own files (pages, sources, its
   `graph/llm` files, its review items, never `raw/`) committed by `wiki.edit/git-commit!`, and
   then `facts/`, `log/`, `index.md`, `embeddings/` and `graph/summaries/` whole in a commit of
   their own (the author's instruction); the ingest queue's item done: the finished run's own, which
@@ -890,6 +890,10 @@ the stereotype; a frame's version is the transaction that last changed it
     one already, `init` writes no month of either journal.) The views' `:example`s name these, so a view
     has something to show in a new knowledge base. What is this knowledge base's own (the
     cellar's UI and views, plugins, record mappings, `models.json`) is not in the template.
+  - **The frame harness comes ready to ingest.** A new knowledge base's graph has the
+    verification stereotype, the proposal prototypes and the ingest stereotypes the program
+    ships (`libs/wiki/resources/wiki/frame-ingest-*.json`; `init.json`'s `ingest_stereotypes`
+    names them), with the types their slots hold: an upload's run finds a frame that fits.
   - **No UI is written.** The documents and views come with the program
     (`libs/wiki/resources/wiki/ui/`) and a knowledge base's `ui/` only overlays them
     ([[moldable-ui]]; the author's instruction), so a new one starts with an empty `ui/components/`.

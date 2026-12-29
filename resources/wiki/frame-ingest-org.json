@@ -1,0 +1,50 @@
+{
+ "_comment": "An ingest stereotype: a new knowledge base has it (wiki.init, init.json's ingest_stereotypes); `bin/wiki frame import FILE` stages it in one made before.",
+ "id": "ingest-org",
+ "prototype": "ingest-document",
+ "title": "Ingest an Org file",
+ "doc": "Work an Org note into the wiki. Its org-roam :ID: is the ground truth of its identity: a file whose ID the wiki or sources/ already has is a new version of that note, and updates the page and source it has rather than making parallel ones.",
+ "applies": {
+  "text": "A task to ingest one or more .org files (often org-roam notes) from raw/.",
+  "gates": [
+   {
+    "data_min": 1
+   },
+   {
+    "mentions": [
+     "org",
+     "org-roam",
+     "roam",
+     "note",
+     "notes"
+    ]
+   }
+  ]
+ },
+ "slots": [
+  {
+   "name": "org_ids",
+   "order": 0.5,
+   "question": "Every :ID: in the file, and for each whether wiki/ or sources/ already holds it (search for the ID itself), with the page or source that does.",
+   "shape": "[{\"id\": text, \"found_in\": [ref]}]",
+   "marker": "Searched by ID, not by title.",
+   "cost": 2
+  },
+  {
+   "name": "export",
+   "order": 0.6,
+   "question": "The export to make or update under sources/ (scripts/org_to_md.sh), and whether an existing export is this note's earlier version.",
+   "shape": "{\"path\": text, \"replaces\": ref or null}",
+   "after": [
+    "org_ids"
+   ],
+   "cost": 2
+  },
+  {
+   "name": "identity",
+   "after": [
+    "export"
+   ]
+  }
+ ]
+}

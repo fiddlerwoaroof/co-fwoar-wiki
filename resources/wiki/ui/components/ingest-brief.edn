@@ -65,6 +65,7 @@
              [:stat {:source :at :label "uploaded"}]
              [:stat {:source :done :label "ingested"}]]
             [:text {:source :why}]
+            [:actions [:button {:command [:run-upload [:prop :object]] :label "Run its ingest…" :primary true}]]
             [:workflow {:of "ingest" :source :stages :title "Its ingest, step by step"}]
             [:list {:source :chosen :title "The world its run chose: its plan, to approve"}]
             [:list {:source :runs :title "Its task run"}]

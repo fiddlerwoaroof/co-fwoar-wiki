@@ -5,8 +5,8 @@
 ;; :acceptor of "files", the drop target and the platform's chooser), filed for ingest
 ;; first as the ingest page files them — and the model to ask (an :acceptor of "model":
 ;; the registry's models, the default chosen, shown before anything is asked). The run
-;; takes the upload (it needs `ingest` too): its first file is the document where none is
-;; named, and the finished run marks it ready (wiki.task-runs). It :accepts the command
+;; takes the upload (it needs `ingest` too): every file of it is read beside the document,
+;; where one is named, and the finished run marks it ready (wiki.task-runs). It :accepts the command
 ;; run-task and has its own button for it: pressed, the command is given what the box
 ;; holds (:args) and asks in no sheet. The orchestrator picks the frames, a world of each
 ;; fills its frame, the judge chooses one: the run goes on on the server, and its events

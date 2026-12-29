@@ -124,7 +124,7 @@
 ;; is a pending one of the ingest queue picked (`item`, ingest:<id>), or files attached
 ;; in place — held by the :files gadget the command was given by — filed for ingest
 ;; first as the ingest page files them (wiki.ui.upload: under `ingest`), the run then
-;; given the request filed: its first file is the source where none is named, and the
+;; given the request filed: every file of it is read, and the
 ;; finished run marks it ready (wiki.task-runs, POST /api/run-task). What could not be
 ;; begun rejects, so that what the box holds is kept.
 (client/effect! "run-task"
@@ -147,7 +147,8 @@
                                                       ps?        (assoc :per_slot true)))
                                      (.then (fn [out] (follow! (get out "id")) out))))]
                     (cond
-                      (str/blank? task)  (refuse "say what the task is first")
+                      ;; (an upload with no task said is to be ingested: the server says so)
+                      (and (str/blank? task) (str/blank? item)) (refuse "say what the task is first")
                       (str/blank? model) (refuse "choose the model to ask first")
                       (and (seq held) (seq item)) (refuse "give the task files or an upload of the queue, not both")
                       (empty? held)

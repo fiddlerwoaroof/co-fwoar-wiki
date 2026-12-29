@@ -200,6 +200,15 @@
          (sort-by (juxt #(get % "at" "") #(get % "id")))
          vec)))
 
+(defn documents
+  "What a task run is given to read, as refs: the document named (`source`, a raw: or
+  source: ref, or blank), then every file of the upload it is run for (`item`, its id or
+  ingest:<id>, or nil)."
+  [source item]
+  (let [id     (str/replace (str item) #"^ingest:" "")
+        upload (first (filter #(= id (get % "id")) (requests)))]
+    (vec (distinct (remove str/blank? (cons (str source) (keep nss/ref-for-path (get upload "paths"))))))))
+
 ;; ---------------------------------------------------------------- where an upload stands
 
 (def stage-words

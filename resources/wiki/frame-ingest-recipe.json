@@ -1,0 +1,75 @@
+{
+ "_comment": "An ingest stereotype: a new knowledge base has it (wiki.init, init.json's ingest_stereotypes); `bin/wiki frame import FILE` stages it in one made before.",
+ "id": "ingest-recipe",
+ "prototype": "ingest-source",
+ "title": "Ingest a recipe",
+ "doc": "Work a recipe (a web page saved to raw/, or a card photographed and transcribed) into the wiki: a recipe page under Recipes, its record in the graph, the techniques it uses as concepts, and what the transcription leaves in doubt. Its other slots are the ingest's.",
+ "applies": {
+  "text": "A task to ingest a recipe: a dish, a drink or a sauce, from a saved page or a photographed card.",
+  "gates": [
+   {
+    "mentions": [
+     "recipe",
+     "recipes",
+     "card",
+     "dish",
+     "cocktail",
+     "drink",
+     "ingredients",
+     "serves"
+    ]
+   }
+  ]
+ },
+ "slots": [
+  {
+   "name": "identity",
+   "question": "What is the recipe? The dish's name and any other names it goes by (a card's own title as an alias), who it is credited to, where it was published (a site, a book, a family card), its course, its cuisine and its yield.",
+   "shape": "{\"title\": text, \"aliases\": [text], \"credit\": [name], \"publisher\": text or null, \"course\": [text], \"cuisine\": [text], \"yield\": text or null, \"url\": text or null}"
+  },
+  {
+   "name": "recipe_record",
+   "order": 5.5,
+   "question": "The recipe's record in the graph, as one judgment on the recipe's page: its ingredients as the recipe names them (:recipe/ingredient, lower case, the plain names), its yield, total and active minutes where stated, its course and cuisine, who is credited and where it was published, its address, and the techniques it uses (:recipe/technique), each a page of the wiki — an existing concept where there is one, else one of new_pages. Staged when the frame is applied, beside the graph slot's judgments.",
+   "shape": "[{\"ref\": ref, \":recipe/ingredient\": [text], \":recipe/yield\": text, \":recipe/total-minutes\": number, \":recipe/active-minutes\": number, \":recipe/course\": [text], \":recipe/cuisine\": [text], \":recipe/credit\": [text], \":recipe/publisher\": text, \":recipe/url\": text, \":recipe/technique\": [ref]}]",
+   "makes": "graph",
+   "after": [
+    "identity"
+   ],
+   "cost": 3
+  },
+  {
+   "name": "graph",
+   "after": [
+    "authors",
+    "new_pages",
+    "page_updates",
+    "recipe_record",
+    "source_pages"
+   ]
+  },
+  {
+   "name": "transcription_doubts",
+   "order": 6.5,
+   "question": "For a photographed or handwritten card: what of the transcription is uncertain — a quantity, an ingredient, a step that could be read otherwise. Each doubt is a review item for the operator, never a guess on the page.",
+   "shape": "[{\"text\": the doubtful reading, \"alternatives\": [text], \"where\": text}] or [] when the source is typed",
+   "default": [],
+   "after": [
+    "recipe_record"
+   ],
+   "cost": 2
+  },
+  {
+   "name": "summary",
+   "after": [
+    "graph",
+    "new_pages",
+    "page_updates",
+    "recipe_record",
+    "review_items",
+    "source_pages",
+    "transcription_doubts"
+   ]
+  }
+ ]
+}

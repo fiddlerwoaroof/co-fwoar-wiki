@@ -647,6 +647,7 @@
       "embeddings"
       (let [paths (vec (concat (for [r (written-refs run)] (str "wiki/" r ".md")) (run-sources run)))]
         (cond (empty? paths) {:status :skipped :said "the run wrote no page"}
+              (not (e/server?)) {:status :skipped :said "no embedding server is named (EMBED_API_BASE, or \"embed\" in models.json)"}
               dry? {:status :would :said (str "embed again where changed: " (str/join ", " paths))}
               :else (embed-run! paths)))
 

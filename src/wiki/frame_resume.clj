@@ -49,6 +49,7 @@
             [wiki.frame-verify :as verify]
             [wiki.frame-write :as frame-write]
             [wiki.graph.stage :as stage]
+            [wiki.ingest :as ingest]
             [wiki.task-runs :as task-runs]
             [wiki.text :as text])
   (:import (java.time Duration Instant OffsetDateTime)
@@ -288,7 +289,7 @@
         worlds (if chosen [chosen] (run-worlds run))]
     (if (empty? worlds)
       ;; nothing begun: the run begun again
-      (let [docs (if-let [s (not-empty (str (get run "source")))] [(frame/doc-for s {:log #(emit {"type" "extract" "text" %})})] [])
+      (let [docs (mapv #(frame/doc-for % {:log (fn [s] (emit {"type" "extract" "text" s}))}) (ingest/documents (get run "source") (get run "item")))
             out  (frame/orchestrate {:conn conn :model model :world-conn wconn :world-model wm :task (get run "task")
                                      :docs docs :token token :base base :on-event emit :db (db)})]
         (if-let [w (:ref out)]

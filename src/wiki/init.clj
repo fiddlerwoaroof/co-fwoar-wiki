@@ -318,6 +318,18 @@
                   (json/write-str {":db/id" "datomic.tx" ":tx/label" "the frame harness's verification stereotype"
                                    ":tx/date" (:date fact) ":tx/cites" [(:id fact)] ":tx/basis" []}
                                   :escape-slash false)
+                  "\n]\n")]
+            ;; the ingest stereotypes the program ships (resources/wiki/frame-<id>.json, named
+            ;; by init.json): without one no upload's run has a frame to fill
+            ["graph/llm/0005-ingest-stereotypes.json"
+             (str "[\n"
+                  (str/join (for [id (get cfg "ingest_stereotypes")
+                                  e  ((requiring-resolve 'wiki.frame/stereotype-tx)
+                                      (json/read-str (slurp (io/resource (str "wiki/frame-" id ".json")))))]
+                              (str (json/write-str e :escape-unicode false :escape-slash false) ",\n")))
+                  (json/write-str {":db/id" "datomic.tx" ":tx/label" "the frame harness's ingest stereotypes"
+                                   ":tx/date" (:date fact) ":tx/cites" [(:id fact)] ":tx/basis" []}
+                                  :escape-slash false)
                   "\n]\n")]]
            (for [[ref {:keys [text]}] made] [(str "wiki/" ref ".md") text])
            ;; the example entries of the log, a file a month, an empty line between two

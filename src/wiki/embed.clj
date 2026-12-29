@@ -43,11 +43,19 @@
   (try (let [m (get (json/read-str (slurp (nss/file "models.json"))) "embed")] (when (map? m) m))
        (catch Exception _ nil)))
 
+(defn- named-base []
+  (or (env/get "EMBED_API_BASE") (not-empty (str (get (configured) "api_base")))))
+
+(defn server?
+  "Is an embedding server named? A knowledge base with none has search by words alone."
+  []
+  (some? (named-base)))
+
 (defn api-base
   "The embedding server: $EMBED_API_BASE, else the knowledge base's (models.json,
   \"embed\": {\"api_base\"}). The program has none of its own: with neither, it says so."
   []
-  (let [base (or (env/get "EMBED_API_BASE") (not-empty (str (get (configured) "api_base"))))]
+  (let [base (named-base)]
     (when-not base
       (throw (ex-info "no embedding server: set EMBED_API_BASE, or \"embed\": {\"api_base\": …} in models.json"
                       {:wiki/error true})))

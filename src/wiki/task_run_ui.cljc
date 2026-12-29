@@ -54,7 +54,15 @@
   {:run-task {:doc "Run a task through the frame harness"
               :args [[:task :any "text"] [:source :any "document"] [:item :any "upload"] [:files :any "files"]
                      [:model :any "model"] [:draft-model :any "optional-model"] [:probe :any "boolean"] [:per-slot :any "boolean"]]
-              :do [[:run-task :task :source :item :files :model :draft-model :probe :per-slot]] :ops ["ask"] :sheet true}}})
+              :do [[:run-task :task :source :item :files :model :draft-model :probe :per-slot]] :ops ["ask"] :sheet true}
+   ;; an upload pointed at, wherever one is shown: the same run, given the object itself.
+   ;; Its model is asked for — or is the one the upload was let go on (ui/ingest.edn)
+   :run-upload {:doc "Ingest this upload with a model"
+                :args [[:item :ingest] [:model :any "model"]]
+                :do [[:run-task "" "" :item "" :model "" false false]] :ops ["ask" "ingest"]
+                :when {:enabled-by "An upload is ingested once: only one that nothing has taken yet, or whose run failed, can be run."
+                       :query '[:find ?r . :in $ ?r :where [?r :ingest/status ?s] [(contains? #{"filed" "failed"} ?s)]]
+                       :inputs [[:arg :item]]}}}})
 
 (def event-columns "The columns of a run's events, as the live relation has them." ["n" "type" "text" "ref" "holds"])
 
