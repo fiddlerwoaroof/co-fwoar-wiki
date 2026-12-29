@@ -15,7 +15,9 @@ subcommand generated from its structured CLI specification in `wiki.cli`; `cloju
 <command>` from a source checkout, or `java -jar target/wiki.jar [--root DIR] <command>`
 after `clojure -T:build uber`, are the same thing). Only two host-only Python tools remain,
 `scripts/doc_to_md.py` and `scripts/export_print.py` (`uv run python …`; their one dependency,
-PyYAML, is in pyproject.toml).
+PyYAML, is in pyproject.toml). In a checkout where `scripts/precompile.sh` has been run once,
+`bin/wiki` starts from a compiled copy while it is of the sources as they are, in under a
+second instead of five ([[clojure-backend]]).
 
 **Index, graph and lint**
 

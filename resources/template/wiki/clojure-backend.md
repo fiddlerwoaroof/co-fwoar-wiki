@@ -705,13 +705,27 @@ which only the operator should open.
 ## Switch-over
 
 The Clojure binary is now what runs. `bin/wiki <command>` is the launcher: it runs the
-sources directly, on the classpath the `clojure` CLI resolves from deps.edn (cached in
-`.cpcache`; about 2.7 s for a search), on the directory it sits in — it never builds a
-jar, which is for distribution and the Docker image only (the author's instruction).
+program from the checkout's sources, on the classpath the `clojure` CLI resolves from
+deps.edn (cached in `.cpcache`), on the directory it sits in — it never builds a
+jar for distribution, which is for that and the Docker image only (the author's instruction).
 `$WIKI_CLASSPATH` (the container's unpacked classes) or `$WIKI_JAR` (a prebuilt jar)
 take precedence. On the dev host, where the
 default Java is too old, it re-runs itself inside the flake's shell. (It is `bin/wiki`
 and not `./wiki` because `wiki/` is the directory of pages.)
+
+**A checkout may keep a compiled copy to start from** (the author's instruction). Run from its
+sources, the program is compiled again by every command: 5.4 s for `ticket list` on
+2026-12-29, about 5 s of it compiling. `scripts/precompile.sh` compiles it once into
+`target/precompiled/` (gitignored, about 180 MB, made in some 20 s): a jar of the sources
+and their classes, and Java's class-data archive of them; the same command then takes 0.8 s.
+The copy is used only where it is of the sources as they are: the launcher asks, at each
+run, whether anything it was made from (the libraries' sources and resources, the `deps.edn`
+files, the java) has changed since the build began. Where something has, the command runs from
+the sources as before and the copy is made again behind it, one build at a time. `serve`
+and `init` always run from the sources: the server serves the viewer's files as they are
+edited, and `init` names the sources to the knowledge base it makes. The first copy is made by hand, so a worktree whose code is being edited has none unless
+asked for; `WIKI_PRECOMPILED=never` passes one over, and removing the directory does away
+with it. `test/precompiled.sh` checks all this.
 
 - `./serve.sh` runs `bin/wiki serve`.
 - `scripts/init.sh` brings the graph's store on and rebuilds the index with `bin/wiki
