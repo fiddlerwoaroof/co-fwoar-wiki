@@ -884,6 +884,7 @@ Phase 7:
 | File | What it is |
 |---|---|
 | `libs/wiki/src/wiki/extract.clj` | the `extract` and `pdf-render` commands |
+| `libs/wiki/src/wiki/pdf_markdown.clj` | a PDF as Markdown, from its fonts and the places of its glyphs |
 
 Commands run from the launcher (`bin/wiki …`), a checkout (`clojure -M:run …`) or the jar
 (`java -jar wiki.jar …`); every command and its flags are listed in [[command-reference]]
@@ -1022,6 +1023,16 @@ come out identical (4) or at least 97.5% the same word sequence; 8 PDFs have the
 page count and a median 98.8% match (the lowest 94.3%, a two-column paper); the Word
 document matches `textutil`'s output 99.2%. The ninth PDF is a scan with no text
 layer, which no extractor can read; `pdf-render` turns such pages into images.
+
+**PDFs as Markdown** (`wiki.pdf-markdown`, 2026-12-29; the author's instruction). PDFBox's text lost
+what its fonts say, and more than that: 23 of the 277 plain texts of `sources/` hold control
+or private-use characters where a glyph had no character; in the DBSP paper 1821 glyphs had none, or
+another letter in their place (`5 : 𝐴 → 𝐵` for `𝑓 : 𝐴 → 𝐵`), because the font's table of
+characters is wrong though its glyphs are named rightly; and a composite font's glyph with no
+character was passed over in silence. Now the glyph's name decides, and what has none is
+marked `⟦?N⟧`. Over the 327 PDFs of `raw/` (60 pages of each at most) no letter of the plain
+text is lost but the running heads left out on purpose; four files differ, where wrong
+characters were put right or marked.
 
 **Extraction to Markdown.** HTML and the Tika formats now extract to **Markdown** rather
 than flat text, so an extracted page is nicely formatted in the viewer

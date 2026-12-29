@@ -717,7 +717,7 @@ the stereotype; a frame's version is the transaction that last changed it
   **A document of the data that is not UTF-8 text is extracted first** (`frame run` and
   `frame orchestrate`; the author's instruction): a document of raw/ (a PDF, a Word file …) is read
   in its extraction in sources/, the path `extract` writes (mirroring raw/'s folders:
-  `<name>.txt` for a PDF, `<name>.md` for the rest). An extraction already there is used as it
+  `<name>.md`; a PDF's older extraction is `<name>.txt`). An extraction already there is used as it
   is, never made again; otherwise it is made by extract's own code (`wiki.extract/extract-raw!`)
   and the command says on stderr what it extracted. The worlds are given the extraction's
   text under its `source:` ref and told the `raw:` ref it came from, so they cite the source by
@@ -1079,7 +1079,7 @@ the stereotype; a frame's version is the transaction that last changed it
   names it lets its worlds extract a document of raw/ (`path`: a `raw:` ref or a path under
   raw/) into sources/ at the path above, answered with the source's ref; an extraction already
   there is not regenerated, and nothing outside raw/ is extracted (the author's instruction).
-- `bin/wiki extract FILE [first [last]] [--all]` — a new document for sources/, on Apache
+- `bin/wiki extract FILE [first [last]] [--all] [--text] [--glyphs PNG] [--glyph N=TEXT …]` — a new document for sources/, on Apache
   Tika. **Extract to Markdown** wherever the format carries structure, so the extracted page
   reads well in the viewer: HTML (the page's main content; `--all` keeps the whole body) and
   Word/RTF/ODT/EPUB come out as Markdown — headings, emphasis, links, lists, quotes, tables,
@@ -1089,9 +1089,18 @@ the stereotype; a frame's version is the transaction that last changed it
   web has it (a note's number set apart from its text, and repeated as a superscript, is
   read as one note) — else a trailing run of numbered notes (`1.`, `(1)`,
   `[1]`) that the text refers to — saved as `sources/<same basename>.md`. A gzipped file
-  (`name.html.gz`) is extracted as the document inside it (`sources/name.md`). A Safari `.webarchive` (a binary property list, read by `wiki.bplist` on the JVM — no `plutil`) is extracted by its main resource: decoded by its text encoding (UTF-8 by default) and, when it is `text/html`, through the same path as an `.html` file (`--all` as there); a non-text resource is an error. A PDF has no structure to keep: plain
-  text with `--- page N ---` markers, saved as `.txt`. Mirror raw/'s folders (a file under
-  `raw/letters/` goes to `sources/letters/`) and cite as `[[source:<name>.txt]] (page N)`, or by paragraph or line
+  (`name.html.gz`) is extracted as the document inside it (`sources/name.md`). A Safari `.webarchive` (a binary property list, read by `wiki.bplist` on the JVM — no `plutil`) is extracted by its main resource: decoded by its text encoding (UTF-8 by default) and, when it is `text/html`, through the same path as an `.html` file (`--all` as there); a non-text resource is an error. **A PDF comes out as
+  Markdown too** (the author's instruction; `wiki.pdf-markdown`), read from its fonts and where its
+  glyphs stand: headings, paragraphs with their lines joined and divided words made whole,
+  emphasis, code, lists, tables, a note's mark as `<sup>`; each page after its `--- page N ---`
+  marker, running heads and page numbers left out. A glyph is what the font names it, before
+  what the font's table of characters says (which in PDFs made by TeX may be another letter);
+  one the fonts give no character for is written `⟦?N⟧`, never guessed or dropped, and a note
+  at the head of the file lists them. `--glyphs PNG` draws each in the line it stands in, and
+  `--glyph 4=P --glyph 5='<sub>0</sub>'` extracts with what they were seen to be, which the
+  note then says. `--text` gives the plain text PDFBox makes, as extractions were until
+  2026-12-29 (`sources/<name>.txt`, which stay). Mirror raw/'s folders (a file under
+  `raw/letters/` goes to `sources/letters/`) and cite as `[[source:<name>.md]] (page N)`, or by paragraph or line
   where there are no pages. **New documents only**: existing `sources/` files came from older extractors
   and are cited by page and line — never regenerate one. A `|` in a file name breaks
   `[[ref|label]]` syntax: name the extraction without it and cite the raw file as a plain

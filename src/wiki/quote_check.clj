@@ -215,8 +215,10 @@
 
 (defn- text-of
   "A file's text where it is one: valid UTF-8 with no NUL, not a git-lfs pointer -> the
-  string, or the reason it is not."
-  [^java.io.File f]
+  string, or the reason it is not. An `extraction?` may hold a control character, a NUL
+  among them, where a PDF's font named no character for a glyph (`facts#819f9af9`): with a
+  few it is still a text, each read as the replacement sign, which no quotation matches."
+  [^java.io.File f extraction?]
   (cond
     (not (.isFile f)) {:unreadable (if (.isDirectory f) "a folder" "no such file")}
     (> (.length f) 40000000) {:unreadable "too large"}
@@ -225,7 +227,11 @@
           s     (String. bytes StandardCharsets/UTF_8)]
       (cond
         (str/starts-with? s "version https://git-lfs.github.com/spec") {:unreadable "a git-lfs pointer (git lfs pull)"}
-        (str/includes? (subs s 0 (min 8000 (count s))) "\u0000") {:unreadable "not text"}
+        (let [head (subs s 0 (min 8000 (count s)))]
+          (if extraction?
+            (> (count (re-seq #"[\u0000-\u0008\u000E-\u001F]" head)) (max 8 (quot (count head) 50)))
+            (str/includes? head "\u0000")))
+        {:unreadable "not text"}
         ;; not UTF-8: a text in Windows-1252 (a spreadsheet's export) where no byte of its
         ;; head is a control character or one that encoding leaves undefined
         (> (count (re-seq #"\uFFFD" (subs s 0 (min 8000 (count s))))) 8)
@@ -233,7 +239,8 @@
           (if (re-find #"[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFD]" (subs w 0 (min 8000 (count w))))
             {:unreadable "not text"}
             (-> w (str/replace "\r\n" "\n") (str/replace "\r" "\n"))))
-        :else (-> s (str/replace "\r\n" "\n") (str/replace "\r" "\n"))))))
+        :else (-> s (str/replace "\r\n" "\n") (str/replace "\r" "\n")
+                  (str/replace #"[\u0000-\u0008\u000E-\u001F]" "\uFFFD"))))))
 
 (defn- extraction-of
   "The extraction of a raw file that is not text: sources/<the same path> as .txt or .md."
@@ -250,16 +257,16 @@
   [[ns rest]]
   (let [ref (str ns ":" rest)]
     (case ns
-      "source" (let [t (text-of (nss/file "sources" rest))]
+      "source" (let [t (text-of (nss/file "sources" rest) true)]
                  (if (string? t) {:ref ref :text t} (assoc t :ref ref)))
-      "raw" (let [t (text-of (nss/file "raw" rest))]
+      "raw" (let [t (text-of (nss/file "raw" rest) false)]
               (if (string? t)
                 ;; a web page, a saved archive: its extraction is read beside it
                 (cond-> {:ref ref :text t}
                   (and (not (re-find #"(?i)\.(md|txt|org|rst|wri|lisp|csv|json|py)$" rest)) (extraction-of rest))
                   (assoc :alt ["source" (extraction-of rest)]))
                 (if-let [x (extraction-of rest)]
-                  (let [tx (text-of (nss/file "sources" x))]
+                  (let [tx (text-of (nss/file "sources" x) true)]
                     (if (string? tx) {:ref ref :text tx :read (str "source:" x)} (assoc tx :ref ref)))
                   (assoc t :ref ref))))
       {:ref ref :unreadable "not a text of this checkout"})))

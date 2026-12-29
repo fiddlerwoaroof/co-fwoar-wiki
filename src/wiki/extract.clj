@@ -1,11 +1,14 @@
 (ns wiki.extract
-  "Extract the documents in raw/ for sources/: Markdown (sources/<same
-  basename>.md) wherever the format carries structure, plain text for PDFs:
+  "Extract the documents in raw/ for sources/, as Markdown (sources/<same
+  basename>.md):
 
-    extract FILE [first [last]] [--all]
-      .pdf            one page at a time, each preceded by `--- page N ---`
-                      (pages are 1-based and inclusive); cite as
-                      [[source:<name>.txt]] (page N)
+    extract FILE [first [last]] [--all] [--text] [--glyphs PNG] [--glyph N=TEXT ...]
+      .pdf            Markdown read from the PDF's fonts (wiki.pdf-markdown), one page
+                      at a time, each preceded by `--- page N ---` (pages are 1-based
+                      and inclusive); cite as [[source:<name>.md]] (page N). A glyph the
+                      fonts give no character for is written `⟦?N⟧`: --glyphs PNG draws
+                      them, each in its line, and --glyph 4=P says what one is.
+                      --text: PDFBox's plain text, a line for each line
       .html / .htm    Markdown of the page's main content (headings, emphasis,
                       links, lists, quotes, tables; menus and footers left
                       out; --all keeps the whole body); save as
@@ -21,6 +24,8 @@
       render pages to <OUTDIR>/<basename>-page-NNN.png, for scanned PDFs with no
       text layer (to read them visually, or OCR them)
 
+  An extraction made before PDFs were Markdown is sources/<name>.txt, and stays.
+
   PDFs go through PDFBox, HTML through jsoup (both arrive with Tika), everything
   else through Tika's auto-detecting parser. Unlike the scripts these replace,
   nothing here depends on the host: the Word path no longer needs macOS's textutil.
@@ -35,6 +40,7 @@
             [wiki.bplist :as bplist]
             [wiki.cli :as cli]
             [wiki.namespaces :as nss]
+            [wiki.pdf-markdown :as pdf-markdown]
             [wiki.plugin :as plugin]
             [wiki.text :as text])
   (:import (java.io File)
@@ -78,7 +84,10 @@
                   (.setEndPage stripper p)
                   [p (str/replace (.getText stripper doc) #"(?U)\s+\z" "")])))))))
 
-(defn pdf-text [f first-page last-page]
+(defn pdf-text
+  "A PDF's pages as plain text, as PDFBox reads it: a glyph its font has no character
+  for is lost, or another in its place. (`document-text` gives Markdown.)"
+  [f first-page last-page]
   (apply str (for [[p s] (pdf-pages f first-page last-page)]
                (str "--- page " p " ---\n" s "\n"))))
 
@@ -565,7 +574,10 @@
    :positionals [{:name "FILE" :required true :doc "document file to extract"}
                  {:name "first" :type :long :doc "first PDF page (1-based)"}
                  {:name "last" :type :long :doc "last PDF page"}]
-   :options [{:long "--all" :doc "for HTML, keep the whole body instead of main content"}]})
+   :options [{:long "--all" :doc "for HTML, keep the whole body instead of main content"}
+             {:long "--text" :doc "for a PDF, plain text instead of Markdown"}
+             {:long "--glyphs" :arg "PNG" :doc "for a PDF, draw the glyphs its fonts give no character for (⟦?N⟧ in its text), and extract nothing"}
+             {:long "--glyph" :arg "N=TEXT" :repeat true :doc "for a PDF, what the glyph ⟦?N⟧ is, as Markdown (4=P, 5=<sub>0</sub>)"}]})
 
 (def render-spec
   "Structured CLI specification for `wiki pdf-render`."
@@ -604,15 +616,25 @@
 
 (defn document-text
   "A document's text for sources/, exactly as `extract` prints it: a PDF's pages
-  (first..last), else Markdown and a newline. A gzipped file (`.gz`) is extracted
-  as the document inside it. {:first-page :last-page :all?}"
-  [^File f {:keys [first-page last-page all?]}]
+  (first..last) as Markdown (`:text?`: as plain text), else Markdown and a newline. A
+  gzipped file (`.gz`) is extracted as the document inside it. {:first-page :last-page
+  :all? :text? :glyphs what a PDF's unnamed glyphs are, {N text}}"
+  [^File f {:keys [first-page last-page all? text? glyphs]}]
   (let [f (if (= "gz" (extension f)) (gunzipped f) f)]
     (case (extension f)
-      "pdf" (pdf-text f (or first-page 1) last-page)
+      "pdf" (if text?
+              (pdf-text f (or first-page 1) last-page)
+              (pdf-markdown/markdown f (or first-page 1) last-page {:glyphs glyphs}))
       "webarchive" (str (webarchive-markdown (java.nio.file.Files/readAllBytes (.toPath f)) (boolean all?)) "\n")
       ("html" "htm") (str (html-markdown (text/read-text f) (boolean all?)) "\n")
       (str (tika-markdown f) "\n"))))
+
+(defn- glyphs-said
+  "What the glyphs are, as --glyph says it (N=TEXT, any number of them) -> {N text}."
+  [said]
+  (into {} (for [x (if (string? said) [said] said)
+                 :let [[_ n t] (re-matches #"(?s)(\d+)=(.*)" x)]]
+             (if n [(parse-long n) t] (fail "--glyph takes N=TEXT, not " (pr-str x))))))
 
 (defn run
   "The extract command: FILE [first [last]] -> text on stdout. -> exit code. A gzipped
@@ -621,12 +643,26 @@
   (cli/handle!
    "extract" extract-spec args
    (fn [{:keys [pos opts]}]
-     (let [[path first-page last-page] pos]
-       (print (document-text (existing path) {:first-page (some-> first-page parse-long)
-                                              :last-page  (some-> last-page parse-long)
-                                              :all?       (boolean (opts "--all"))}))
-       (flush)
-       0))))
+     (let [[path first-page last-page] pos
+           file (existing path)]
+       (if-let [sheet (opts "--glyphs")]
+         (if (= "pdf" (extension file))
+           (let [glyphs (pdf-markdown/glyph-sheet! file (io/file sheet))]
+             (if (empty? glyphs)
+               (println "the fonts give a character for every glyph")
+               (do (doseq [{:keys [n page times line]} glyphs]
+                     (println (str n "  page " page ", " times " time(s): " line)))
+                   (println (str "drawn in " sheet "; say what each is: extract " path " --glyph 1=… --glyph 2=…"))))
+             0)
+           (fail "--glyphs is of a PDF"))
+         (do
+           (print (document-text file {:first-page (some-> first-page parse-long)
+                                       :last-page  (some-> last-page parse-long)
+                                       :all?       (boolean (opts "--all"))
+                                       :text?      (boolean (opts "--text"))
+                                       :glyphs     (glyphs-said (opts "--glyph"))}))
+           (flush)
+           0))))))
 
 (defn render
   "The pdf-render command: FILE OUTDIR [first [last]] [--scale N]. -> exit code."
@@ -647,24 +683,24 @@
 
 (defn extraction-paths
   "Where the extraction of a document under raw/ (its path under raw/) is in sources/,
-  mirroring raw/'s folders: first the path `extract` writes — `<stem>.txt` for a PDF,
-  `<stem>.md` for the rest (a `.gz` is named for the document inside it) — then the
-  other, under which an older extraction may already be (an HTML page extracted as
-  text). -> [path under sources/ ...]."
+  mirroring raw/'s folders: first the path `extract` writes, `<stem>.md` (a `.gz` is
+  named for the document inside it), then `<stem>.txt`, under which an older extraction
+  may already be (a PDF's, before they were Markdown; an HTML page extracted as text).
+  -> [path under sources/ ...]."
   [raw-rel]
   (let [inner (if (str/ends-with? (str/lower-case raw-rel) ".gz") (subs raw-rel 0 (- (count raw-rel) 3)) raw-rel)
-        stem  (strip-ext inner)
-        pdf?  (str/ends-with? (str/lower-case inner) ".pdf")]
-    (if pdf? [(str stem ".txt") (str stem ".md")] [(str stem ".md") (str stem ".txt")])))
+        stem  (strip-ext inner)]
+    [(str stem ".md") (str stem ".txt")]))
 
 (defn corrections-of
   "The corrections from page images filed beside the extraction at `source-rel` (its path
-  under sources/): `<stem>.corrected.txt`, `<stem>.corrected-N.txt`, in order -> [path]."
+  under sources/): `<stem>.corrected.txt`, `<stem>.corrected-N.txt` (or .md), in order ->
+  [path]."
   [source-rel]
   (let [stem (strip-ext source-rel)
         dir  (.getParentFile (nss/file "sources" source-rel))
         base (.getName (io/file stem))
-        rx   (re-pattern (str "\\Q" base "\\E\\.corrected(?:-(\\d+))?\\.txt"))
+        rx   (re-pattern (str "\\Q" base "\\E\\.corrected(?:-(\\d+))?\\.(?:txt|md)"))
         dirp (when-let [p (.getParent (io/file source-rel))] (str p "/"))]
     (if-not (and dir (.isDirectory dir))
       []
@@ -678,20 +714,21 @@
   "Where a transcription of the document of raw/ at `raw-rel` (its path under raw/) made
   from its page images is filed in sources/ ([[facts#9ab23d8f]], ticket:0f6e38a3) — a
   new file, never over one: where it has no extraction (a scan with no text layer, which
-  `extract` refuses), the path `extract` would have written, `<stem>.txt`, so that what
-  reads its extraction finds it; where it has one, beside it, `<stem>.corrected.txt`,
-  then `<stem>.corrected-2.txt` …, the first not there — the extraction it corrects
+  `extract` refuses), `<stem>.txt`, where what reads its extraction finds it; where it
+  has one, beside it and as it is, `<stem>.corrected.md` (or .txt), then
+  `<stem>.corrected-2.md` …, the first not there — the extraction it corrects
   kept as it is, and everything that cites it still right. What it corrects is the
   latest of them: the last correction, else the extraction. -> {:path under sources/
   :corrects the path of what it corrects, or nil}."
   [raw-rel]
   (let [paths (extraction-paths raw-rel)
         found (first (filter #(.exists (nss/file "sources" %)) paths))
-        stem  (strip-ext (first paths))]
+        stem  (strip-ext (first paths))
+        ext   (if (and found (str/ends-with? found ".md")) ".md" ".txt")]
     (if-not found
       {:path (str stem ".txt") :corrects nil}
       {:path (first (for [n (iterate inc 1)
-                          :let [p (str stem ".corrected" (when (> n 1) (str "-" n)) ".txt")]
+                          :let [p (str stem ".corrected" (when (> n 1) (str "-" n)) ext)]
                           :when (not (.exists (nss/file "sources" p)))]
                       p))
        :corrects (or (last (corrections-of found)) found)})))
@@ -743,19 +780,23 @@
               ;; never over a file that appeared meanwhile
               (when (.exists out) (fail "sources/" (first paths) " appeared while " ref " was being extracted; not overwritten"))
               (text/spit-whole! out s)
-              {:raw ref :source (str "source:" (first paths)) :file out :made? true :pages (pages s)})))))))
+              {:raw ref :source (str "source:" (first paths)) :file out :made? true :pages (pages s)
+               :unread (count (distinct (re-seq #"⟦\?\d+⟧" (str/replace s #"(?s)^Extraction note:.*?\n\n" ""))))})))))))
 
 (defn pages-text "\"1 page\", \"N pages\"." [n] (str n (if (= 1 n) " page" " pages")))
 
 (defn describe-extraction
   "What `extract-raw!` did, as a script's description."
-  [{:keys [raw source made? pages text? corrections]}]
+  [{:keys [raw source made? pages text? corrections unread]}]
   (let [cite (if pages (str "cite it as [[" source "]] (page N)") "cite it by heading, paragraph or line")]
     (cond
       text? (str raw " is UTF-8 text already: it has no extraction; read it as " raw " and cite it as [[" raw "]].")
       made? (str "Extracted " raw " into sources/ as [[" source "]]"
                  (when pages (str " (" (pages-text pages) ", each after a `--- page N ---` marker)"))
-                 ". Read it with read_page; " cite ".")
+                 ". Read it with read_page; " cite "."
+                 (when (pos? (or unread 0))
+                   (str " The PDF's fonts give no character for " unread " of their glyphs, which are written `⟦?N⟧`:"
+                        " see the page (view_page) before saying what one is.")))
       :else (str raw " is already in sources/ as [[" source "]]; it was not regenerated (an extraction"
                  " is never made again: it is cited by page and line). Read it with read_page; " cite "."
                  (when (seq corrections)
@@ -774,6 +815,6 @@
 
 ;; the program's own script (registered as this namespace loads: no plugin's)
 (plugin/script! "extract"
-  {:doc  "Extract a document of raw/ (a PDF, an HTML page, a Word file, an EPUB …) into sources/, as `bin/wiki extract` does, mirroring raw/'s folders: sources/<name>.txt for a PDF (a `--- page N ---` marker before each page), sources/<name>.md for the rest. An extraction already in sources/ is used as it is, never made again. It answers with the source's ref. Only documents under raw/ are extracted."
+  {:doc  "Extract a document of raw/ (a PDF, an HTML page, a Word file, an EPUB …) into sources/, as `bin/wiki extract` does, mirroring raw/'s folders: sources/<name>.md, Markdown (of a PDF, a `--- page N ---` marker before each page, and `⟦?N⟧` for a glyph its fonts give no character for: view_page shows what it is). An extraction already in sources/ is used as it is, never made again. It answers with the source's ref. Only documents under raw/ are extracted."
    :args [{:name "path" :doc "the document: a raw: ref (raw:x.pdf) or a path under raw/ (raw/x.pdf)"}]
    :run  extract-script})

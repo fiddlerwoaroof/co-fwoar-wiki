@@ -161,9 +161,12 @@ graph's files. An address writes a ref's `:` as it is, never `%3A` ([[facts#bd34
 
 ## Sources
 
-- `bin/wiki extract FILE` makes a **new** document for `sources/`: Markdown where the format
-  has structure (HTML, Word, EPUB — saved as `sources/<same basename>.md`), plain text with
-  `--- page N ---` markers for a PDF (`.txt`). Mirror raw/'s folders.
+- `bin/wiki extract FILE` makes a **new** document for `sources/`: Markdown, saved as
+  `sources/<same basename>.md`, a PDF's with a `--- page N ---` marker before each page (its
+  older extractions are `.txt`). Mirror raw/'s folders.
+- **A glyph a PDF's fonts give no character for is marked `⟦?N⟧`, never guessed**
+  ([[facts#819f9af9]]): `extract FILE --glyphs PNG` draws them, and what each is seen to be is
+  said once (`--glyph N=TEXT`), before the source is cited.
 - **Never regenerate an existing `sources/` file**: they are cited by page and line.
 - **A source is formatted for reading** ([[facts#7362a4fa]]): its title and edition at the head,
   its divisions as headings, a paragraph for each the edition numbers, page or column numbers
