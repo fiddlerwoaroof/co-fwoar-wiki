@@ -621,8 +621,10 @@
   through a file's folders is links to those the reader can open; facts#31de73e6).
   67: a type of a value says what it holds (:type/base, :field/*, :choice/* and its
   validators, asserted of graph/types.json; ticket:247384d5), and the views slot-fill,
-  type-card and type-schema with the component :typed-value."
-  67)
+  type-card and type-schema with the component :typed-value.
+  68: an upload is run where it is pointed at: the command run-upload in the wiki's table,
+  and the document `ingest` and the view ingest-brief with it."
+  68)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))
