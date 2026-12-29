@@ -127,6 +127,10 @@ graph's files. An address writes a ref's `:` as it is, never `%3A` ([[facts#bd34
   lint, schema}.
 - `facts/` — pure data, no header (see Facts and citations). A fact is in the file of the
   month its timestamp names; `[[facts#<id>]]` cites it wherever it is.
+- `writes/` — the record of the writes a device sent with an id (`wiki.writes`, a file a month,
+  one line each, append-only, `merge=union`): what a write sent again is answered from. Only
+  the server writes it, in the same step as the write; it is committed, and never edited or
+  tidied ([[sync-spec]], [[moldable-native]]).
 - **Both are drawn as Markdown: a tag written in the open is put in a code span** (the
   append commands do it), or it becomes an element of the page.
 - Generated and gitignored, so never merged by hand: `search-index.json`, and
@@ -831,6 +835,11 @@ a graph attribute they query.
 - **After changing a specification under `spec/`** (TLA+; [[sync-spec]]): `scripts/tlc.sh`
   (host-only) with every model doing what its first line expects. A property added is given
   a variant broken on purpose that TLC refutes.
+- **The sync's code and its specification change together** ([[facts#a9415859]]): a step of the
+  sync or of the outbox that a module names says so (`co.fwoar.moldable.trace/emit!`; the events
+  are in `spec/sync/TRACE.md`), and after changing either side run the simulator over a few
+  hundred schedules (`clojure -M:test -m wiki.sync-sim`, host-only). A trace TLC rejects is a
+  fault in the code or in the module; it is found out which, and never the check that is loosened.
 
 ## Commands at a glance
 

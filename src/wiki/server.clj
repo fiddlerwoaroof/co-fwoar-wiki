@@ -90,6 +90,17 @@
     POST /api/ticket-done      {object, text}: a ticket closed, `text` what was done
     POST /api/ticket-drop      {object, text}: a ticket dropped, `text` why
     POST /api/review-resolve   {object, text}: a review item resolved, `text` what was done
+    A write of the checkout (these, /api/change, /api/save-page, /api/file-answer,
+    /api/ticket, /api/ui-save, /api/ingest) sent with the header `Write-Id: <id>` — an id
+    made where it was written, as a native app's outbox does — is applied at most once
+    however often it is sent, and answered again with what it was answered the first
+    time; the answer says what became of it in `Write-Outcome: applied | conflict |
+    refused`, and a conflict's body what is held now (\"current\") (wiki.writes).
+    Every answer to a request that has a pairing names it (`Write-Pairing`), and a
+    write with an id that names another than the one in force, or none, is refused
+    (`pairing-name`)
+    An upload filed, an answer filed and a UI saved are all there or not at all wherever
+    the server stops, sent with an id or with none (wiki.writes/whole!)
     POST /api/frame-check      {world}: a world's plan checked and recorded; `apply`
     POST /api/frame-apply      {world}: its accepted steps applied under the capability made
                                of them; then its cleanup begins by itself (\"cleanup\": the
@@ -191,6 +202,7 @@
             [co.fwoar.moldable.follow :as follow]
             [co.fwoar.moldable.routes :as routes]
             [co.fwoar.moldable.store :as mstore]
+            [co.fwoar.moldable.trace :as trace]
             [co.fwoar.moldable.ui :as mui]
             [wiki.cap :as cap]
             [wiki.change :as wiki-change]
@@ -239,7 +251,8 @@
             [wiki.ui :as wiki-ui]
             [wiki.ui-store :as ui-store]
             [wiki.views :as views]
-            [wiki.web :as web])
+            [wiki.web :as web]
+            [wiki.writes :as writes])
   (:import (java.io File InputStream)
            (java.net JarURLConnection URLDecoder)
            (java.nio.charset StandardCharsets)
@@ -1951,16 +1964,19 @@
     (= path "/api/sync")
     (if-not (:may-graph? (read-authority request))
       (respond-json 403 {"error" "this capability does not allow reading the whole graph"})
-      (let [snapshot (whole-graph request)]
-        (rebuilding?)
+      ;; (asked before the graph is read: a write applied by now is in it, or the answer
+      ;; says that the graph is behind, and a device keeps its own laid over its copy)
+      (let [behind?  (rebuilding?)
+            snapshot (whole-graph request)]
         (if-not snapshot
           (respond-json 404 {"error" "no graph snapshot"})
-          (graph-sync/answer (graph-cut request) snapshot
-                             {:root     (not-empty (query-param request "root"))
-                              :meta     (not-empty (query-param request "meta"))
-                              :commit   (not-empty (query-param request "commit"))
-                              :chunking (not-empty (query-param request "chunking"))
-                              :whole    (= "1" (query-param request "whole"))}))))
+          (cond-> (graph-sync/answer (graph-cut request) snapshot
+                                     {:root     (not-empty (query-param request "root"))
+                                      :meta     (not-empty (query-param request "meta"))
+                                      :commit   (not-empty (query-param request "commit"))
+                                      :chunking (not-empty (query-param request "chunking"))
+                                      :whole    (= "1" (query-param request "whole"))})
+            behind? (assoc-in [:headers "Graph-Behind"] "true")))))
     (= path "/api/graph")
     (let [{:keys [may-graph? may-read?]} (read-authority request)]
       ;; the graph can't be cut down per caller: it needs read over every namespace
@@ -2549,7 +2565,34 @@
     (cap/acts (if-let [t (presented-token request)] (cap/attenuate t cvs) (cap/mint cvs))
               {:endpoint (request-endpoint request)})))
 
-(defn- handle-post [path request]
+(def ^:private checkout-writes
+  "The routes by which a person writes the checkout: one of them at a time in its lane
+  (`write-lane`), and each, sent with an id, applied at most once (`write-id`). Not
+  here: what answers with a secret (a share's link, a list's, a pairing), which no
+  record may keep, and an upload's files, which are only staged."
+  (into #{"/api/change" "/api/ui-save" "/api/ingest"} (concat write-endpoints (keys moves))))
+
+(defn- write-lane
+  "The lane a write of the checkout is done in (wiki.writes/excluding). One that only
+  writes files is in the checkout's, one at a time. One that commits to git — a page
+  refined (two commits), an upload filed (its files hashed) — can take seconds, and is
+  in a lane of its own: it waits for its own kind and holds up no other write."
+  [path]
+  (if (#{"/api/file-answer" "/api/ingest"} path) (subs path (count "/api/")) writes/lane))
+
+(def ^:private whole-writes
+  "The writes of the checkout kept whole wherever the server stops though they are sent
+  with no id (wiki.writes/whole!): those that take long, or that no client sends with one."
+  #{"/api/file-answer" "/api/ingest" "/api/ui-save"})
+
+(defn- write-id
+  "The id a write was sent with (the Write-Id header: a native app's outbox,
+  wiki.writes), or nil: of a POST to one of `checkout-writes` and of no other request."
+  [path request]
+  (when (and (= :post (:request-method request)) (checkout-writes path))
+    (get-in request [:headers writes/id-header])))
+
+(defn- handle-post* [path request]
   (try
     ;; the share listener and share sessions read; they never write, sign in or spend
     ;; (asked before the body is read at all)
@@ -2557,7 +2600,10 @@
       (refuse 403 "not available in a shared view"))
     (let [upload? (= path "/api/ingest-file") ; its body is a file, not JSON
           body (when-not upload? (some-> (:body request) slurp))
-          req  (if (seq body) (json/read-str body) {})]
+          req  (if (seq body)
+                 ;; (a body that is not JSON is refused, in the words it always was)
+                 (try (json/read-str body) (catch Exception e (refuse 400 (or (ex-message e) (str e)))))
+                 {})]
       ;; the policy's row (wiki.access): an address without one is refused, and nothing
       ;; is done for a request its row does not allow
       (let [row (or (access/route :post path) (refuse 404 "unknown endpoint"))]
@@ -2608,19 +2654,24 @@
               ;; no watcher — a session is never woken for what a run is about to take)
               out   (ingest/file! {:batch (str (get req "batch" "")) :name (get req "name")
                                    :note (get req "note") :model model})]
-          (reindex!)
-          (if (= "" model)
-            (respond-json 200 out)
-            ;; (the upload stands whatever: a run that may not begin says why, on the upload,
-            ;; and it is filed again)
-            (let [run (try (authorize! request "ask" {:model model})
-                           (json/read-str (:body (run-task! request {"task" (str "Ingest " (get out "name"))
-                                                                    "item" (get out "id") "model" model})))
-                           (catch clojure.lang.ExceptionInfo e {"error" (ex-message e)}))]
-              (when-let [why (get run "error")]
-                (ingest/not-begun! (get out "id") why)
-                (reindex!))
-              (respond-json 200 (assoc out "run" run)))))
+          (respond-json
+           200
+           (writes/later!
+            out "ingest-begun" {"id" (get out "id") "model" model}
+            (fn [_ out]
+              (reindex!)
+              (if (= "" model)
+                out
+                ;; (the upload stands whatever: a run that may not begin says why, on the
+                ;; upload, and it is filed again)
+                (let [run (try (authorize! request "ask" {:model model})
+                               (json/read-str (:body (run-task! request {"task" (str "Ingest " (get out "name"))
+                                                                        "item" (get out "id") "model" model})))
+                               (catch clojure.lang.ExceptionInfo e {"error" (ex-message e)}))]
+                  (when-let [why (get run "error")]
+                    (ingest/not-begun! (get out "id") why)
+                    (reindex!))
+                  (assoc out "run" run)))))))
         ;; a device pairs: the pairing token (allowed above) is spent, and the device's
         ;; own token, bound to its endpoint, goes into the registry — never to it
         (= path "/api/pair")
@@ -2727,14 +2778,15 @@
         (= path "/api/ui-save")
         ;; (the UIs are in the graph, which the list of them is drawn from: a document
         ;; saved is a graph to build again)
-        (let [out (ui-store/save! (str (get req "name" "")) (str (get req "source" "")))]
+        (let [name (str (get req "name" ""))
+              _    (writes/step! (ui-store/saved-file name))
+              out  (ui-store/save! name (str (get req "source" "")))]
           (reindex-unawaited!)
           (respond-json 200 out))
         ;; one attribute of the object a view presents, from the value the view saw to
         ;; another (co.fwoar.moldable.change). The request's token is narrowed to the
         ;; object its scope header names before it is asked anything, and a change
-        ;; with no scope is refused; the graph is waited for, since the view is
-        ;; drawn again at once.
+        ;; with no scope is refused; nothing waits for the graph (`rebuilding?`).
         (= path "/api/change")
         (let [scope (change/scope request)]
           (when-not scope
@@ -2750,8 +2802,12 @@
                 _    (when (and (true? (get-in (:schema snap) [attr ":graph/sensitive"]))
                                 (not (permitted? request restricted/sensitive nil)))
                        (refuse 403 "a change of " attr " needs the '" restricted/sensitive "' capability: the schema marks it sensitive"))
+                ;; compared with what the object's writer holds now, where it can say
+                ;; (wiki.change/held): the graph is as last built, and a change that
+                ;; follows another at once would meet the value before it
                 out  (change/change! (:db snap) (:schema snap) :node/ref scope req
-                                     #(wiki-change/write! % "the operator"))]
+                                     #(wiki-change/write! % "the operator")
+                                     #(wiki-change/held scope %))]
             (reindex!)
             (respond-json 200 out)))
         ;; a ticket started, done or dropped, a review item resolved: the object is the
@@ -2789,7 +2845,134 @@
         (write-endpoints path) (respond-json 200 (write-endpoint path req))
         :else (respond-json 404 {"error" "unknown endpoint"})))
     (catch Exception exc ; a conflict (409) says so; everything else is a bad request
-      (respond-json (or (:status (ex-data exc)) 400) {"error" (or (ex-message exc) (str exc))}))))
+      (let [data (ex-data exc)]
+        (respond-json (or (:status data)
+                          ;; — but a write sent with an id that failed, where nothing
+                          ;; refused it (a full disk), is not told it was refused: it is
+                          ;; told nothing of its outcome (500), and is sent again
+                          (if (and (write-id path request) (not (or (:wiki/error data) (:moldable/error data))))
+                            500
+                            400))
+                      ;; a conflict says what is held now, where what refused knows it
+                      (cond-> {"error" (or (ex-message exc) (str exc))}
+                        (and (= 409 (:status data)) (contains? data :current))
+                        (assoc "current" (:current data))))))))
+
+(defn- device-pairing
+  "What a request from the Iroh endpoint is authorized by: the device's token, and
+  what names the pairing the token is of (its id: held with the request while it is
+  handled, never written anywhere), or nil for an endpoint not paired."
+  [endpoint]
+  (when-let [t (devices/token endpoint)]
+    {:token t :pairing (:id (cap/decode t))}))
+
+(defn- pairing-of
+  "The name of the pairing a token is of, from the token's identifier (`pairing-name`)."
+  [token-id]
+  (subs (sha256-hex (.getBytes (str "wiki pairing " token-id) "UTF-8")) 0 16))
+
+(defn- pairing-name
+  "The name of the pairing in force for a request, or nil where there is none: what a
+  device is told with every answer and names on what it writes (the `Write-Pairing`
+  header), so that a write made under a pairing the device no longer has is known for
+  one however late it arrives. Of a request over Iroh it is the endpoint's token's, of
+  any other the token's it carries, where that stands: a digest of the token's
+  identifier, cut short — the same for as long as the pairing stands, another once
+  the device is removed and paired again or given other operations (a new token), and
+  it does not say the token, its identifier or the endpoint. (A token is revoked by
+  its identifier, so whether a named pairing still stands can be asked of the name
+  alone: `pairing-stands?`.) Made when asked. It is kept only in the journal of a
+  write being applied (wiki.writes: local state, gone when the write is settled);
+  never in what is committed, the record, a log or the trace."
+  [request]
+  (when-let [token (if-let [endpoint (request-endpoint request)]
+                     (devices/token endpoint)
+                     (when-let [t (presented-token request)]
+                       (when (some-> (cap/decode t) cap/authentic?) t)))]
+    (some-> (cap/decode token) :id pairing-of)))
+
+(defn- pairing-stands?
+  "Does the pairing of this name still stand — is its token not revoked? What a write
+  the server had begun when it stopped is asked before it is finished (wiki.writes):
+  a device removed, or paired again, while the server was down has nothing applied
+  afterwards."
+  [pairing]
+  (not-any? #(= pairing (pairing-of %)) (cap/revoked)))
+
+(writes/standing! pairing-stands?)
+
+(defn- pairing-refusal
+  "nil where the authority a request came under still stands — the token it carries is
+  authentic and not revoked (with none it came as the anonymous visitor); the pairing
+  it names (`Write-Pairing`) is the one in force, and where one is in force it names
+  one; and, of a request over Iroh, the pairing the endpoint has now is the one it had
+  when the request arrived — else the refusal (401). What a write sent with an id is
+  asked first, when its turn has come: a device revoked while its write waited is
+  refused, also where it was paired again meanwhile, and nothing is looked up for it.
+  (One that names no pairing may have been made under any: every answer names the one
+  in force, so whoever sends it can ask first and name it.)"
+  [request]
+  (when (:enabled @auth)
+    (cond
+      (when-let [token (presented-token request)] (not (some-> (cap/decode token) cap/authentic?)))
+      (respond-json 401 {"error" "invalid or revoked capability token"})
+      (when-let [named (get-in request [:headers "write-pairing"])] (not= named (pairing-name request)))
+      (respond-json 401 {"error" "this was written under a pairing this device no longer has"})
+      (and (not (get-in request [:headers "write-pairing"])) (pairing-name request))
+      (respond-json 401 {"error" "a write sent with an id names the pairing it was made under (Write-Pairing)"})
+      (and (contains? request :co.fwoar.moldable/pairing)
+           (not= (:co.fwoar.moldable/pairing request) (:pairing (device-pairing (request-endpoint request)))))
+      (respond-json 401 {"error" "this device was paired again since this was sent"}))))
+
+(defn- beside-now
+  "The answer to a page's save that conflicts, with what the page is now beside it —
+  \"current\", its time, and \"currently\" {\"text\" \"materialized\"}, as it is opened for
+  editing — for a request that may read it: what whoever saved it needs to settle the two,
+  and to save over what is there. Read as the answer is given, and no part of what the
+  write's record keeps of it. `sent` is the save's body."
+  [request sent resp]
+  (or (when (= 409 (:status resp))
+        (try
+          (let [ref  (str (get (json/read-str sent) "ref" ""))
+                src  (when ((:may-read? (read-authority request)) ref) (edit/read-page-src ref))
+                body (json/read-str (:body resp))]
+            (when src
+              (assoc resp :body (json/write-str (assoc body "current" (get src "mtime")
+                                                       "currently" (select-keys src ["text" "materialized"]))))))
+          (catch Exception _ nil)))
+      resp))
+
+(defn- warm-snapshot!
+  "Read the graph's file, as it is after a rebuild, before a change's turn in its lane
+  comes, not while it holds up the others: nothing of it is given to the request (that
+  is `graph-of`'s, from `present-snapshot`)."
+  []
+  (try (web/load-snapshot) (catch Exception _ nil)))
+
+(defn- handle-write
+  "A POST, sent with `id` or with none. One that writes the checkout (`checkout-writes`)
+  is done while no other of its lane is; sent with an id it is applied at most once,
+  however often it is sent, and answered again with what it was answered the first time
+  (wiki.writes/handle!: the authority it came under asked again, then the record, then the
+  route — which asks its own authority as for any request — all in the one exclusion)."
+  [path request id]
+  (when (= path "/api/change") (warm-snapshot!))
+  (cond
+    (not (checkout-writes path)) (handle-post* path request)
+    (nil? id)                    (if (whole-writes path)
+                                   (writes/whole! (write-lane path) #(pairing-name request) #(handle-post* path request))
+                                   (writes/plain! (write-lane path) #(handle-post* path request)))
+    (not (writes/valid-id? id))  (respond-json 400 {"error" "a write's id is letters, digits, . _ : and -, at most 128"})
+    :else (writes/handle! id (write-lane path) #(pairing-refusal request) #(pairing-name request)
+                          #(handle-post* path request))))
+
+(defn- handle-post [path request]
+  (let [id      (write-id path request)
+        ;; (a save's body is read twice: by the route, and to say what the page is now)
+        saved   (when (= path "/api/save-page") (some-> (:body request) slurp))
+        request (cond-> request saved (assoc :body (java.io.StringReader. saved)))
+        resp    (handle-write path request id)]
+    (cond->> resp saved (beside-now request saved))))
 
 (defn- sha256-base64 [^String text]
   (.encodeToString (java.util.Base64/getEncoder)
@@ -2862,9 +3045,11 @@
                 ;; device not given it) is refused before anything is read or drawn —
                 ;; only pairing is asked without a device's own token
                 (and (request-endpoint request) (not= path "/api/pair") (not (permitted? request "read" nil)))
-                (respond-json 403 {"error" (if (presented-token request)
-                                             "this device is not given 'read' — pair it again with `wiki pair --allow read,…`"
-                                             "this device is not paired with this server")})
+                (cond-> (respond-json 403 {"error" (if (presented-token request)
+                                                     "this device is not given 'read' — pair it again with `wiki pair --allow read,…`"
+                                                     "this device is not paired with this server")})
+                  ;; (a write with an id, refused for want of authority: nothing looked up)
+                  (write-id path request) (->> (writes/refused! (write-id path request))))
                 :else
                 (case (:request-method request)
                 (:get :head) (handle-get path request)
@@ -2876,6 +3061,18 @@
                                     [:headers "Set-Cookie"] (session-cookie request "" 0))
                           :else {:status 405})
                 {:status 405})))
+        ;; (spec/sync, CatchUp: a copy's request refused for want of authority)
+        _     (when (and (map? resp) (#{401 403} (:status resp)))
+                (case [(:request-method request) path]
+                  [:get "/api/sync"]        (trace/emit! {:act "ServeAsk" :reply "refused"})
+                  [:post "/api/sync-nodes"] (trace/emit! {:act "ServeWant" :reply "refused"})
+                  nil))
+        ;; a write sent with an id is told what became of it (Write-Outcome)
+        resp  (cond-> resp (write-id path request) writes/marked)
+        ;; and whoever has a pairing, with every answer, which it is (Write-Pairing)
+        resp  (if-let [pairing (when (map? resp) (pairing-name request))]
+                (assoc-in resp [:headers "Write-Pairing"] pairing)
+                resp)
         resp  (if (and (map? resp) (:status resp) (not (:co.fwoar.moldable/stream resp)))
                 (-> resp
                     (guarded path)
@@ -2996,7 +3193,7 @@
                          :on-relay   (fn [relay] (devices/note-relay! id relay))
                          :open       ["/api/pair"]
                          :accept-client-auth? true
-                         :authorize  (fn [endpoint] (when-let [t (devices/token endpoint)] {:token t}))})]
+                         :authorize  device-pairing})]
     (println (str "iroh endpoint " (:id server) " — paired devices: " (count (devices/all))
                   "; `wiki pair` shows a code to pair another"))
     server))
@@ -3094,6 +3291,10 @@
   (reset! share-proxy (some-> (or (not-empty share-proxy-header)
                                          (when (= "cloudflared" share-tunnel) "cf-connecting-ip"))
                                      str/lower-case))
+  ;; a write a server that stopped left begun is put back before anything is served
+  (writes/settle!)
+  ;; (spec/sync, CatchUp: a server that starts keeps no tree of the one before it)
+  (trace/emit! {:act "Forget"})
   ;; the handler goes in as a var, so a re-evaluated `handler` takes effect at once
   (let [;; every interface, unless told one (:ip, `serve --host IP`; else $WIKI_BIND — a
         ;; server started for a test listens on 127.0.0.1 only)

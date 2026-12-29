@@ -19,7 +19,8 @@
   (:require [clojure.string :as str]
             [wiki.cli :as cli]
             [wiki.namespaces :as nss]
-            [wiki.text :as text])
+            [wiki.text :as text]
+            [wiki.writes :as writes])
   (:import (java.nio.charset StandardCharsets)
            (java.security MessageDigest)
            (java.time LocalDate OffsetDateTime)
@@ -99,13 +100,12 @@
           mark                                           (recur more mark (conj out line))
           :else                                          (recur more nil (conj out (protect-line line))))))))
 
-(defn- append! [^java.io.File f ^String entry separator]
-  (.mkdirs (.getParentFile f))
-  (let [existing (if (.exists f) (slurp f) "")
-        existing (if (and (not= existing "") (not (str/ends-with? existing "\n")))
-                   (str existing "\n")
-                   existing)]
-    (spit f (str existing (when (not= existing "") separator) entry))))
+(defn- append!
+  "Add `entry` to the end of the journal's file `f` (after `separator`, where the file
+  holds anything): wiki.writes/append!, which locks the file while it is added to, and
+  keeps the entry of a write sent with an id until the write is applied."
+  [^java.io.File f ^String entry separator]
+  (writes/append! f entry separator))
 
 (defn append-fact!
   "Append a fact; -> its id. Throws on an empty fact."

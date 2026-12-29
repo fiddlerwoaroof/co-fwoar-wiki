@@ -59,6 +59,15 @@ An upload arrives in two steps, so a half-finished one never reaches `raw/`:
    graph are rebuilt so the file can be read at `/raw:<path>`, and a **request** is
    written.
 
+**An upload is filed whole or not at all, wherever the server stops** (the author's instruction;
+[[sync-spec]], "A write kept whole"). Stopped while the files are moved, it moves them back
+as it starts again: they are staged, and `raw/` holds nothing of them. Stopped once all are
+moved and the route has answered, it goes on: the commit (made once, though it may have been
+made just before), then the request. Only a file that was moved is moved back: one the
+operator put at that path meanwhile, or changed there, is left. An upload filed with a model
+whose run had not begun is filed, saying so, and wakes a session; the run is not begun by the
+server on its own, for it needs the token of the request that asked.
+
 **`raw/` is never overwritten**: if any target exists the upload is refused (409) and
 nothing is filed. A name is one path segment — no `/`, `\`, leading dot or control
 character, and no `|`, which would break a `[[ref|label]]` link to the file.

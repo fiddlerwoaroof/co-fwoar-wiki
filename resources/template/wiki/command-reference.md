@@ -1100,6 +1100,11 @@ the stereotype; a frame's version is the transaction that last changed it
   federated cache (`<wiki>` ∈ wp/rldev/osdev/lm; creates dirs as needed, incl. `lm:`
   subpaths). Cloudflare-gated wikis (osdev) read `<NAME>_COOKIE`/`<NAME>_UA` from the env.
   Only on the operator's explicit request — never auto-fetch during ingest.
+- `bin/wiki trace-check CatchUp|SyncWrites FILE... [--rounds] [--complete]` — check runs of the
+  real sync, as the code said its steps (one JSON event a line: `spec/sync/TRACE.md`), as
+  behaviours of the TLA+ module, with TLC: ACCEPTED, or REJECTED with how far the run could be
+  taken ([[sync-spec]], "Checking the code against the specification"). `--complete`: the logs
+  leave no step out. Exits 1 where one is rejected. Needs `tlc` (the flake's shell): host-only.
 - `bin/wiki markdown-check [DIR ...]` — draw every Markdown file (default `wiki`, `sources`, `raw`)
   with the program's own parser (`co.fwoar.markdown`) and with commonmark-java, and list the files
   whose structure differs ([[moldable-ui]]). It reports; it does not fail. It may be run in a

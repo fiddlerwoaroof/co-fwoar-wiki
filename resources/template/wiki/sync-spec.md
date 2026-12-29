@@ -15,7 +15,8 @@ at once — the store in `libs/wiki` and the apps in `libs/wiki-apple` and
 |---|---|
 | `spec/sync/Sync.tla` | the copy, the server's store, and catching up: the fast path and the repair |
 | `spec/sync/CatchUp.tla` | catching a copy up as it was built (`ticket:6a22da5d`): a copy named by its root, the server's recent trees, the walk |
-| `spec/sync/SyncWrites.tla` | writes queued on a device while offline — a design not yet chosen |
+| `spec/sync/SyncWrites.tla` | writes queued on a device while offline: the apps' outbox and the server's write routes |
+| `spec/sync/CatchUpTrace.tla`, `SyncWritesTrace.tla` | a run of the real sync, checked as a behaviour of the two modules; `TRACE.md` beside them says how |
 | `spec/sync/*.cfg` | the models TLC checks: the design, and variants broken on purpose |
 | `spec/lists/Grants.tla` | a shared list's grants, their ending, and claims ([[share-edge-mirror]], "Shared lists"): a separate model, with eleven `.cfg` of its own |
 | `scripts/tlc.sh` | checks every model |
@@ -260,9 +261,9 @@ walks where not.
 
 | Model | Bounds | Result | Distinct states | Time |
 |---|---|---|---|---|
-| `CatchUp.cfg` — the design, safety | 1 client, 3 commits, 2 trees kept, 2 in flight, a change of schema, a rewind, a remake, a restart | holds | 13,213,351 | 44 s |
-| `CatchUp.serves-head.verified.cfg` — a server that sends nodes from its present, the client checking | the same | `NoMix` holds | 14,685,412 | 51 s |
-| `CatchUp.live.cfg` — `Converges` | 1 client, 2 commits, 1 tree kept, 2 in flight | holds | 4,944,528 | 321 s |
+| `CatchUp.cfg` — the design, safety | 1 client, 3 commits, 2 trees kept, 2 in flight, a change of schema, a rewind, a remake, a restart | holds | 16,795,139 | 751 s |
+| `CatchUp.serves-head.verified.cfg` — a server that sends nodes from its present, the client checking | the same | `NoMix` holds | 18,934,553 | 1132 s |
+| `CatchUp.live.cfg` — `Converges` | 1 client, 2 commits, 1 tree kept, 2 in flight | holds | 5,861,007 | 1065 s |
 
 | Property | Model | What is broken | Trace |
 |---|---|---|---|
@@ -274,40 +275,171 @@ walks where not.
 What it says of the code: the client's two checks are what keep a copy whole — a server that answers a walk from the
 wrong tree is caught (`CatchUp.serves-head.verified.cfg`: it costs a fetch, never a mixture) — and the schema is part of what *same* compares.
 Not modelled: a walk's levels (one step, as in `Sync.tla`), the threshold past which the
-whole is sent (the server may always send it), and the capability's cut (each cut is a
-server of its own, with trees of its own).
+whole is sent (the server may always send it).
 
 ## Offline writes: `SyncWrites.tla`
 
-The apps read only, and the operator chose no outbox for now (the author's instruction);
-[[moldable-native]]'s plan is an outbox whose writes are shown as pending. So writes are a
-separate module, of a design not chosen, that says what any such design needs.
+The apps keep an outbox (built as the big-bets page's job 7 asked, the author's instruction; the
+operator had put it off, the author's instruction): a write made while the server is away is
+queued on the device, shown as pending, and sent when the server is there ([[moldable-native]],
+"The outbox"). The module says what the outbox and the server's write routes must have for a
+write to be applied at most once and never lost without a word, a device's pairing ended at
+any moment included.
 
-It models two kinds of write as the server has them — one that sets an attribute from the
-value the device saw to another (the `change` command's compare-and-set), one that adds
-something (a note, a reply) — made at any time, queued, sent oldest first and again until
-answered, with someone else changing the attribute at the server meanwhile, messages lost
-and the store made again.
+A write sets an attribute from the value the device showed (`set`), moves a thing on from any
+of the values the move can be made from (`move`: a ticket closed while open or taken), adds
+something (`add`: a note, a reply), or asks what cannot be done (`void`). It ends one of three
+ways, and the device is told which: *applied*; *conflict* (its compare failed); *refused* (the
+device may not write, or the write asks what cannot be done). One not applied becomes a
+**draft** on the device, which the person makes again or lets go of.
 
 - **`AtMostOnce`** — a write is applied at most once, however often it is sent.
-- **`NeverSilentlyLost`** — a write is in the outbox and shown as pending, or the device was
-  told what became of it, applied or refused, and what it was told is so.
+- **`NeverSilentlyLost`** — a write is pending, or a draft, or applied, and what the device was
+  told of it is so.
+- **`OnlyPaired`**, **`NoneBehind`** — a write is applied only while the pairing it was sent
+  under stands, and only while its device shows it as pending.
+- **`AloneApplies`** — where nobody else writes, a device never conflicts with itself.
 - **`Drains`** — once the server stays reachable, every pending write is applied or reported.
 
-What it forces: a write carries an id made on the device; the server keeps what it answered
-for each id — compare-and-set alone misreports a write that was applied; and that record is
-remade from git with the store, so it must be derived from what is committed; and a write
-sent again is answered again with what was recorded, never dropped as a duplicate. In the model
-applying a write and recording its id are one step, so the conclusion is stronger than "the
-record is kept": the id is in the same commit as the write it names, or a crash between the
-two applies it twice. The outbox is assumed durable — a device that restarts still has its
-queue and its ids; a device that loses them loses the writes, and nothing here shows it. What it
-left to the operator is decided (the author's instruction): there is to be an outbox in time, not now — the email-like model (the author's instruction) means one, and "no outbox yet" (the author's instruction) stands until the operator asks for it; a write the server refuses is kept on the device as a draft to redo, with the reason shown, and is never dropped; a second write may be queued on a first not yet answered, and if the first is refused the second is refused with it and both are kept as drafts (this last is the operator's decision for the device: the model itself applies an addition whatever came before it). Ids are remembered for good, in the commit of the write they name (the author's instruction).
+The models that hold, and then what the design must have, each a switch that TLC refutes
+when it is off:
 
-One design an outbox could take is in weiher-2022-blackbird (see local-first). There every write to the backend goes through one queue of identifiers and verbs, which deduplicates "so only the final version of an object gets sent if there are multiple updates" (source:Blackbird-A-reference-architecture-for-local-first-connected-mobile-apps.md, § Backend communication). That coalescing happens on the device before a write is sent. What this module forbids is the server dropping a write sent again. So the two need not conflict. But a coalesced compare-and-set compares against a different value than either write it replaces, and an addition cannot be coalesced. The operator's ruling: an outbox, when built, starts without coalescing — every write keeps its own id and the value it was compared from, sent oldest first; coalescing may be added later only for successive changes of one attribute, never for additions (the author's instruction).
+| Model (holds) | What it is | Distinct states | Time |
+|---|---|---|---|
+| `SyncWrites.alone.cfg` | A device alone never conflicts with itself: one device, three writes over three values, no one else writing and no pairing ended; every write is applied. | 202,824 | 18 s |
+| `SyncWrites.cfg` | Offline writes: safety, two devices, two writes each over two values; no pairing ended (SyncWrites.revoked.cfg). | 2,944,024 | 169 s |
+| `SyncWrites.lagging.cfg` | The same of a server whose graph is built some time after a write, and a device that is told so: its own applied changes stay shown until a graph that has them is sent. | 8,860 | 2 s |
+| `SyncWrites.live-revoked.cfg` | Liveness with a pairing ended and made again, twice: a queued write is applied or reported, or — of a device whose pairing has ended — refused and kept as a draft. One device, two writes, one message in flight; no one else writing. | 168,459 | 24 s |
+| `SyncWrites.live.cfg` | Liveness: a queued write is applied or reported once the server stays reachable. Two devices writing over each other, two writes each over two values, one in flight. | 151,395 | 53 s |
+| `SyncWrites.moves.cfg` | Moves among the changes: a write made from any of several values (a ticket closed, whether it is open or taken), shown and compared so. Every safety property; one device, two writes, one change of someone else's, one revocation, one pairing again. | 486,719 | 20 s |
+| `SyncWrites.nameless-held.cfg` | Not the design, but safe: the server takes a write that names no pairing, and the device sends nothing until it has heard its pairing's name. Every safety property holds; what it costs is SyncWrites.live-nameless-held.cfg. | 1,290,451 | 43 s |
+| `SyncWrites.refresh-under-pending.alone.cfg` | As SyncWrites.alone.cfg with the copy brought along while writes are queued: a device alone still never conflicts with itself. | 9,576 | 2 s |
+| `SyncWrites.refresh-under-pending.safe.cfg` | The copy brought along while writes are queued: nothing is applied twice and nothing lost. With the queue laid over the copy whenever it is shown, the rule that the copy waits for the outbox is needed by nothing here (SyncWrites.refresh-under-pending.alone.cfg). | 558,548 | 34 s |
+| `SyncWrites.revoked-two-devices.cfg` | As SyncWrites.revoked.cfg with two devices writing over each other and no one else, one revocation and one pairing again: two writes each, one message in flight. | 6,201,369 | 296 s |
+| `SyncWrites.revoked.cfg` | A device's pairing ended at any moment, writes queued and in flight, the device paired again or its pairing changed without it: every safety property. One device (the other is whoever edits at the server), two writes, two revocations, two pairings again. | 2,251,088 | 59 s |
+| `SyncWrites.void.cfg` | A write the server refuses for what it asks (a reply to a thing that is not there; a change it will not make, shown until the device is told), among the others: refused each time it is sent, never recorded, kept as a draft. Every safety property; one device, two writes, one revocation, one pairing again. | 324,723 | 12 s |
 
-Not modelled: a write and the copy together (the copy is brought along in one step, and a device's copy shows its own write at once); the rewinding of a branch that holds a write's commit, since git keeps
-the commit and the store derives it again.
+| Property refuted | Model | What is broken |
+|---|---|---|
+| `OnlyPaired` | `SyncWrites.checked-on-arrival.cfg` | whether the device may write is asked only as the request arrives; revoked before its turn comes, the write is applied all the same. |
+| `AtMostOnce` | `SyncWrites.crash-before-record.cfg` | the record of a write is written after the write, in a step of its own; the server dies between the two, and the write sent again is applied again. |
+| `NeverSilentlyLost` | `SyncWrites.crash-before-record.misreported.cfg` | as SyncWrites.crash-before-record.cfg, for a write that sets: applied and not recorded, sent again it is reported to the device as a conflict. |
+| `NeverSilentlyLost` | `SyncWrites.drafts-dropped.cfg` | a write the server did not apply is dropped with a notice, not kept as a draft. |
+| `Drains` | `SyncWrites.live-nameless-held.cfg` | the device sends nothing until it has heard its pairing's name. Paired again and revoked before any answer reached it, it never hears one: its writes stay pending for ever, where a write sent with no name would have been refused and kept as a draft. |
+| `Drains` | `SyncWrites.live-no-second-answer.cfg` | the server drops a write it has seen before instead of answering it again; a device whose first answer was lost waits for ever. |
+| `Drains` | `SyncWrites.live-refusal-retried.cfg` | the device takes a refusal for no answer and sends again, as it does after an error; a revoked device's writes stay pending for ever. |
+| `NoneBehind` | `SyncWrites.nameless.cfg` | the server takes a write that names no pairing, and the device sends before it has heard its pairing's name: such a write, still on its way when the device is revoked and paired again, is applied behind a draft. |
+| `NeverSilentlyLost` | `SyncWrites.no-ids-misreported.cfg` | no record of ids, compare-and-set alone: a write that was applied, sent again, is reported to the device as a conflict. |
+| `AtMostOnce` | `SyncWrites.no-ids.cfg` | the server keeps no record of the writes it has answered; one sent again is applied again. |
+| `AloneApplies` | `SyncWrites.own-vanishes.cfg` | a copy brought along from a graph not built since the device's own change was applied takes the change off what the device shows; the next is made from what it was, and conflicts with the device's own. |
+| `NoneBehind` | `SyncWrites.pairing-by-device.cfg` | a request is judged by what its device may do when it is handled, not by the pairing it names: one sent before a revocation is applied after the device is paired again, behind a draft the device was told is refused. |
+| `AtMostOnce` | `SyncWrites.record-lost.cfg` | the record of ids is lost with the store and not remade from git. |
+| `AloneApplies` | `SyncWrites.unlaid.cfg` | a change is not laid over the copy while it is queued (as a write that only moves a ticket, or saves a page over what was read, is not): the next is made from what the copy held before, and conflicts with the device's own. |
+
+Four findings the model did not have at first came from running the code against it
+("Checking the code", below), and are now in it: a copy taken from a graph the server had not
+yet built again took the device's own applied change off its screen, and the next change
+conflicted (`own-vanishes`; the server's answer now says so, `Graph-Behind`, and the device
+keeps the change laid until a copy has it); a change made over one that conflicted; an
+answer that comes late, for a write made again behind others; and a change the server will not
+make, which the device shows, and writes over, until it is told (`barred`).
+
+A write not applied is kept as a draft (the author's instruction), and one that conflicted can be
+settled from a view of the differences (the author's instruction; [[moldable-native]]): to the module
+that is the draft made again (`Redo`) with another value, compared against what the server
+said it holds. The ids of writes are remembered for good (the author's instruction): a write sent again
+is known however long the device was away. Writes that wait are not coalesced
+(the author's instruction): two changes to one thing are sent as two. A coalescing queue is in
+weiher-2022-blackbird (local-first): there every write goes through one queue of
+identifiers and verbs that deduplicates "so only the final version of an object gets sent if
+there are multiple updates" (source:Blackbird-A-reference-architecture-for-local-first-connected-mobile-apps.md,
+§ Backend communication). It need not conflict with this module, which forbids only the server
+dropping a write sent again; but a coalesced compare-and-set compares against another value
+than either write it replaces, and an addition cannot be coalesced.
+
+The same three questions had been answered before the outbox was built (the author's instruction,
+the author's instruction, the author's instruction): an outbox in time, a refused write kept on the device as
+a draft with the reason shown, ids remembered for good in the commit of the write they name,
+and no coalescing to begin with — which the later answers confirm. That answer also said a
+second write may be queued on a first not yet answered, and is refused with it if the first is
+refused. The outbox as built does otherwise: a write to something an earlier write still queued
+changes or replaces is not queued at all, and the person is told to make it again once the
+earlier one has reached the server (`co.fwoar.moldable.outbox`, `in-the-way`); writes to
+different things are queued behind each other freely. Which of the two stands is asked of the
+operator (review:d3956b12).
+
+**A write kept whole.** Applying a write is several files, and the module takes it for one
+step. What makes it one is a journal beside the write (`wiki.writes`): before the route's
+answer is kept every file is put back when the server starts again, and after it the write is
+carried through. What cannot be put back comes after the answer — an entry of a journal
+(`append!`), and what a route names to be done then (`later!`): a git commit, for a branch
+only grows, and the request that wakes a session. Each may have been done just before the
+server stopped, so doing it again comes to the same. An upload filed, a UI saved and an answer
+filed are kept so too (the author's instruction), and with no id: no browser and no app sends one with
+them (`whole!`; nothing is recorded, and sent again it is another write). The other writes sent
+with no id have no journal, as before. The tests stop the server at every point of each
+(`a-slow-write-stopped-between-two-steps-is-whole-or-not-there`), and seven stops were made
+with the process itself halted and another started: each write was all there or not at all.
+
+Not modelled: discarding a draft; the outbox's own storage, taken to be durable; a branch
+rewound that holds a write's commit, since git keeps the commit.
+
+## Two cuts and a device's pairing ended: `CatchUp.tla`
+
+`CatchUp.tla` also has what a device's token may not read (its *cut*, changed at any moment)
+and a pairing ended in the middle of a sync. **`SentInCut`** and **`WithinCut`** — nothing sent
+to a device, and nothing it holds, is outside the cut it was asked under; **`OnlyPaired`** —
+nothing is served to a device whose pairing has ended, a walk's later requests included; and
+`Converges` is to the present as the device's cut sees it.
+
+| Model (holds) | What it is | Distinct states | Time |
+|---|---|---|---|
+| `CatchUp.cuts-schema.cfg` | As CatchUp.cuts.cfg with a change of schema, a pairing ended and made again, and no rewind or restart. | 1,089,333 | 39 s |
+| `CatchUp.cuts.cfg` | A copy cut down by a capability, the cut changing at any moment: every safety property. One client, two commits (one to a chunk only the full cut reads), two changes of cut, a rewind and a restart; no change of schema (CatchUp.cuts-schema.cfg) and no pairing ended (CatchUp.revoked.cfg). | 917,611 | 33 s |
+| `CatchUp.live-cuts.cfg` | Liveness with cuts: a client whose pairing stands comes to hold the server's present as its cut sees it — so a device narrowed is cut down by its next sync. | 135,975 | 19 s |
+| `CatchUp.revoked.cfg` | A device's pairing ended at any moment, in the middle of a sync too, and the device paired again: every safety property. As CatchUp.cuts.cfg with one change of cut, one revocation and the pairing made again. | 1,170,239 | 37 s |
+
+| Property refuted | Model | What is broken |
+|---|---|---|
+| `OnlyPaired` | `CatchUp.checked-once.cfg` | only the first request of a sync is checked; a device whose pairing ends in the middle of a walk is sent the nodes it asks for. |
+| `SentInCut` | `CatchUp.shared-trees.cfg` | the trees kept are shared by every cut. A reader of the narrow cut that names the root of a tree made for the full one (here the copy a device had before it was narrowed; any reader that learnt such a root would do) is sent a difference from that tree, and what it retracts are facts its cut may not read. (A walk begun before the narrowing is sent that tree's nodes the same way.) |
+| `WithinCut` | `CatchUp.uncut-tree.cfg` | a cut's tree is made over the whole graph (only the whole is cut down); a walk brings the copy what its cut may not read. |
+
+## Checking the code against the specification
+
+**Every run of the real sync can be checked as a behaviour of these modules.** The code says
+each step it takes that the specification names (`co.fwoar.moldable.trace/emit!`, nothing
+until something listens); `bin/wiki trace-check CatchUp|SyncWrites FILE…` writes the steps as a
+TLA+ module and has TLC look for a behaviour of the specification that takes every one of them:
+ACCEPTED, or REJECTED with how far it got and what the specification held there. The trace
+specifications (`CatchUpTrace.tla`, `SyncWritesTrace.tla`) take the modules' own actions, never
+a copy of one, so the code and the specification cannot drift apart unnoticed.
+`spec/sync/TRACE.md` lists the events, what is supposed where a log says nothing, and the cost.
+
+**A fault simulator drives the real code** (`test/wiki/sync_sim.clj`; `clojure -M:test -m
+wiki.sync-sim --seed N --runs K`): the real server and the core the apps run, joined by a
+network that loses, delays, reorders and repeats messages, with the server stopped in the
+middle of a write, its graph behind, its trees forgotten, the operator writing beside, pairings
+ended and their operations changed, and the app killed. Each run is judged by what is on disk —
+every write there once or a draft on its device, the journals only grown, each copy what its
+cut may read — and by its trace. `--mutation all` breaks the real code in the ways the broken
+models are broken. `wiki.sync-sim-test` runs twenty schedules and four made by hand, in the
+JVM suite.
+
+Measured (28 December 2026): over 1,000 schedules, 19,152 writes — 10,977 applied, the rest a
+conflict or refused — none lost, none applied twice, and every trace accepted once four
+mismatches were mended, each in the checker or the module and none in the sync (the last two
+of them are the `barred` change above and two answers alike on their way, `Twin` in
+`CatchUpTrace.tla`). Of the 16 ways of breaking the code, 13 are caught by forty schedules and
+three (`checked-once`, `no-base-check`, `serves-head`) only by the schedules made by hand.
+
+With drafts settled in the runs (the same day): over 150 schedules, 2,750 writes and 233 drafts
+settled, none lost, none applied twice, every trace accepted. On the way there it was found that
+two devices each putting a paragraph in at one place were offered only one's (both are now), and
+that the simulator gave a ticket filed in a run no value to begin with, so that its trace was
+rejected. `refresh-under-pending` is then not caught by forty schedules: breaking it does no
+harm by itself, as its two models say (above), and the code keeps its own change laid all the
+same.
 
 ## Sources
 

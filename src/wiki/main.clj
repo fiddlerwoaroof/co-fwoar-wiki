@@ -58,6 +58,7 @@
             [wiki.review :as review]
             [wiki.tickets :as tickets]
             [wiki.summaries :as summaries]
+            [wiki.trace-check :as trace-check]
             [wiki.ui-store :as ui-store]
             [wiki.namespaces :as nss])
   (:gen-class))
@@ -138,6 +139,7 @@
    "store"            (assoc store-command/cli-spec :run store-command/command)
    "ingest-queue"     (assoc ingest/cli-spec :run ingest/command)
    "markdown-check"   (assoc markdown-check/cli-spec :run markdown-check/run)
+   "trace-check"      (assoc trace-check/cli-spec :run trace-check/run)
    "render-page"      (assoc render/cli-spec :run render/run :graph? true)
    "ui"               (assoc ui-store/cli-spec :run ui-store/run :graph? true)
    "bulk-highlight"   (assoc bulk-highlight/cli-spec :run bulk-highlight/run)

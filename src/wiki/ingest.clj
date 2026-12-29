@@ -13,7 +13,10 @@
   `file!` moves the batch into raw/, commits it and writes a *request*,
   .wiki-ingest/queue/<id>.json: {id name paths model note at commit status}. The
   directory is local state (gitignored): the durable record is the commit, and
-  the graph's uningested-raw check still names a raw file no page cites.
+  the graph's uningested-raw check still names a raw file no page cites. Where the
+  server stops between these, the batch is staged again and raw/ holds nothing of it,
+  or all of it is filed (wiki.writes/whole!): the files are moved, and what cannot be
+  taken back — the commit, and the request that wakes a session — follows (`later!`).
 
   **An upload's state is its run's** (facts#605e8b97; `state`): an upload filed with a
   model is taken by a run of the frame harness at once (wiki.task-runs, through
@@ -38,7 +41,8 @@
             [wiki.edit :as edit]
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson]
-            [wiki.task-runs :as task-runs])
+            [wiki.task-runs :as task-runs]
+            [wiki.writes :as writes])
   (:import (java.io File InputStream)
            (java.nio.charset StandardCharsets)
            (java.nio.file Files StandardCopyOption)
@@ -135,6 +139,17 @@
                         (.getBytes (str (str/join "\n" paths) "\n" at) StandardCharsets/UTF_8))]
     (subs (apply str (map #(format "%02x" %) digest)) 0 8)))
 
+;; what files moved into raw/ are still to have: the commit, and then the request, which
+;; says it (one there already was written before the server stopped)
+(writes/later-kind! "ingest-filed"
+                    (fn [{:strs [request message]} _]
+                      (or (when (.isFile (queue-file (get request "id")))
+                            (json/read-str (slurp (queue-file (get request "id")))))
+                          (let [[committed? detail] (if (edit/git-repo?)
+                                                      (edit/commit-once! (get request "paths") message)
+                                                      [false "not a git repository"])]
+                            (write-request! (assoc request (if committed? "commit" "uncommitted") detail))))))
+
 (defn file!
   "File a staged batch in raw/, commit it, and queue a request to ingest it
   -> the request. Nothing in raw/ is ever replaced: an existing path is a 409. `model`,
@@ -146,8 +161,12 @@
                    (filter #(.isFile ^File %))
                    (sort-by #(.getName ^File %)))
         _     (when (empty? files) (fail "nothing was uploaded"))
-        ;; a refused batch is dropped: the page sends the files again
-        drop! (fn [] (doseq [^File f files] (.delete f)) (.delete dir))
+        ;; a refused batch is dropped: the page sends the files again (out of the way
+        ;; first, in one step: half a batch is never filed as if it were all of one)
+        drop! (fn [] (let [gone (File. (.getParentFile dir) (str "dropped-" batch))]
+                       (.renameTo dir gone)
+                       (doseq [^File f files] (.delete (File. gone (.getName f))))
+                       (.delete gone)))
         moves (try (vec (targets files name))
                    (catch clojure.lang.ExceptionInfo e (drop!) (throw e)))
         rels  (mapv second moves)]
@@ -157,23 +176,18 @@
         (conflict rel " already exists — raw/ is never overwritten; choose another name")))
     (doseq [[^File f rel] moves]
       (let [to (nss/file rel)]
+        (writes/moving! f to)
         (.mkdirs (.getParentFile to))
         (Files/move (.toPath f) (.toPath to) (into-array java.nio.file.CopyOption []))))
     (.delete dir)
-    (let [title  (or (not-empty (str/trim (str name))) (subs (first rels) (count "raw/")))
-          [committed? detail]
-          (if (edit/git-repo?)
-            (edit/git-commit! rels (str "raw: " title " (uploaded for ingest)"))
-            [false "not a git repository"])
-          at     (now)]
-      (write-request!
-       (cond-> (array-map "id" (request-id rels at) "name" title "paths" rels)
-         (not-empty (one-line model)) (assoc "model" (one-line model))
-         (not-empty (one-line note)) (assoc "note" (one-line note))
-         true                        (assoc "at" at)
-         committed?                  (assoc "commit" detail)
-         (not committed?)            (assoc "uncommitted" detail)
-         true                        (assoc "status" "pending"))))))
+    (let [title   (or (not-empty (str/trim (str name))) (subs (first rels) (count "raw/")))
+          at      (now)
+          request (cond-> (array-map "id" (request-id rels at) "name" title "paths" rels)
+                    (not-empty (one-line model)) (assoc "model" (one-line model))
+                    (not-empty (one-line note)) (assoc "note" (one-line note))
+                    true                        (assoc "at" at "status" "pending"))]
+      (writes/later! request "ingest-filed"
+                     {"request" request "message" (str "raw: " title " (uploaded for ingest)")}))))
 
 (defn requests
   "Every request, oldest first."
@@ -349,6 +363,13 @@
   again, and wakes a watcher."
   [id why]
   (write-request! (assoc (request id) "not_begun" (one-line why))))
+
+;; a run is begun by the request that asked for it, under its token: where the server
+;; stopped before it was, the upload is filed, saying so
+(writes/later-kind! "ingest-begun"
+                    (fn [{:strs [id model]} body]
+                      (when (seq model) (not-begun! id "the server stopped before it began"))
+                      body))
 
 (defn done!
   "Mark an upload ingested by hand. Refused while its run goes, waits for the operator's

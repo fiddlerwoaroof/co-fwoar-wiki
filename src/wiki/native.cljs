@@ -82,6 +82,11 @@
   server last said of them (GET /api/models), where the host kept its answer
   (`models`).
 
+  The wiki's commands that write — a reply, a ticket filed or moved, a note, a
+  passage marked, a page saved — are requests the device's outbox holds
+  (wiki.write-effects; the core's `outboxEffect` and `outboxStep`): the port builds no
+  body and sends none itself.
+
   scripts/build-native.sh compiles it into WikiKit's resources (wiki-core.js)."
   (:require [co.fwoar.moldable.ui :as ui]
             [co.fwoar.moldable-native.api :as api]
@@ -94,7 +99,9 @@
             [wiki.math :as math]
             [wiki.namespaces :as nss]
             [wiki.ui]
-            [wiki.views :as views]))
+            [wiki.views :as views]
+            ;; (the wiki's effects that write, as requests: what `outboxEffect` reads)
+            [wiki.write-effects]))
 
 (defonce ^:private namespaces (atom [nil nil])) ; [the text the host gave, it read]
 

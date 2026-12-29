@@ -26,8 +26,9 @@
             [wiki.journal :as journal]
             [wiki.namespaces :as nss]
             [wiki.pyjson :as pyjson]
-            [wiki.tickets :as tickets])
-  (:import (java.io File)
+            [wiki.tickets :as tickets]
+            [wiki.writes :as writes])
+  (:import (java.io File RandomAccessFile)
            (java.nio.charset StandardCharsets)
            (java.nio.file Files StandardCopyOption)
            (java.security MessageDigest)
@@ -76,10 +77,24 @@
   (let [f   (file-of id)
         tmp (File. (.getParentFile f) (str "." (.getName f) ".tmp"))]
     (.mkdirs (.getParentFile f))
+    (writes/step! f)
     (spit tmp (str (pyjson/indented entity {:indent 1}) "\n"))
     (Files/move (.toPath tmp) (.toPath f)
                 (into-array java.nio.file.CopyOption [StandardCopyOption/REPLACE_EXISTING]))
     entity))
+
+(defn- locked
+  "(f) run holding the lock on the review items: an item is read, changed and written
+  whole, so of two replies or resolutions of one item at once (another thread of the
+  server, another process's `wiki review`) the second would write the first's away. A
+  file lock, as the tickets' is; in local state (.wiki-ingest), which git does not hold."
+  [f]
+  (let [lock (nss/file ".wiki-ingest" "review.lock")]
+    (.mkdirs (.getParentFile lock))
+    (locking locked
+      (with-open [raf (RandomAccessFile. lock "rw")
+                  _   (.lock (.getChannel raf))]
+        (f)))))
 
 (defn- entity
   "An item's entity map, keys in file order, empty values left out."
@@ -148,17 +163,18 @@
   "The operator's answer to an item: recorded as a fact (so it can be cited)
   and linked from the item, which is now \"answered\" -> {:id :fact}."
   [id-or-ref text]
-  (let [id   (bare-id id-or-ref)
-        item (or (read-item id) (fail "no review item " id))
-        text (one-line text)]
-    (when (= text "") (fail "an empty reply"))
-    (let [fact (journal/append-fact!
-                (str "In reply to review:" id " (" (get item ":review/question") "): " text))]
-      (write! id (entity id (assoc item
-                                   ":review/status" "answered"
-                                   ":review/answer" (conj (vec (get item ":review/answer"))
-                                                          [":node/ref" (str "facts#" fact)]))))
-      {:id id :fact fact})))
+  (locked
+   #(let [id   (bare-id id-or-ref)
+          item (or (read-item id) (fail "no review item " id))
+          text (one-line text)]
+      (when (= text "") (fail "an empty reply"))
+      (let [fact (journal/append-fact!
+                  (str "In reply to review:" id " (" (get item ":review/question") "): " text))]
+        (write! id (entity id (assoc item
+                                     ":review/status" "answered"
+                                     ":review/answer" (conj (vec (get item ":review/answer"))
+                                                            [":node/ref" (str "facts#" fact)]))))
+        {:id id :fact fact}))))
 
 (defn unresolved
   "A check for `resolve!`: refuses (409) an item that is resolved already — what a
@@ -172,13 +188,14 @@
   may refuse by throwing."
   ([id-or-ref resolution] (resolve! id-or-ref resolution nil))
   ([id-or-ref resolution check]
-   (let [id   (bare-id id-or-ref)
-         item (or (read-item id) (fail "no review item " id))]
-     (when check (check item))
-     (write! id (entity id (assoc item
-                                  ":review/status" "resolved"
-                                  ":review/resolved" (str (LocalDate/now))
-                                  ":review/resolution" (one-line resolution)))))))
+   (locked
+    #(let [id   (bare-id id-or-ref)
+           item (or (read-item id) (fail "no review item " id))]
+       (when check (check item))
+       (write! id (entity id (assoc item
+                                    ":review/status" "resolved"
+                                    ":review/resolved" (str (LocalDate/now))
+                                    ":review/resolution" (one-line resolution))))))))
 
 (defn- fact-line [id]
   (when-let [rel (nss/fact-rel id)]

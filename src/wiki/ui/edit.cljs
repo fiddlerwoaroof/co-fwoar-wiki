@@ -13,6 +13,8 @@
   over a change made meanwhile, unbalanced note markers) are said the same way:
   in the editor's own line while it is open, in a sheet otherwise."
   (:require [co.fwoar.moldable.dom :as dom :refer [$ esc enc]]
+            [co.fwoar.moldable.outbox :as outbox]
+            [wiki.write-effects]
             [wiki.ui.page :as page]))
 
 (defn- editing "What is being edited — {ref mtime ctrl materialized}, the viewer's — or nil." []
@@ -55,11 +57,11 @@
   which stays open, or in a sheet where no editor is. -> a promise of whether
   the state changed, rejected where the save was refused."
   [ref text base show-again]
-  (let [here? (fn [] (= ref (some-> (editing) (unchecked-get "ref"))))]
+  (let [here? (fn [] (= ref (some-> (editing) (unchecked-get "ref"))))
+        ;; (the route and the body are the request the effect asks: wiki.write-effects)
+        {:strs [route body]} (outbox/request ["save-page" ref text base])]
     (when (here?) (say! "saving…" false))
-    (-> (dom/post-json "/api/save-page" {:ref ref :text text
-                                         :base_mtime (get base "mtime")
-                                         :materialized (get base "materialized")})
+    (-> (dom/post-json (str "/api/" route) body)
         (.then (fn [out]
                  (when (here?) (close!))
                  (-> (show-again)

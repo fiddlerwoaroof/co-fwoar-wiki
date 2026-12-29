@@ -610,9 +610,9 @@ The web's rules carry over to every port:
   command loop runs it.
 - **Effects:** `[:set slot v]` and the other state effects run in the core. An effect that
   writes (reply, annotate, save, upload) is POSTed to the server, with the operation its route
-  needs. With no connection it is queued in an outbox and shown as pending. (Not built:
-  the apps read only. What an outbox needs for a write to be applied once and never lost
-  silently is specified in [[sync-spec]], the author's instruction. The operator's decisions for it — an outbox in time, a refused write kept as a draft, a queued write refused with the one it waits on — are stated there, the author's instruction.)
+  needs. With no connection it is queued in an outbox and shown as pending ("The outbox",
+  below; what it needs for a write to be applied once and never lost silently is specified
+  in [[sync-spec]], the author's instruction; the operator's earlier decisions for it, the author's instruction, are set beside the outbox as built there).
 
 ## What is the wiki's, not the library's
 
@@ -3204,6 +3204,54 @@ no secret.
 Tested: `what-draws-nothing-can-be-seen-on-the-canvas` and `over-iroh-read-is-granted-explicitly`
 in Clojure; `DesignerWindowTests`, `PermittedTests` and WikiKit's `PermissionsTests` in Swift.
 
+## The outbox
+
+A write made while the server is away is kept and sent when it is there (the author's instruction). What
+it must hold to is `spec/sync/SyncWrites.tla` ([[sync-spec]], "Offline writes"), and its real
+runs are checked against that.
+
+- **The outbox is the core's**: `co.fwoar.moldable.outbox`, a pure function of the outbox and a
+  step (`outboxStep`), which answers what to keep, what request to carry and what to say. A port
+  keeps a text and carries requests; the steps are in `libs/moldable-native/README.md`. The
+  wiki's writes are described as data in `wiki.write-effects` (a route, a body, what is laid over
+  the copy), and the browser sends the same ones.
+- **A write carries an id made on the device** (`Write-Id`), and the server answers what became
+  of it (`Write-Outcome`: `applied`, `conflict` with the value it holds, `refused`). It is sent
+  again under that id until it is answered. `wiki.writes` keeps the outcome with the write in one
+  durable step and answers a write sent again from that; what a crash left half done is carried
+  through, or cleared, when the server starts.
+- **A write is judged by the pairing it was sent under.** The server names the pairing in force on
+  every answer to a paired device (`Write-Pairing`: a name, no token) and the device says it on
+  each write. One sent under a pairing since ended is refused however late it arrives.
+- **What waits is shown**: the device draws its copy with its own writes laid over it, and the
+  UI `outbox` lists what waits and what was not made. A write not applied is a **draft** there,
+  with why, to be made again or let go of.
+- **A draft that conflicted is settled from a view of the differences**
+  (the author's instruction, the author's instruction). Its card (`outbox-conflict`) shows how the device
+  changed the text both began from and how the server's was changed, what was taken out struck
+  and what was put in underlined, and says whether the two fit together. **Put together…**
+  opens a sheet (`outbox-settle`) whose field begins with both changes in one text: lines both
+  put in at one place are both there, and where both changed the same words the device's
+  stand there, and the sheet names them. What the field
+  holds is what is sent, over what the server was said to hold: a third change made meanwhile
+  is another conflict, settled from there. **Send mine instead** replaces the server's text,
+  and **Keep the server's** discards the draft. Nothing is sent that was not shown.
+  The comparison is `co.fwoar.moldable.differing` (by lines, and within them by words) and
+  what is settled is `co.fwoar.moldable.outbox/reconciling`: the port only draws. A refusal, a
+  ticket's move and a number have no two texts; their card (`outbox-unmade`) says what was
+  asked and why it was not made.
+- **A page's save that conflicts is told the page as it is now** (`"current"`, its time, and
+  `"currently"`, its text), where the request may read it, and as it is when the answer is
+  given: the record of writes keeps no page. Without it a save sent again was made over the
+  same old time and conflicted for ever.
+- **A write applied stays laid over the copy until the copy has it.** `/api/sync` says
+  `Graph-Behind` where the server's graph has not been built since its last write; the device
+  then keeps its applied writes laid and brings the copy along again after a while.
+- **A page is not saved over the device's own unsent change to it**: such a save is declined and
+  it is said why (the command is not yet drawn disabled beforehand).
+- **What is not queued**: an upload, a share's link (shown once), a UI saved from the designer.
+  They need the server.
+
 ## Open questions
 
 Both questions filed in the [[review-queue]] are answered. Where the wiki's app target lives
@@ -3211,7 +3259,8 @@ Both questions filed in the [[review-queue]] are answered. Where the wiki's app 
 (the author's instruction; moved in `ticket:fce914cc`). Whether the host's Iroh endpoint is a
 sidecar or runs in the JVM (review:23abd508): inside the server, without dumbpipe
 (the author's instruction) — as it was built. How much offline the first iOS version promises (review:9c230326) was
-answered (the author's instruction): reading offline, with no outbox.
+answered (the author's instruction): reading offline, with no
+outbox; the outbox came later ("The outbox", above).
 
 ## Sources
 

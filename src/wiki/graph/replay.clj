@@ -613,8 +613,11 @@
   64: frame-efficiency (facts#8c312a93, facts#0c788e10): :frame/draft-model and :slot/tier
   in the schema, :optional-models on :model-registry, optional-model-editor and
   boolean-editor views, updated frame-world and task-runner views, and run-task command
-  taking draft-model, probe, and per-slot."
-  64)
+  taking draft-model, probe, and per-slot.
+  65: offline writes (facts#a9415859, facts#1052b9ae, facts#b551bd06): :moldable/draft
+  in the schema, and the outbox's views (outbox, outbox-conflict, outbox-draft-chooser,
+  outbox-settle, outbox-unmade) among the framework's own, with 64 as main has it."
+  65)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

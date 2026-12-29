@@ -1038,6 +1038,10 @@
     ":graph/label": "has the command",
     ":graph/inverse": "is a command of"
   },
+  ":moldable/draft": {
+    ":graph/layer": "derived",
+    ":graph/doc": "A change a device made that the server did not take, kept in its outbox as a draft: the write's id. Laid over the graph that device draws (co.fwoar.moldable.outbox/lay), never asserted and never in a store."
+  },
   ":check/level": {
     ":graph/layer": "derived",
     ":graph/doc": "How much a health check's findings matter: error, warn or info. A check is an entity the snapshot derives (wiki.graph.health, from wiki.graph.checks): its ref is check:<id>, its :node/ns its type, check, and its :node/title what it looks for."

@@ -19,7 +19,8 @@
             [wiki.files :as files]
             [wiki.journal :as journal]
             [wiki.namespaces :as nss]
-            [wiki.text :as text])
+            [wiki.text :as text]
+            [wiki.writes :as writes])
   (:import (java.io File)
            (java.nio.file Files LinkOption StandardCopyOption)
            (java.util.concurrent TimeUnit)
@@ -104,6 +105,7 @@
       body)))
 
 (defn write-annotation! [^File f anchors body kind]
+  (writes/step! f)
   (spit f (annotation-text anchors body kind)))
 
 (defn- annotation-file ^File [id] (nss/file "annotations" (str id ".md")))
@@ -167,6 +169,7 @@
                     (invalid "selection not found in the page source "
                              "(it may cut through a link — try extending the selection)"))
                   (let [id (new-annotation-id rest words)]
+                    (writes/step! target)
                     (spit target (str (subs raw 0 s) "[[<ann:" id "]]" hit "[[>ann:" id "]]" (subs raw e)))
                     (write-annotation! (annotation-file id) [] note kind)
                     id))))]
@@ -191,11 +194,13 @@
             :when (str/ends-with? name ".md")
             :let [f (nss/file "wiki" name) raw (text/read-text f)]
             :when (str/includes? raw start)]
+      (writes/step! f)
       (spit f (-> raw (str/replace start "") (str/replace end ""))))
     (.mkdirs (nss/file "trash"))
     (let [target (first (remove #(.exists ^File %)
                                 (cons (nss/file "trash" (str id ".md"))
                                       (map #(nss/file "trash" (str id "-" % ".md")) (iterate inc 2)))))]
+      (writes/step! (annotation-file id) target)
       (Files/move (.toPath (annotation-file id)) (.toPath ^File target) (make-array StandardCopyOption 0))
       {"id" id "trashed" (str "trash/" (.getName ^File target))})))
 
@@ -315,10 +320,13 @@
   (let [[ns rel] (editable-target ref)
         f (nss/file rel)]
     (when-not (.isFile f) (invalid ref))
-    (let [[s located] (if (:standoff ns)
+    ;; (its time before its text: written between the two, the text is newer than the time
+    ;; says, and a save made from it is a conflict — never a write over what was not read)
+    (let [at          (mtime f)
+          [s located] (if (:standoff ns)
                         (materialize (text/read-text f) (page-anchors ref))
                         [(text/read-text f) []])]
-      (array-map "ref" ref "namespace" (:name ns) "text" s "mtime" (mtime f) "materialized" located))))
+      (array-map "ref" ref "namespace" (:name ns) "text" s "mtime" at "materialized" located))))
 
 (defn- wiki-marker-check
   "Inline-annotation invariants on a wiki page edit -> [errors warnings]. Errors
@@ -416,6 +424,7 @@
             (let [[errors warnings] (wiki-marker-check (text/read-text f) s)]
               (when (seq errors) (invalid (str/join "; " errors)))
               [s warnings]))]
+      (writes/step! f)
       (spit f (-> s (str/replace "\r\n" "\n") (str/replace "\r" "\n")))
       (array-map "ok" true "ref" ref "mtime" (mtime f) "warnings" warnings))))
 
@@ -506,6 +515,26 @@
             (if (::git (ex-data e)) [false (ex-message e)] (throw e)))
           (finally (.delete idx)))))))
 
+(defn commit-once!
+  "`git-commit!`, for a commit that may have been made already (the server stopped
+  before it could say so: wiki.writes/later!) -> [committed? the commit, or why not]:
+  paths that match HEAD are committed, in the last commit that changed them, and the
+  index is brought to them, which the stop may have come before."
+  [rels message]
+  (let [[ok detail :as out] (git-commit! rels message)]
+    (if (and (not ok) (= detail "nothing to commit"))
+      (do (apply git nil "reset" "-q" "--" rels)
+          [true (second (apply git nil "log" "-1" "--format=%H" "--" rels))])
+      out)))
+
+;; a refined page committed with the fact it cites (this month's facts: where the fact
+;; was appended); best-effort, the answer saying whether it was
+(writes/later-kind! "refine-commit"
+                    (fn [{:strs [rel message]} body]
+                      (let [[ok detail] (commit-once! [rel (nss/resolve-rel "facts")] message)]
+                        (cond-> (assoc body "committed" (boolean ok))
+                          (not ok) (assoc "warnings" [(str "saved, but the refine commit failed: " detail)])))))
+
 (defn file-answer!
   "Persist a Query answer as a wiki page, with a provenance fact citation. A fresh
   answer refuses to overwrite an existing page. With `overwrite?` (a refined page
@@ -542,15 +571,12 @@
           answer (text/strip answer)]
       ;; the answer often already ends with its own Sources section: append the
       ;; provenance bullet under it rather than adding a second one
+      (writes/step! f)
       (spit f (if (re-find #"(?mU)^#{2,}\s+Sources\s*$" answer)
                 (str "# " heading "\n\n" answer "\n" bullet "\n")
                 (str "# " heading "\n\n" answer "\n\n## Sources\n\n" bullet "\n")))
-      (let [[ok detail] (if (and refine? (git-repo?))
-                          ;; commit the refined page + its provenance fact; best-effort
-                          ;; (this month's facts: where the fact was appended)
-                          (git-commit! [rel (nss/resolve-rel "facts")] (str "wiki: refine " ref (by " (model: ")))
-                          [false "nothing to commit"])]
-        (array-map "ok" true "ref" ref "fact" id "mtime" (mtime f) "committed" (boolean ok)
-                   "warnings" (if (or ok (= detail "nothing to commit"))
-                                []
-                                [(str "saved, but the refine commit failed: " detail)]))))))
+      (writes/written!) ; (before anything slow: the page is as this left it)
+      (let [out (array-map "ok" true "ref" ref "fact" id "mtime" (mtime f) "committed" false "warnings" [])]
+        (if (and refine? (git-repo?))
+          (writes/later! out "refine-commit" {"rel" rel "message" (str "wiki: refine " ref (by " (model: "))})
+          out)))))

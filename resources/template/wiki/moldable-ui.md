@@ -2519,7 +2519,8 @@ The client and the designer were first written as plain JavaScript and then port
     edited where it is. All three always ask (`:sheet`), through
     `ui/components/annotate-values.edn`, `highlight-values.edn` and
     `note-rewrite-values.edn`; what they arrive with is proposed. A `:field` with `:lines`
-    above one is a text area (a gadget `text-area`), for a note; `:code true` on a
+    above one is a text area (a gadget `text-area`), for a note; `:initial` names a source
+    whose first value it begins with (the sheet `outbox-settle`); `:code true` on a
     `:field` or `:input` marks a query, ref, schema spec or Markdown source rather than
     prose so native ports turn off smart punctuation and autocorrection. In the browser the selection
     toolbar and the card's ✎ are still how the values are asked for, and what they file is

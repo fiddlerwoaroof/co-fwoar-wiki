@@ -1263,10 +1263,11 @@
         q       (slot-question w i slot)]
     [{"role" "system" "content" (get @spec "system_prompt")}
      {"role" "user"
-      "content" (cond-> (conj (update data (dec (count data)) assoc "cache_control" breakpoint)
-                              {"type" "text" "text" (render-stereotype (world-st w)) "cache_control" breakpoint})
-                  settled (conj {"type" "text" "text" settled "cache_control" breakpoint})
-                  true    (conj {"type" "text" "text" q}))}]))
+      ;; (the settled fills are always sent: they carry the per-slot mode's guidance)
+      "content" (conj (update data (dec (count data)) assoc "cache_control" breakpoint)
+                      {"type" "text" "text" (render-stereotype (world-st w)) "cache_control" breakpoint}
+                      {"type" "text" "text" settled "cache_control" breakpoint}
+                      {"type" "text" "text" q})}]))
 
 (defn- tool-name [t] (get-in t ["function" "name"]))
 
@@ -4180,8 +4181,7 @@
   [{:keys [conn model world-model task-text frames picked-why runs all id dir emit! probe-verdict]}]
   (let [all        (or all runs)
         verdict    (if (and probe-verdict (= 1 (count runs)) (= (:choice probe-verdict) (:stem (first runs))))
-                     (let [w        (first runs)
-                           rec-sum  (requiring-resolve 'wiki.frame-judge/record-summary)
+                     (let [rec-sum  (requiring-resolve 'wiki.frame-judge/record-summary)
                            rank-w   (requiring-resolve 'wiki.frame-judge/rank-worlds)
                            summaries (into {} (for [r all] [(:stem r) (rec-sum (:st r) (:world r))]))
                            ranking   (rank-w (for [r all] {:stem (:stem r) :summary (summaries (:stem r))}))]

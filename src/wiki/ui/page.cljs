@@ -32,6 +32,8 @@
             [co.fwoar.moldable.client :as client]
             [co.fwoar.moldable.dom :as dom :refer [$ $$ esc]]
             [co.fwoar.moldable.live :refer [apply-folds! observe-scroll!]]
+            [co.fwoar.moldable.outbox :as outbox]
+            [wiki.write-effects]
             [wiki.ui.math :as math]))
 
 (defn- asked
@@ -84,6 +86,15 @@
                (-> (.json res)
                    (.catch (fn [_] #js {}))
                    (.then (fn [out] [(.-ok res) (js->clj out)])))))))
+
+(defn- write!
+  "`post!`, of an effect that writes (its arguments plain): the route and the body are
+  the request the effect asks of the server (wiki.write-effects), said once for every
+  side — with `over`, what only the page knows of it, in the body's place for it."
+  ([effect] (write! effect nil))
+  ([effect over]
+   (let [{:strs [route body]} (outbox/request effect)]
+     (post! (str "/api/" route) (merge body over)))))
 
 ;; ------------------------------------------------------------------- telling
 
@@ -223,7 +234,7 @@
 
 (defn- rewrite-note-as!
   [id text]
-  (-> (post! "/api/edit-annotation" {:id id :note text})
+  (-> (write! ["rewrite-note" id text])
       (.then (fn [[ok? out]]
                (let [card (card-of id)]
                  (cond
@@ -300,7 +311,7 @@
   asks first: its :confirm.) -> a promise of its end, so the command is in
   flight till the page is being loaded again."
   [id]
-  (-> (post! "/api/trash-annotation" {:id id})
+  (-> (write! ["trash-and-reload" id])
       (.then (fn [[ok? out]]
                (if ok?
                  (.reload js/location)
@@ -417,7 +428,8 @@
         occurrence (if sel (js/countOccurrenceForSelection article text (:range sel)) 1)]
    (if (and sel (not= "highlight" kind) (str/blank? note))
     (js/Promise.resolve false)
-    (-> (post! "/api/annotate" {:page page :text text :note note :occurrence occurrence :kind kind})
+    ;; (which occurrence of the words was selected is the selection's to say)
+    (-> (write! [(if (= "highlight" kind) "highlight" "annotate") page text note] {"occurrence" occurrence})
         (.then
          (fn [[ok? out]]
            (cond

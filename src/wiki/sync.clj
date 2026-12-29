@@ -17,12 +17,28 @@
   whose tree is among those kept is sent the difference in one answer (the fast path);
   another walks down the newest."
   (:require [clojure.data.json :as json]
+            [clojure.string :as str]
             [co.fwoar.moldable.merkle :as merkle]
-            [co.fwoar.moldable.sync :as sync]))
+            [co.fwoar.moldable.sync :as sync]
+            [co.fwoar.moldable.trace :as trace]))
 
 (def ^:private kept-trees
   "How many trees are kept for each cut: the newest and those made before it."
   8)
+
+(defn- keeping
+  "Of what was made for a cut, newest first, what is kept: the newest of each tree, of
+  the last `kept-trees` trees. A graph built again with nothing changed makes no other
+  tree, and takes no other's place (spec/sync, CatchUp: Keeping)."
+  [made]
+  (->> made
+       (reduce (fn [[roots kept] m]
+                 (let [root (:root (:tree m))]
+                   (if (roots root) [roots kept] [(conj roots root) (conj kept m)])))
+               [#{} []])
+       second
+       (take kept-trees)
+       vec))
 
 (defonce ^:private trees (atom {})) ; cut -> [made …], newest first
 
@@ -49,8 +65,13 @@
       (if-let [m (some #(when (= (:built snapshot) (:built %)) %) all)]
         [m (remove #(identical? m %) all)]
         (let [m (made-of snapshot (first all))]
-          (swap! trees assoc cut (vec (take kept-trees (cons m all))))
+          (swap! trees assoc cut (keeping (cons m all)))
           [m all])))))
+
+(defn- kept-roots
+  "The roots of the trees kept for `cut` now, newest first (for the trace)."
+  [cut]
+  (vec (distinct (map (comp :root :tree) (get @trees cut)))))
 
 (defn answer
   "GET /api/sync for a reader of `cut`, reading `snapshot`, asking `asked` ({:root :meta
@@ -60,6 +81,12 @@
         {:keys [sync body mark]} (sync/answer now (map :tree earlier) asked)
         headers {"Content-Type" "application/json; charset=utf-8" "Cache-Control" "no-store"
                  "Graph-Sync" sync "Graph-Mark" mark}]
+    ;; (spec/sync, CatchUp: the request's root is none where the whole is asked for, or
+    ;; the copy chunks another way)
+    (trace/emit! {:act "ServeAsk" :cut (str/join "+" cut)
+                  :from (when (and (not (:whole asked)) (= merkle/chunking (:chunking asked))) (:root asked))
+                  :from-meta (:meta asked)
+                  :reply sync :root (:root (:tree now)) :meta (:meta-hash now) :kept (kept-roots cut)})
     {:status 200 :headers headers :body (if (= "whole" sync) @(:whole now) body)}))
 
 (defn nodes
@@ -69,9 +96,12 @@
   (let [root (str (get body "root"))
         tree (some #(when (= root (:root (:tree %))) (:tree %)) (get @trees cut))
         {:keys [status body]} (sync/nodes tree body)]
+    (trace/emit! {:act "ServeWant" :cut (str/join "+" cut) :root root
+                  :reply (case (int status) 200 "nodes" 409 "gone" (str status))})
     {:status status :headers {"Content-Type" "application/json; charset=utf-8" "Cache-Control" "no-store"} :body body}))
 
 (defn forget!
   "Let every tree go (a test's, or a server's whose graph was remade)."
   []
+  (trace/emit! {:act "Forget"})
   (reset! trees {}))

@@ -61,7 +61,8 @@
             [wiki.graph.store :as store]
             [wiki.namespaces :as nss]
             [wiki.review :as review]
-            [wiki.text :as text]))
+            [wiki.text :as text]
+            [wiki.writes :as writes]))
 
 (defn- fail [& msg] (throw (ex-info (apply str msg) {:wiki/error true})))
 
@@ -686,6 +687,15 @@
   [db world out skipped commit]
   (outcomes world out skipped commit #(d/entid db [:node/ref (step-ref world %)])))
 
+(defn staged-decision
+  "What the stage says last of the decision on the step `ref`, or nil where it says
+  nothing: what a change to it is compared with (`change!`), ahead of the graph as last
+  built."
+  [ref]
+  (some #(when (and (map? %) (= ref (get % ":node/ref")) (contains? % ":step/decision"))
+           (get % ":step/decision"))
+        (rseq (vec (stage/items)))))
+
 (defn change!
   "A view's change to a step of a plan (co.fwoar.moldable.change has checked it against
   the graph and held it to the moves of :step/decision): its decision, staged. Compared
@@ -694,11 +704,10 @@
   [{:keys [ref attr old new]} _who]
   (when-not (and (= attr ":step/decision") (str/ends-with? (str ref) "!step"))
     (throw (ex-info (str attr " of " ref " is not changed from a view") {:status 400})))
-  (let [last-staged (some #(when (and (map? %) (= ref (get % ":node/ref")) (contains? % ":step/decision"))
-                             (get % ":step/decision"))
-                          (rseq (vec (stage/items))))]
+  (let [last-staged (staged-decision ref)]
     (when (and last-staged (not= last-staged old))
       (throw (ex-info (str ref " is " last-staged ", not " old) {:status 409 :current last-staged})))
+    (writes/step! (stage/file))
     (stage/add! [{":node/ref" ref ":step/decision" new}])
     {"ref" ref "attr" attr "new" new}))
 

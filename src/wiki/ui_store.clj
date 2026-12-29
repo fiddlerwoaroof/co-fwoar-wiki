@@ -83,6 +83,7 @@
 (def vocabulary store/vocabulary)
 (def print-doc store/print-doc)
 (def print-composite store/print-composite)
+(def saved-file store/saved-file)
 (def save! store/save!)
 (def stylesheet store/stylesheet)
 

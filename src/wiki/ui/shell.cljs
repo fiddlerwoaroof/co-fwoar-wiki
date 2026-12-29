@@ -29,6 +29,8 @@
             [wiki.ui.task-run :as task-run]
             [wiki.ui.upload :as upload]
             [wiki.views :as views]
+            [wiki.write-effects]
+            [co.fwoar.moldable.outbox :as outbox]
             [co.fwoar.moldable.route :as route]
             [co.fwoar.moldable.sse :as sse]
             [co.fwoar.moldable.views :as mv]))
@@ -405,17 +407,25 @@
   (-> (dom/post-json path body)
       (.then (fn [_] (show-again!)))
       (.catch (fn [e] (page/tell! what (.-message e)) false))))
+
+(defn- written!
+  "`filed!`, of an effect that writes (its arguments plain): the route and the body are
+  the request the effect asks of the server (wiki.write-effects), said once for every
+  side. The browser sends it at once."
+  [what effect]
+  (let [{:strs [route body]} (outbox/request effect)]
+    (filed! what (str "/api/" route) body)))
 ;; a ticket filed from its sheet: the server records it, and the fact it cites
-(client/effect! "file-ticket"  (fn [[a b] _] (filed! "File a ticket" "/api/ticket" {:title (value-text a) :detail (value-text b)})))
+(client/effect! "file-ticket"  (fn [[a b] _] (written! "File a ticket" ["file-ticket" (value-text a) (value-text b)])))
 ;; a ticket taken, done or dropped and a review item resolved (the commands of the
 ;; documents `tickets` and `review`): the object and what was said of the move — who
 ;; takes it, what was done, why not. The server refuses as the command line does (a
 ;; ticket someone has does not start), and that is said in a sheet
-(doseq [[effect what path] [["start-ticket" "Start the ticket" "/api/ticket-start"]
-                            ["finish-ticket" "Close the ticket as done" "/api/ticket-done"]
-                            ["drop-ticket" "Drop the ticket" "/api/ticket-drop"]
-                            ["resolve-review" "Resolve the question" "/api/review-resolve"]]]
-  (client/effect! effect (fn [[a b] _] (filed! what path {:object (str (plain a)) :text (value-text b)}))))
+(doseq [[effect what] [["start-ticket" "Start the ticket"]
+                       ["finish-ticket" "Close the ticket as done"]
+                       ["drop-ticket" "Drop the ticket"]
+                       ["resolve-review" "Resolve the question"]]]
+  (client/effect! effect (fn [[a b] _] (written! what [effect (str (plain a)) (value-text b)]))))
 ;; a world's plan checked and recorded, applied, and cleaned up after (below; the commands of the
 ;; view frame-plan): the world is all the server is told — what is applied is the plan
 ;; as recorded and decided on, under the request's token narrowed to it (wiki.frame-write)
@@ -660,14 +670,14 @@
 ;; server (it answers once the graph has it, so the redraw shows it)
 (client/effect! "reply"
                 (fn [[a b] at]
-                  (let [text (value-text b)
+                  (let [{:strs [route body lacks]} (outbox/request ["reply" (plain a) (value-text b)])
                         box  (some-> at (dom/closest ".ui-reply"))
                         note (some-> box ($ ".ui-reply-note"))
                         say  (fn [s] (when note (dom/text! note s)))]
-                    (if (str/blank? text)
-                      (do (say "write a reply first") false)
+                    (if lacks
+                      (do (say lacks) false)
                       (do (say "recording…")
-                          (-> (dom/post-json "/api/reply" {:object (plain a) :text text})
+                          (-> (dom/post-json (str "/api/" route) body)
                               (.then (fn [out]
                                        (wrote! nil)
                                        (when-let [area (some-> box ($ "textarea"))] (set! (.-value area) ""))

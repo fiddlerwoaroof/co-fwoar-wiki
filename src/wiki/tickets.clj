@@ -29,7 +29,8 @@
             [wiki.cli :as cli]
             [wiki.journal :as journal]
             [wiki.namespaces :as nss]
-            [wiki.pyjson :as pyjson])
+            [wiki.pyjson :as pyjson]
+            [wiki.writes :as writes])
   (:import (java.io File RandomAccessFile)
            (java.nio.charset StandardCharsets)
            (java.nio.file Files StandardCopyOption)
@@ -83,6 +84,7 @@
   (let [f   (file-of id)
         tmp (File. (.getParentFile f) (str "." (.getName f) ".tmp"))]
     (.mkdirs (.getParentFile f))
+    (writes/step! f)
     (spit tmp (str (pyjson/indented entity {:indent 1}) "\n"))
     (Files/move (.toPath tmp) (.toPath f)
                 (into-array java.nio.file.CopyOption [StandardCopyOption/REPLACE_EXISTING]))
