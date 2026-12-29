@@ -89,7 +89,9 @@ second instead of five ([[clojure-backend]]).
   fenced or an indented block, mathematics or raw HTML is no link, a footnote's link is one,
   and the lint pairs no backticks of its own (`ticket:c9deb5c5`, the author's instruction: code
   spans holding literal fences had left every later backtick paired with the wrong one, and a
-  fenced block's EDN was reported as a broken link). A link a table's cell cuts in two — a
+  fenced block's EDN was reported as a broken link). A link to an entity of the graph
+  (`[[ticket:…]]`, `[[review:…]]`) has no file, so the graph is asked: it is broken where the
+  graph holds no such entity. A link a table's cell cuts in two — a
   label's `|` there — is likewise not one: it is drawn as broken text, and the row has a cell
   too many. `check-links` reports it on a wiki page (a `[[` that the tree shows as text in a
   table's cell: "link cut in two by a table cell"); in a table the bar of a labelled link is

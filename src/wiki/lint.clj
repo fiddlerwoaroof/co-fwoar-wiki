@@ -10,6 +10,7 @@
             [clojure.java.shell :as shell]
             [clojure.string :as str]
             [co.fwoar.markdown :as md]
+            [co.fwoar.moldable.db :as d]
             [wiki.annotations :as ann]
             [wiki.cli :as cli]
             [wiki.files :as files]
@@ -86,6 +87,18 @@
         :else (str x)))
 
 (defn- exists? [rel] (boolean (and rel (.exists (nss/file rel)))))
+
+(defn- entity-there?
+  "Whether a ref of one of the graph's kinds (`ticket:<id>`, `review:<id>`: a namespace
+  whose refs are entities, not files) names an entity the graph `db` holds. A link alone
+  leaves a node in the graph, whose :node/exists is false and of which nothing else is
+  said; a record that names no file (a frame) has a false one too, and attributes of its
+  own. With no graph to ask (nil) it cannot be said, and is taken to be there: the report
+  says the graph was skipped."
+  [db ref]
+  (or (nil? db)
+      (let [said (d/q '[:find ?a ?v :in $ ?r :where [?e :node/ref ?r] [?e ?a ?v]] db (text/strip ref))]
+        (boolean (some (fn [[a v]] (if (= :node/exists a) (true? v) (not (#{"node" "entity"} (namespace a))))) said)))))
 
 (defn snapshot-lines
   "What the snapshot says it lacks of the present (wiki.graph.present): a merge whose graph
@@ -329,6 +342,8 @@
                              {}))
                       {})
 
+        graph       (delay (store/load-db)) ; asked only where a link names an entity
+
         ;; ---- links in pages, annotation notes, the index and the log
         scan-links  (fn [linked rel s]
                       (reduce
@@ -344,6 +359,11 @@
 
                              ;; federated pages are fetched lazily — never "broken"
                              (:federated (first (nss/split-ref base))) nil
+
+                             ;; an entity of the graph has no file: the graph says if it is there
+                             (:entities (first (nss/split-ref base)))
+                             (when-not (entity-there? @graph base)
+                               (problem! "broken link in " rel ": [[" ref "]]"))
 
                              (not (exists? target))
                              (problem! "broken link in " rel ": [[" ref "]]"))
