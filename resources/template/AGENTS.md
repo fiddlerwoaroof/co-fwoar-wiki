@@ -591,7 +591,8 @@ a graph attribute they query.
   repository rather than writing one-off scripts.
 - **`bin/wiki` starts from a compiled copy only where it is of the sources as they are**
   (`scripts/precompile.sh`, `target/precompiled/`; [[clojure-backend]], [[facts#819f9af9]]): it
-  is never committed, and nothing else runs from it. After changing the launcher or the
+  is never committed, and nothing else runs from it. **The java and the clojure it runs are
+  `flake.nix`'s, whatever the calling shell has** (`scripts/flake-java.sh`; [[facts#faf5db10]]). After changing the launcher or the
   script: `test/precompiled.sh`.
 - **New tooling goes in `libs/wiki/src/wiki/`** as a command of the entry point `wiki.main`, and
   resolves every path against the knowledge-base root (`wiki.namespaces/*root*`), never

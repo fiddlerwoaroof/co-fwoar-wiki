@@ -727,6 +727,13 @@ edited, and `init` names the sources to the knowledge base it makes. The first c
 asked for; `WIKI_PRECOMPILED=never` passes one over, and removing the directory does away
 with it. `test/precompiled.sh` checks all this.
 
+**The java and the clojure are the flake's**, and no others (the author's instruction). `bin/wiki` and
+`scripts/precompile.sh` put the java and the clojure that `nix develop` gives first on the
+PATH (`scripts/flake-java.sh`; kept in `target/flake-java` until `flake.nix` or `flake.lock`
+changes). A shell entered before the flake changed still has the java of then, and a clojure
+installed in a profile names one of its own: two such shells each refused the compiled copy
+the other had made and made it again. Without nix, as in the container, the PATH's is used.
+
 - `./serve.sh` runs `bin/wiki serve`.
 - `scripts/init.sh` brings the graph's store on and rebuilds the index with `bin/wiki
   build-index --make --wait` when the binary can run
