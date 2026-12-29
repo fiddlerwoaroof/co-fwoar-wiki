@@ -90,10 +90,34 @@
       (io/make-parents (io/file to rel))
       (io/copy f (io/file to rel)))))
 
+(defn- lfs-object
+  "The object a git-lfs pointer file names, as the repository at `home` holds it in its
+  own store, or nil: `f` is no pointer. One the store does not hold is refused, saying how
+  to fetch it."
+  ^File [home ^File f commit]
+  (when (< (.length f) 1024)
+    (when-let [[_ oid] (re-find #"(?s)\Aversion https://git-lfs\.github\.com/spec/v1\n.*?oid sha256:([0-9a-f]{64})" (slurp f))]
+      (let [git-dir (str/trim (g! home "rev-parse" "--path-format=absolute" "--git-common-dir"))
+            object  (io/file git-dir "lfs" "objects" (subs oid 0 2) (subs oid 2 4) oid)]
+        (when-not (.isFile object)
+          (fail "the vectors of " commit " (embeddings/" (.getName f) ") are not in this repository's git-lfs store; fetch them: "
+                "git lfs fetch origin " commit " -I 'embeddings/*'"))
+        object))))
+
+(defn- vectors!
+  "Put the `before` commit's own vectors in the workspace, where the checkout left git-lfs
+  pointers (it is made with no smudge): without them the harness's search has words only."
+  [home ^File ws before]
+  (doseq [^File f (.listFiles (io/file ws "embeddings"))
+          :let [object (when (.isFile f) (lfs-object home f before))]
+          :when object]
+    (io/copy object f)))
+
 (defn workspace!
   "Make the workspace of `task` at `ws` from the repository at `home`: the `before`
   commit and its past, the task's inputs laid over it (an ingest's documents, as the
-  accepting commit holds them), and for an ingest today's vocabulary, models and plugins
+  accepting commit holds them), and for an ingest that commit's own vectors (not git-lfs's
+  pointers to them) and today's vocabulary, models and plugins
   (with `kit?`, today's stereotypes too), committed as the base a contestant's work is
   measured from. -> {:ws :base :hidden}."
   [home task ^File ws {:keys [kit?]}]
@@ -110,6 +134,7 @@
     (.delete (io/file ws ".git" "FETCH_HEAD"))
     (spit (io/file ws ".git" "info" "exclude") "scratch/\n.cpcache/\ngraph/db.json\ngraph/stage.json\nsearch-index.json\ntarget/\n.clj-kondo/.cache/\n")
     (when ingest?
+      (vectors! home ws before)
       (doseq [p (get task "inputs")] (when-let [b (bytes-at home (get task "accepted") p)] (put! ws p b)))
       (doseq [p ["graph/schema.json" "graph/types.json" "models.json"]]
         (when (.isFile (io/file home p)) (io/make-parents (io/file ws p)) (io/copy (io/file home p) (io/file ws p))))
