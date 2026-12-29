@@ -208,10 +208,11 @@
 (defn judge
   "Run a stereotype's validators over a world's frame, each as of its time: those run at
   fill time over `fill-db` (the graph as of the world's then, `then` its commit, nil: now),
-  the applied ones over `now-db`. `opts`: check-world's (:stereotype, :st), :when (fill,
+  the applied ones over `now-db`; what a slot's type holds is what `now-db` says, as the
+  stereotype is read now (a then from before the types would find nothing wrong). `opts`: check-world's (:stereotype, :st), :when (fill,
   applied or all; all unless given). -> [result, with \"as_of\" then or now]."
   [fill-db now-db world then {:keys [when] :as opts}]
-  (let [o (dissoc opts :when)]
+  (let [o (assoc (dissoc opts :when) :types (frame/value-types now-db))]
     (case (or when "all")
       "fill"    (mapv #(assoc % "as_of" (if then "then" "now")) (frame/check-world fill-db world (assoc o :when "fill" :at then)))
       "applied" (mapv #(assoc % "as_of" "now") (frame/check-world now-db world (assoc o :when "applied")))

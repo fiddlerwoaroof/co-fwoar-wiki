@@ -155,7 +155,8 @@ each. From that one declaration `co.fwoar.moldable.value-types` makes four thing
   and *JSON Schema* (`type-schema`). Neither is stored.
 
 **A link to a page there is not is refused as it is given** (the author's instruction). A
-`page-link` names a page there is or one the same frame plans or writes; an `existing-page`
+`page-link` names a page there is, one the same frame plans or writes, or what the task is
+about (a source extracted for the run is not in the graph until it is rebuilt); an `existing-page`
 one there is now; and in `page-markdown` every wiki link is held to the same. (JSON Schema
 cannot say "a page there is", so this is the type's validator, run at the fill, and not a
 part of the schema.) Links into other namespaces are still `check-links`' to find.

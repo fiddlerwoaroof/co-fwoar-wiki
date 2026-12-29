@@ -2070,13 +2070,16 @@
 
 (plugin/validator! "of-type"
   {:doc "Of a slot that says its type (:slot/type): the fill is of it — its fields, its choices, what each holds (co.fwoar.moldable.value-types/problems)."
-   :run (fn [{:keys [db slot value]}]
-          (if (nil? db)
-            {"outcome" "n/a" "why" "the types are not at hand here"}
-            (let [ps (vt/problems (value-types db) (get slot "type") (typed-value slot value))]
-              (if (seq ps)
-                {"outcome" "violated" "rows" (vec (for [{:keys [path says]} ps] (str/trim (str path " " says))))}
-                {"outcome" "holds"}))))})
+   :run (fn [{:keys [db slot value types]}]
+          (let [types (or types (when db (value-types db)))]
+            (cond
+              (nil? types) {"outcome" "n/a" "why" "the types are not at hand here"}
+              (not (vt/declared? types (get slot "type"))) {"outcome" "n/a" "why" (str "the graph it is judged over does not say what a " (get slot "type") " holds")}
+              :else
+              (let [ps (vt/problems types (get slot "type") (typed-value slot value))]
+                (if (seq ps)
+                  {"outcome" "violated" "rows" (vec (for [{:keys [path says]} ps] (str/trim (str path " " says))))}
+                  {"outcome" "holds"})))))})
 
 (defn- there-or-planned?
   "Is `ref` a page there is in `db`, or one the world `w` plans or writes?"
@@ -2107,7 +2110,7 @@
   [v {:keys [db world slot value] :as ctx}]
   (if-not (and db world)
     {"outcome" "n/a" "why" "the graph is not at hand here"}
-    (let [types (value-types db)
+    (let [types (or (:types ctx) (value-types db))
           found (filter #(vt/under? types (:type %) (get v "of_type")) (vt/parts types (get slot "type") (typed-value slot value)))
           bare  (fn [p] (if (vt/under? types (:type p) "reference") (proposals/strip-ref (:value p)) (:value p)))
           run   (if (= "datalog" (get v "kind"))
@@ -2129,7 +2132,8 @@
   "Run one deterministic validator `v` (a map, as `frame-map` reads it) over a fill.
   `ctx`: {:db the reading :world the world's frame (an entity) :slot-entity the world's
   slot :slot the slot's map :value the fill :read the files the world read (nil: not
-  known) :only an item's place (from 1), to check that item alone; and what a fn
+  known) :only an item's place (from 1), to check that item alone :types the types of
+  values, where they are not to be `db`'s own; and what a fn
   validator is given besides (:text-of)}. A validator run on each item (`per-item?`) is
   given ?item, the item's entity (`<slot ref>#<n>`; a fn one, :item and :n), its
   violations texts numbered by item where there are several. A datalog validator
@@ -2326,12 +2330,14 @@
   another, or `st` gives one's map as read elsewhere — what an upgrade of a stereotype
   is evaluated by, over earlier worlds. `when` is fill (the default) or applied. `at`, a
   commit `db` is the graph as of: a page the built-in `makes` reads is read as that
-  commit has it, not the working tree. A validator of a slot the world's frame has no
+  commit has it, not the working tree. `types`, the types of values a slot's type is
+  read by where `db` is the graph of a time before they were declared (they are the
+  stereotype's, and go with it). A validator of a slot the world's frame has no
   fill of (an old world, a slot added since) is not applicable, never holds; a prose one
   is unjudged; one run at another time is skipped. -> [result with \"slot\" (nil for the
   frame's own)]."
   ([db world] (check-world db world {}))
-  ([db world {st-id :stereotype st-map :st at :when commit :at :or {at "fill"}}]
+  ([db world {st-id :stereotype st-map :st at :when commit :at types :types :or {at "fill"}}]
    (let [fr (frame-map db world)
          _  (when-not (and fr (= "instance" (get fr "kind")))
               (fail "no world's frame '" world "' in the graph (a frame: ref, as orchestrate prints it)"))
@@ -2367,7 +2373,8 @@
                        ctx (when s (cond-> {:db db :world w :slot-entity s :slot slot :read read
                                                 :value (parse-value (:slot/value (d/entity db s)))}
                                          viewed (assoc :viewed viewed)
-                                         text-of (assoc :text-of text-of)))]
+                                         text-of (assoc :text-of text-of)
+                                         types (assoc :types types)))]
                  v (concat (builtin-validators slot) (get slot "validators"))]
              (one v slot ctx))
            (for [v (get st "validators")]

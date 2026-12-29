@@ -716,14 +716,14 @@
       "isa": [
         "reference"
       ],
-      "doc": "A link to a page: one there is, or one the same frame plans or writes.",
+      "doc": "A link to a page: one there is, one the same frame plans or writes, or what the task is about (its source, extracted for the run and not in the graph yet).",
       "validators": [
         {
           "name": "there-or-planned",
           "kind": "datalog",
           "grade": "fatal",
-          "message": "names a page there is, or one this frame plans",
-          "query": "[:find ?value :in $ % ?w ?value :where (not-join [?value] [?p :node/ref ?value] [?p :node/exists true]) (not-join [?w ?value] [?s :slot/of ?w] [?i :item/of ?s] [?i :item/names ?p] [?p :node/ref ?value] (or-join [?w ?s ?i] [?i :item/role _] (and [?s :slot/name ?n] (slot-attr ?w ?n :slot/makes \"page\" ?from))))]"
+          "message": "names a page there is, one this frame plans, or what the task is about",
+          "query": "[:find ?value :in $ % ?w ?value :where (not-join [?value] [?p :node/ref ?value] [?p :node/exists true]) (not-join [?w ?value] [?s :slot/of ?w] [?i :item/of ?s] [?i :item/names ?p] [?p :node/ref ?value] (or-join [?w ?s ?i] [?i :item/role _] (and [?s :slot/name ?n] (slot-attr ?w ?n :slot/makes \"page\" ?from)))) (not-join [?w ?value] [?w :frame/task ?t] [?t :task/data ?d] [?d :node/ref ?value])]"
         }
       ]
     },
