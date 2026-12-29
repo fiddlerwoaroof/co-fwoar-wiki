@@ -1103,7 +1103,7 @@ the stereotype; a frame's version is the transaction that last changed it
 - `bin/wiki trace-check CatchUp|SyncWrites FILE... [--rounds] [--complete]` — check runs of the
   real sync, as the code said its steps (one JSON event a line: `spec/sync/TRACE.md`), as
   behaviours of the TLA+ module, with TLC: ACCEPTED, or REJECTED with how far the run could be
-  taken ([[sync-spec]], "Checking the code against the specification"). `--complete`: the logs
+  taken ([[sync-spec]], *Checking the code against the specification*). `--complete`: the logs
   leave no step out. Exits 1 where one is rejected. Needs `tlc` (the flake's shell): host-only.
 - `bin/wiki markdown-check [DIR ...]` — draw every Markdown file (default `wiki`, `sources`, `raw`)
   with the program's own parser (`co.fwoar.markdown`) and with commonmark-java, and list the files

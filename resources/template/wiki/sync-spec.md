@@ -337,7 +337,7 @@ when it is off:
 | `AloneApplies` | `SyncWrites.unlaid.cfg` | a change is not laid over the copy while it is queued (as a write that only moves a ticket, or saves a page over what was read, is not): the next is made from what the copy held before, and conflicts with the device's own. |
 
 Four findings the model did not have at first came from running the code against it
-("Checking the code", below), and are now in it: a copy taken from a graph the server had not
+(*Checking the code*, below), and are now in it: a copy taken from a graph the server had not
 yet built again took the device's own applied change off its screen, and the next change
 conflicted (`own-vanishes`; the server's answer now says so, `Graph-Behind`, and the device
 keeps the change laid until a copy has it); a change made over one that conflicted; an
@@ -366,7 +366,7 @@ refused. The outbox as built does otherwise: a write to something an earlier wri
 changes or replaces is not queued at all, and the person is told to make it again once the
 earlier one has reached the server (`co.fwoar.moldable.outbox`, `in-the-way`); writes to
 different things are queued behind each other freely. Which of the two stands is asked of the
-operator (review:d3956b12).
+operator (`review:d3956b12`).
 
 **A write kept whole.** Applying a write is several files, and the module takes it for one
 step. What makes it one is a journal beside the write (`wiki.writes`): before the route's
