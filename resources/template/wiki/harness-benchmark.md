@@ -453,6 +453,42 @@ verdict's 0 of 10 was the scoring rule's doing.
 - **A reading of every newly drawn bug** into `bench/telling-tests-review.json`: without
   one a task has no determined verdict.
 
+## The second round
+
+The same twenty tasks, one run of each contestant, `claude-sonnet`, 1,000,000 tokens on the
+charged meter and 200 requests a run (the author's instruction), a bug's failing tests given to both
+(label `round2`, 28 December 2026):
+
+| | plain | harness |
+|---|---|---|
+| bugs solved, strict, of 10 | 7 | 6 |
+| bugs solved, determined, of the 4 decidable | 4 | 4 |
+| bugs, charged tokens | 788,592 | 2,694,398 |
+| ingests finished within the cap, of 10 | 10 | 6 |
+| ingests: citations, mean of 10 | 0.75 | 0.83 |
+| ingests: coverage, mean of 6 | 0.15 | 0.20 |
+| ingests: places, mean of 5 | 0.17 | 0.15 |
+| ingests: links, mean of 10 | 0.58 | 0.50 |
+| ingests, charged tokens | 2,424,992 | 6,177,702 |
+
+**It does not show the harness to be better, and the harness cost about three times as much.**
+One run of a task measures no chance, so the small differences are not findings. The four
+harness ingests that reached the cap are all documents taken in parts (6 of 18, 6 of 32, 5 of
+10 and 6 of 162 parts applied).
+
+**The harness's ten ingests of this round searched by words alone**: the workspaces held
+git-lfs's pointers and not the vectors (one task's commit has no vectors at all). Three were
+run again with them (label `round2-vectors`), and the scores moved both ways:
+
+| task | search | citations | coverage | places | links | charged |
+|---|---|---|---|---|---|---|
+| `ingest-44c2a2c2` | words | 0.70 | 0.00 | 0.00 | 0.17 | 1,005,422 |
+| | vectors | 0.71 | 0.00 | 0.00 | 0.00 | 1,003,521 |
+| `ingest-4ffaeefc` | words | 1.00 | 0.55 | 0.52 | 0.23 | 278,718 |
+| | vectors | 1.00 | 0.82 | 0.41 | 0.16 | 231,244 |
+| `ingest-87f547af` | words | 0.91 | 0.64 | 0.22 | 0.33 | 497,702 |
+| | vectors | 0.84 | 0.27 | 0.40 | 0.67 | 556,668 |
+
 ## The debugging family
 
 A second family of stereotypes, asked for by `ticket:b14ee3e6` (the author's instruction): a task
