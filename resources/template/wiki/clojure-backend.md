@@ -717,7 +717,8 @@ and not `./wiki` because `wiki/` is the directory of pages.)
 sources, the program is compiled again by every command: 5.4 s for `ticket list` on
 2026-12-29, about 5 s of it compiling. `scripts/precompile.sh` compiles it once into
 `target/precompiled/` (gitignored, about 180 MB, made in some 20 s): a jar of the sources
-and their classes, and Java's class-data archive of them; the same command then takes 0.8 s.
+and their classes, and Java's AOT cache of them, loaded and linked (JDK 25); the same command
+then takes 0.6 s.
 The copy is used only where it is of the sources as they are: the launcher asks, at each
 run, whether anything it was made from (the libraries' sources and resources, the `deps.edn`
 files, the java) has changed since the build began. Where something has, the command runs from
@@ -732,7 +733,9 @@ with it. `test/precompiled.sh` checks all this.
 PATH (`scripts/flake-java.sh`; kept in `target/flake-java` until `flake.nix` or `flake.lock`
 changes). A shell entered before the flake changed still has the java of then, and a clojure
 installed in a profile names one of its own: two such shells each refused the compiled copy
-the other had made and made it again. Without nix, as in the container, the PATH's is used.
+the other had made and made it again. Without nix, as in the container, the PATH's is used. The flake has one of
+each, OpenJDK 25 and the clojure that runs it (until 2026-12-29 it had JDK 21 as well, first on
+the PATH), so the checkout and the container's image run on the same release.
 
 - `./serve.sh` runs `bin/wiki serve`.
 - `scripts/init.sh` brings the graph's store on and rebuilds the index with `bin/wiki
