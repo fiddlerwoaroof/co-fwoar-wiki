@@ -1566,11 +1566,26 @@
   },
   ":frame/phase": {
     ":graph/layer": "llm",
-    ":graph/doc": "Of a stereotype: the phase of a task's run it is for — entry (the frames the orchestrator picks among, fans out to worlds and judges), apply (the session that applies the chosen world's proposals), or cleanup (what is run once they are applied: the index, the embeddings, the lint, the log, the commit). A stereotype that says none inherits its prototype's; one at the top that says none is an entry stereotype (facts#afebb807, facts#4e26d6ef)."
+    ":graph/doc": "Of a stereotype: the phase of a task's run it is for — entry (the frames the orchestrator picks among, fans out to worlds and judges), apply (the session that applies the chosen world's proposals), cleanup (what is run once they are applied: the index, the embeddings, the lint, the log, the commit), part (a frame run only as a part of another's slot: :slot/frame), or trial (one being tried: run where it is named, never picked). A stereotype that says none inherits its prototype's; one at the top that says none is an entry stereotype (facts#afebb807, facts#4e26d6ef)."
   },
   ":frame/order": {
     ":graph/layer": "llm",
     ":graph/doc": "Of a stereotype: where it stands among its phase's, lowest first (the cleanups run in this order)."
+  },
+  ":frame/takes": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a stereotype that is run as a part of another frame (a sub-frame, :slot/frame): the name of its slot that is given what the part is of — the item its parent's slot makes it for — before it is asked anything. Inherited through :frame/prototype (ticket:38742847, facts#d80f909a)."
+  },
+  ":frame/yields": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a stereotype that is run as a part of another frame (a sub-frame, :slot/frame): the name of its slot whose filler is its result, which its parent's slot is filled with. Inherited through :frame/prototype (ticket:38742847, facts#d80f909a)."
+  },
+  ":frame/fills": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of an instance that is a part of another (a sub-frame): the slot of its parent it fills. It is no world of its own: it has no :frame/task, and the judge, the verification, a retry and frame write see it through that slot (ticket:38742847, facts#d80f909a). The frame rules' frame-part follows it.",
+    ":graph/label": "fills",
+    ":graph/inverse": "filled by the frames"
   },
   ":frame/task": {
     ":db/valueType": ":db.type/ref",
@@ -1857,6 +1872,45 @@
     ":db/cardinality": ":db.cardinality/many",
     ":graph/layer": "llm",
     ":graph/doc": "Of a slot: the name of a slot of the same frame (its own or inherited) that this one is asked after. The agenda is a topological order: a slot is never asked before every slot it names, and among those whose dependencies are asked its ranking (mandatory, no default, critical, cost, order) picks the next. A name, not a ref, so that it means the slot a sub-stereotype overrides as well as its prototype's. Inherited like every slot attribute: a sub-stereotype's slot that says its own replaces its prototype's. A name the frame has no slot for, or a cycle, is refused at import."
+  },
+  ":slot/each": {
+    ":db/cardinality": ":db.cardinality/many",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a stereotype's slot: the names of the slots of the same frame whose items it is made for. The slot is then a template: once those slots are filled, a world has one slot of its own for each of their items (`<name>:<the item's key>`, :slot/made-from), which inherits the template through the frame rules. An item that another of the slots named expands into items of its own gives way to them; a template that names itself is made again for the items its own slots give, down to :slot/depth. Of a slot with :slot/frame it says one sub-frame for each item, the slot itself staying one. Not inherited by a slot made from it (ticket:38742847, facts#d80f909a, facts#b20e2eed)."
+  },
+  ":slot/depth": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a template slot that names itself in :slot/each: how many levels of slots it makes at most, a whole number from 1 (facts#b20e2eed: an outline expanded level by level)."
+  },
+  ":slot/only": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a slot with :slot/each: which items it is made for, as a JSON object of a field of the item to the value (or a list of the values) it must have ({\"role\":\"source\"}). Unset, every item."
+  },
+  ":slot/frame": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a slot: the stereotype of the sub-frame that fills it — one, or with :slot/each one for each item. A part is an instance under the slot (`<slot ref>/<key>`, :frame/fills), given its item in the stereotype's :frame/takes, and the slot is filled with what the parts' :frame/yields hold (ticket:38742847, facts#d80f909a).",
+    ":graph/label": "filled by a frame of",
+    ":graph/inverse": "fills slots as a frame"
+  },
+  ":slot/computed": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a slot: the program function that fills it from the slots it is asked after (wiki.plugin/filler!), so that no model is asked: a page assembled from its outline (ticket:38742847, facts#d80f909a)."
+  },
+  ":slot/made-from": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's slot: the name of the template slot (:slot/each) of its stereotype it was made from, which it inherits through the frame rules."
+  },
+  ":slot/for": {
+    ":db/valueType": ":db.type/ref",
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's slot made from a template: the item it was made for.",
+    ":graph/label": "for",
+    ":graph/inverse": "slots made for it"
+  },
+  ":slot/retired": {
+    ":graph/layer": "llm",
+    ":graph/doc": "Of a world's slot made from a template: true once the list it was made from no longer has its item. Its last fill is kept as a superseded fill; it is asked no more."
   },
   ":slot/question": {
     ":graph/layer": "llm",

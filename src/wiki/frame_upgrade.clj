@@ -46,6 +46,7 @@
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
             [wiki.frame :as frame]
+            [wiki.frame-parts :as parts]
             [wiki.frame-changelog :as changelog]
             [wiki.graph.said :as said]
             [wiki.graph.stage :as stage]
@@ -273,12 +274,19 @@
 (defn rebase
   "How a world's own fills `own` (`own-fills`), made against the stereotype `old` (its map
   at the pin), are rebased onto `new` (its map at TO), slot by slot in `new`'s order (a
-  slot it lacks last): [{\"name\" \"action\" \"value\" \"status\" \"why\" \"conflict\"}] — action
+  slot it lacks last; the slots a list made as their template says): [{\"name\" \"action\" \"value\" \"status\" \"why\" \"conflict\"}] — action
   kept, follows-default, inherits, added, open or orphaned (see the namespace)."
   [own old new]
-  (let [by     (fn [st] (into {} (map (juxt #(get % "name") identity)) (get st "slots")))
-        os     (by old)
+  (let [;; a template stands for the slots it made that the world filled, each under its name
+        made   (fn [t] (filter #(str/starts-with? % (str t ":")) (keys own)))
+        of     (fn [n] (first (str/split n #":" 2)))
+        spread (fn [st] (update st "slots" (fn [ss] (vec (mapcat (fn [s] (if (parts/template? s)
+                                                                           (for [n (made (get s "name"))] (assoc s "name" n))
+                                                                           [s])) ss)))))
         log    (changelog/changelog old new)
+        [old new] (map spread [old new])
+        by     (fn [st] (into {} (map (juxt #(get % "name") identity)) (get st "slots")))
+        os     (by old)
         fields (into {} (for [{:strs [name changes]} (get log "changed")] [name (set (map #(get % "field") changes))]))
         names  (set (map #(get % "name") (get new "slots")))]
     (vec
@@ -287,7 +295,7 @@
             :let [o    (os n)
                   f    (own n)
                   od   (get o "default")
-                  chg  (fields n #{})
+                  chg  (fields (of n) #{})
                   mark (sort (filter marker-fields chg))]]
         (cond
           (and f (= "default" (get f "status")) (some? od) (= od (get f "value")) (some? d) (not= d od))

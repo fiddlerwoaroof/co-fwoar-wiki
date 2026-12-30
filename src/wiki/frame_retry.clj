@@ -15,7 +15,9 @@
   A retry (`retry!`), as a switch reopens a slot: the world opened again from its log (its
   record, its conversation) in a reading under a token of its own; each slot a finding is
   on reopened — its fill kept as a superseded fill, as a patch keeps one
-  (`wiki.frame/reopen-slot!`); the world's own conversation taken up again with the
+  (`wiki.frame/reopen-slot!`); of a slot the program fills, the slots it is made of that
+  hold what was found, in the parts it was found in (`wiki.frame/reopen-findings!`), each
+  told its own findings; the world's own conversation taken up again with the
   instructions, verbatim, and the first slot reopened asked; the world fills again, every
   fill checked as any fill is; its frame staged; its log filed again; the retry an entity,
   `<world>/~retry-<n>` (:retry/*), its history. `retry-and-verify!` then verifies the world
@@ -200,15 +202,17 @@
         proto  (or (some-> e :frame/prototype :node/ref) (get-in rec ["stereotype" "ref"]) (fail world " names no stereotype"))
         st     (or (frame/stereotype db proto) (fail "no stereotype " proto " in the graph"))
         docs   (mapv #(frame/doc-for % {:db db}) (or (get task "docs") (get task "data") []))
-        authority (cap/authority (frame/world-token token world id (mapv :ref docs)) base)
+        wtoken (frame/world-token token world id (mapv :ref docs))
+        authority (cap/authority wtoken base)
         rd     (frame/reading db (dissoc authority :id))
         stem   (second (re-matches #"frame:task-[^/]+/(.+)" world))
         dir    (io/file (frame/scratch) "tasks" id)]
     [{:st st :proto (atom st) :task (get task "text") :docs docs :task-text (frame/render-task (get task "text") docs)
       :images (vec (keep :image docs)) :id id :dir dir :stem stem :instance world :reading rd
+      :narrow (frame/token-narrower wtoken base)
       :model (get rec "model")
       :record (atom (-> (apply dissoc rec ["messages" "complete" "mandatory_open" "unresolved" "orphaned" "error"
-                                           "not_run" "task" "model" "stereotype" "stopped" "running" "pid" "opening"])
+                                           "not_run" "task" "model" "stereotype" "stopped" "running" "pid" "opening" "mends"])
                         (assoc "staged" [] "token_id" (:id authority))
                         (update "fills" #(vec (or % [])))
                         (update "open" #(vec (or % [])))))}
@@ -244,7 +248,7 @@
           _    (when (and from (not (some #(= from (get % "ref")) (verify/verifications db world))))
                  (fail from " is no verification of " world " (frame show " world " lists them)"))
           fs   (findings db world from)
-          st   (frame/stereotype db (:node/ref (:frame/prototype e)))
+          st   (frame/with-made (frame/stereotype db (:node/ref (:frame/prototype e))) (frame/frame-map db world))
           has  (set (map #(get % "name") (get st "slots")))
           reopen (filterv has (instr/reopened fs))]
       (when (empty? fs) (fail "nothing to restart " world " for: " (if from (str from " found no fault, and ") "") "no check of its frame fails"))
@@ -274,13 +278,13 @@
   (let [world (strip-ref world)
         p     (or plan-of (plan db world from))
         [w messages] (resume db world token base)
-        st    (frame/world-st w)
-        slots (into {} (map (juxt #(get % "name") identity)) (get st "slots"))
         why   (str "reopened by retry " (:n p) (when (:from p) (str " from " (:from p))) ": what was found is on it")
-        rtx   (vec (mapcat #(frame/reopen-slot! w % (slots %) why {"retry" (:n p)}) (:reopen p)))
+        rtx   (vec (mapcat (fn [n] (frame/reopen-findings! w n (filter #(= n (get % "slot")) (:findings p))
+                                                                    #(instructions (:from p) %) {:why why "retry" (:n p)}))
+                           (:reopen p)))
         etx   (retry-tx world p model)
         _     (frame/transact! (:reading w) etx)
-        [i s] (or (frame/next-slot st @(:record w)) (fail "no slot of " world " is open after reopening"))
+        [i s] (or (frame/next-slot (frame/world-st w) @(:record w)) (fail "no slot of " world " is open after reopening"))
         ask   (str (:instructions p) "\n\n" (frame/slot-question w i s))
         rec   (frame/run-world w {:conn conn :max-steps max-steps :on-event on-event
                                   :messages (conj messages {"role" "user" "content" ask})})

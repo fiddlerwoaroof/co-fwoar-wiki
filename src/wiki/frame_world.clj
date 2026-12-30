@@ -146,7 +146,10 @@
   (let [{:keys [record instance]} w
         st      (frame/world-st w)
         rec     @record
-        now     (frame/next-slot st rec)
+        at      (frame/next-slot st rec)
+        ;; the frame asked now: this world's, or one that is a part of it
+        now-w   (if at (frame/asking w) w)
+        now     (if (identical? now-w w) at (frame/next-slot (frame/world-st now-w) @(:record now-w)))
         fills   (into {} (map (juxt #(get % "slot") identity) (get rec "fills")))
         given   (set (map #(get % "slot") (get rec "open")))]
     (merge {"world" instance
@@ -154,17 +157,20 @@
             ;; it is read: at its pin, or live and why (a world taken up again: `pinned`)
             "stereotype" (get st "ref")
             "pin" (get rec "pin")
-            "next" (slot-info w now)}
+            "next" (slot-info now-w now)}
+           (when-not (identical? now-w w)
+             {"part" {"world" (:instance now-w) "stereotype" (get (frame/world-st now-w) "ref") "of" (get-in at [1 "name"])
+                      "item" (get @(:record now-w) "item")}})
            (cond
              (get rec "finished") {"finished" true}
-             (nil? now) {"note" nothing-left})
+             (nil? at) {"note" nothing-left})
            ;; the refinements its fills propose now (the spec's 5.4: a follow-up, never a switch)
            {"refinements" (not-empty (vec (for [l (frame/holding-links @(:conn (:reading w)) instance st "refines")]
                                             (select-keys l ["to" "why" "rank"]))))
             "agenda" (vec (for [s (frame/agenda st) :let [n (get s "name")]]
                             (cond-> {"slot" n
                                      "state" (cond (fills n) "filled" (given n) "given up"
-                                                   (= n (get-in now [1 "name"])) "asked now" :else "to come")}
+                                                   (= n (get-in at [1 "name"])) "asked now" :else "to come")}
                               (fills n) (assoc "status" (get-in fills [n "status"]))
                               (true? (get s "mandatory")) (assoc "mandatory" true))))}
            (frame/world-status w))))
@@ -321,13 +327,15 @@
             :cut (cut-of h caller))))
 
 (defn- stage-saw!
-  "Lay what a read showed the world on its frame, and stage it (its log written first,
-  `stage-logged!`)."
-  [w refs]
-  (if-let [tx (frame/saw-tx (:reading w) (:instance w) refs)]
-    (do (frame/transact! (:reading w) tx)
-        (swap! (:record w) update "staged" into tx)
-        (stage-logged! w (str "read-" (count (get @(:record w) "reads"))) tx))
+  "Lay what a read showed the world `w`, or the part of it `in` that read it, on its frame,
+  and stage it with whatever else the read recorded since its record held `n0` statements
+  (its log written first, `stage-logged!`)."
+  [w in n0 refs]
+  (when-let [tx (frame/saw-tx (:reading in) (:instance in) refs)]
+    (frame/transact! (:reading in) tx)
+    (swap! (:record in) update "staged" into tx))
+  (if-let [tx (seq (drop n0 (get @(:record w) "staged")))]
+    (stage-logged! w (str "read-" (count (get @(:record w) "reads"))) tx)
     (persist! w)))
 
 ;; ------------------------------------------------------------------ the tools
@@ -373,13 +381,14 @@
                 (let [w (assoc (frame/open-world {:st st :task task :docs docs :model (if (blank? agent) "an agent over MCP" (str agent))
                                                   :db db :authorize authorize})
                                :tool-names tool-names)]
+                  (frame/focus! w)
                   (swap! (:record w) assoc "over" "mcp" "caller" caller "opened_by" (str request_id))
                   (let [answer (merge (agenda-answer w)
                                       {"task" (str "task:" (:id w)) "stereotype" (get st "ref")
                                        "version" (frame/version st) "pin" (get @(:record w) "pin")})]
                     (swap! (:record w) assoc-in ["requests" (str request_id)] answer)
                     ;; the log first, with the opening to stage; then the stage (`stage-logged!`)
-                    (stage-logged! w (str "request-" request_id) (:opening w))
+                    (stage-logged! w (str "request-" request_id) (into (vec (:opening w)) (get @(:record w) "staged")))
                     (swap! open-worlds assoc (:instance w) {:w w :lock (Object.) :cut (atom nil)})
                     {:answer answer :error? false})))))))
       (catch clojure.lang.ExceptionInfo e
@@ -406,8 +415,8 @@
 
 (defn- write!
   "A write to the world `world` under a writer-made `request_id` (API-1): `step` —
-  (fn [w]) -> {:answer :tx} — run once, holding the world's lock, its tx-data staged and
-  its answer recorded in the world's log beside it; the same id again gets that answer
+  (fn [w]) -> {:answer} — run once, holding the world's lock, what it added to the
+  record's staged statements staged and its answer recorded in the world's log beside it; the same id again gets that answer
   and writes nothing. An answer whose result is an error is a refusal (E_REFUSED)."
   [caller world request_id what step]
   (let [[h refused] (bound caller world)]
@@ -423,12 +432,16 @@
             (if-let [seen (get-in @(:record w) ["requests" rid])]
               {:answer seen :error? (contains? seen "code")}
               (let [w (under h caller)
-                    {:keys [answer tx]} (step w)
+                    n0  (count (get @(:record w) "staged"))
+                    {:keys [answer]} (step w)
+                    ;; what the program fills next is filled in the same write
+                    _   (when-not (get @(:record w) "finished") (frame/focus! w))
+                    tx  (vec (drop n0 (get @(:record w) "staged")))
                     answer (merge {"world" (:instance w)} answer
                                   (when (and (str/starts-with? (str (get answer "result")) "error:")
                                              (not (contains? answer "code")))
                                     {"code" "E_REFUSED"})
-                                  (select-keys (agenda-answer w) ["next" "note" "finished" "complete" "mandatory_open" "unresolved" "switches" "orphaned" "stereotype"]))]
+                                  (select-keys (agenda-answer w) ["next" "part" "note" "finished" "complete" "mandatory_open" "unresolved" "switches" "orphaned" "stereotype"]))]
                 ;; the answer and what it stages in the log first, then the stage (API-1)
                 (swap! (:record w) assoc-in ["requests" rid] answer)
                 (stage-logged! w (str "request-" rid) tx)
@@ -447,10 +460,10 @@
   (write! caller world request_id "fill"
           (fn [w]
             (or (finished w "fill")
-                (let [slot (get-in (frame/next-slot (frame/world-st w) @(:record w)) [1 "name"])
-                      {:keys [result filled? more? tx]} (frame/fill-slot! w (dissoc args "world" "request_id") nil)]
-                  {:answer (merge {"slot" slot "result" result "recorded" (boolean filled?)} (when more? {"more" true}))
-                   :tx tx})))))
+                (let [w    (frame/asking w)
+                      slot (get-in (frame/next-slot (frame/world-st w) @(:record w)) [1 "name"])
+                      {:keys [result filled? more?]} (frame/fill-slot! w (dissoc args "world" "request_id") nil)]
+                  {:answer (merge {"slot" slot "result" result "recorded" (boolean filled?)} (when more? {"more" true}))})))))
 
 (defn patch!
   "frame_patch: fill again a slot the world filled, as patch_slot does (wiki.frame/patch-slot!)."
@@ -458,8 +471,11 @@
   (write! caller world request_id "patch"
           (fn [w]
             (or (finished w "patch")
-                (let [{:keys [result patched? tx]} (frame/patch-slot! w (dissoc args "world" "request_id") nil)]
-                  {:answer {"slot" (str slot) "result" result "recorded" (boolean patched?)} :tx tx})))))
+                ;; (a slot of the part asked now, where it filled one of that name)
+                (let [part (frame/asking w)
+                      in   (if (some #(= (str slot) (get % "slot")) (get @(:record part) "fills")) part w)
+                      {:keys [result patched?]} (frame/patch-slot! in (dissoc args "world" "request_id") nil)]
+                  {:answer {"slot" (str slot) "result" result "recorded" (boolean patched?)}})))))
 
 (defn excuse!
   "frame_excuse: excuse a serious or trivial violation recorded on the world, as excuse
@@ -467,8 +483,10 @@
   [caller {:strs [world request_id validator] :as args}]
   (write! caller world request_id "excuse"
           (fn [w]
-            (let [{:keys [result excused? tx]} (frame/excuse! w (dissoc args "world" "request_id"))]
-              {:answer {"validator" (str validator) "result" result "recorded" (boolean excused?)} :tx tx}))))
+            (let [part (frame/asking w)
+                  in   (if (some #(and (= (str validator) (get % "name")) (= "violated" (get % "outcome"))) (get @(:record part) "validations")) part w)
+                  {:keys [result excused?]} (frame/excuse! in (dissoc args "world" "request_id"))]
+              {:answer {"validator" (str validator) "result" result "recorded" (boolean excused?)}}))))
 
 (defn switch!
   "frame_switch: the world says its frame does not fit, as switch_frame does
@@ -481,9 +499,10 @@
   (write! caller world request_id "switch"
           (fn [w]
             (or (finished w "switch")
-                (let [{:keys [result switched? complained? tx]} (frame/switch-world! w (dissoc args "world" "request_id"))]
-                  {:answer {"result" result "recorded" (boolean (or switched? complained?)) "switched" (boolean switched?)}
-                   :tx tx})))))
+                (when-not (identical? w (frame/asking w))
+                  {:answer {"result" (get @frame/spec "part_no_switch") "recorded" false "switched" false}})
+                (let [{:keys [result switched? complained?]} (frame/switch-world! w (dissoc args "world" "request_id"))]
+                  {:answer {"result" result "recorded" (boolean (or switched? complained?)) "switched" (boolean switched?)}})))))
 
 (defn- to-come
   "The slots of the agenda a world has not done with, in its order -> [slot map]."
@@ -518,11 +537,10 @@
                                             (str/join ", " (map #(get % "name") must))
                                             "): fill it, or finish with give_up true to leave it open")
                               "recorded" false}}
-                    (let [n0    (count (get rec "staged"))
-                          why   (if (blank? why) "not filled before the world finished" (str "given up at the end: " (str/trim (str why))))
-                          _     (doseq [_ left] (frame/give-up-current! w why nil))
+                    (let [why   (if (blank? why) "not filled before the world finished" (str "given up at the end: " (str/trim (str why))))
+                          ;; (one given up may leave a list empty that slots were to be made for)
+                          _     (while (frame/next-slot (frame/world-st w) @record) (frame/give-up-current! w why nil))
                           fin   (frame/finish-world! w)
-                          tx    (vec (drop n0 (get @record "staged")))
                           done  (merge {"result" "finished" "recorded" true
                                         "validations" (vec (for [v (get fin "validations") :when (nil? (get v "slot"))]
                                                              (select-keys v ["name" "kind" "grade" "message" "outcome" "rows" "why"])))
@@ -531,7 +549,7 @@
                                        (when (seq left) {"given_up" (mapv #(get % "name") left)})
                                        (select-keys fin ["complete" "mandatory_open" "unresolved" "switches" "orphaned"]))]
                       (swap! record assoc "finished" done)
-                      {:answer done :tx tx}))))))))
+                      {:answer done}))))))))
 
 ;; ------------------------------------------------------------------ the judge
 
@@ -671,8 +689,11 @@
                 args (cond (map? arguments) arguments
                            (string? arguments) (try (let [m (json/read-str arguments)] (if (map? m) m {})) (catch Exception _ {}))
                            :else {})
-                {:keys [result image saw]} (frame/world-read! w tool args {})]
-            (stage-saw! w saw)
+                ;; (read by the frame asked now, under its own authority; laid on it as shown)
+                in   (if (get @(:record w) "finished") w (frame/asking w))
+                n0   (count (get @(:record w) "staged"))
+                {:keys [result image saw]} (frame/world-read! in tool args {})]
+            (stage-saw! w in n0 saw)
             (cond-> {:text (str result) :error? (str/starts-with? (str result) "error:")}
               image (assoc :image (let [^String url (second image)
                                         at (.indexOf url ";base64,")]

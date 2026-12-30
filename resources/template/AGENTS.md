@@ -286,6 +286,13 @@ graph's files. An address writes a ref's `:` as it is, never `%3A` ([[facts#bd34
   and is given a description of the invocation, never its code; a script particular to this
   knowledge base is a plugin's. **A script acts as a capability**: a frame that names one has
   the authority to run it, so it is not held to the world's confinement ([[facts#87706098]]).
+- **A page's structure is the program's, not the model's** ([[facts#d80f909a]],
+  [[facts#b20e2eed]]; [[frame-store-harness-for-llm-agents]], "A frame made of parts"): what a
+  world gives in parts is asked for in parts — a slot for each item of a list (`:slot/each`), a
+  frame of its own (`:slot/frame`) — and put together by a registered filler
+  (`:slot/computed`, `wiki.plugin/filler!`), whose result is a value apply already takes. A
+  part's authority is its parent's narrowed, never a token of its own making; a stereotype
+  being tried says `:frame/phase` trial, and nothing picks it.
 - **What a slot holds is a presentation type, `:slot/type`** ([[facts#e9a72cb3]],
   [[facts#32d0d086]]; [[presentation-types-and-prototypes]], "Types of values"): a structured
   value is declared once, in `graph/types.json` (`base`, `choices`, `fields`, `validators`),

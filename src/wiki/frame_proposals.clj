@@ -24,6 +24,7 @@
             [clojure.data.json :as json]
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
+            [wiki.frame-parts :as parts]
             [wiki.namespaces :as nss]
             [wiki.plugin :as plugin]
             [wiki.quotes :as quotes]
@@ -242,7 +243,10 @@
             :else
             (let [{it :item} (graph-item (graph-schema db) item)
                   named (if world
-                          (set (d/q '[:find [?r ...] :in $ ?w :where [?s :slot/of ?w] [?i :item/of ?s] [?i :item/names ?p] [?p :node/ref ?r]] db world))
+                          ;; (its own, and the frames' it is a part of)
+                          (set (for [w (parts/within db world)
+                                     r (d/q '[:find [?r ...] :in $ ?w :where [?s :slot/of ?w] [?i :item/of ?s] [?i :item/names ?p] [?p :node/ref ?r]] db w)]
+                                 r))
                           #{})]
               (vec (for [[k v] (dissoc it ":node/ref")
                          [_ r] (filter #(and (vector? %) (= ":node/ref" (first %))) (if (and (sequential? v) (vector? (first v))) v [v]))

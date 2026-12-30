@@ -161,6 +161,11 @@ one there is now; and in `page-markdown` every wiki link is held to the same. (J
 cannot say "a page there is", so this is the type's validator, run at the fill, and not a
 part of the schema.) Links into other namespaces are still `check-links`' to find.
 
+The parts of a page written from its outline are typed the same way (the author's instruction;
+frame-store-harness-for-llm-agents, "Writing a page"): an `outline-topic`, a `section-text`
+(a `page-markdown` that has no heading, cites something, and quotes only what stands at the
+place cited) and a `page-opening`. A slot a list made has its template's type.
+
 A sub-stereotype inherits a slot's type until it gives the slot a type or a shape of its own.
 A view for one type of value presents `slot`, its `:when` asking `(slot-type ?f ?n "…")`.
 
@@ -168,7 +173,8 @@ A view for one type of value presents `slot`, its `:when` asking `(slot-type ?f 
 
 What a frame inherits slot by slot (KR's is-a) is the frame rules (`wiki.frame-rules`):
 `frame-chain`, `frame-attr`, `slot-attr`, `slot-value`, `slot-type`, `frame-slot`,
-`open-slot` and `slot-order`. They are one text, read on every side that draws.
+`open-slot`, `slot-order`, `slot-template` (a slot that stands for those a list makes) and
+`frame-part` (a frame that fills a slot of another). They are one text, read on every side that draws.
 
 - **The harness gives them to a world's `graph_query`.**
 - **The wiki registers them as the rule set `:frame`** (`co.fwoar.moldable.graph/rules!`).

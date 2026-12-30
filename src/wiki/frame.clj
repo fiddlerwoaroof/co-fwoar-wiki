@@ -74,6 +74,7 @@
             [wiki.cli :as cli]
             [wiki.extract :as extract]
             [wiki.frame-changelog :as changelog]
+            [wiki.frame-parts :as parts]
             [wiki.frame-proposals :as proposals]
             [wiki.frame-rules :as frame-rules]
             [wiki.graph.commands :as graph]
@@ -90,6 +91,8 @@
             [wiki.share :as share]
             ;; loaded for the script it registers, check-quotes, which a frame may name
             [wiki.quotes]
+            ;; … and the fillers and validators of a page written from an outline
+            [wiki.frame-outline]
             ;; the verification stereotype's validators, and its findings (ticket:c2cc05a7)
             [wiki.frame-verify :as verify]
             [wiki.frame-transcribe :as transcribe]
@@ -136,7 +139,7 @@
   "A fingerprint of what a frame says (its map, `frame-map`, without where it was read
   from): a world's file is named by it, and the same frame read anywhere has the same."
   [st]
-  (subs (sha256 (canonical (dissoc st "ref" "changed_in" "pin"))) 0 12))
+  (subs (sha256 (canonical (dissoc (parts/base st) "ref" "changed_in" "pin"))) 0 12))
 
 ;; ---------------------------------------------------------------- the frames
 
@@ -261,13 +264,26 @@
                 v (validator-maps db (d/q '[:find ?vn ?v :in $ ?t :where [?ty :type/name ?t] [?v :validator/of ?ty] [?v :validator/name ?vn]] db t))]
             (assoc v "name" (str t "-" (get v "name")) "of_type" t)))))
 
+(def ^:private part-attrs
+  "The attributes of a slot that is made for the items of a list, filled by a sub-frame or
+  computed (ticket:38742847)."
+  [:slot/each :slot/depth :slot/only :slot/frame :slot/computed :slot/made-from])
+
+(defn- part-slots
+  "The names of the slots of the frame `fe` that any of `part-attrs` is said of: the rest,
+  which are most, are not asked for them."
+  [db fe]
+  (set (map first (d/q '[:find ?n :in $ % ?f [?a ...] :where (frame-chain ?f ?p) [?s :slot/of ?p] [?s ?a ?unused1] [?s :slot/name ?n]]
+                       db (rules) fe part-attrs))))
+
 (defn frame-map
   "A frame as the harness reads it, every attribute and slot through the frame rules
   (so an instance shows its stereotype's defaults where it has none of its own):
   {\"id\" \"ref\" \"kind\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"} \"evidence\"
-  \"prototype\" \"scripts\" \"slots\" [{\"name\" \"question\" \"shape\" \"default\" \"marker\"
+  \"prototype\" \"takes\" \"yields\" \"fills\" \"scripts\" \"slots\" [{\"name\" \"question\" \"shape\" \"default\" \"marker\"
   \"reads\" \"makes\" \"evidence\" \"mandatory\" \"critical\" \"cost\" \"after\" \"value\" \"status\" \"from\"
-  \"validators\"}] \"validators\" \"differs\" \"refines\" (`links-of`) \"changed_in\"}, or nil when
+  \"validators\", and of one made, delegated or computed \"each\" \"depth\" \"only\" \"frame\"
+  \"computed\" \"made_from\" \"for\" \"retired\"}] \"validators\" \"differs\" \"refines\" (`links-of`) \"changed_in\"}, or nil when
   there is no such frame. The slots
   are in :slot/order; `agenda` ranks them as a world is asked them. A slot's validators
   and the frame's are its own and inherited, by name (the rules' slot-validator and
@@ -285,13 +301,27 @@
             refof  (fn [e] (:node/ref (d/entity db e)))
             kind   (one :frame/kind)
             types  (delay (value-types db))
+            parted (part-slots db fe)
             typed  (into {} (d/q '[:find ?n ?t :in $ % ?f :where (frame-slot ?f ?n) (slot-type ?f ?n ?t)] db (rules) fe))
+            ;; what a slot is made for, filled by or computed from: a slot made from a template
+            ;; inherits none of what made it
+            parted-map (fn [n]
+                         (let [own  (some->> (d/q '[:find ?s . :in $ ?f ?n :where [?s :slot/of ?f] [?s :slot/name ?n]] db fe n) (d/entity db))
+                               made (:slot/made-from own)]
+                           (if made
+                             {"made_from" made "for" (:node/ref (:slot/for own)) "retired" (when (:slot/retired own) true)}
+                             {"each" (not-empty (sattrs n :slot/each))
+                              "depth" (first (sattr n :slot/depth))
+                              "only" (some-> (first (sattr n :slot/only)) json/read-str)
+                              "frame" (some-> (first (sattr n :slot/frame)) refof)
+                              "computed" (first (sattr n :slot/computed))})))
             slots  (for [n names
                          :let [[v from] (sattr n :slot/value)
                                own?     (= from fe)
                                status   (when own? (first (sattr n :slot/status)))]]
                      (into (sorted-map)
                            (remove (comp nil? second))
+                           (merge (when (parted n) (parted-map n))
                            {"name" n
                             "order" (first (sattr n :slot/order))
                             "question" (first (sattr n :slot/question))
@@ -320,8 +350,8 @@
                             ;; a stereotype's own filler is its default; an instance's, a proposal
                             "default" (when (and v (or (not own?) (= kind "stereotype"))) v)
                             "value" (when (and v own? (not= kind "stereotype")) v)
-                            "status" status
-                            "from" (when (and v (not own?)) (refof from))}))
+                            "status" (or status (when (and (parted n) (= kind "instance")) (first (sattr n :slot/status))))
+                            "from" (when (and v (not own?)) (refof from))})))
             proto  (first (attr-of db fe :frame/prototype))
             gates  (gates-of db fe)
             scripts (sort (map first (d/q '[:find ?s :in $ % ?f :where (frame-chain ?f ?p) [?p :frame/script ?s]]
@@ -342,6 +372,9 @@
                "evidence" (when ev (try (json/read-str ev) (catch Exception _ ev)))
                "prototype" (when proto (refof (if (map? proto) (:db/id proto) proto)))
                "scripts" (when (seq scripts) (vec scripts))
+               ;; of a frame run as a part of another: the slot given its item, the slot that is its result
+               "takes" (one :frame/takes) "yields" (one :frame/yields)
+               "fills" (some-> (first (attr-of db fe :frame/fills)) refof)
                "phase" (when (= kind "stereotype") phase)
                "order" (when (= kind "stereotype") order)
                "slots" (vec (sort-by (fn [s] [(or (get s "order") Long/MAX_VALUE) (get s "name")]) slots))
@@ -364,6 +397,12 @@
   "The stereotypes of a run's entry phase: those the orchestrator picks among."
   [db]
   (filterv #(= "entry" (get % "phase")) (stereotypes db)))
+
+(defn named-stereotypes
+  "The stereotypes a run may be begun with where it is named (--frame): the entry ones, and
+  those on trial, which nothing picks by itself."
+  [db]
+  (filterv #(#{"entry" "trial"} (get % "phase")) (stereotypes db)))
 
 (defn phases
   "What follows a world's frame: the apply stereotypes, then the cleanup ones, each phase
@@ -423,13 +462,19 @@
        (sort-by first)
        (mapv second)))
 
+(defn- deps-of
+  "The names of the slots `s` is asked after: its \"after\", and those whose items it is
+  made for (its \"each\", but itself)."
+  [s]
+  (distinct (concat (get s "after") (remove #{(get s "name")} (get s "each")))))
+
 (defn agenda
   "The slots of a frame (`frame-map`'s) in the order a world is asked them: each after
   every slot it names in \"after\", and otherwise by the ranking."
   [st]
   (let [slots (ranked (get st "slots"))
         known (set (map #(get % "name") slots))
-        deps  (fn [s] (filter known (get s "after")))]
+        deps  (fn [s] (filter known (deps-of s)))]
     (loop [left slots asked #{} out []]
       (if (empty? left)
         out
@@ -444,7 +489,7 @@
   ([slots] (after-problems slots :all))
   ([slots unknown]
     (let [known (set (map #(get % "name") slots))
-          deps  (into {} (map (juxt #(get % "name") #(set (get % "after")))) slots)
+          deps  (into {} (map (juxt #(get % "name") #(set (deps-of %)))) slots)
           cycle (fn [start]
                   ;; a path from start back to start, through deps, or nil
                   (loop [stack [[start [start]]] seen #{}]
@@ -458,6 +503,8 @@
       (concat
        (for [{:strs [name after]} slots, a after :when (and (= :all unknown) (not (known a)))]
          (str "slot " name " is after " a ", which the frame has no slot for"))
+       (for [{:strs [name each]} slots, a each :when (and (= :all unknown) (not (known a)))]
+         (str "slot " name " is made for each item of " a ", which the frame has no slot for"))
        (for [{:strs [name after]} slots :when (some #{name} after)]
          (str "slot " name " is after itself"))
        (when-let [c (first (keep #(let [c (cycle %)] (when (> (count c) 2) c)) (sort known)))]
@@ -469,7 +516,10 @@
   the rules and its own fillers are what it filled. -> slot names, in the agenda's order."
   ([fr] (vec (for [s (agenda fr)
                    :when (and (true? (get s "mandatory"))
-                              (or (nil? (get s "value")) (= "open" (get s "status"))))]
+                              (not (parts/template? s)) (not (get s "retired"))
+                              ;; (what the program computed of a part's slots is said by its status alone)
+                              (or (and (nil? (get s "value")) (nil? (when (get s "computed") (get s "status"))))
+                                  (= "open" (get s "status"))))]
                (get s "name"))))
   ([st fills]
    (let [settled (set (keep #(when (not= "open" (get % "status")) (get % "slot")) fills))]
@@ -537,15 +587,22 @@
   not, too), every other slot and attribute the stereotype's then. `e` the instance's
   entity."
   [live st e]
-  (let [mine   (into {} (for [s (get live "slots") :when (contains? s "value")] [(get s "name") s]))
+  (let [mine   (into {} (for [s (get live "slots") :when (or (contains? s "value") (and (get s "computed") (get s "status")))]
+                          [(get s "name") s]))
         names  (set (map #(get % "name") (get st "slots")))
+        by     (into {} (map (juxt #(get % "name") identity)) (get st "slots"))
+        ;; the slots its templates made: each the template's as of the pin, with its own filler
+        made   (for [s (get live "slots") :let [t (by (get s "made_from"))] :when t]
+                 (merge (dissoc t "each" "depth" "only" "default" "from" "status")
+                        (select-keys s ["name" "made_from" "for" "retired" "value" "status"])))
         slots  (concat
                 (for [s (get st "slots") :let [m (mine (get s "name"))]]
                   (if m
                     (merge (dissoc s "default" "from" "status") (select-keys m ["value" "status"]))
                     (cond-> (dissoc s "status" "value")
                       (contains? s "default") (assoc "from" (or (get s "from") (get st "ref"))))))
-                (for [[n m] mine :when (not (names n))] m))]
+                made
+                (for [[n m] mine :when (not (or (names n) (names (get m "made_from"))))] m))]
     (into (sorted-map)
           (remove (comp nil? second))
           (merge live
@@ -572,7 +629,7 @@
   (let [e  (d/entity db [:node/ref (get fr "ref")])
         sw (switch-history db e)
         names (set names)]
-    (cond-> (update fr "slots" (fn [ss] (mapv #(if (and (contains? % "value") (not (names (get % "name"))))
+    (cond-> (update fr "slots" (fn [ss] (mapv #(if (and (contains? % "value") (not (names (get % "name"))) (not (names (get % "made_from"))))
                                                 (assoc % "orphaned" true) %)
                                              ss)))
       (seq sw) (assoc "switches" sw))))
@@ -750,12 +807,19 @@
   (let [inherited (when (and db prototype)
                     (get (frame-map db (frame-ref (id-of prototype))) "slots"))
         merged    (reduce (fn [m {:strs [name] :as s}]
-                            (assoc m name (if (contains? s "after") s (merge (get m name) s))))
+                            (assoc m name (merge (select-keys (get m name) ["after" "each" "depth" "frame"]) s)))
                           (into (sorted-map) (map (juxt #(get % "name") identity)) inherited)
                           slots)
         problems  (after-problems (vals merged) (if (and prototype (nil? inherited)) :own :all))]
     (when (seq problems)
-      (fail "stereotype '" id "': " (str/join "; " problems)))))
+      (fail "stereotype '" id "': " (str/join "; " problems)))
+    (doseq [{:strs [name each depth frame default] :as s} (vals merged)
+            :let [self (some #{name} each) bad #(fail "stereotype '" id "', slot " name ": " %)]]
+      (when (and self (nil? depth)) (bad "it is made for its own items: say how many levels (depth)"))
+      (when (and self (= [name] (vec each))) (bad "it is made for its own items alone: name the slot it begins from too"))
+      (when (and depth (not self)) (bad "depth is of a slot made for its own items (each names itself)"))
+      (when (and self frame) (bad "a slot filled by sub-frames is not made for its own items"))
+      (when (and (parts/template? s) (some? default)) (bad "a slot made for each item of a list has no default")))))
 
 (def validator-kinds
   "How a validator decides: prose for a model's judgment, else deterministically."
@@ -863,8 +927,9 @@
   "A stereotype written as JSON — {\"id\" \"title\" \"doc\" \"applies\" {\"text\" \"gates\"}
   \"evidence\" \"prototype\" \"scripts\" [names] \"phase\" \"order\" \"slots\" [{\"name\" \"question\" \"shape\" \"type\"
   \"default\" \"marker\" \"reads\" [fields] \"makes\" \"evidence\" \"order\" \"mandatory\" true|false
-  \"critical\" 0-9 \"cost\" 0-9 \"after\" [slot names] \"validators\" [validator]}] \"validators\"
-  [validator]} — as tx-data in the LLM layer's form: the frame, then a node for each slot,
+  \"critical\" 0-9 \"cost\" 0-9 \"after\" [slot names] \"each\" [slot names] \"depth\" n \"only\"
+  {field value} \"frame\" stereotype \"computed\" filler \"validators\" [validator]}] \"takes\"
+  \"yields\" (slot names) \"validators\" [validator]} — as tx-data in the LLM layer's form: the frame, then a node for each slot,
   its default its filler, then each validator a node of its own, `<slot or frame
   ref>!<name>` (`validator-tx`), then its difference pointers and refinement links
   (\"differs\", \"refines\": `links-tx`). -> JSON-shaped items.
@@ -874,11 +939,17 @@
   `db` has no such prototype, a name not among its own slots cannot be checked and is let
   by, but its own slots must still make no cycle."
   ([st] (stereotype-tx st nil))
-  ([{:strs [id title doc applies evidence prototype scripts phase order slots validators differs refines]} db]
+  ([{:strs [id title doc applies evidence prototype scripts phase order takes yields slots validators differs refines]} db]
   (when (str/blank? (str id)) (fail "a stereotype needs an id"))
   (when-not (seq slots) (fail "stereotype '" id "' has no slots"))
   (when-let [dups (seq (for [[n c] (frequencies (map #(get % "name") slots)) :when (> c 1)] n))]
     (fail "stereotype '" id "' names a slot twice: " (str/join ", " dups)))
+  (doseq [{:strs [name each depth only frame computed]} slots
+          :let [bad #(fail "stereotype '" id "', slot " name ": " %)]]
+    (when-not (or (nil? each) (and (sequential? each) (seq each) (every? string? each))) (bad "each is a list of slot names"))
+    (when-not (or (nil? depth) (and (integer? depth) (pos? depth))) (bad "depth is a whole number from 1"))
+    (when-not (or (nil? only) (map? only)) (bad "only is an object of an item's fields"))
+    (when (and frame computed) (bad "it is filled by a sub-frame or computed, not both")))
   (doseq [{:strs [name mandatory critical cost after]} slots]
     (when-not (or (nil? after) (and (sequential? after) (every? string? after)))
       (fail "stereotype '" id "', slot " name ": after is a list of slot names"))
@@ -898,9 +969,11 @@
                   [":frame/script" (when (seq scripts) (vec scripts))]
                   [":frame/phase" phase]
                   [":frame/order" order]
+                  [":frame/takes" takes] [":frame/yields" yields]
                   [":frame/prototype" (when prototype (lookup (frame-ref (id-of prototype))))]])]
           (concat
-           (map-indexed (fn [i {:strs [name question shape type default marker reads makes evidence order mandatory critical cost tier after]}]
+           (map-indexed (fn [i {:strs [name question shape type default marker reads makes evidence order mandatory critical cost tier after
+                                          each depth only frame computed]}]
                          (when (and (some? tier) (not (#{"draft" "main"} tier)))
                            (fail "stereotype '" id "', slot " name ": tier is \"draft\" or \"main\", not " (pr-str tier)))
                          (ordered-map
@@ -916,7 +989,11 @@
                                 [":slot/evidence" evidence]
                                 [":slot/mandatory" mandatory] [":slot/critical" critical] [":slot/cost" cost]
                                 [":slot/tier" tier]
-                                [":slot/after" (when (seq after) (vec after))]]))
+                                [":slot/after" (when (seq after) (vec after))]
+                                [":slot/each" (when (seq each) (vec each))] [":slot/depth" depth]
+                                [":slot/only" (when only (canonical only))]
+                                [":slot/frame" (when frame (lookup (frame-ref (id-of frame))))]
+                                [":slot/computed" computed]]))
                        slots)
            (mapcat (fn [{:strs [name validators]}]
                      (validators-tx (str "stereotype '" id "', slot " name) (str ref "/" name) validators))
@@ -1118,10 +1195,25 @@
       (fill-in (get sp "slot_validator_prose") {:grade g :message message :prose prose})
       (fill-in (get sp "slot_validator") {:grade g :message message}))))
 
+(defn- part-text
+  "What the stereotype says of a slot that is made for each item of a list, filled by a
+  sub-frame or computed; nothing of any other."
+  [sp slot]
+  (let [{:strs [each depth only frame computed name]} slot
+        of (str (str/join ", " (map #(str "`" % "`") (remove #{name} each)))
+                (when only (str " (those with " (str/join ", " (for [[k v] (sort only)] (str k " " (if (sequential? v) (str/join " or " v) v)))) ")")))]
+    (cond
+      computed (fill-in (get sp "slot_computed") {})
+      (and frame (seq each)) (fill-in (get sp "slot_frame_each") {:each of :frame frame})
+      frame    (fill-in (get sp "slot_frame") {:frame frame})
+      (seq each) (str (fill-in (get sp "slot_each") {:each of})
+                      (when depth (fill-in (get sp "slot_depth") {:depth depth})))
+      :else "")))
+
 (defn render-stereotype
   "The stereotype as the world reads it: the same bytes for the same version."
   [st]
-  (let [sp @spec]
+  (let [sp @spec st (parts/base st)]
     (str
      (apply str
            (fill-in (get sp "stereotype_header")
@@ -1134,6 +1226,7 @@
                   (when-let [d (get slot "default")] (fill-in (get sp "slot_default") {:default d}))
                   (when-let [m (get slot "marker")] (fill-in (get sp "slot_marker") {:marker m}))
                   (apply str (for [v (get slot "validators") :when (and (not (off? v)) (not= "applied" (get v "when")))] (render-validator sp v)))
+                  (part-text sp slot)
                   (when-let [t (get-in sp ["slot_makes" (get slot "makes")])] (fill-in t {}))
                   (when-let [r (seq (get slot "reads"))]
                     (fill-in (get sp "slot_reads") {:fields (str/join ", " (map #(str "`" % "`") r))}))
@@ -1228,18 +1321,20 @@
   [w k m]
   (fill-in (get @spec k) (merge (tool-names w) m)))
 
-(declare fill-tool-name)
+(declare fill-tool-name tool-prefix)
 
 (defn- slot-prompt
   "The question about `slot`, the `i`th the agenda asks; it is called by its number in
   the stereotype's text (which lists the slots in :slot/order, the same for every
   world of the stereotype). The first question says which frame is the world's. It
-  names the fill tool of `names` (`tool-names`)."
-  [st slot i instance names]
-  (let [n (inc (count (take-while #(not= (get slot "name") (get % "name")) (get st "slots"))))]
+  names the fill tool of `names` (`tool-names`), a typed slot's own under `prefix`
+  (`tool-prefix`). A slot made from a template is called by its template's number."
+  [st slot i instance names prefix]
+  (let [st (parts/base st)
+        n  (inc (count (take-while #(not= (or (get slot "made_from") (get slot "name")) (get % "name")) (get st "slots"))))]
     (str (when (and instance (zero? i))
            (fill-in (get @spec "instance_note") {:instance instance :stereotype (get st "ref")}))
-         (fill-in (get @spec "slot_prompt") (merge names (when-let [own (and (= "fill_slot" (:fill_tool names)) (fill-tool-name slot))]
+         (fill-in (get @spec "slot_prompt") (merge names (when-let [own (and (= "fill_slot" (:fill_tool names)) (fill-tool-name prefix slot))]
                                                            {:fill_tool own})
                                                          {:n n :total (count (get st "slots"))
                                                           :name (get slot "name") :question (get slot "question")})))))
@@ -1294,27 +1389,32 @@
   [w i slot]
   (let [{:keys [task-text images record instance]} w
         data    (into [{"type" "text" "text" task-text}] (map image-part (vec images)))
-        settled (render-settled-fills @record instance)
+        ;; the slots made from one template are all given the same settled fills, so that they
+        ;; share the cache and none rests on another's answer (`:settled`)
+        settled (render-settled-fills (or (:settled w) @record) instance)
         q       (slot-question w i slot)]
     [{"role" "system" "content" (get @spec "system_prompt")}
      {"role" "user"
       ;; (the settled fills are always sent: they carry the per-slot mode's guidance)
       "content" (conj (update data (dec (count data)) assoc "cache_control" breakpoint)
-                      {"type" "text" "text" (render-stereotype (world-st w)) "cache_control" breakpoint}
+                      {"type" "text" "text" (str (render-stereotype (world-st w)) (:context w)) "cache_control" breakpoint}
                       {"type" "text" "text" settled "cache_control" breakpoint}
                       {"type" "text" "text" q})}]))
 
 (defn- tool-name [t] (get-in t ["function" "name"]))
 
 (defn- fill-tool-name
-  "The tool that fills `slot` by its type's schema, or nil where it says no type."
-  [slot]
-  (when (get slot "schema") (str "fill_" (get slot "name"))))
+  "The tool that fills `slot` by its type's schema, or nil where it says no type or is not
+  asked of the model. One made from a template has its template's. `prefix`: nil, or the id
+  of the stereotype of a sub-frame, whose slots' names are its own (`tool-prefix`)."
+  [prefix slot]
+  (when (and (get slot "schema") (not (parts/program-run? slot)))
+    (str "fill_" (when prefix (str prefix "_")) (or (get slot "made_from") (get slot "name")))))
 
 (defn- fill-tool-of
   "fill_slot for one slot, its value's schema its type's; nil where it says no type."
-  [slot]
-  (when-let [n (fill-tool-name slot)]
+  [prefix slot]
+  (when-let [n (fill-tool-name prefix slot)]
     (-> (get @spec "fill_tool")
         (assoc-in ["function" "name"] n)
         (assoc-in ["function" "description"] (fill-in (get @spec "fill_typed") {:name (get slot "name") :question (get slot "question")}))
@@ -1331,13 +1431,17 @@
   `fill_<slot>`, whose value is the JSON Schema of the slot's type (`fill-tool-of`): the
   provider generates the fill by it, where fill_slot takes any text. They are the same
   for every slot asked of one stereotype, so its worlds share the cache; a world of
-  another stereotype does not share its tools."
+  another stereotype does not share its tools. `subs`, the stereotypes of the sub-frames
+  its slots name (`sub-stereotypes`), have theirs beside them, `fill_<id>_<slot>`: a frame
+  and all its parts are given one list, so that every request of the tree shares the cache."
   ([] (tools nil))
-  ([st]
+  ([st] (tools st nil))
+  ([st subs]
    (vec (sort-by tool-name (into (conj (vec (get @ask/spec "tools"))
                                        (get @spec "fill_tool") (get @spec "script_tool") (get @spec "view_tool")
                                        (get @spec "patch_tool") (get @spec "excuse_tool") (get @spec "switch_tool"))
-                                 (keep fill-tool-of (get st "slots")))))))
+                                 (concat (keep #(fill-tool-of nil %) (get (parts/base st) "slots"))
+                                         (for [sub subs slot (get sub "slots") :let [t (fill-tool-of (get sub "id") slot)] :when t] t)))))))
 
 ;; ------------------------------------------------------------------- a world stopped
 ;;
@@ -1793,6 +1897,8 @@
      (into [(ordered-map
              (remove (comp nil? second))
              [[":node/ref" ref] [":slot/of" (lookup instance)] [":slot/name" slot]
+              [":slot/made-from" (get slot-map "made_from")]
+              [":slot/for" (when-let [[s n] (get slot-map "source")] (lookup (str instance "/" s "#" n)))]
               [":slot/value" (if (string? value) value (canonical value))]
               [":slot/status" status]
               [":slot/basis" (when (seq known) (mapv lookup known))]
@@ -2081,17 +2187,20 @@
                   {"outcome" "violated" "rows" (vec (for [{:keys [path says]} ps] (str/trim (str path " " says))))}
                   {"outcome" "holds"})))))})
 
-(defn- there-or-planned?
+(defn there-or-planned?
   "Is `ref` a page there is in `db`, or one the world `w` plans or writes?"
   [db w ref]
   (boolean
    (or (d/q '[:find ?p . :in $ ?r :where [?p :node/ref ?r] [?p :node/exists true]] db ref)
-       (when w
+       ;; (a part of a frame may link to what the frame it is part of plans)
+       (some
+        (fn [w]
          (d/q '[:find ?p . :in $ % ?w ?r
                 :where [?p :node/ref ?r] [?i :item/names ?p] [?i :item/of ?s] [?s :slot/of ?w]
                 (or-join [?w ?s ?i] [?i :item/role ?role]
                          (and [?s :slot/name ?n] (slot-attr ?w ?n :slot/makes ?mk ?from) [(= ?mk "page")]))]
-              db (rules) w ref)))))
+              db (rules) w ref))
+        (when w (parts/within db w))))))
 
 (plugin/validator! "links-there"
   {:doc "Of a page's Markdown (the type page-markdown): every wiki page it links to is there, or is one the same frame plans or writes (facts#32d0d086). A link into another namespace, and one to a special page, is the link check's."
@@ -2323,6 +2432,25 @@
                                           :dir (str nss/*root*))]
             (when (zero? exit) out)))))))
 
+(defn with-made
+  "The stereotype `st` with its templates' slots as the world's frame `fr` (`frame-map`) has
+  them: for each template the slots it made, less those retired, each with the item it was
+  made for (\"item\") as the list it came from holds it now. A template that made none stays."
+  [st fr]
+  (let [by (into {} (map (juxt #(get % "name") identity)) (get fr "slots"))
+        item (fn [s]
+               (when-let [[_ source n] (re-matches #"(?s).*/([^/#]+)#(\d+)" (str (get s "for")))]
+                 {"source" [source (parse-long n)]
+                  "item" (nth (parts/items (parse-value (get-in by [source "value"]))) (dec (parse-long n)) nil)}))]
+    (update st "slots"
+            (fn [slots]
+              (vec (mapcat (fn [slot]
+                             (or (when (parts/template? slot)
+                                   (seq (for [s (get fr "slots") :when (and (= (get slot "name") (get s "made_from")) (not (get s "retired")))]
+                                          (merge (dissoc slot "each" "depth" "only") (item s) {"name" (get s "name") "made_from" (get slot "name")}))))
+                                 [slot]))
+                           slots))))))
+
 (defn check-world
   "Run a stereotype's deterministic validators over a world's frame in the reading `db`
   (the graph as a command has it, now, or another reading made for the purpose): the
@@ -2344,6 +2472,7 @@
          st (or st-map
                 (stereotype db (or st-id (get fr "prototype")
                                    (fail "the frame " world " names no stereotype"))))
+         st (with-made st fr)
          w  (d/entid db [:node/ref world])
          logged (logged-reads world)
          read (some-> logged read-files)
@@ -2488,9 +2617,17 @@
 
 (defn world-st
   "The stereotype world `w`'s frame delegates to now (its prototype): the one a switch
-  re-pointed it to (`switch-world!`), else the one it was opened in."
+  re-pointed it to (`switch-world!`), else the one it was opened in; its templates replaced
+  by the slots they make of what the world has filled (wiki.frame-parts/layout)."
   [w]
-  (if-let [p (:proto w)] @p (:st w)))
+  (let [st (if-let [p (:proto w)] @p (:st w))]
+    (if-let [rec (:record w)] (parts/layout st @rec) st)))
+
+(defn laid-out
+  "The stereotype `st` with its templates replaced by the slots they make by a world's
+  record `rec` (wiki.frame-parts/layout): how a world's log is read against it."
+  [st rec]
+  (parts/layout st rec))
 
 (defn settled-slots
   "The slots a world's record has done with: filled, or given up (its \"open\")."
@@ -2504,7 +2641,43 @@
   target's: its slots the world has filled are done with, the rest are asked."
   [st rec]
   (let [done (settled-slots rec)]
-    (first (keep-indexed (fn [i s] (when-not (done (get s "name")) [i s])) (agenda st)))))
+    (first (keep-indexed (fn [i s] (when-not (or (done (get s "name")) (get s "waits")) [i s]))
+                         (agenda (parts/layout st rec))))))
+
+(defn- asked-slot
+  "The slot world `w` is asked now: the one it is given to answer (:asked: of several asked
+  side by side), else its agenda's next -> [i slot] or nil."
+  [w]
+  (if-let [n (:asked w)]
+    (first (keep-indexed (fn [i s] (when (= n (get s "name")) [i s])) (agenda (world-st w))))
+    (next-slot (world-st w) @(:record w))))
+
+(defn- pending-path
+  "Where in a world's record the items kept for the slot asked now are: each slot asked
+  side by side has its own."
+  [w]
+  (if-let [n (:asked w)] ["pendings" n] ["pending"]))
+
+(defn- drop-pending [rec w]
+  (if-let [n (:asked w)] (update rec "pendings" dissoc n) (dissoc rec "pending")))
+
+(defn- tree-lock
+  "What the frame of world `w` and its parts are changed under: they share one reading."
+  [w]
+  (or (:lock w) (:record w)))
+
+(defn- holding [lock f] (locking lock (f)))
+
+(defmacro ^:private in-tree
+  "`body` with the frame of world `w` and its parts held (`tree-lock`)."
+  [w & body]
+  `(holding (tree-lock ~w) (fn [] ~@body)))
+
+(defn- tool-prefix
+  "What the typed fill tools of world `w` are named by: nothing, or its stereotype's id
+  where it is a part of another frame."
+  [w]
+  (when (:parent w) (get (parts/base (world-st w)) "id")))
 
 (defn synthesis-slot?
   "Is `slot` a main-tier (synthesis) slot? If the stereotype declares `:slot/tier`
@@ -2521,18 +2694,30 @@
 (defn slot-question
   "The question about `slot`, the `i`th the agenda asks, as the world is asked it."
   [w i slot]
-  (slot-prompt (world-st w) slot i (:instance w) (tool-names w)))
+  (if (parts/program-run? slot)
+    (fill-in (get @spec "program_question") {:name (get slot "name")})
+    (str (when-let [t (some-> (:record w) deref (get-in ["instructions" (get slot "name")]))]
+           (str/replace (get @spec "instructions_note") "{text}" t))
+         (slot-prompt (world-st w) slot i (:instance w) (tool-names w) (tool-prefix w))
+         ;; (the item put in last, so that nothing in it is read as a placeholder)
+         (when-let [t (get slot "made_from")]
+           (let [[source n] (get slot "source")
+                 item       (get slot "item")]
+             (-> (fill-in (get @spec "made_note")
+                          {:count (count (filter #(= t (get % "made_from")) (get (world-st w) "slots")))
+                           :source source :n n :path (str "`" (subs (get slot "name") (inc (count t))) "`")})
+                 (str/replace "{item}" (if (string? item) item (canonical item)))))))))
 
-(defn- current-name [w] (some-> (next-slot (world-st w) @(:record w)) second (get "name")))
+(defn- current-name [w] (some-> (asked-slot w) second (get "name")))
 
 (def fill-statuses "The statuses a fill may have." #{"observed" "inferred" "default" "open"})
 
 (defn- pending-fill
   "The fill of `slot` the world would record: its value, status and step, with the
   basis gathered for it."
-  [record slot status value step]
+  [{:keys [record] :as w} slot status value step]
   (cond-> {"slot" (get slot "name") "status" status
-           "basis" (vec (distinct (get-in @record ["pending" "basis"] []))) "value" value}
+           "basis" (vec (distinct (get-in @record (conj (pending-path w) "basis") []))) "value" value}
     step (assoc "step" step)))
 
 (defn- fill-checks
@@ -2543,21 +2728,32 @@
     (slot-checks (trial reading (fill-tx reading instance fill slot)) instance slot (get fill "value"))
     []))
 
+(defn- stored-tx
+  "A fill's tx-data as it is stored: of a slot of a part that the program computed only that
+  it was filled, for its value is its parent's slot's, and is made of the others."
+  [w slot tx]
+  (if (and (:parent w) (get slot "computed"))
+    [(dissoc (first tx) ":slot/value" ":slot/basis")]
+    tx))
+
+(declare reconcile!)
+
 (defn- record-fill!
   "Record `fill` of `slot` in the world (`pending-fill`'s): its fill-tx and the
   validators' `results` laid over the reading, the fill and the results in the record.
-  -> the tx-data."
-  [{:keys [reading instance record]} slot fill results]
-  (let [tx   (into (fill-tx reading instance fill slot)
+  A slot made for the items of this one follows it (`reconcile!`). -> the tx-data."
+  [{:keys [reading instance record] :as w} slot fill results]
+  (let [tx   (into (stored-tx w slot (fill-tx reading instance fill slot))
                    (validation-tx (str instance "/" (get slot "name")) results))
         warn (transact! reading tx)]
     (swap! record (fn [r] (cond-> (-> r
                                       (update "fills" conj (cond-> fill (seq warn) (assoc "warnings" warn)))
                                       (update "staged" into tx)
-                                      (dissoc "pending"))
+                                      (drop-pending w))
+                            (get-in r ["instructions" (get slot "name")]) (update "instructions" dissoc (get slot "name"))
                             (seq results)
                             (update "validations" (fnil into []) (map #(assoc % "slot" (get slot "name")) results)))))
-    tx))
+    (into tx (:tx (reconcile! w)))))
 
 (declare links-note)
 
@@ -2575,14 +2771,15 @@
   what the others have recorded before the fill is checked, and holds the others off
   while it is."
   [w args step]
-  (if-let [around (:around-fill w)]
-    (around w args #(fill-slot!* w args step))
-    (fill-slot!* w args step)))
+  (in-tree w
+    (if-let [around (:around-fill w)]
+      (around w args #(fill-slot!* w args step))
+      (fill-slot!* w args step))))
 
 (defn- fill-slot!*
   [w args step]
   (let [{:keys [record]} w
-        [_ slot]  (next-slot (world-st w) @record)
+        [_ slot]  (asked-slot w)
         slot-name (get slot "name")]
     (cond
       (nil? slot) {:result "error: every slot of this frame has been filled or given up"}
@@ -2594,7 +2791,7 @@
       :else
       (let [value    (parse-value (get args "value"))
             more?    (contains? #{true "true"} (get args "more"))
-            pending  (get @record "pending")
+            pending  (get-in @record (pending-path w))
             items    (get pending "items" [])
             basis    (into (get pending "basis" []) (let [b (get args "basis")] (cond (sequential? b) b (nil? b) [] :else [b])))
             ;; the built-in validators (reads) and the item validators (its proposal prototype's), on each part as it comes
@@ -2606,11 +2803,11 @@
           (and more? (> n max-items))
           {:result (fill-in (get @spec "items_exhausted") {:max max-items})}
           more?
-          (do (swap! record assoc "pending" {"items" (into items (as-items value)) "basis" basis})
+          (do (swap! record assoc-in (pending-path w) {"items" (into items (as-items value)) "basis" basis})
               {:result (fill-in (get @spec "item_recorded") {:n n :name slot-name}) :more? true})
           :else
-          (do (swap! record assoc "pending" {"items" items "basis" basis})
-              (let [fill    (pending-fill record slot (get args "status" "inferred")
+          (do (swap! record assoc-in (pending-path w) {"items" items "basis" basis})
+              (let [fill    (pending-fill w slot (get args "status" "inferred")
                                           (if (seq items) (into items (as-items value)) value) step)
                     ;; the slot's own validators, over the reading with the fill laid over
                     results (fill-checks w slot fill)
@@ -2633,18 +2830,20 @@
   tx-data of that fill, or nil (nil too where no slot is asked)."
   [w why step]
   (let [{:keys [record]} w
-        [_ slot] (next-slot (world-st w) @record)]
+        [_ slot] (asked-slot w)]
     (when slot
-      (let [items (get-in @record ["pending" "items"])
+      (in-tree w
+      (let [items (get-in @record (conj (pending-path w) "items"))
             tx    (when (seq items)
-                    (let [fill (pending-fill record slot "inferred" items step)]
+                    (let [fill (pending-fill w slot "inferred" items step)]
                       (record-fill! w slot fill (fill-checks w slot fill))))]
         (swap! record (fn [r] (-> r
-                                  (dissoc "pending")
+                                  (drop-pending w)
                                   (update "open" conj
                                           {"slot" (get slot "name")
                                            "why" (str why (when (seq items) (str " (" (count items) " items recorded before)")))}))))
-        tx))))
+        ;; (a list given up makes no slots)
+        (into (vec tx) (:tx (reconcile! w))))))))
 
 (defn give-up-slot!
   "The slot the world is asked now, given up when it was not filled in `max-steps`
@@ -2690,16 +2889,17 @@
   fatal one is violated. -> {:carried [{\"slot\" \"from\"}] :refused [{\"slot\" \"from\" \"why\"}]},
   also kept in the record (\"carried\", \"carry_refused\", \"carried_from\")."
   [{:keys [record] :as w} {:keys [instance why] old :record}]
-  (let [st        (world-st w)
-        old-fills (into {} (map (juxt #(get % "slot") identity)) (get old "fills"))]
+  (let [old-fills (into {} (map (juxt #(get % "slot") identity)) (get old "fills"))]
     (swap! record (fn [r] (-> r
                               (assoc "carried_from" (cond-> {"world" instance} why (assoc "why" why)))
                               (update "reads" into (for [x (get old "reads") :when (= "read_page" (get x "tool"))]
                                                      (assoc x "carried_from" instance)))
                               (update "saw" #(vec (distinct (into (vec %) (get old "saw"))))))))
-    (doseq [slot (agenda st)
-            :let [n (get slot "name") of (old-fills n)]
-            :when of]
+    ;; (each slot of the agenda as it then is: a list carried over makes slots)
+    (loop [tried #{}]
+      (when-let [slot (first (remove #(or (tried (get % "name")) (get % "waits")) (agenda (world-st w))))]
+        (let [n (get slot "name") of (old-fills n)]
+      (when of
       (let [fill     (-> (select-keys of ["slot" "status" "basis" "value"])
                          (update "basis" #(vec (or % [])))
                          (assoc "carried" {"world" instance "slot" n}))
@@ -2711,6 +2911,7 @@
                  {"slot" n "from" instance "why" (str/join "; " (concat problems (map violation-text fatal)))})
           (do (record-fill! w slot fill results)
               (swap! record update "carried" (fnil conj []) {"slot" n "from" instance})))))
+          (recur (conj tried n)))))
     {:carried (vec (get @record "carried")) :refused (vec (get @record "carry_refused"))}))
 
 (defn carry-note
@@ -2888,12 +3089,19 @@
   (let [tx (validation-tx of results)]
     (into (stale-tx @conn vocab tx nil) tx)))
 
+(declare patch-slot!*)
+
 (defn patch-slot!
   "patch_slot: fill again a slot the world has filled (`args`: slot, value, status, basis,
   why), checked as a fill is (`part-problems`, then the slot's own validators over the
   reading with the patch laid over; a fatal one refuses it); recorded, the old fill kept
   as superseded, and the validators of the other slots filled that need this one judged
-  again (what they find is told, never refused). -> {:result :patched? :tx}."
+  again (what they find is told, never refused). A list other slots are made for, filled
+  again, changes them (`reconcile!`), and the answer says how. -> {:result :patched? :tx}."
+  [w args step]
+  (in-tree w (patch-slot!* w args step)))
+
+(defn- patch-slot!*
   [w args step]
   (let [{:keys [record reading instance]} w
         st        (world-st w)
@@ -2906,6 +3114,7 @@
       (nil? slot) {:result (str "error: the frame has no slot \"" slot-name "\""
                                 (when (fill-of @record slot-name) " (its fill is orphaned: the frame it switched to lacks the slot)"))}
       (nil? old) {:result (say w "patch_unfilled" {:name slot-name})}
+      (parts/program-run? slot) {:result (str "error: slot \"" slot-name "\" is filled by the harness: patch the slots it is made of")}
       (not (fill-statuses status))
       {:result (str "error: a fill's status is one of " (str/join ", " (sort fill-statuses)) ", not \"" status "\"")}
       (str/blank? why) {:result "error: a patch says why the fill was wrong (\"why\")"}
@@ -2950,13 +3159,15 @@
                                                                        step (assoc "step" step)))
                                     (update "staged" into all-tx)
                                     (update "validations" (fn [vs] (into (vec (remove #(redone (get % "slot")) vs)) results))))))
-                (let [noted (filter #(= "violated" (get % "outcome")) results)]
+                (let [noted (filter #(= "violated" (get % "outcome")) results)
+                      {:keys [tx note]} (reconcile! w)]
                   {:result (str (if (seq noted)
                                   (fill-in (get @spec "patch_noted") {:problems (str/join "; " (map #(str (get % "slot") ": " (violation-text %)) noted))})
                                   "patched")
+                                note
                                 (links-note w))
                    :patched? true
-                   :tx all-tx})))))))))
+                   :tx (into all-tx tx)})))))))))
 
 (defn excuse!
   "excuse: explain a violation recorded on the world (`args`: validator, the name; slot,
@@ -3036,7 +3247,12 @@
              [":superseded/value" (if (string? oldv) oldv (canonical oldv))]
              [":superseded/status" (get old "status")] [":superseded/why" why]])]
           (items-tx kept old-slot oldv)
-          (stale-tx db vocab [{":node/ref" sref ":slot/of" (lookup instance) ":slot/name" slot-name}]
+          (stale-tx db vocab [(into {":node/ref" sref ":slot/of" (lookup instance) ":slot/name" slot-name}
+                                    (remove (comp nil? second))
+                                    ;; (a slot made from a template stays what it was made from and for)
+                                    (let [e (d/entity db [:node/ref sref])]
+                                      {":slot/made-from" (:slot/made-from e)
+                                       ":slot/for" (some-> e :slot/for :node/ref lookup)}))]
                     (concat (refs-under db :item/of sref) (refs-under db :validation/of sref)))))))
 
 (defn reopen-slot!
@@ -3048,14 +3264,18 @@
   world gave up and never filled is only taken off the record's open. -> the tx-data."
   [{:keys [record reading instance]} sn old-slot why extra]
   (let [fill (first (filter #(= sn (get % "slot")) (get @record "fills")))
+        ;; (what the program computed of a part's slots was never stored: nothing is kept of it)
+        kept? (or (nil? fill) (some? (:slot/value (d/entity @(:conn reading) [:node/ref (str instance "/" sn)]))))
         pn   (inc (count (filter #(= sn (get % "slot")) (get @record "patches"))))
-        tx   (if fill (reopen-tx reading instance sn old-slot fill pn why) [])]
+        tx   (cond (nil? fill) []
+                   kept?       (reopen-tx reading instance sn old-slot fill pn why)
+                   :else       [[":db/retract" (lookup (str instance "/" sn)) ":slot/status" (get fill "status")]])]
     (when (seq tx) (transact! reading tx))
     (swap! record (fn [r] (cond-> (-> r
                                       (update "fills" (fn [fs] (vec (remove #(= sn (get % "slot")) fs))))
                                       (update "open" (fn [os] (vec (remove #(= sn (get % "slot")) os))))
                                       (update "validations" (fn [vs] (vec (remove #(= sn (get % "slot")) vs)))))
-                            fill (update "patches" (fnil conj []) (merge {"slot" sn "n" pn "why" why "superseded" fill} extra)))))
+                            (and fill kept?) (update "patches" (fnil conj []) (merge {"slot" sn "n" pn "why" why "superseded" fill} extra)))))
     tx))
 
 (defn- slot-names [st] (mapv #(get % "name") (get st "slots")))
@@ -3089,6 +3309,8 @@
   [{\"slot\" \"why\"}] :orphaned :tx}."
   [{:keys [record reading instance] :as w} old-st target n]
   (let [by     (fn [st] (into {} (map (juxt #(get % "name") identity)) (get st "slots")))
+        ;; (with the slots its templates make of what is filled)
+        target (parts/layout target @record)
         tslots (by target)
         oslots (by old-st)
         reads  (read-files (get @record "reads"))
@@ -3191,6 +3413,7 @@
                          "candidate" (nil? via) "kept" kept "reopened" reopened "orphaned" orphaned
                          "version" (get pin "version")})]
         (reset! (:proto w) target)
+        (reconcile! w)
         (swap! record (fn [r] (-> r
                                   (assoc "world" (get target "id")
                                          "pin" (if (get pin "commit") (assoc pin "reading" "pin")
@@ -3250,6 +3473,17 @@
 
 (declare render-frame snapshot)
 
+(defn- parts-text
+  "The frames that fill the slots of the world's frame `ref`, as `frame show` lists them; nil
+  where it has none."
+  [db ref]
+  (when-let [ps (seq (parts/parts db ref))]
+    (str "\n## Parts\n\nThe frames that fill its slots, each shown by its own ref:\n\n"
+         (apply str (for [[slot part] ps]
+                      (str "- " slot ": " part
+                           (when-let [open (seq (mandatory-open (world-map db part)))]
+                             (str " (open: " (str/join ", " open) ")")) "\n"))))))
+
 (defn- frame-page
   "read_page of a frame: ref in a world's reading (`rd`), where its token may read it —
   its own, a stereotype, a world's frame its task's data names (`data-owns`): the frame
@@ -3295,9 +3529,10 @@
                                               (seq outs) (assoc "outputs" outs)))
         ;; what it made or found is the world's as its task's data is (ticket:2b5eab95)
         (when-let [tx (when reading (fetched-tx instance outs))]
-          (let [warn (transact! reading tx)]
-            (swap! record update "staged" into tx)
-            (when (seq warn) (swap! record update "warnings" (fnil into []) warn))))
+          (in-tree w
+            (let [warn (transact! reading tx)]
+              (swap! record update "staged" into tx)
+              (when (seq warn) (swap! record update "warnings" (fnil into []) warn)))))
         {:result r :saw []})
 
       :else
@@ -3317,6 +3552,8 @@
              :when (and (= "violated" outcome) (= "serious" grade))]
          (cond-> {"validator" name} slot (assoc "slot" slot)))))
 
+(declare all-validations)
+
 (defn world-status
   "Where a world stands: \"complete\" (no mandatory slot of the frame it delegates to now
   open) and, where there are, \"mandatory_open\", \"unresolved\" (its serious violations
@@ -3327,7 +3564,7 @@
   (let [rec  @(:record w)
         st   (world-st w)
         open (mandatory-open st (get rec "fills"))
-        un   (unresolved rec)
+        un   (unresolved {"validations" (all-validations rec)})
         orph (vec (remove (set (slot-names st)) (map #(get % "slot") (get rec "fills"))))]
     (cond-> {"complete" (empty? open)}
       (seq open) (assoc "mandatory_open" open)
@@ -3340,6 +3577,7 @@
   -> its record."
   [{:keys [reading instance record] :as w}]
   (let [st (world-st w)]
+  (in-tree w
   ;; the frame's own validators, over the whole of it
   (when (and reading (some #(runs-at? % "fill") (get st "validators")))
     (let [results (frame-checks @(:conn reading) instance st)
@@ -3357,8 +3595,8 @@
     (let [warn (transact! reading tx)]
       (swap! record assoc "refinements" (mapv #(select-keys % ["ref" "to" "why" "rank"]) ls))
       (swap! record update "staged" into tx)
-      (when (seq warn) (swap! record update "warnings" (fnil into []) warn))))
-  (merge (dissoc @record "pending") (world-status w))))
+      (when (seq warn) (swap! record update "warnings" (fnil into []) warn)))))
+  (merge (dissoc @record "pending" "pendings") (world-status w))))
 
 ;; ------------------------------------------------- what a slot holds, told
 ;;
@@ -3459,19 +3697,550 @@
         fill                       (assoc "status" (get fill "status"))
         (seq (checks-shown rec sn)) (assoc "checks" (checks-shown rec sn))))))
 
+(defn- root-of
+  "The world `w` is a part of, or a part of a part of; one that is none's, itself."
+  [w]
+  (if-let [p (:parent w)] (recur p) w))
+
 (defn slot-event
-  "What a world tells of a step it took (run-world's `on-event`): {\"type\" \"slot\"
+  "What a world, or a part of it — then the world's, its slot named by the path to it,
+  `<slot>/<part>/<slot>` — tells of a step it took (run-world's `on-event`): {\"type\" \"slot\"
   \"world\" its stem \"instance\" its frame \"slot\" \"action\" filled|item|patched|excused|switched
   \"text\" a line saying so}, and `extra` (a switch's \"to\"; what the slot holds,
   \"holds\": `slot-holds`)."
   [w action slot-name extra]
-  (merge {"type" "slot" "world" (:stem w) "instance" (:instance w) "slot" slot-name "action" action
-          "text" (str "world " (:stem w) ": " slot-name " "
+  (merge {"type" "slot" "world" (:stem w) "instance" (:instance (root-of w)) "slot" (str (:path w) slot-name) "action" action
+          "text" (str "world " (:stem w) ": " (:path w) slot-name " "
                       (case action
                         "filled" "filled" "item" "an item kept" "patched" "patched" "excused" "a violation excused"
                         "switched" (str "-> switched to " (get extra "to"))
                         action))}
          extra))
+
+(declare run-world)
+
+;; ------------------------------------------------- slots made, and frames within a frame
+;;
+;; A slot may be made for the items of a list, filled by a frame of its own, or computed
+;; (ticket:38742847, facts#d80f909a, facts#b20e2eed; wiki.frame-parts):
+;;
+;;   made       a template (:slot/each) makes a slot for each item of the slots it names,
+;;              computed from the fills whenever the agenda is asked (`world-st`). What is
+;;              recorded of a slot made is what it was made from and for, once, so that
+;;              the graph shows it before it is filled
+;;   a list filled again (a patch, a retry) is followed by `reconcile!`: the slot of an item
+;;              still there keeps its fill; of one that changed is asked again, its fill
+;;              kept as superseded; of one gone is retired, its fill kept so too; one new
+;;              is asked. The answer to the patch says which
+;;   computed   (:slot/computed) a registered function of the slots it is asked after
+;;              (wiki.plugin/filler!), checked as any fill, and made again whenever one of
+;;              them changes. Refused, the slots it is made of are asked once more with
+;;              what was wrong (`mend!`); refused again, it is left open
+;;   a part     (:slot/frame) an instance under the slot, `<slot ref>/<key>`, one for each
+;;              item where the slot has :slot/each. It is a world map like its parent's,
+;;              on the same reading and under the same lock, but
+;;                its token      the parent's narrowed further (`narrowed`): it reads what
+;;                               its parent may, but no frame of a world but its own
+;;                its record     kept in its parent's, under \"subs\"; what it stages, the
+;;                               requests it makes, its reads and what it was shown are
+;;                               its parent's as they happen (`child-world!`), so one
+;;                               log, one cost, one stage and one checkpoint hold the tree
+;;                its result     the fill of its :frame/yields, put in its parent's slot
+;;                               by the parent's own checks (`collect!`): what applies a
+;;                               world, verifies or judges it reads the parent's slot
+;;              A part left incomplete leaves its parent's slot open, so a parent is
+;;              complete only when the parts of its mandatory slots are
+
+(def max-mends
+  "How many times what a computed slot or a slot of parts is made of is asked again because
+  the slot was refused, before it is left open."
+  1)
+
+(def max-nesting "How deep frames may be parts of one another." 4)
+
+(defn- slot-of [st n] (first (filter #(= n (get % "name")) (get st "slots"))))
+
+(defn- deps-hash
+  "A fingerprint of the fills the computed slot `slot` is made of."
+  [st rec slot]
+  (let [by (into {} (map (juxt #(get % "slot") #(get % "value"))) (get rec "fills"))]
+    (subs (sha256 (canonical (vec (for [d (deps-of (slot-of st (get slot "name")))] [d (by d)])))) 0 12)))
+
+(defn- sub-items
+  "The parts the slot `slot` of world `w` is filled by, in order -> [{:key :item}]: one for
+  each item of the slots its \"each\" names, or the one there is."
+  [w slot]
+  (if (empty? (get slot "each"))
+    [{:key (id-of (get slot "frame"))}]
+    (let [n  (get slot "name")
+          st (update (parts/base (world-st w)) "slots" (fn [ss] (mapv #(if (= n (get % "name")) (dissoc % "frame") %) ss)))]
+      (vec (for [{:keys [name item]} (get-in (parts/made st @(:record w)) [n :made])]
+             {:key (subs name (inc (count n))) :item item})))))
+
+(defn- reopen-within!
+  "Reopen world `w`'s slot `n` (`reopen-slot!`), what it stages in the record's. -> its tx."
+  [w n why extra]
+  (let [st (world-st w)
+        s  (or (slot-of st n) (slot-of (parts/base st) (first (str/split n #":" 2))) {"name" n})
+        tx (reopen-slot! w n s why extra)]
+    (swap! (:record w) update "staged" into tx)
+    tx))
+
+(defn- reconcile-once!
+  "One pass of `reconcile!` -> {:tx :said}, or nil where nothing changed."
+  [{:keys [record reading instance] :as w}]
+  (let [rec    @record
+        st     (world-st w)
+        laid   (parts/made (parts/base st) rec)
+        prev   (get rec "made" {})
+        now    (into (array-map) (for [[t {:keys [ready? made]}] laid :when ready?, m made]
+                                   [(:name m) {"template" t "item" (:item m) "for" (str instance "/" (:source m) "#" (:n m))}]))
+        filled (set (map #(get % "slot") (get rec "fills")))
+        done   (settled-slots rec)
+        sref   #(str instance "/" %)
+        fresh  (remove prev (keys now))
+        moved  (filter #(and (prev %) (not= (now %) (prev %))) (keys now))
+        other  (filter #(not= (get (now %) "item") (get (prev %) "item")) moved)
+        gone   (for [[n {t "template"}] (sort-by key prev) :when (and (get-in laid [t :ready?]) (not (now n)))] n)
+        ;; a slot of parts whose items are no longer those it was filled from
+        parted (for [s (get st "slots") :let [n (get s "name") was (get-in rec ["collected" n])]
+                     :when (and (get s "frame") was (done n) (every? done (deps-of s))
+                                (not= was (mapv (fn [{:keys [key item]}] [key item]) (sub-items w s))))]
+                 n)
+        ;; a computed slot one of whose fills has changed
+        stale  (for [s (get st "slots") :let [n (get s "name") was (get-in rec ["computed_of" n])]
+                     :when (and (get s "computed") was (filled n) (not= was (deps-hash st rec s)))]
+                 n)]
+    (when (or (seq fresh) (seq moved) (seq gone) (seq parted) (seq stale))
+      (let [back   (filter (set (get rec "retired")) fresh)
+            maps   (vec (concat (for [n back] [":db/retract" (lookup (sref n)) ":slot/retired" true])
+                                (for [n (concat fresh moved) :let [m (now n)]]
+                                  (array-map ":node/ref" (sref n) ":slot/of" (lookup instance) ":slot/name" n
+                                             ":slot/made-from" (get m "template") ":slot/for" (lookup (get m "for"))))))
+            _      (when (seq maps) (transact! reading maps))
+            _      (swap! record update "staged" into maps)
+            again  (concat other parted stale)
+            tx1    (vec (mapcat #(when (done %) (reopen-within! w % "what it was made for changed" {"list" true})) again))
+            tx2    (vec (mapcat #(when (done %) (reopen-within! w % "the list no longer has its item" {"list" true})) gone))
+            retire (vec (for [n gone] (array-map ":node/ref" (sref n) ":slot/retired" true)))
+            _      (when (seq retire) (transact! reading retire))]
+        (swap! record (fn [r] (-> r
+                                  (update "staged" into retire)
+                                  (assoc "made" (merge (apply dissoc prev gone) now))
+                                  (assoc "retired" (vec (concat (remove (set back) (get r "retired")) gone))))))
+        {:tx (vec (concat maps tx1 tx2 retire))
+         :said (concat (for [n fresh] (str "`" n "` is new"))
+                       (for [n again :when (done n)] (str "`" n "` is to be filled again"))
+                       (for [n gone] (str "`" n "` is retired" (when (filled n) ", its fill kept as superseded"))))}))))
+
+(defn- reconcile!
+  "Bring what world `w`'s slots are made of up to its fills, after one was made, patched or
+  given up: the slots its templates make recorded, those whose item changed reopened, those
+  whose item is gone retired, and a slot of parts or a computed one whose fills changed
+  reopened (see above). -> {:tx, also in the record's \"staged\", :note what a patch is
+  answered with}; nil for a frame that has none of them."
+  [{:keys [reading] :as w}]
+  (when (and reading (not (parts/plain? (world-st w))))
+    (loop [k 0 tx [] said []]
+      (if-let [r (when (< k 50) (reconcile-once! w))]
+        (recur (inc k) (into tx (:tx r)) (into said (:said r)))
+        {:tx tx :note (when (seq said) (str/replace (get @spec "list_changed") "{changes}" (str/join "; " said)))}))))
+
+(defn sub-stereotypes
+  "The stereotypes of the frames that are parts of one of `st`, and of theirs, as `db` has
+  them, by id."
+  [db st]
+  (loop [todo [st] seen #{} out []]
+    (if-let [s (first todo)]
+      (let [refs (remove seen (distinct (keep #(get % "frame") (get (parts/base s) "slots"))))
+            subs (keep #(frame-map db %) refs)]
+        (recur (into (vec (rest todo)) subs) (into seen refs) (into out subs)))
+      (vec (sort-by #(get % "id") out)))))
+
+(defn- world-tools
+  "The tools a request of world `w` is given: one list for the frame it is a part of and
+  all its parts, so that they share the cache."
+  [w]
+  (let [root (root-of w)
+        st   (parts/base (world-st root))]
+    (if (or (nil? (:reading root)) (not-any? #(get % "frame") (get st "slots")))
+      (tools st)
+      (let [k [(get st "ref") (version st)]
+            kits (or (:kits root) (atom {}))]
+        (or (get @kits k)
+            (get (swap! kits assoc k (tools st (sub-stereotypes @(:conn (:reading root)) st))) k))))))
+
+(defn- narrowed
+  "What the part `instance` of world `w` may read: its parent's authority narrowed, never
+  more — by its token narrowed once more to the part's own frame among the worlds' (:narrow,
+  where the runner holds the token), and in any case by asking the parent's authority first."
+  [w instance]
+  (let [{:keys [may-read?] :as parent} (:authority (:reading w))
+        own   (when-let [narrow (:narrow w)] (narrow instance))
+        ours? (fn [ref] (let [r (str ref)] (or (not (str/starts-with? r "frame:task-")) (= r instance) (str/starts-with? r (str instance "/")))))]
+    (assoc parent
+           :may-read? (fn [ref] (boolean (and (may-read? ref) (ours? ref) (or (nil? own) ((:may-read? own) ref)))))
+           :may-graph? false
+           :may-embed? (boolean (and (:may-embed? parent) (or (nil? own) (:may-embed? own)))))))
+
+(defn token-narrower
+  "How the parts of a world that reads under `token` are given theirs: (fn [instance]) -> the
+  authority (wiki.cap/authority) of `token` confined, among the worlds' frames, to
+  `instance`."
+  [token base]
+  (fn [instance]
+    (cap/authority (cap/attenuate token [(str "confine frame:task- " (cap/ref-item instance))]) base)))
+
+(defn- part-context
+  "What a part of the slot `slot` of world `w` is told of its parent: the fills of the slots
+  that slot is asked after. The same for every part of the slot."
+  [w slot]
+  (let [fills (into {} (map (juxt #(get % "slot") identity)) (get @(:record w) "fills"))]
+    (-> (fill-in (get @spec "part_context") {:slot (get slot "name") :parent (:instance w)})
+        (str/replace "{fills}"
+                     (apply str (for [n (deps-of slot) :let [f (fills n)] :when f]
+                                  (str "## `" n "` (" (get f "status") ")\n"
+                                       (if (string? (get f "value")) (get f "value") (canonical (get f "value"))) "\n\n")))))))
+
+(defn- flow!
+  "What changed in a part's record (`old` to `new`), in its parent's: the record itself under
+  \"subs\", and what it adds to what is staged, asked, read, run and shown."
+  [w sn k record old new]
+  (let [more  (fn [key] (let [o (count (get old key)) xs (get new key)] (when (> (count xs) o) (subvec (vec xs) o))))
+        named (fn [xs] (mapv #(assoc % "slot" (str sn "/" k "/" (get % "slot"))) xs))
+        delta (into {} (for [key ["staged" "warnings"] :let [m (more key)] :when m] [key m]))
+        delta (into delta (for [key ["calls" "reads" "scripts"] :let [m (more key)] :when m] [key (named m)]))
+        shown (more "saw")]
+    (swap! (:record w)
+           (fn [r]
+             (let [r (reduce (fn [r [key m]] (update r key (fnil into []) m)) r delta)
+                   r (cond-> r shown (update "saw" #(vec (distinct (into (vec %) shown)))))]
+               ;; (read again here: of two changes at once the later is what is kept)
+               (assoc-in r ["subs" sn k] (dissoc @record "staged" "calls")))))))
+
+(defn- child-world!
+  "The part `it` ({:key :item}) of world `w`'s slot `slot`, opened — its frame an instance
+  of the slot's stereotype that :frame/fills the slot, given its item — or taken up from
+  its parent's record where it was opened before."
+  [w slot {:keys [key item]}]
+  (in-tree w
+    (let [sn    (get slot "name")
+          sref  (str (:instance w) "/" sn)
+          db    @(:conn (:reading w))
+          _     (when (> (count (take-while some? (iterate :parent w))) max-nesting)
+                  (fail "frames are parts of one another more than " max-nesting " deep at " sref))
+          st    (or (frame-map db (get slot "frame")) (fail "no stereotype " (get slot "frame") " in the graph, which fills " sref))
+          had   (get-in @(:record w) ["subs" sn key])
+          gone  (count (filter #(= key (get % "key")) (get-in @(:record w) ["retired_subs" sn])))
+          ref   (or (get had "instance") (str sref "/" key (when (pos? gone) (str "~" (inc gone)))))
+          pin   (pin-of st)
+          record (atom (if had
+                         (assoc had "staged" [] "calls" [])
+                         {"world" (get st "id") "instance" ref "item" item "fills" [] "open" [] "reads" [] "saw" [] "scripts" []
+                          "calls" [] "staged" []
+                          "pin" (if (get pin "commit") (assoc pin "reading" "pin") (assoc pin "reading" "live" "why" uncommitted))}))
+          c     (-> (select-keys w [:task :docs :task-text :images :id :dir :stem :model :draft-model :tool-names
+                                    :halt :permits :kits :frozen :narrow])
+                    (assoc :st st :proto (atom st) :instance ref :record record :parent w :lock (tree-lock w)
+                           :path (str (:path w) sn "/" (when (seq (get slot "each")) (str key "/")))
+                           :context (part-context w slot)
+                           :reading (assoc (:reading w) :authority (narrowed w ref) :cut (atom nil)))
+                    (cond-> (:around-fill w) (assoc :around-fill (fn [_ args fill] ((:around-fill w) w args fill)))))]
+      (add-watch record ::flows (fn [_ _ old new] (flow! w sn key record old new)))
+      (when-not had
+        (let [tx [(array-map ":node/ref" sref ":slot/of" (lookup (:instance w)) ":slot/name" sn)
+                  (ordered-map (remove (comp nil? second))
+                               [[":node/ref" ref] [":frame/kind" "instance"] [":frame/prototype" (lookup (get st "ref"))]
+                                [":frame/fills" (lookup sref)] [":frame/model" (some-> (:model w) str)]
+                                [":frame/title" (str (get st "title") " — a part of a world's frame")]
+                                [":frame/pinned-to" (get pin "commit")] [":frame/pinned-version" (get pin "version")]])]]
+          (transact! (:reading c) tx)
+          (swap! record update "staged" into tx)
+          (when-let [t (and (some? item) (slot-of st (get st "takes")))]
+            (record-fill! c t {"slot" (get t "name") "status" "observed" "basis" [] "value" item} []))))
+      c)))
+
+(defn- prepare-parts!
+  "The parts of world `w`'s slot `slot` (`sub-items`), those opened before for an item that
+  is gone or has changed retired: the frame kept, :frame/retired, and left out of what the
+  slot is filled with."
+  [w slot]
+  (in-tree w
+    (let [sn    (get slot "name")
+          items (sub-items w slot)
+          of    (into {} (map (juxt :key identity)) items)
+          stale (for [[k sub] (get-in @(:record w) ["subs" sn])
+                      :when (not (and (contains? of k) (= (:item (of k)) (get sub "item"))))]
+                  [k sub])
+          tx    (vec (for [[_ sub] stale] (array-map ":node/ref" (get sub "instance") ":frame/retired" true)))]
+      (when (seq tx)
+        (transact! (:reading w) tx)
+        (swap! (:record w) (fn [r] (-> r
+                                       (update "staged" into tx)
+                                       (update-in ["subs" sn] #(apply dissoc % (map first stale)))
+                                       (update-in ["retired_subs" sn] (fnil into []) (for [[k sub] stale] (assoc sub "key" k)))))))
+      items)))
+
+(defn- close-part!
+  "A part ended: where it stands (`fin`, `finish-world!`'s) kept in its record."
+  [c fin]
+  (swap! (:record c) (fn [r] (merge (dissoc r "mandatory_open" "unresolved")
+                                    (select-keys fin ["complete" "mandatory_open" "unresolved"])
+                                    {"ended" true}))))
+
+(defn- at-fault
+  "Of the slots `names`, those whose fill has one of `needles` (words found at fault: a
+  quotation, a claim, the text an edit replaces) — all of them where none does."
+  [rec names needles]
+  (let [flat  (fn [s] (str/replace (str s) #"\s+" " "))
+        ns    (remove #(< (count %) 8) (map (comp str/trim flat) needles))
+        text  (into {} (map (juxt #(get % "slot") #(let [v (get % "value")] (flat (if (string? v) v (str/join "\n" (filter string? (tree-seq coll? seq v))))))))
+                    (get rec "fills"))
+        held  (filter (fn [n] (some #(str/includes? (get text n "") %) ns)) names)]
+    (vec (if (seq held) held names))))
+
+(defn- quoted-in [s] (map second (re-seq #"[\"“`]([^\"”`]{8,})[\"”`]" (str s))))
+
+(defn- reopen-made-of!
+  "Ask again what world `w`'s slot `n` is made of, told `text`, what was wrong with it: the
+  slot itself where the model answers it; else, of the slots it is computed from, those at
+  fault (`at-fault`, by `needles` and what `text` quotes); of a slot of parts, in each part
+  what its result is made of. -> the names reopened (with their part's)."
+  [w n text needles extra]
+  (let [st   (world-st w)
+        slot (slot-of st n)
+        why  "what it says was refused, or found at fault"
+        need (concat needles (quoted-in text))]
+    (cond
+      (nil? slot) []
+      (get slot "frame")
+      (vec (for [it  (sub-items w slot)
+                 :when (get-in @(:record w) ["subs" n (:key it)])
+                 :let [c (child-world! w slot it)]
+                 r   (reopen-made-of! c (get (parts/base (world-st c)) "yields") text needles extra)]
+             (str n "/" (:key it) "/" r)))
+      :else
+      (let [names (if (get slot "computed")
+                    (at-fault @(:record w)
+                              (let [filled (set (map #(get % "slot") (get @(:record w) "fills")))]
+                                (for [d (deps-of slot) :let [s (slot-of st d)]
+                                      :when (and (filled d) (not (parts/program-run? s)) (not= d (get (parts/base st) "takes")))]
+                                  d))
+                              need)
+                    [n])]
+        (in-tree w
+          (doseq [d names]
+            (reopen-within! w d why extra)
+            (swap! (:record w) assoc-in ["instructions" d] text))
+          (when (seq names) (swap! (:record w) dissoc "complete" "ended" "mandatory_open"))
+          (reconcile! w))
+        (vec names)))))
+
+(defn- mend!
+  "Slot `n` of world `w`, which the program fills, was refused for `text`: have what it is
+  made of (`again!`, (fn [] names reopened)) asked again, once; past that, leave it open.
+  -> whether it is asked again."
+  [w n text again!]
+  (let [tried (get-in @(:record w) ["mends" n] 0)
+        names (when (< tried max-mends) (again!))]
+    (swap! (:record w) #(-> % (assoc-in ["mends" n] (inc tried)) (drop-pending (assoc w :asked n))))
+    (if (seq names)
+      true
+      (do (give-up-current! (assoc w :asked n) (str "what it is made of was refused: " text) nil) false))))
+
+(defn- refusal [r] (str/replace (str (:result r)) #"^error: (?:not recorded: )?" ""))
+
+(defn- compute!
+  "Fill world `w`'s computed slot `slot` by the function it names, from the fills of its
+  frame, checked as any fill. -> whether it was filled."
+  [w slot]
+  (let [n     (get slot "name")
+        aw    (assoc w :asked n)
+        st    (world-st w)
+        rec   @(:record w)
+        {:keys [run]} (get (plugin/fillers) (get slot "computed"))
+        made  (try
+                (when-not run (fail "no filler " (get slot "computed") " is registered"))
+                {:value (run {:fills (into {} (map (juxt #(get % "slot") #(get % "value"))) (get rec "fills"))
+                              :slots (get st "slots") :docs (mapv #(select-keys % [:ref :raw]) (:docs w))})}
+                (catch clojure.lang.ExceptionInfo e {:result (ex-message e)}))
+        basis (vec (distinct (mapcat #(get % "basis") (filter #(some #{(get % "slot")} (deps-of slot)) (get rec "fills")))))
+        _     (swap! (:record w) assoc-in ["computed_of" n] (deps-hash st rec slot))
+        r     (if (contains? made :value)
+                (fill-slot! aw {"slot" n "value" (:value made) "status" "inferred" "basis" basis} nil)
+                made)]
+    (or (boolean (:filled? r))
+        (do (mend! w n (refusal r) #(reopen-made-of! w n (refusal r) nil {"mend" true})) false))))
+
+(defn- collect!
+  "Fill world `w`'s slot `slot` with what its parts `items` came to, by the slot's own
+  checks: their results in order, one list where there is a part for each item. Where a part
+  is incomplete the slot is left open, saying which. -> :filled, :open, or :again where it
+  was refused and parts of it are asked again."
+  [w slot items]
+  (let [n      (get slot "name")
+        aw     (assoc w :asked n)
+        each?  (seq (get slot "each"))
+        subs   (for [{:keys [key]} items] [key (get-in @(:record w) ["subs" n key])])
+        undone (remove #(true? (get (second %) "complete")) subs)
+        value  (fn [sub] (get (fill-of sub (get (frame-map @(:conn (:reading w)) (get slot "frame")) "yields")) "value"))
+        listed (fn [v] (if (sequential? v) (vec v) [v]))]
+    (swap! (:record w) assoc-in ["collected" n] (mapv (fn [{:keys [key item]}] [key item]) items))
+    (if (seq undone)
+      (do (give-up-current! aw (str "its part" (when (next undone) "s") " "
+                                    (str/join ", " (for [[k sub] undone]
+                                                     (str "`" k "` (mandatory " (str/join ", " (get sub "mandatory_open")) " open)")))
+                                    " incomplete") nil)
+          :open)
+      (let [values (mapv (comp value second) subs)
+            v      (if each? (vec (mapcat listed values)) (first values))
+            basis  (vec (distinct (mapcat #(mapcat (fn [f] (get f "basis")) (get (second %) "fills")) subs)))
+            r      (fill-slot! aw {"slot" n "value" v "status" "inferred" "basis" basis} nil)]
+        (if (:filled? r)
+          :filled
+          ;; refused: the parts whose items the refusal numbers or names, else all of them
+          (let [text  (refusal r)
+                nums  (set (map (comp parse-long second) (re-seq #"item (\d+)" text)))
+                ends  (reductions + (map (comp count listed) values))
+                bad   (keep identity (map (fn [it end v] (when (some #(and (<= % end) (> % (- end (count (listed v))))) nums) it)) items ends values))
+                named (filter #(let [r (get (:item %) "ref")] (and (string? r) (str/includes? text r))) items)
+                these (or (seq bad) (seq named) items)]
+            (if (mend! w n text
+                       (fn [] (vec (mapcat (fn [it] (let [c (child-world! w slot it)]
+                                                      (reopen-made-of! c (get (parts/base (world-st c)) "yields") text nil {"mend" true})))
+                                           these))))
+              :again :open)))))))
+
+(defn focus!
+  "Bring world `w` to a slot the model is to answer: what the program fills is filled, a
+  part is opened, ended and collected as its turn comes. -> the world that is asked now, `w`
+  or a part of it (its next slot by `next-slot`); `w` where nothing is left. For a world
+  driven a call at a time (wiki.frame-world); the harness's own loop runs parts itself."
+  [w]
+  (loop []
+    (let [[_ slot] (next-slot (world-st w) @(:record w))]
+      (cond
+        (get slot "computed") (do (compute! w slot) (recur))
+        (get slot "frame")
+        (let [items (prepare-parts! w slot)
+              left  (first (remove #(get-in @(:record w) ["subs" (get slot "name") (:key %) "ended"]) items))]
+          (if (nil? left)
+            (do (collect! w slot items) (recur))
+            (let [c (child-world! w slot left) f (focus! c)]
+              (if (next-slot (world-st f) @(:record f))
+                f
+                (do (close-part! c (finish-world! c)) (recur))))))
+        :else w))))
+
+(defn asking
+  "The world that is asked now as the record has it (`focus!` having been run): `w`, or the
+  part of it whose turn it is. Nothing is written."
+  [w]
+  (let [[_ slot] (next-slot (world-st w) @(:record w))
+        n (get slot "name")
+        left (when (get slot "frame")
+               (first (filter #(when-let [sub (get-in @(:record w) ["subs" n (:key %)])] (not (get sub "ended"))) (sub-items w slot))))]
+    (if left (recur (child-world! w slot left)) w)))
+
+(defn all-validations
+  "The validations of a world's record and of its parts', a part's said of the slot it fills."
+  [rec]
+  (into (vec (get rec "validations"))
+        (for [[sn subs] (get rec "subs"), [k sub] subs, v (all-validations sub)]
+          (assoc v "slot" sn "part" k))))
+
+(defn reopen-findings!
+  "Reopen world `w`'s slot `n` for a retry from `findings` (each a map: \"item\", and what
+  it quotes or replaces): the slot itself where the model answers it. Of one the program
+  fills, what it is made of that is at fault — in the parts whose items the findings
+  number, else in all — each told `(say findings)`, the text of its own findings.
+  `extra` is kept with each fill superseded. -> the tx-data, which is not in the record's
+  \"staged\"."
+  [w n findings say extra]
+  (let [slot (slot-of (world-st w) n)]
+    (if-not (parts/program-run? slot)
+      (let [tx (reopen-slot! w n slot (:why extra) (dissoc extra :why))
+            n0 (count (get @(:record w) "staged"))]
+        (reconcile! w)
+        (let [more (vec (drop n0 (get @(:record w) "staged")))]
+          (swap! (:record w) update "staged" #(vec (take n0 %)))
+          (into (vec tx) more)))
+      (let [n0      (count (get @(:record w) "staged"))
+            needles (fn [fs] (mapcat (fn [f] (concat [(get f "quote") (get f "claim") (get-in f ["correction" "old"])]
+                                                     (mapcat quoted-in (filter string? (get f "rows"))))) fs))
+            extra   (dissoc extra :why)]
+        (swap! (:record w) update "mends" dissoc n)
+        (if (get slot "computed")
+          (reopen-made-of! w n (say findings) (remove nil? (needles findings)) extra)
+          (let [yields (get (frame-map @(:conn (:reading w)) (get slot "frame")) "yields")
+                items  (sub-items w slot)
+                size   (fn [{:keys [key]}] (let [v (get (fill-of (get-in @(:record w) ["subs" n key]) yields) "value")] (if (sequential? v) (count v) 1)))
+                ends   (reductions + (map size items))
+                of     (fn [f] (when-let [i (get f "item")] (first (keep (fn [[it end]] (when (<= i end) it)) (map vector items ends)))))
+                by     (group-by of findings)]
+            (doseq [it items
+                    :let [fs (concat (get by it) (get by nil))]
+                    :when (and (seq fs) (get-in @(:record w) ["subs" n (:key it)]))]
+              (let [c (child-world! w slot it)]
+                (reopen-made-of! c yields (say fs) (remove nil? (needles fs)) extra)))
+            (reopen-within! w n "what it is made of is asked again" extra)))
+        (let [tx (vec (drop n0 (get @(:record w) "staged")))]
+          (swap! (:record w) update "staged" #(vec (take n0 %)))
+          tx)))))
+
+(defn- side-by-side
+  "Run `f` — (fn [x signal]) — on each of `xs`: one after another, or, where the run may ask
+  several requests at a time (`parallel` over 1), side by side, the first alone until it
+  calls `signal`, its first request answered, so that the others find the cache written.
+  What stops one stops the rest at their next request (:halt), and is thrown once all have
+  ended."
+  [w parallel xs f]
+  (if (or (<= parallel 1) (< (count xs) 2))
+    (doseq [x xs] (f x (fn [])))
+    (let [go  (promise)
+          run (fn [i x]
+                (future
+                  (when (pos? i) @go)
+                  (try (f x (if (zero? i) #(deliver go true) (fn []))) nil
+                       (catch Throwable e
+                         (some-> (:halt w) (compare-and-set! nil (stop-of e)))
+                         e)
+                       (finally (when (zero? i) (deliver go true))))))
+          errs (mapv deref (doall (map-indexed run xs)))]
+      (when-let [e (first (remove nil? errs))] (throw e)))))
+
+(defn- run-parts!
+  "Run the parts of world `w`'s slot `slot` that are not complete, by `opts` (`run-world`'s),
+  each a world asked slot by slot from its own state, and fill the slot with what they
+  came to (`collect!`)."
+  [w slot {:keys [parallel on-first-call] :or {parallel 1 on-first-call (fn [])} :as opts}]
+  (loop []
+    (let [items (prepare-parts! w slot)]
+      (side-by-side w parallel items
+                    (fn [it signal]
+                      (let [c (child-world! w slot it)]
+                        (when-not (true? (get @(:record c) "complete"))
+                          (swap! (:record c) #(assoc (dissoc % "stopped" "error" "ended" "mends") "open" []))
+                          (let [fin (run-world c (assoc opts :messages nil :per-slot? true :stop-before nil
+                                                        :on-first-call (fn [] (signal) (on-first-call))))]
+                            (if-let [st (get fin "stopped")]
+                              (throw (ex-info (str (get st "error")) {::stop st}))
+                              (close-part! c fin)))))))
+      (when (= :again (collect! w slot items)) (recur)))))
+
+(defn- filled-since
+  "What a conversation is told of the slots the program filled since it was last asked
+  (`names`), or \"\": the pages an item names, or the beginning of the value."
+  [w names]
+  (let [rec @(:record w)]
+    (if-let [fs (seq (keep #(fill-of rec %) names))]
+      (str/replace (get @spec "program_filled") "{slots}"
+                   (str/join "\n" (for [{:strs [slot value]} fs]
+                                    (str "- `" slot "`: "
+                                         (if-let [refs (when (sequential? value) (seq (keep #(when (map? %) (get % "ref")) value)))]
+                                           (str (count value) " item(s): " (str/join ", " (distinct refs)))
+                                           (text/truncate (if (string? value) value (canonical value)) 240))))))
+      "")))
 
 (defn run-world
   "Fill every slot of world `w` (`open-world`'s) by asking the model `conn`, in the
@@ -3489,6 +4258,10 @@
   record's \"stopped\" says why (`stop-of`), its \"error\" the words, and it is not finished.
   `checkpoint` (fn [messages]), where given, is told the conversation each time a slot is
   done with, so that a run the server stops in the middle of can be taken up again.
+  A slot a sub-frame or the program fills is filled by the loop itself, and the slots one
+  template makes are asked, in per-slot mode, from the same settled state; `parallel` (1
+  unless given) is how many requests the world and its parts may have at a time, those
+  slots and the parts of one slot being asked side by side (`run-parts!`, `side-by-side`).
   `frozen` (the world's :frozen), slots whose proposals were applied: never patched, and a
   world with any is never switched.
 
@@ -3498,18 +4271,28 @@
   stored under `\"slot_traces\"` (avoiding repeating the document per slot), while
   `\"messages\"` keeps a flattened run archive (one system message plus each slot's
   question, assistant turns, and tool results)."
-  [w {:keys [conn draft-conn max-steps on-first-call on-event messages stop? stop-before checkpoint per-slot?]
-      :or {max-steps 12 on-first-call (fn []) on-event (fn [_]) stop? (fn [] nil) checkpoint (fn [_]) per-slot? false}}]
+  [w {:keys [conn draft-conn max-steps on-first-call on-event messages stop? stop-before checkpoint per-slot? parallel]
+      :or {max-steps 12 on-first-call (fn []) on-event (fn [_]) stop? (fn [] nil) checkpoint (fn [_]) per-slot? false parallel 1}
+      :as opts}]
   (let [{:keys [task-text images record frozen]} w
         ;; Per-slot non-chat execution (facts#8c312a93, facts#0c788e10): when enabled
         ;; (`:per-slot? true` / `--per-slot`), each slot is asked as a self-contained
         ;; question over the shared cached prefix + settled frame state, discarding
         ;; earlier tool chatter while keeping per-slot traces in `slot_traces`.
         isolated? (boolean per-slot?)
+        ;; what the frame and its parts share: the stop of one, the requests at a time, the
+        ;; tools once made
+        w         (if (:parent w)
+                    w
+                    (assoc w :halt (atom nil) :kits (or (:kits w) (atom {}))
+                           :permits (when (> parallel 1) (java.util.concurrent.Semaphore. (int parallel)))))
+        run-opts  (assoc opts :max-steps max-steps :on-event on-event :stop? stop? :parallel parallel)
         ;; (each step told with what the slot holds now, as staged: slot-holds)
-        told!    (fn [action slot-name extra]
+        told!    (fn [w action slot-name extra]
                    (on-event (slot-event w action slot-name (merge {"holds" (slot-holds w action slot-name)} extra))))
-        asked    (atom (boolean (and (seq messages) (not (get @record "probed")))))
+        ;; (a slot the program fills is not asked, whatever conversation is taken up)
+        asked    (atom (boolean (and (seq messages) (not (get @record "probed"))
+                                     (not (some-> (next-slot (world-st w) @record) second parts/program-run?)))))
         _        (when (get @record "probed") (swap! record dissoc "probed"))
         ;; Full archived log of the run (one system message + every slot's turns) for
         ;; human inspection, checkpointing, and backward-compatible tooling.
@@ -3517,53 +4300,60 @@
                          (vec messages)
                          (first-messages task-text (vec images) (render-stereotype (world-st w)) (or (opening-question w) ""))))
         first?   (atom true)
+        ;; the slots the program filled since the conversation was last asked one
+        since    (atom [])
+        locked   (fn [f] (in-tree w (f)))
         ;; a switch in the last turn: the next slot is asked though it is the agenda's first
         resumed  (atom false)
-        ask!     (fn [slot req-msgs]
-                   (when-let [st (or (stop?) (*stop*))]
+        ask!     (fn [slot req-msgs archive answered]
+                   (when-let [st (or (stop?) (*stop*) (some-> (:halt w) deref))]
                      (throw (ex-info (str "stopped: " (stop-text st)) {::stop st})))
                    (let [slot-name (get slot "name")
                          draft?    (boolean (and draft-conn (not (synthesis-slot? slot))))
                          use-conn  (if draft? draft-conn conn)
                          {:keys [message usage]}
-                         (try (call-model use-conn @req-msgs (tools (world-st w)))
-                              (finally (when @first? (reset! first? false) (on-first-call))))]
+                         (try (if-let [^java.util.concurrent.Semaphore p (:permits w)]
+                                (do (.acquire p) (try (call-model use-conn @req-msgs (world-tools w)) (finally (.release p))))
+                                (call-model use-conn @req-msgs (world-tools w)))
+                              (finally (when (compare-and-set! first? true false) (on-first-call)) (answered)))]
                      (swap! req-msgs conj message)
-                     (when (not= req-msgs messages) (swap! messages conj message))
+                     (when (not= req-msgs archive) (swap! archive conj message))
                      (swap! record update "calls" conj
                             (cond-> (assoc usage "slot" slot-name)
                               draft-conn (assoc "tier" (if draft? "draft" "main"))))
-                     message))]
-    (try
-      (loop []
-        (when-let [[i slot] (next-slot (world-st w) @record)]
-          (if (and stop-before (stop-before slot))
-            (swap! record assoc "probed" true)
+                     message))
+        ;; one slot asked until it is filled or given up; `batch?`: one of several asked side
+        ;; by side, each a world map of its own that says which it answers (:asked)
+        ask-slot! (fn [w i slot batch? answered]
             (let [slot-name (get slot "name")
-                  q-text    (slot-question w i slot)
-                  _         (when (and (not @asked) (or (pos? i) @resumed))
-                              (swap! messages conj {"role" "user" "content" q-text}))
+                  q-text    (str (when-not isolated? (let [ns @since] (reset! since []) (filled-since w ns)))
+                                 (slot-question w i slot))
+                  ;; of several asked side by side, each keeps its turns together in the archive
+                  archive   (if batch? (atom []) messages)
+                  _         (when (or batch? (and (not @asked) (or (pos? i) @resumed)))
+                              (swap! archive conj {"role" "user" "content" q-text}))
                   ;; In per-slot mode, each slot starts from a fresh frame-state prompt
                   ;; (shared cached prefix + settled fills + this slot's question) so
                   ;; earlier slots' tool chatter is never re-sent as chat history.
                   req-msgs  (if isolated?
                               (atom (slot-messages w i slot))
                               messages)
-                  _         (when (and isolated? (nil? (get @record "slot_prefix")))
+                  _         (when (and isolated? (nil? (:parent w)) (nil? (get @record "slot_prefix")))
                               (let [[sys usr] @req-msgs]
                                 (swap! record assoc "slot_prefix"
                                        [sys (update usr "content" #(vec (drop-last 2 %)))])))
                   slot-trace (fn []
-                               {"settled"  (render-settled-fills @record (:instance w))
+                               {"settled"  (render-settled-fills (or (:settled w) @record) (:instance w))
                                 "question" q-text
                                 "turns"    (vec (drop 2 @req-msgs))})
                   add-msg!  (fn [m]
                               (swap! req-msgs conj m)
-                              (when (not= req-msgs messages) (swap! messages conj m)))]
+                              (when (not= req-msgs archive) (swap! archive conj m)))]
               (reset! asked false)
               (reset! resumed false)
+              (try
               (loop [step 1]
-                (let [message (ask! slot req-msgs)
+                (let [message (ask! slot req-msgs archive answered)
                       calls   (get message "tool_calls")
                       filled  (atom false)
                       switched (atom false)
@@ -3573,7 +4363,8 @@
                   (doseq [call calls
                           :let [called (tool-name call)
                                 ;; a typed slot's own tool: fill_slot, of the slot it names
-                                own    (some #(when (= called (fill-tool-name %)) (get % "name")) (get (world-st w) "slots"))
+                                ;; (several made from one template share it: the one asked, where it is theirs)
+                                own    (some #(when (= called (fill-tool-name (tool-prefix w) %)) (get % "name")) (cons slot (get (world-st w) "slots")))
                                 name   (if own "fill_slot" called)
                                 args   (cond-> (arguments call) own (assoc "slot" own))
                                 result
@@ -3583,33 +4374,38 @@
                                     @switched (get @spec "switched_this_turn")
                                     @filled "error: this slot is filled already; the harness will ask the next one"
                                     :else
-                                    (let [kept   (count (get-in @record ["pending" "items"]))
+                                    (let [kept   (count (get-in @record (conj (pending-path w) "items")))
                                           {:keys [result filled? more?]} (fill-slot! w args step)]
                                       (when filled?
                                         (reset! filled true)
-                                        (told! "filled" slot-name nil))
+                                        (told! w "filled" slot-name nil))
                                       ;; (an item kept: the items this call added, as they will be staged)
                                       (when more? (reset! fresh true)
-                                        (told! "item" slot-name
-                                               {"holds" (cond-> {"items" (items-shown slot (drop kept (get-in @record ["pending" "items"])))}
+                                        (told! w "item" slot-name
+                                               {"holds" (cond-> {"items" (items-shown slot (drop kept (get-in @record (conj (pending-path w) "items"))))}
                                                           (get slot "makes") (assoc "makes" (get slot "makes")))}))
                                       result))
-                                  "patch_slot" (if (contains? (set frozen) (str (get args "slot")))
+                                  "patch_slot" (cond
+                                                 batch? (get @spec "part_no_patch")
+                                                 (contains? (set frozen) (str (get args "slot")))
                                                  (fill-in (get @spec "resume_frozen") {:slot (str (get args "slot"))})
+                                                 :else
                                                  (let [{:keys [result patched?]} (patch-slot! w args step)]
-                                                   (when patched? (told! "patched" (str (get args "slot")) nil))
+                                                   (when patched? (told! w "patched" (str (get args "slot")) nil))
                                                    result))
-                                  "excuse" (let [{:keys [result excused?]} (excuse! w args)]
-                                             (when excused? (told! "excused" (str (or (get args "slot") slot-name)) nil))
+                                  "excuse" (let [{:keys [result excused?]} (locked #(excuse! w args))]
+                                             (when excused? (told! w "excused" (str (or (get args "slot") slot-name)) nil))
                                              result)
                                   ;; a switch re-points the frame: the slot asked now ends,
                                   ;; and the next is the new frame's, asked in this conversation
-                                  "switch_frame" (if (seq frozen)
-                                                   (fill-in (get @spec "resume_frozen") {:slot "any"})
-                                                   (let [{:keys [result switched?]} (switch-world! w args)]
+                                  "switch_frame" (cond
+                                                   (or batch? (:parent w)) (get @spec "part_no_switch")
+                                                   (seq frozen) (fill-in (get @spec "resume_frozen") {:slot "any"})
+                                                   :else
+                                                   (let [{:keys [result switched?]} (locked #(switch-world! w args))]
                                                      (when switched?
                                                        (reset! filled true) (reset! switched true) (reset! resumed true)
-                                                       (told! "switched" slot-name {"to" (get (world-st w) "ref")}))
+                                                       (told! w "switched" slot-name {"to" (get (world-st w) "ref")}))
                                                      result))
                                   (let [{:keys [result image]} (world-read! w name args {:images? (not (false? (:images conn)))
                                                                                          :slot slot-name})]
@@ -3643,10 +4439,40 @@
                          {"role" "user"
                           "content" (say w (if last? "exhausted" "nag") {:name slot-name})}))
                       (recur (inc step))))))
-              (recur)))))
+                (finally (when batch? (swap! messages into @archive))))))]
+    (try
+      (loop []
+        (when-let [[i slot] (next-slot (world-st w) @record)]
+          (cond
+            (and stop-before (stop-before slot)) (swap! record assoc "probed" true)
+
+            (parts/program-run? slot)
+            (let [n (get slot "name")]
+              (reset! resumed true)
+              (if (get slot "computed") (compute! w slot) (run-parts! w slot run-opts))
+              (when (fill-of @record n) (swap! since conj n) (told! w "filled" n nil))
+              (checkpoint @messages)
+              (recur))
+
+            ;; the slots one template makes that can be asked now, from one settled state
+            (and isolated? (get slot "made_from"))
+            (let [st    (world-st w)
+                  rec   @record
+                  done  (settled-slots rec)
+                  these (filterv (fn [[_ s]] (and (= (get slot "made_from") (get s "made_from")) (not (done (get s "name")))
+                                                  (every? done (deps-of s))))
+                                 (map-indexed vector (agenda st)))]
+              (reset! resumed true)
+              (reset! asked false)
+              (side-by-side w parallel these
+                            (fn [[i s] signal] (ask-slot! (assoc w :asked (get s "name") :settled rec) i s true signal)))
+              (recur))
+
+            :else (do (ask-slot! w i slot false (fn [])) (recur)))))
       (catch Exception e
         ;; (stopped, not finished: why, and whether it passes)
         (let [st (stop-of e)]
+          (some-> (:halt w) (compare-and-set! nil st))
           (swap! record assoc "error" (or (get st "error") (ex-message e) (str e)) "stopped" st))))
     (assoc (if (get @record "probed") @record (finish-world! w)) "messages" @messages)))
 
@@ -3715,7 +4541,7 @@
        ;; a work's frame (wiki.frame-work) is read as what its parts have planned so far
        (if-let [work ((requiring-resolve 'wiki.frame-work/work-map) db ref)]
          {:ref ref :frame true :work true :text ((requiring-resolve 'wiki.frame-work/document) work)}
-         {:ref ref :frame true :text (render-frame fr)}))
+         {:ref ref :frame true :text (str (render-frame fr) (parts-text db ref))}))
 
      (str/starts-with? (str/trim (str arg)) "review:")
      {:ref (str/trim (str arg)) :review true :text (critique-document (str/trim (str arg)))}
@@ -3837,6 +4663,13 @@
                        (when patched (str ", patched " (if (= 1 patched) "once" (str patched " times")))) ")\n\n"
                        (when (seq basis) (str "Basis: " (str/join ", " basis) "\n\n"))
                        (if (string? value) value (str "```json\n" (pretty value) "```")) "\n")))
+         (when-let [ps (seq (for [[sn subs] (sort-by key (get rec "subs")) [k sub] (sort-by key subs)] [sn k sub]))]
+           (str "\n## Parts\n\n"
+                (apply str (for [[sn k sub] ps]
+                             (str "- " sn ", " k " (" (get sub "world") "): " (count (get sub "fills")) " slots filled"
+                                  (when-not (true? (get sub "complete")) ", incomplete")
+                                  (when-let [os (seq (get sub "open"))]
+                                    (str "; open: " (str/join "; " (map #(str (get % "slot") " (" (get % "why") ")") os)))) "\n")))))
          (when (seq (get rec "open"))
            (str "\n## Open\n\n" (apply str (for [{:strs [slot why]} (get rec "open")] (str "- " slot ": " why "\n"))))))))
 
@@ -3915,11 +4748,13 @@
                       stem))
         instance  (str "frame:task-" id "/" stem)
         authority (authorize instance id (mapv :ref docs))
-        rd        (reading (or db (snapshot)) (dissoc authority :id))
+        rd        (reading (or db (snapshot)) (dissoc authority :id :narrow))
         pin       (pin-of st)
         opening   (into (task-tx id task docs) (instance-tx instance st id model pin draft-model))
         warnings  (transact! rd opening)]
     {:st st :proto (atom st) :task task :docs docs :task-text task-text :images (vec (keep :image docs))
+     ;; how a part of it is given a capability of its own (`narrowed`), where the runner holds its token
+     :narrow (:narrow authority)
      :id id :dir dir :stem stem :instance instance :reading rd :opening opening :pin pin :model model :draft-model draft-model
      :record (atom (cond-> {"world" (get st "id") "fills" [] "open" [] "reads" [] "saw" [] "scripts" []
                             "calls" [] "staged" [] "instance" instance "token_id" (:id authority)
@@ -3954,8 +4789,9 @@
   id — a log that says running whose process has gone is of a world the server stopped."
   [w messages]
   (try
+    (in-tree w
     (file-world! w (assoc @(:record w) "messages" messages "running" true "pid" (cleanups/pid)
-                          "opening" (:opening w)))
+                          "opening" (:opening w))))
     (catch Exception e
       (binding [*out* *err*] (println (str "world " (:instance w) ": its checkpoint not filed — " (ex-message e)))))))
 
@@ -3981,19 +4817,21 @@
   the record so far, its conversation, \"running\" and this process), so that a world the
   server stopped in the middle of is stopped, not lost, and can be resumed
   (wiki.frame-resume). `stop?` is run-world's."
-  [{:keys [conn draft-conn model draft-model st task docs max-steps on-first-call db stage? token base carry on-event stop? stop-before around-fill per-slot?]
-    :or {max-steps 12 on-first-call (fn []) stage? true on-event (fn [_]) stop? (fn [] nil) per-slot? false}}]
+  [{:keys [conn draft-conn model draft-model st task docs max-steps on-first-call db stage? token base carry on-event stop? stop-before around-fill per-slot? parallel]
+    :or {max-steps 12 on-first-call (fn []) stage? true on-event (fn [_]) stop? (fn [] nil) per-slot? false parallel 1}}]
   ;; the knowledge base's plugins, whose scripts a frame may name, before it is offered any
   (plugin/ensure-loaded!)
   (let [w   (cond-> (open-world {:st st :task task :docs docs :model model :draft-model draft-model :db db
-                                 :authorize (fn [instance id data] (cap/authority (world-token token instance id data) base))})
+                                 :authorize (fn [instance id data]
+                                              (let [t (world-token token instance id data)]
+                                                (assoc (cap/authority t base) :narrow (token-narrower t base))))})
               around-fill (assoc :around-fill around-fill))
         _   (on-event {"type" "world" "world" (:stem w) "instance" (:instance w) "stereotype" (get st "ref")
                        "text" (str "world " (:stem w) " begun, of " (get st "ref"))})
         _   (when carry (carry-over! w carry))
         rec (if conn
               (run-world w {:conn conn :draft-conn draft-conn :max-steps max-steps :on-first-call on-first-call
-                            :on-event on-event :stop? stop? :stop-before stop-before :per-slot? per-slot?
+                            :on-event on-event :stop? stop? :stop-before stop-before :per-slot? per-slot? :parallel parallel
                             :checkpoint #(checkpoint! w %)})
               (do (on-first-call) (assoc (finish-world! w) "not_run" true)))]
     (if (get rec "probed")
@@ -4011,12 +4849,12 @@
   "Finish, stage, and file a probed world: when `conn` is supplied, resume and complete
   the winning probed world; otherwise record the losing world with its probe-loss reason
   (so it reads as \"lost at probe\", not as a failed or resumable world)."
-  [{:keys [w world]} {:keys [conn draft-conn max-steps on-event stop? stage? per-slot? lost-to]
-                      :or {max-steps 12 on-event (fn [_]) stop? (fn [] nil) stage? true per-slot? false}}]
+  [{:keys [w world]} {:keys [conn draft-conn max-steps on-event stop? stage? per-slot? parallel lost-to]
+                      :or {parallel 1 max-steps 12 on-event (fn [_]) stop? (fn [] nil) stage? true per-slot? false}}]
   (let [rec (if conn
               (do (swap! (:record w) dissoc "stopped")
                   (run-world w {:conn conn :draft-conn draft-conn :max-steps max-steps :on-event on-event
-                                :messages (get world "messages") :stop? stop? :per-slot? per-slot?
+                                :messages (get world "messages") :stop? stop? :per-slot? per-slot? :parallel parallel
                                 :checkpoint #(checkpoint! w %)}))
               (-> (finish-world! w)
                   (assoc "messages" (get world "messages")
@@ -4168,20 +5006,20 @@
   (`halts-run?`) stops every other world of the run at its next request. Where no world is
   left to judge, the run stops: -> {:dir :id :stopped (the stop, with the worlds' states)
   :runs} and no choice (\"stopped\", an event, says so)."
-  [{:keys [conn draft-conn model draft-model world-conn world-model task docs n max-steps log db start on-event token base probe? per-slot?]
-    :or {n 3 max-steps 12 log (fn [_]) per-slot? false}}]
+  [{:keys [conn draft-conn model draft-model world-conn world-model task docs n max-steps log db start on-event token base probe? per-slot? parallel]
+    :or {n 3 max-steps 12 log (fn [_]) per-slot? false parallel 1}}]
   (plugin/ensure-loaded!)
   (let [emit!      (or on-event (printed-event log))
         db         (or db (snapshot))
         brief-text (render-task-brief task docs)
         orch-conn  (or draft-conn conn)
-        candidates (filterv #(:applies? (applies % task docs)) (entry-stereotypes db))
+        candidates (filterv #(:applies? (applies % task docs)) (if (seq start) (named-stereotypes db) (entry-stereotypes db)))
         _          (when (empty? candidates) (fail "no stereotype's gates pass for this task (see frame candidates)"))
         {:keys [frames] picked-why :why}
         (if (seq start)
           (let [by-id (into {} (map (juxt #(get % "id") identity)) candidates)]
             (when-let [no (seq (remove by-id (map id-of start)))]
-              (fail "not a candidate for this task (not an entry stereotype, or its gates fail): " (str/join ", " no)))
+              (fail "not a candidate for this task (neither an entry stereotype nor one on trial, or its gates fail): " (str/join ", " no)))
             {:frames (mapv (comp by-id id-of) (distinct start)) :why "named by --frame, not picked"})
           (pick {:conn orch-conn :task-text brief-text :candidates candidates :n n}))
         _          (emit! {"type" "pick" "frames" (mapv #(get % "id") frames) "why" picked-why
@@ -4195,7 +5033,7 @@
                                                           :st st :task task :docs docs
                                                           :max-steps max-steps :on-first-call on-first :db db
                                                           :on-event emit! :token token :base base :stop? #(deref halt)
-                                                          :per-slot? per-slot?}
+                                                          :per-slot? per-slot? :parallel parallel}
                                                    probing? (assoc :stop-before synthesis-slot?)))
                                    fin (or (:st r) st)
                                    stop (get-in r [:world "stopped"])
@@ -4230,7 +5068,7 @@
                               (let [done (if (= (:stem r) winner)
                                            (finalize-probed! r {:conn world-conn :draft-conn draft-conn
                                                                 :max-steps max-steps :on-event emit!
-                                                                :stop? #(deref halt) :per-slot? per-slot?})
+                                                                :stop? #(deref halt) :per-slot? per-slot? :parallel parallel})
                                            (finalize-probed! r {:lost-to winner}))
                                     fin  (:st done)
                                     filled (count (filter (set (slot-names fin))
@@ -4442,10 +5280,11 @@
            (str "\n" (fill-in (get @spec "incomplete") {:slots (str/join ", " (map #(str "`" % "`") open))})))
          (when-let [p (get fr "pin")] (str "\n" (pin-text p) "\n"))
          (apply str
-                (for [{:strs [name value status default from mandatory orphaned] :as slot} (get fr "slots")]
+                (for [{:strs [name value status default from mandatory orphaned retired] :as slot} (get fr "slots")]
                   (str "\n## " name (when (true? mandatory) (get @spec "slot_mandatory")) (after-text slot)
                        (cond value (str " (" (or status "filled") (when orphaned ", orphaned: a slot of a frame it switched from") ")\n\n" value)
                              default (str " (inherited from " from ")\n\n" default)
+                             retired " (retired: the list it was made from no longer has its item)\n"
                              :else " (open)\n")
                        "\n")))
          (when (seq (get fr "then"))
@@ -4478,6 +5317,7 @@
                               {:long "--draft-model" :key :draft-model :arg "ID" :doc "fast/cheap model for pick, tie-breaking judge, and non-synthesis slots (a models.json id; recorded on :frame/draft-model)"}
                               {:long "--probe" :key :probe :doc "two-stage trial dives when trying multiple frames: run only diagnostic slots first, judge early, and finish synthesis slots only on the winner"}
                               {:long "--per-slot" :key :per-slot :doc "non-chat per-slot Q&A mode: ask each slot from the shared cached prefix plus settled frame state, discarding earlier slots' tool chatter"}
+                              {:long "--parallel" :key :parallel :arg "K" :type :long :default 1 :doc "how many requests a world may have at a time: the slots made from one list, and the frames that are parts of one slot, are asked side by side"}
                               {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about (repeatable)"}
                               {:long "--frames" :key :frames :arg "N" :type :long :default 3 :doc "how many frames to try at most"}
                               {:long "--frame" :key :frame :arg "ID" :repeat true :doc "start a world of this stereotype instead of picking (repeatable; each must pass its gates): a world that finds it does not fit switches in place and goes on in the stereotype it switches to"}
@@ -4488,6 +5328,7 @@
                     :options [{:long "--model" :key :model :arg "ID" :doc "the model the world asks (a models.json id); required"}
                               {:long "--draft-model" :key :draft-model :arg "ID" :doc "fast/cheap model for non-synthesis slots (metadata, triage, discovery)"}
                               {:long "--per-slot" :key :per-slot :doc "non-chat per-slot Q&A mode: ask each slot from the shared cached prefix plus settled frame state, discarding earlier slots' tool chatter"}
+                              {:long "--parallel" :key :parallel :arg "K" :type :long :default 1 :doc "how many requests a world may have at a time: the slots made from one list, and the frames that are parts of one slot, are asked side by side"}
                               {:long "--data" :key :data :arg "DOC" :repeat true :doc "a document the task is about: a source:, raw: or wiki ref, a world's frame (frame:task-…/…, which the world may then read), a promotion sent back with the operator's critique (review:<id>, for the generalizer), or a path (repeatable)"}
                               {:long "--max-steps" :key :max-steps :arg "N" :type :long :default 12 :doc "requests per slot at most"}]}]
     ["refine"      {:doc "take up a refinement proposed for a world (SEM-15): its stereotype's refinement link to TO must hold over its fills; a world of TO on the same task is begun with the world's fills carried over (each slot TO has by the same name, checked again by TO's validators: a fatal violation leaves the slot open), staged, and the world marked :frame/refined-to it. Without --model no model is asked: the new world is begun and filed, its other slots open"
@@ -4689,6 +5530,7 @@
                         (fail "no frame '" arg "' in the graph"))
                  fr (cond-> fr (= "instance" (get fr "kind")) (assoc "then" (phases db)))]
              (print (render-frame fr))
+             (some-> (parts-text db (get fr "ref")) print)
              (when (= "instance" (get fr "kind")) (print (verify/render-verifications db (get fr "ref"))))
              (flush) 0)))
 
@@ -4720,7 +5562,7 @@
              log   #(binding [*out* *err*] (println %))
              {:keys [ref]} (orchestrate {:conn conn :draft-conn dconn :model model :draft-model dm
                                          :world-conn wconn :world-model wm
-                                         :probe? (boolean (:probe opts)) :per-slot? (boolean (:per-slot opts))
+                                         :probe? (boolean (:probe opts)) :per-slot? (boolean (:per-slot opts)) :parallel (max 1 (:parallel opts))
                                          :task (first pos) :docs (mapv #(doc-for % {:log log}) (:data opts))
                                          :n (max 1 (:frames opts)) :max-steps (:max-steps opts)
                                          :start (seq (:frame opts)) :on-event (printed-event log)})]
@@ -4741,7 +5583,8 @@
                            (str/join ", " (for [[g ok] gates :when (not ok)] (json/write-str g))) " fails"))
              {:keys [dir stem world instance] fin :st} (run-task {:conn conn :draft-conn dconn :model model :draft-model dm
                                                                   :st st :task task :docs docs
-                                                                  :max-steps (:max-steps opts) :per-slot? (boolean (:per-slot opts))})
+                                                                  :max-steps (:max-steps opts) :per-slot? (boolean (:per-slot opts))
+                                                                  :parallel (max 1 (:parallel opts))})
              calls (get world "calls")
              tot   #(reduce + (map (fn [c] (get c % 0)) calls))]
          (println (str instance ": "

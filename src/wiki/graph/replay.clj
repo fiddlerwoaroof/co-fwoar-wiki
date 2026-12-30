@@ -623,8 +623,12 @@
   validators, asserted of graph/types.json; ticket:247384d5), and the views slot-fill,
   type-card and type-schema with the component :typed-value.
   68: an upload is run where it is pointed at: the command run-upload in the wiki's table,
-  and the document `ingest` and the view ingest-brief with it."
-  68)
+  and the document `ingest` and the view ingest-brief with it.
+  69: a slot a list makes inherits its template, and a frame may fill a slot (the frame rules'
+  :slot/made-from, slot-template and frame-part; :slot/each, :slot/frame, :frame/fills and
+  what goes with them in the schema): the view frame-part, and frame-world drawing a
+  world's parts (ticket:38742847)."
+  69)
 
 (defn- sha256 [^String s]
   (format "%064x" (BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") (.getBytes s "UTF-8")))))

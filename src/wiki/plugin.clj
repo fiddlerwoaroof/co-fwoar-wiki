@@ -128,6 +128,22 @@
   (when-not (string? doc) (fail "the validator " name " needs a :doc"))
   (plug/register! :validator name spec "validator"))
 
+(defn filler!
+  "Register a function that fills a frame's slot from the slots it is asked after, so that
+  no model is asked (:slot/computed names it; wiki.frame). {:doc what it makes :run (fn
+  [{:keys [fills slots docs]}] -> the value)}: `fills`, slot name -> value, of the
+  frame's slots filled so far; `slots`, the frame's slots in order as the harness lays
+  them out (a slot a template made with its \"item\" and \"made_from\"); `docs` the
+  task's data, [{:ref :raw}]. What it cannot make it throws, saying why."
+  [name {:keys [run doc] :as spec}]
+  (when-not (and (string? name) (re-matches #"[a-z][a-z0-9-]*" name)) (fail "a filler's name is lower-case words joined by hyphens: " (pr-str name)))
+  (when-not (ifn? run) (fail "the filler " name " has no :run function"))
+  (when-not (string? doc) (fail "the filler " name " needs a :doc"))
+  (plug/register! :filler name spec "filler"))
+
+(defn fillers "Every filler: name -> {:run :doc :plugin}." []
+  (into {} (map (juxt :id identity)) (plug/registered :filler)))
+
 (defn validators "Every validator function: name -> {:run :doc :plugin}." []
   (into {} (map (juxt :id identity)) (plug/registered :validator)))
 

@@ -115,7 +115,7 @@
         proto (when rec (prototype-of db world rec))
         st    (when proto (try (frame/stereotype db proto) (catch clojure.lang.ExceptionInfo _ nil)))
         filled (set (map #(get % "slot") (get rec "fills")))
-        open  (when st (vec (for [s (frame/agenda st) :let [n (get s "name")] :when (not (filled n))] n)))
+        open  (when st (vec (for [s (frame/agenda (frame/laid-out st rec)) :let [n (get s "name")] :when (not (filled n))] n)))
         stop  (when rec (stop-in world rec))
         live? (and rec (get rec "running") (cleanups/alive? (get rec "pid")))
         state (cond retired "retired"

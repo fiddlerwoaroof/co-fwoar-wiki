@@ -1,0 +1,33 @@
+;; A part of a world's frame: a frame that fills one of its slots (:frame/fills;
+;; ticket:38742847). A world and its parts are read as one thing (facts#adf77ae0): the
+;; world's own view (frame-world) draws each of its parts by this one, which draws a part's
+;; parts by itself, so nobody has to walk from frame to frame to see what was done. What the
+;; program put together of a part's slots, and what a part proposes, are drawn with what the
+;; world proposes, once (frame-proposals).
+{:doc      "a part of a world's frame: the slot it fills, what it found, what is still open in it, and its own parts"
+ :presents :frame
+ :when     [:find ?f . :in $ ?f :where [?f :frame/fills _]]
+ :title    "Part"
+ :order    5
+ :props    {:object {:type :object :required true :doc "a frame that fills a slot of another"}}
+ :example  {:object "frame:task-example-parts/example-chapters-world/chapters/early"}
+ :sources  {:slot  {:query [:find ?n . :in $ ?f :where [?f :frame/fills ?s] [?s :slot/name ?n]] :inputs [[:prop :object]]}
+            :of    {:query [:find ?w :in $ ?f :where [?f :frame/fills ?s] [?s :slot/of ?w]] :inputs [[:prop :object]]}
+            :fills {:query [:find ?s ?status :in $ % ?f
+                            :where [?s :slot/of ?f] [?s :slot/name ?n] [?s :slot/value _] [?s :slot/status ?status]
+                            (not-join [?f ?n] (slot-attr ?f ?n :slot/computed ?filler ?from))
+                            (not-join [?f ?n] (slot-attr ?f ?n :slot/makes ?makes ?of))]
+                    :inputs [[:rules :frame] [:prop :object]]}
+            :open  {:query [:find ?slot ?question :in $ % ?f
+                            :where (open-slot ?f ?slot) (slot-attr ?f ?slot :slot/question ?question ?unused1)]
+                    :inputs [[:rules :frame] [:prop :object]]}
+            :parts {:query [:find ?p ?slot :in $ ?f
+                            :where [?s :slot/of ?f] [?s :slot/name ?slot] [?p :frame/fills ?s] (not [?p :frame/retired true])]
+                    :inputs [[:prop :object]]}}
+ :layout   [:stack
+            [:summary
+             [:stat {:source :slot :label "fills"}]]
+            [:list {:source :of :title "Part of"}]
+            [:list {:source :fills :view "slot-fill" :title "What it found"}]
+            [:table {:source :open :title "Still open"}]
+            [:list {:source :parts :view "frame-part" :title "Its parts"}]]}

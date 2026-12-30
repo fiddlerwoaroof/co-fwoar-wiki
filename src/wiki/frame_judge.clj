@@ -45,6 +45,7 @@
             [clojure.string :as str]
             [co.fwoar.moldable.db :as d]
             [wiki.frame :as frame]
+            [wiki.frame-parts :as parts]
             [wiki.graph.store :as store]))
 
 (def unset-cost "What an open slot with no :slot/cost costs: dearer than any set one (0-9)." 10)
@@ -104,9 +105,11 @@
      "cost" (reduce + 0 (map #(get % "cost") steps))}))
 
 (defn record-summary
-  "The summary frame of a world's record (`run-world`'s: fills, validations) filling `st`."
+  "The summary frame of a world's record (`run-world`'s: fills, validations) filling `st`,
+  its templates as the slots they made; what was found in its parts is counted on the slot
+  they fill."
   [st rec]
-  (summary-frame st (get rec "fills") (get rec "validations")))
+  (summary-frame (frame/laid-out st rec) (get rec "fills") (frame/all-validations rec)))
 
 (defn summary-keys
   "A summary frame's keys, as the judge's order reads them."
@@ -267,6 +270,13 @@
                se (assoc "slot" (:slot/name se))
                (get ve :validation/excuse) (assoc "excuse" true)))))))
 
+(defn- tree-validations
+  "`graph-validations` of a world's frame and of the frames its slots are filled by, what was
+  found in a part said of the slot it fills, as a record's are (wiki.frame/all-validations)."
+  [db ref]
+  (into (graph-validations db ref)
+        (for [[sn part] (parts/parts db ref), v (tree-validations db part)] (assoc v "slot" sn))))
+
 (defn graph-summary
   "A world's summary frame read from the graph now: its own fills (`world-map`), the
   stereotype it read through its pin (`pinned-stereotype`), its recorded validations."
@@ -274,10 +284,10 @@
   (let [fr (frame/world-map db ref)
         st (frame/pinned-stereotype db ref)]
     (when (and fr st)
-      (summary-frame st
+      (summary-frame (frame/with-made st fr)
                      (vec (for [s (get fr "slots") :when (contains? s "value")]
                             {"slot" (get s "name") "status" (or (get s "status") "inferred") "value" (get s "value")}))
-                     (graph-validations db ref)))))
+                     (tree-validations db ref)))))
 
 (defn recheck
   "A task's judgment ranked again, deterministically and without a model: -> {:task ref

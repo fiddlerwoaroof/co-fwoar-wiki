@@ -983,6 +983,209 @@
         }
       ]
     },
+    "page-subject": {
+      "isa": [
+        "value"
+      ],
+      "doc": "The page a part of a frame is for: what the frame's list says of it.",
+      "fields": [
+        {
+          "name": "ref",
+          "type": "reference"
+        },
+        {
+          "name": "role",
+          "type": "page-role",
+          "optional": true
+        },
+        {
+          "name": "why",
+          "type": "markdown"
+        }
+      ]
+    },
+    "topic-treatment": {
+      "isa": [
+        "text"
+      ],
+      "doc": "How a topic of an outline is worked.",
+      "choices": [
+        {
+          "value": "text",
+          "label": "Written as one section"
+        },
+        {
+          "value": "divide",
+          "label": "Divided into topics of its own"
+        }
+      ]
+    },
+    "outline-topic": {
+      "isa": [
+        "value"
+      ],
+      "doc": "A topic of a page's outline: a section to be, what it must cover, and what it rests on.",
+      "fields": [
+        {
+          "name": "heading",
+          "type": "text",
+          "doc": "the section's heading, without its #"
+        },
+        {
+          "name": "covers",
+          "type": "markdown",
+          "doc": "what the section must say"
+        },
+        {
+          "name": "sources",
+          "type": "[text]",
+          "doc": "what it rests on: each a source's ref and the place in it"
+        },
+        {
+          "name": "treatment",
+          "type": "topic-treatment",
+          "doc": "divide only a topic too large for one section"
+        }
+      ]
+    },
+    "section-text": {
+      "isa": [
+        "page-markdown"
+      ],
+      "doc": "The text of one section of a page: Markdown without a heading, citing what it says.",
+      "validators": [
+        {
+          "name": "section-text",
+          "kind": "fn",
+          "script": "section-text",
+          "grade": "fatal",
+          "message": "is a section's text, without a heading, and cites something"
+        },
+        {
+          "name": "quotations-in-place",
+          "kind": "fn",
+          "script": "quotations-in-place",
+          "grade": "fatal",
+          "message": "quotes only a source's own words, at the place cited"
+        }
+      ]
+    },
+    "wiki-page": {
+      "isa": [
+        "reference"
+      ],
+      "doc": "A page of the wiki: one there is, or one that a frame, or a frame it is a part of, plans.",
+      "validators": [
+        {
+          "name": "page-there",
+          "kind": "fn",
+          "script": "page-there",
+          "grade": "fatal",
+          "message": "names a page there is, or one that is planned"
+        }
+      ]
+    },
+    "page-opening": {
+      "isa": [
+        "value"
+      ],
+      "doc": "What a page opens with, and the pages it is read beside.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "text",
+          "doc": "the page's title, without its #"
+        },
+        {
+          "name": "lead",
+          "type": "page-markdown",
+          "doc": "a paragraph or two: what the page is of and what it comes to"
+        },
+        {
+          "name": "see_also",
+          "type": "[wiki-page]",
+          "doc": "pages to read beside it",
+          "optional": true
+        }
+      ]
+    },
+    "planned-update": {
+      "isa": [
+        "value"
+      ],
+      "doc": "A page there is that a frame plans to change.",
+      "fields": [
+        {
+          "name": "ref",
+          "type": "existing-page"
+        },
+        {
+          "name": "why",
+          "type": "markdown",
+          "doc": "what the change is to be, and what it rests on"
+        }
+      ]
+    },
+    "page-description": {
+      "isa": [
+        "value"
+      ],
+      "doc": "What the graph is to say a page is; what is left out is not said.",
+      "fields": [
+        {
+          "name": "type",
+          "type": "text",
+          "doc": "its type (graph/types.json)",
+          "optional": true
+        },
+        {
+          "name": "category",
+          "type": "text",
+          "doc": "its place in the index",
+          "optional": true
+        },
+        {
+          "name": "summary",
+          "type": "text",
+          "doc": "one line, no date",
+          "optional": true
+        },
+        {
+          "name": "aliases",
+          "type": "[text]",
+          "optional": true
+        },
+        {
+          "name": "authors",
+          "type": "[text]",
+          "doc": "of a work: its authors' refs, or the one word anonymous",
+          "optional": true
+        },
+        {
+          "name": "year",
+          "type": "year",
+          "doc": "of a work",
+          "optional": true
+        }
+      ]
+    },
+    "page-relation": {
+      "isa": [
+        "value"
+      ],
+      "doc": "A relation of a page to others.",
+      "fields": [
+        {
+          "name": "relation",
+          "type": "text",
+          "doc": "an attribute of the schema, as :rel/about"
+        },
+        {
+          "name": "to",
+          "type": "[wiki-page]"
+        }
+      ]
+    },
     "question-kind": {
       "isa": [
         "text"
