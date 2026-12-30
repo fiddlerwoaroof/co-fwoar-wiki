@@ -18,7 +18,7 @@
         co.fwoar/markdown {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-markdown"
                            :git/sha "98d3a3cec1a1b2fba28eda2d04bcb19d9b88095d"}
         co.fwoar/moldable {:git/url "https://github.com/fiddlerwoaroof/co-fwoar-moldable"
-                           :git/sha "e12257ec62271e98551cf145c3a9e67e0779b91e"}
+                           :git/sha "c71b82857fa43ff1da99394e2f2ad4567ca74657"}
         datascript/datascript {:mvn/version "1.8.1"}
         ;; (the program's logging: wiki.log. Datahike's trove, and the timbre the store's
         ;; namespaces log with, are sent to Telemere)
