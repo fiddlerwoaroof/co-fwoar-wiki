@@ -177,6 +177,13 @@
 
 ;; ------------------------------------------------------------------ the judgment
 
+(defn relation-of
+  "The attribute a relation is named by: a model says `about` or `rel/about` as readily as
+  `:rel/about`, and means the one thing. (Whether the schema has it is asked after.)"
+  [relation]
+  (let [said (str/replace (str/trim (str relation)) #"^:" "")]
+    (str ":" (if (str/includes? said "/") said (str "rel/" said)))))
+
 (defn judgment
   "The graph's judgment a `judge-page` frame's fills come to -> [{\"ref\" …}], as an ingest's
   graph slot gives one; none where nothing is said of the page."
@@ -184,7 +191,7 @@
   (let [{:strs [type category summary aliases authors year]} (get fills "described")
         none? #(or (nil? %) (and (string? %) (str/blank? %)) (and (sequential? %) (empty? %)))
         anon? (= ["anonymous"] (map #(str/lower-case (str %)) authors))
-        rel   (reduce (fn [m {:strs [relation to]}] (update m relation (fnil into []) (parts/items to)))
+        rel   (reduce (fn [m {:strs [relation to]}] (update m (relation-of relation) (fnil into []) (parts/items to)))
                       (array-map) (parts/items (get fills "related")))
         it    (into (array-map)
                     (remove (comp none? second))

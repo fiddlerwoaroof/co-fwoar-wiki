@@ -130,7 +130,10 @@
 
 (defn- by-ref [skip ref-of] (fn [it] (boolean (skip (ref-of it)))))
 
-(defn- checker [db instance slot] (frame/item-checker db instance slot (items (get slot "value"))))
+;; (a slot of one thing is checked as that thing, by its type: only the steps are a list)
+(defn- checker [db instance slot]
+  (let [v (parse (get slot "value"))]
+    (frame/item-checker db instance slot (if (map? v) v (items v)))))
 
 (defn- page-steps [db instance slot skip]
   (let [check (checker db instance slot)]
